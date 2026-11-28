@@ -1,5 +1,15 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
+## Afinação de menor atraso em curso — 28/11/2026, 18h30
+
+Produção continua backend38e/plugin2852 (DLLc6a641). Candidato plugin `b24fbfe6bd259928005a6a1587f07da847a3e145`, DLL `b058f358cdf727b39c0e5d7e35bed6dbc13df5a37b6db58ceae0541f0639240e`, compilação46175717592 e transporte46175717633 SUCCESS; integrado46175717603 ainda em curso. Não declarar instalado antes de ativação e prova pública.
+
+Mudança de três ficheiros C#: PrivateHlsLoopback.InterruptLive cancela exclusivamente a leitura TS contínua da lease autenticada; o HTTP dessa lease é abortado imediatamente. PrivateNativeHls confirma owner/source exatos; PrivateLiveRecovery só interrompe depois dos checks de Stop e de fechar admissão. Mantém entrada/grant até Stop nativo e libertação completos. Finite/seek/restart e limpeza nativa permanecem nos percursos anteriores; nenhum processo é morto diretamente e não há remoção manual de media.
+
+[r353 / 46175994561](https://github.com/martaxi-boss/VPS/actions/runs/46175994561) isolado passou: TVI720p50 H264/AACcopy,1100vídeo/1031áudio,22segmentos/25,2s; Stop TVI1,859s, RTP1HD2,598s, RTP2 1,729s. Novo pedido→primeirosegmento RTP1HD4,36s/RTP2 4,14s. Três interrupções exatas observadas, núcleo nativo~1,55s (conserva DeletePartialStreamFiles1500ms), cache0 e ambiente temporário removido, produção preservada. [Reversão r354 / 46176122402](https://github.com/martaxi-boss/VPS/actions/runs/46176122402) passou com exatamente1DLL,8componentes imutáveis e serviços preservados. Adaptador planeado reinicia apenas Jellyfin e mantém backend38e, configurações/chaves/PINK/backups.
+
+[r355](https://github.com/martaxi-boss/VPS/commit/f69265a0159a7888fd4d27f821c83d52726be691) é EXPERIÊNCIA apenas em RAM do backend descartável: conservar os bytes já lidos pelo probe e a mesma ligação para playback; desistir/fechar se não for usada em3s; autorizações antes/depois de cada janela. Código experimental dentro do pedido Ferrari, não integrado na fonte nem instalado. Esperar medição antes de decidir qualquer alteração adicional. Não confundir isto com o candidato pluginb24.
+
 ## Produção: preparação automática preservada entre reinícios — 28/11/2026, 18h
 
 **Instalado:** backend `38e8cd6df8e05da34cae05b9bbcc67f91a368b04`; plugin mantém `2852ddc827f95abdad823012a2f6d51ecf96487f`, DLL `c6a641ec52002a36d9df6536f4624640f4527d10d6dc372f8e63320adb4ed6f3`. [Ativação r350 / 46173750667](https://github.com/martaxi-boss/VPS/actions/runs/46173750667) committed: só backend-dropin e media-env mudaram; sete outros componentes permaneceram com bytes/inodes/permissões iguais, Jellyfin/PID/admin/chaves/nginx/postgresql preservados. Não foi preciso reiniciar Jellyfin nem pedir novo login. Backup privado /srv/projects/Vivoapk/backups/native-upgrade-20261128-automatic-entry. Não instalar main nem remover PINK/backups.
