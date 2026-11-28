@@ -169,6 +169,19 @@ internal sealed class PrivateNativeHls(string socketPath, string keyPath) : IAsy
         finally { _gate.Release(); }
     }
 
+    internal async Task<bool> InterruptLiveAsync(Guid owner, string sourcePath, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return _bridge is not null && _leases.TryGetValue(owner, out var bound)
+                && bound.Kind == "live"
+                && string.Equals(bound.Lease.Playlist.AbsoluteUri, sourcePath, StringComparison.Ordinal)
+                && _bridge.InterruptLive(owner, bound.Lease);
+        }
+        finally { _gate.Release(); }
+    }
+
     internal async Task CloseAsync(Guid owner, CancellationToken ct)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);

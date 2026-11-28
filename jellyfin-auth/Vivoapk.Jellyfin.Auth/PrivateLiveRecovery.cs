@@ -503,7 +503,11 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         // completion leaves the binding fail-closed for the watchdog.
         try
         {
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var interrupted = !state.Finite && await lab.InterruptLiveAsync(owner,
+                state.SourcePath, http.RequestAborted).ConfigureAwait(false);
             await downstream(http).ConfigureAwait(false);
+            var nativeMs = started.ElapsedMilliseconds;
             if (http.Response.StatusCode is not (200 or 204))
                 return;
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -512,8 +516,10 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
                 deadline.Token).ConfigureAwait(false);
             if (!released || !Retire(session, state))
                 return;
-            services.GetRequiredService<ILogger<PrivateLiveRecovery>>()
-                .LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_RETIRED=PASS");
+            var logger = services.GetRequiredService<ILogger<PrivateLiveRecovery>>();
+            logger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_RETIRED=PASS");
+            logger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_TIMING interrupted={Interrupted} nativeMs={NativeMs} totalMs={TotalMs}",
+                interrupted, nativeMs, started.ElapsedMilliseconds);
         }
         finally
         {

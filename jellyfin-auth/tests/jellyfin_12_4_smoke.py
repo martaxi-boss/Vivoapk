@@ -2039,9 +2039,14 @@ def verify_private_native(item_a, owner_a, token_a, item_b, owner_b, token_b,
     print("JELLYFIN_PRIVATE_NATIVE_TWO_ACCOUNT_DECODE=PASS", flush=True)
 
     def stop(state, token):
-        return request("POST", "/Sessions/Playing/Stopped",
+        started = time.monotonic()
+        status = request("POST", "/Sessions/Playing/Stopped",
             {"ItemId": state["item"], "PlaySessionId": state["session"],
              "MediaSourceId": state["source"], "PositionTicks": 20000000}, token=token)[0]
+        if status in (200, 204) and os.environ.get("VIVOAPK_CI_PRIVATE_TS") == "1":
+            print("JELLYFIN_PRIVATE_NATIVE_TS_STOP_SECONDS=" +
+                  str(round(time.monotonic() - started, 3)), flush=True)
+        return status
 
     # Exercise the real native session-report endpoints with generated media
     # and two synthetic accounts. Auxiliary reports must not cross bindings.
@@ -2407,6 +2412,11 @@ def verify_private_native(item_a, owner_a, token_a, item_b, owner_b, token_b,
             raise RuntimeError("Final finite retirement left cache")
         print("JELLYFIN_PRIVATE_NATIVE_UNUSED_AND_MISSING_CLIENT_REOPEN=PASS", flush=True)
     private_backend.check_cleanup()
+    if os.environ.get("VIVOAPK_CI_PRIVATE_TS") == "1":
+        stop_logs = (base / "logs/jellyfin-launch.log").read_text(errors="replace")
+        if "VIVOAPK_PRIVATE_NATIVE_STOP_TIMING interrupted=True" not in stop_logs:
+            raise RuntimeError("Explicit TS Stop never interrupted its exact private reader")
+        print("JELLYFIN_PRIVATE_NATIVE_TS_EXACT_READER_INTERRUPT_AND_CLEANUP=PASS", flush=True)
     print("JELLYFIN_PRIVATE_NATIVE_STOP_CACHE_AND_BACKEND_CLEANUP=PASS", flush=True)
     print("JELLYFIN_PRIVATE_NATIVE_PLAYBACKINFO_NO_INTERNAL_ORIGIN=PASS", flush=True)
     if not PRIVATE_FILE:

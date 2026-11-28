@@ -210,6 +210,10 @@ try
     var a = await bridge.OpenAsync(ownerA, Get("a"), "10", "101", "android", ct);
     var b = await bridge.OpenAsync(ownerB, Get("b"), "20", "101", "tizen", ct);
     using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+    checkpoint = "live interruption refuses foreign and non-TS leases";
+    if (bridge.InterruptLive(ownerB, a) || bridge.InterruptLive(ownerA, a)
+        || bridge.InterruptLive(ownerA, new PrivateHlsLoopback.Lease(new string('0', 48), a.Playlist)))
+        throw new InvalidOperationException("Non-TS or unbound lease was interrupted");
     checkpoint = "local capability and playlist sanitization";
     var pa = await http.GetStringAsync(a.Playlist, ct);
     var pb = await http.GetStringAsync(b.Playlist, ct);

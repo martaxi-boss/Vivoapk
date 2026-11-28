@@ -235,6 +235,19 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
         return metadata;
     }
 
+    // Explicit live Stop interrupts only this already admitted local reader.
+    // Keep the entry/grant reserved until native Stop and ordinary retirement
+    // complete; no new owner/session can reuse the slot during cleanup.
+    internal bool InterruptLive(Guid owner, Lease lease)
+    {
+        if (!_entries.TryGetValue(lease.Id, out var entry) || entry.Owner != owner
+            || !entry.ContinuousTs || entry.File is not null
+            || lease.Playlist != new Uri(_base, "/vivoapk/" + lease.Id + "/stream.ts"))
+            return false;
+        entry.Retired.Cancel();
+        return true;
+    }
+
     internal async Task CloseAsync(Guid owner, Lease lease, CancellationToken ct)
     {
         if (!_entries.TryGetValue(lease.Id, out var entry) || entry.Owner != owner)
@@ -532,6 +545,11 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(
             http.RequestAborted, entry.Retired.Token, _stopping.Token);
         var ct = lifetime.Token;
+        // A live reader can be blocked in a backend window when FFmpeg is
+        // asked to quit. Abort only this retired lease's HTTP response so
+        // native q/Stop does not wait for another provider window to arrive.
+        // The backend grant lock and native cache cleanup still finish below.
+        using var retiredReader = entry.Retired.Token.Register(http.Abort);
         // A sequential probe and one native encoder are admitted per lease.
         // A second reader cannot consume or steal bytes from the first.
         if (!await entry.TsReader.WaitAsync(TimeSpan.FromSeconds(6), ct).ConfigureAwait(false))
