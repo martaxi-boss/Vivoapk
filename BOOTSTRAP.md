@@ -1,5 +1,15 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
+## Experiência visual rejeitada; expectativa IPTV ainda não satisfeita — 28/11/2026, 23h27
+
+O utilizador rejeitou explicitamente a interface atual: capturas mostram “VivoAPK — Conteúdos1” e depois três pastas Filmes/Séries/TV ao vivo com o mesmo ícone genérico de TV, navegação A–Z e várias camadas. Esperava uma experiência tipo PINK IPTV/Smarters/XCIPTV. Reprodução/qualidade melhoradas não significam que este objetivo de produto esteja concluído. Não apresentar esta organização como acabamento final ou como toda a experiência possível no Jellyfin.
+
+Confirmado na fonte instalada: VivoapkLivePreviewChannel implementa IChannel, gera vivo:live-root/vod-root/series-root como ChannelItemType.Folder/Container e GetChannelImage devolve o recurso genérico. A apresentação vista resulta desta integração de catálogo. Jellyfin tem Live TV/guia via tuners e XMLTV e bibliotecas próprias para multimédia; a integração atual não equivale a essas vistas nativas. Referência oficial: https://jellyfin.org/docs/general/server/live-tv/setup-guide/ .
+
+Prioridade visual a esclarecer/implementar em próximo trabalho autorizado: acesso direto a TV, filmes e séries, logos/capas apropriadas, navegação coerente e guia de programação quando houver dados. Não limitar a correção a trocar três ícones nem afirmar que a app oficial vai ter exatamente o layout/leitor de XCIPTV ou Smarters. Mantendo apps oficiais, a interface continua a ser Jellyfin e varia com o cliente; uma reprodução idêntica de outra app exigiria outro âmbito, contrariando a preferência atual de não criar nova APK/leitor.
+
+Uma migração para Live TV/bibliotecas nativas é estrutural, ainda não implementada nem validada nesta resposta. Não importar uma playlist global indiscriminadamente: preservar catálogo/subscrição/DNS/permissões por utilizador, revogação, proteção de credenciais e o percurso de media já validado. Não remover PINK/backups ou alterar serviços por causa desta queixa sem uma solução concreta testada. Nesta análise apenas foi registada a expectativa e diagnosticada a arquitetura; não houve mudança de interface instalada.
+
 ## Qualidade melhorou no aparelho; RTP1 FHD 1080p confirmada — 28/11/2026, 23h18
 
 O utilizador confirmou que a qualidade melhorou e enviou uma captura RTP1; perguntou se já é máxima qualidade e como se distinguem SD/HD/FHD. Esta confirmação física substitui a pendência visual anterior, mas não certifica cópia integral de todos os codecs. Runtime e configurações não foram alterados nesta verificação.
