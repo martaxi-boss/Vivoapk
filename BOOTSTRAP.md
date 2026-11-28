@@ -1,6 +1,39 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
-## Produção: preparação automática preservada entre reinícios — 28/11/2026, 18h
+## Produção: fecho rápido validado e instalado — 28/11/2026, 18h50
+
+**Instalado:** backend permanece `38e8cd6df8e05da34cae05b9bbcc67f91a368b04`; plugin agora `b24fbfe6bd259928005a6a1587f07da847a3e145`, DLL `b058f358cdf727b39c0e5d7e35bed6dbc13df5a37b6db58ceae0541f0639240e` (259072bytes). [Ativação r357 / 46177732347](https://github.com/martaxi-boss/VPS/actions/runs/46177732347) committed: mudou exatamente1DLL; oito restantes payloads preservados, backend/PID/nginx/postgresql/admin/chaves/configurações mantidos. Reiniciou apenas Jellyfin para carregar a DLL. Backup privado /srv/projects/Vivoapk/backups/native-upgrade-20261128-fast-stop. Não instalar main nem remover PINK/backups.
+
+Causa do fecho lento: native TranscodingJob.Stop envia q ao FFmpeg e pode esperar dados da leitura privada antes de terminar; depois o Jellyfin aguarda1500ms para DeletePartialStreamFiles. Três ficheiros C# mudaram: PrivateHlsLoopback, PrivateNativeHls, PrivateLiveRecovery. Só depois de autenticar e confirmar owner/device/item/session/source/job exatos e fechar admissão, InterruptLive cancela a leitura TS contínua daquela lease e aborta apenas o respetivo HTTP local. Mantém entrada/grant reservados até Stop nativo e libertação completos. Não mata processos diretamente e não apaga media manualmente. A espera nativa1500ms e a limpeza foram conservadas. Finite/seek/restart e proteção das restantes contas mantidos.
+
+**Validação:** compilação/protocolo [46175717592](https://github.com/martaxi-boss/Vivoapk/actions/runs/46175717592), transporte [46175717633](https://github.com/martaxi-boss/Vivoapk/actions/runs/46175717633) e integrado completo [46175717603](https://github.com/martaxi-boss/Vivoapk/actions/runs/46175717603) SUCCESS para b24, incluindo as dez portas e a interrupção TS exata observada após Stop. Artefacto integrado15276416888: DLL byte por byte igual à compilação inicial, ao staging e ao ensaio real; manifesto SHA256 `6635895cb5d983d6967cc76d60a3b31508ac6c7c38becd2672b75a50038d8a9c`. Não substituir as três DLL nativas upstream com outros artefactos; mantiveram os pins anteriores.
+
+[Reversão exata r354 / 46176122402](https://github.com/martaxi-boss/VPS/actions/runs/46176122402) passou: falha pós-instalação injetada,1DLL restaurada,8componentes e serviços preservados sem ativação. [Ensaio real isolado r353 / 46175994561](https://github.com/martaxi-boss/VPS/actions/runs/46175994561): TVI720p50/H264+AACcopy/1100vídeo+1031áudio,22segmentos/25,2s; Stop TVI1,859s, RTP1HD2,598s, RTP2 1,729s. Três interrupções exatas, núcleo nativo~1,55s, cache0 e ambiente/processos/credenciais temporários removidos. Produção preservada pelo ensaio.
+
+**Prova pública da versão instalada:** [r358 / 46177817256](https://github.com/martaxi-boss/VPS/actions/runs/46177817256), URLs nativas HTTPS e padrão Android2.7.3 com Authorization+ApiKey iguais, perfil compatível/automático, sem alterar autenticação/URLs.
+
+| Etapa | Novo pedido PlaybackInfo → primeiro segmento | Stop desse canal | Cache própria após Stop |
+| --- | ---: | ---: | ---: |
+| TVI, primeira abertura após reinício nativo |6,43s|2,176s|0|
+| RTP1 HD |4,47s|1,785s|0|
+| RTP2 |4,16s|1,770s|0|
+| TVI reaberta |4,69s|1,761s|0|
+
+Troca completa medida como Stop anterior + primeiro segmento do novo pedido: TVI→RTP1HD6,65s; RTP1HD→RTP2 5,95s; RTP2→TVI6,46s. Referência r348 antes desta correção:9,28/9,09/10,86s. A melhoria do fecho está instalada e comprovada; não continuar a dizer que o fecho demora3–6s na versão atual.
+
+TVI1280×720@50fps, H264/AACcopy,1099vídeo/1031áudio na primeira amostra; reaberturas RTP1/RTP2/TVI descodificadas500+469/550+1031/1100+1031frames. Zero marcadores Packet corrupt/concealing/error while decoding/invalidNAL. Cache própria0 em todas as paragens, logout próprio204 e tokenUsersMe401. Pedidos anónimos e tokens contraditórios recusados. Teste preservou serviços/PIDs/socket/namespace e não certificou apps físicas.
+
+**Limites e próximo ponto de observação:** os tempos acima são do servidor, não imagem no ecrã nem atraso da emissão relativamente ao direto original; navegação e buffer do dispositivo acrescentam tempo. Não anunciar instante, zero delay, igualdade já certificada com PINK ou zapping total4s. A primeira TVI foi6,43s, não4s; reaberturas4,16–4,69s. A preparação de origem entre reinícios do backend continua ativa (descritores privados por até24h/2scopes de origem-conta), mas uma conta nova, origem/credenciais alteradas, expiração/evicção ou ficheiro inválido ainda pode precisar da playlist fria do fornecedor (~24–33s). Nenhum401/403 tem fallback.
+
+O restart do Jellyfin limpa o catálogo/autorização privada em RAM: para confirmar no aparelho, terminar sessão e voltar a entrar uma vez com os mesmos dados Mega; esta atualização não requer nova APK/leitor. A reprodução física anterior foi confirmada pelo utilizador, mas a afinação atual ainda precisa de confirmação física após novo login. A interface das apps oficiais não recebeu autoplay de um canal ao entrar na biblioteca; login/pastas já medidos r338 em1,827s e0,23–0,86s.
+
+**Experiência excluída:** r355 / 46176381204 testou só em RAM do backend descartável a reutilização da mesma conexão/bytes do probe, com fecho após3s se não usada. TVI descodificou, mas surgiu HTTP500 no reporte de início ao mudar para RTP1; não demonstrou equivalência/ganho seguro e NÃO foi integrada no backend nem instalada. A saída terminal ficou incompleta; foram recuperados apenas campos tipados completos para diagnosticar a falha, nunca tratar o ensaio como PASS. Flags completas visíveis confirmaram produção preservada e ambiente/processos temporários removidos. Backend mantém private_ts.py original com conexões sequenciais validadas. Qualquer tentativa futura deve reproduzir/resolver o erro e voltar a passar a sequência toda antes de promoção.
+
+Comparação PINK confirmada na fonte: Media3PlaybackFacade usa XtreamPlaybackUrlFactory, prepara o URL diretamente e playWhenReady=true. XtreamPlaybackUrlFactory usa /live/u/p/id.ts, com legacyRoot explícito /u/p/id. Não há pacote especial de codecs a copiar. No Jellyfin atual, HLS privado continua a fornecer compatibilidade e autenticação; uma entrega progressiva/direta futura exigiria negociação real de capacidades e guardas equivalentes para todas as rotas, sem expor URL/credenciais nem prometer suporte uniforme. Não ativar um atalho não validado apenas para reduzir o contador.
+
+[Observação final só de leitura r359 / 46178123067](https://github.com/martaxi-boss/VPS/actions/runs/46178123067): quatro serviços ativos, backend38e e pluginb24/B058 conferidos, FFmpeg nativo0, ficheiros media em cache0,1ficheiro privado de preparação137534bytes com schema válido. Nenhum processo terminado ou ficheiro apagado pela observação.
+
+## Histórico anterior: preparação automática entre reinícios — 28/11/2026, 18h
 
 **Instalado:** backend `38e8cd6df8e05da34cae05b9bbcc67f91a368b04`; plugin mantém `2852ddc827f95abdad823012a2f6d51ecf96487f`, DLL `c6a641ec52002a36d9df6536f4624640f4527d10d6dc372f8e63320adb4ed6f3`. [Ativação r350 / 46173750667](https://github.com/martaxi-boss/VPS/actions/runs/46173750667) committed: só backend-dropin e media-env mudaram; sete outros componentes permaneceram com bytes/inodes/permissões iguais, Jellyfin/PID/admin/chaves/nginx/postgresql preservados. Não foi preciso reiniciar Jellyfin nem pedir novo login. Backup privado /srv/projects/Vivoapk/backups/native-upgrade-20261128-automatic-entry. Não instalar main nem remover PINK/backups.
 
