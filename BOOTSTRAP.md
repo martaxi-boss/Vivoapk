@@ -1,5 +1,23 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
+## Qualidade melhorou no aparelho; RTP1 FHD 1080p confirmada — 28/11/2026, 23h18
+
+O utilizador confirmou que a qualidade melhorou e enviou uma captura RTP1; perguntou se já é máxima qualidade e como se distinguem SD/HD/FHD. Esta confirmação física substitui a pendência visual anterior, mas não certifica cópia integral de todos os codecs. Runtime e configurações não foram alterados nesta verificação.
+
+[r365 / 46200301135](https://github.com/martaxi-boss/VPS/actions/runs/46200301135): pedidos reais mais recentes23h07 já tinham orçamento de vídeo~30,54Mbit/s, sem o antigo corte175k. Não havia job ativo no instante da leitura. Fontes recentes720p/50 eSD576p/25 estavam com codec:v copy e sem redução. Não atribuir a captura RTP1 a esses registos TVI: identificar o canal exato antes de concluir a resolução.
+
+[r366 / 46200459899](https://github.com/martaxi-boss/VPS/actions/runs/46200459899): catálogo autorizado da linha contém exatamente as variantes encontradas “PT| RTP 1 FHD” e “PT| RTP 1 HD”. Só metadata; sem abrir/fechar media ou login nativo que pudesse interferir com o utilizador.
+
+[r368 / 46200793546](https://github.com/martaxi-boss/VPS/actions/runs/46200793546), fonte e saída no mesmo log real, correlacionadas com o nome pela biblioteca sem emitir IDs/capacidades:
+- PT| RTP 1 FHD recente: fonte HEVC1920×1080@50fps, vídeo5330338bit/s; saída H2641920×1080,libx264,maxrate10660677 e áudio copy. FullHD verdadeiro preservado na resolução, mas existe recompressão/conversão de codec; NÃO chamar cópia bit a bit/original sem perdas nesta variante.
+- PT| RTP 1 HD recente: fonte H2641280×720@50fps, vídeo4223576bit/s; saída H2641280×720, vídeo/áudio copy, sem scale.
+- PT| CAZA E PESCA FHD: fonte H2641920×1080@25fps; saída1920×1080 com vídeo/áudio copy, sem scale. A ponte não está limitada a720p.
+- As conversões antigas com teto175k tinham saída efetiva416×234; a correção da preferência deixou de produzir esse resultado nos registos novos.
+
+O campo scale_present=True significa existência de filtro, NÃO prova redução: a RTP1FHD tem filtro e mantém1920×1080. É obrigatório comparar as dimensões efetivas de entrada/saída. O r367 anterior filtrava apenas codec h264 e por isso deixou source_video vazio na RTP1FHD HEVC; r368 corrigiu a observação, não houve perda/ausência de vídeo.
+
+Etiquetas do fornecedor não garantem resolução: TVI FHD recente veio1280×720, tal como TVI HD; ambas copiadas sem redução [r367 / 46200678216](https://github.com/martaxi-boss/VPS/actions/runs/46200678216). Explicar que o máximo depende da fonte/variante, não da dimensão da captura nem do teto120Mbps. Não inventar1080/4K por upscaling. Para RTP1, selecionar PT| RTP 1 FHD dá a maior definição verificada; a captura isolada não identifica qual variante abriu. Maior fidelidade de codec nesta variante exigiria evitar HEVC→H264 onde a negociação real do cliente permita; não forçar codecs incompatíveis nem anunciar esse passo como implementado.
+
 ## Qualidade real ainda pendente no aparelho: limite de 175 kbit/s identificado — 28/11/2026, 22h35
 
 O utilizador confirmou melhor abertura, mas apresentou nova captura TVI muito pixelizada (18h57). NÃO declarar a qualidade física resolvida com base nos ensaios de perfil elevado. Produção continua backend38e/pluginb24/B058; esta investigação não alterou configurações, não iniciou media nem parou transmissões.
