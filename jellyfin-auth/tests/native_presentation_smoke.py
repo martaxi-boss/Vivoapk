@@ -200,6 +200,50 @@ def capture_native_client(base, account, views):
     print("NATIVE_OFFICIAL_WEB_DESKTOP_MOBILE_CARDS=PASS", flush=True)
 
 
+def exercise_native_revocation(accounts, collected, admin, mock):
+    """Revoke and renew a subscription through the actual scheduled monitor."""
+    token = admin["AccessToken"]
+    code, tasks = fixture.request("GET", "/ScheduledTasks", token=token)
+    check(code == 200, "Cannot inspect native entitlement task")
+    task = next(t for t in tasks if t["Key"] == "VivoapkMegaEntitlementMonitor")
+    route = "/ScheduledTasks/" + task["Id"]
+
+    def run(status):
+        for _ in range(120):
+            _, current = fixture.request("GET", route, token=token)
+            if current.get("State") == "Idle":
+                break
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("Native entitlement task busy")
+        previous = current.get("LastExecutionResult")
+        mock.statuses["synthetic-mega-user-b"] = status
+        check(fixture.request("POST", "/ScheduledTasks/Running/" + task["Id"], token=token)[0] in (200, 204),
+              "Cannot trigger native entitlement check")
+        for _ in range(120):
+            _, current = fixture.request("GET", route, token=token)
+            result = current.get("LastExecutionResult")
+            if current.get("State") == "Idle" and result and result != previous:
+                check(result.get("Status") == "Completed", "Native entitlement task failed")
+                return
+            time.sleep(0.25)
+        raise RuntimeError("No completed native entitlement check")
+
+    a, b = (x[0] for x in accounts)
+    for status in ("EXPIRED", "DISABLED"):
+        run(status)
+        for item in collected[1]:
+            code, _ = fixture.request("GET", "/Users/" + b["User"]["Id"] + "/Items/" + item["Id"], token=b["AccessToken"])
+            check(code in (401, 403), "Revoked account retained native item access")
+        check(fixture.request("GET", "/Users/Me", token=a["AccessToken"])[0] == 200,
+              "Revocation affected other subscriber")
+        run("ACTIVE")
+        for item in collected[1]:
+            code, restored = fixture.request("GET", "/Users/" + b["User"]["Id"] + "/Items/" + item["Id"], token=b["AccessToken"])
+            check(code == 200 and restored.get("Id") == item["Id"], "Renewal lost native identity")
+    print("NATIVE_EXPIRY_DISABLED_RENEWAL_IDENTITIES_TWO_OWNERS=PASS", flush=True)
+
+
 def exercise_native_media(base, accounts, collected, private_backend):
     """Consume original native PlaybackInfo/HLS routes and decode their bytes."""
     profile = {"Name": "Native presentation fixture", "MaxStreamingBitrate": 80000000,
@@ -277,6 +321,7 @@ def main():
         "<ProvisionPrivateLibraries>true</ProvisionPrivateLibraries>"
         "<PilotLiveChannels>true</PilotLiveChannels>"
         "<CategoryNavigation>true</CategoryNavigation>"
+        "<MonitorEntitlements>true</MonitorEntitlements>"
         "<NativePresentation>true</NativePresentation><NativePrivatePlayback>"
         + ("true" if MEDIA_MODE else "false") + "</NativePrivatePlayback></PluginConfiguration>")
     fixture.MOCK.parent.mkdir(parents=True, exist_ok=True)
@@ -428,7 +473,9 @@ def main():
                 for _ in range(70):
                     check(process.poll() is None, "Disposable Jellyfin exited on restart")
                     try:
-                        if request("GET", "/System/Info/Public")[0] == 200:
+                        # SetupServer briefly serves Public before replacing
+                        # its socket with the full authenticated application.
+                        if request("GET", "/Users/Me", token=admin["AccessToken"])[0] == 200:
                             return
                     except (OSError, ValueError):
                         pass
@@ -439,6 +486,8 @@ def main():
             account = accounts[0][0]
             views = query(account, "/Users/" + account["User"]["Id"] + "/Views")
             capture_native_client(base, account, views)
+        if os.environ.get("VIVOAPK_NATIVE_DURABILITY") == "1":
+            exercise_native_revocation(accounts, collected, admin, mock)
         for path in fixture.DATAROOT.rglob("*"):
             if path.is_file():
                 check(b"synthetic-mega-password" not in path.read_bytes(), "Provider credential persisted")
