@@ -6,6 +6,7 @@ The existing pinned outbound transport prevents private-network and DNS-rebindin
 from __future__ import annotations
 
 import re
+import html
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -455,6 +456,33 @@ class XtreamCatalogClient:
                 action,
                 extra=extra,
             )
+
+    def details(self, *, dns_link: str, username: str, password: str,
+                kind: CatalogKind, asset_id: str) -> dict[str, Any]:
+        if kind not in (CatalogKind.VOD, CatalogKind.SERIES) or _clean_id(asset_id) != asset_id:
+            raise CatalogUnavailable("Invalid metadata identity")
+        payload = self._detail_request(
+            dns_link=dns_link, username=username, password=password,
+            action="get_vod_info" if kind is CatalogKind.VOD else "get_series_info",
+            extra={"vod_id" if kind is CatalogKind.VOD else "series_id": asset_id},
+        )
+        if not isinstance(payload, dict):
+            raise CatalogUnavailable("Invalid metadata response")
+        info = payload.get("info")
+        if not isinstance(info, dict):
+            info = {}
+        overview = info.get("plot") or info.get("description") or info.get("overview")
+        if isinstance(overview, str) and len(overview) <= 16000:
+            overview = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", html.unescape(re.sub(r"<[^>]*>", " ", overview))).split())[:4000] or None
+        else:
+            overview = None
+        date = info.get("releasedate") or info.get("releaseDate") or info.get("release_date") or info.get("year")
+        year = re.match(r"^([0-9]{4})(?:$|[-/])", str(date or ""))
+        year = int(year[1]) if year and 1800 <= int(year[1]) <= 2200 else None
+        duration = str(info.get("duration_secs") or "")
+        seconds = int(duration) if re.fullmatch(r"[0-9]{1,6}", duration) else 0
+        ticks = seconds * 10_000_000 if 0 < seconds <= 172800 else None
+        return {"overview": overview, "production_year": year, "runtime_ticks": ticks}
 
     def series_detail(
         self, *, dns_link: str, username: str, password: str, series_id: str

@@ -18,6 +18,7 @@ from app.logging_config import configure_logging
 from app.private_media_api import install_private_hls_routes
 from app.schemas import (
     CatalogArtworkRequest,
+    CatalogDetailsResponse,
     CatalogCategoryItemsRequest,
     CatalogListRequest,
     CatalogListResponse,
@@ -279,6 +280,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=503, detail="Catalogue temporarily unavailable",
                 headers={"Cache-Control": "no-store"},
             ) from None
+
+    @app.post("/v1/catalog/details", response_model=CatalogDetailsResponse)
+    def read_catalog_details(
+        payload: CatalogArtworkRequest, response: Response, request: Request,
+        authorization: str | None = Header(default=None),
+        session: Session = Depends(get_db),
+    ) -> CatalogDetailsResponse:
+        headers = {"Cache-Control": "private, no-store"}
+        response.headers.update(headers)
+        if authorization is None or not authorization.startswith("Bearer ") or len(authorization) > 4120:
+            raise HTTPException(status_code=401, detail="Unauthorized", headers=headers)
+        try:
+            return CatalogService(
+                session, runtime_settings,
+                mega_client_factory=request.app.state.mega_client_factory,
+                xtream_client_factory=request.app.state.xtream_client_factory,
+                catalog_client_factory=request.app.state.catalog_client_factory,
+            ).details(token=authorization[7:], kind=payload.kind, platform=payload.platform,
+                      category_id=payload.category_id, asset_id=payload.asset_id)
+        except CatalogDenied:
+            raise HTTPException(status_code=401, detail="Unauthorized", headers=headers) from None
+        except CatalogUnavailable:
+            raise HTTPException(status_code=503, detail="Metadata temporarily unavailable", headers=headers) from None
 
     @app.post("/v1/catalog/artwork")
     def read_artwork(

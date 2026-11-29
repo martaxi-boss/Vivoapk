@@ -41,7 +41,7 @@ class NativeBackendHandler(fixture.BackendHandler):
             return
         body = original.read(length)
         route = line.split(b" ")[1]
-        if route not in (b"/v1/catalog/artwork", b"/v1/catalog/epg"):
+        if route not in (b"/v1/catalog/artwork", b"/v1/catalog/epg", b"/v1/catalog/details"):
             self.rfile = io.BytesIO(line + b"".join(headers) + body)
             destination = self.wfile
             expanded = route == b"/v1/catalog/category-items" and json.loads(body).get("kind") == "vod"
@@ -75,6 +75,10 @@ class NativeBackendHandler(fixture.BackendHandler):
             status, content, mime = b"401 Unauthorized", b"{}", b"application/json"
         elif route == b"/v1/catalog/artwork":
             status, content, mime = b"200 OK", self.server.artwork[payload["kind"]], b"image/png"
+        elif route == b"/v1/catalog/details":
+            status, mime = b"200 OK", b"application/json"
+            content = json.dumps({"overview": "Sinopse autorizada " + ("Azul" if a else "Verde"),
+                "production_year": 2024, "runtime_ticks": 120000000}).encode()
         else:
             start = int(time.time()) // 3600 * 3600
             content = json.dumps({"stream_id": payload["stream_id"], "programmes": [{
@@ -204,12 +208,23 @@ def capture_native_client(base, account, views):
                 # Native channel cards include their channel number in the label.
                 card_title = re.compile(r"^\d+ " + re.escape(title) + r"$") if kind == "livetv" else title
                 page.get_by_text(card_title, exact=True).filter(visible=True).first.wait_for(timeout=20000)
-                page.screenshot(path=str(output / (name + "-" + kind + ".png")), full_page=True)
+                page.mouse.move(0, 0)
+                page.screenshot(path=str(output / (name + "-" + kind + ".png")))
+                if kind == "tvshows":
+                    page.get_by_text(title, exact=True).filter(visible=True).first.click()
+                    page.get_by_text("Sinopse autorizada Azul", exact=True).filter(visible=True).first.wait_for(timeout=20000)
+                    page.get_by_text("Temporada 1", exact=True).filter(visible=True).first.wait_for(timeout=20000)
+                    page.screenshot(path=str(output / (name + "-series-detail.png")))
+                    page.get_by_text("Temporada 1", exact=True).filter(visible=True).first.click()
+                    page.get_by_text("Episódio Azul", exact=True).filter(visible=True).first.wait_for(timeout=20000)
+                    page.screenshot(path=str(output / (name + "-episodes.png")))
                 if kind == "livetv":
                     page.locator('button[aria-controls="library-view-menu"]:visible').click()
                     page.get_by_role("menuitem", name="Guia TV", exact=True).click()
+                    page.locator("#library-view-menu").wait_for(state="hidden")
                     page.get_by_text("Programa Azul 42", exact=True).filter(visible=True).first.wait_for(timeout=20000)
-                    page.screenshot(path=str(output / (name + "-guide.png")), full_page=True)
+                    page.mouse.move(0, 0)
+                    page.screenshot(path=str(output / (name + "-guide.png")))
             check(not errors, "Official web client page errors")
             page.close()
         browser.close()
@@ -473,12 +488,13 @@ def main():
             print("NATIVE_ENTITY_COUNTS=" + json.dumps({kind: sum(x["Type"] == kind for x in items + channels) for kind in ("Movie", "Series", "Season", "Episode", "TvChannel")}), flush=True)
             for _ in range(40):
                 programmes = query(account, "/LiveTv/Programs?UserId=" + uid)
-                cards = query(account, "/Items?" + urlencode({"UserId": uid, "Recursive": "true", "IncludeItemTypes": "Movie,Series"}))
-                if len(programmes) == 7 and all(x.get("ImageTags", {}).get("Primary") for x in cards):
+                cards = query(account, "/Items?" + urlencode({"UserId": uid, "Recursive": "true", "IncludeItemTypes": "Movie,Series", "Fields": "Overview"}))
+                if len(programmes) == 7 and all(x.get("ImageTags", {}).get("Primary") and x.get("Overview") == "Sinopse autorizada " + label for x in cards):
                     break
                 time.sleep(0.5)
             check(len(programmes) == 7 and all(label in x["Name"] for x in programmes), "Native programme guide missing or foreign")
             check(all(x.get("ImageTags", {}).get("Primary") for x in cards), "Native artwork missing")
+            check(all(x.get("Overview") == "Sinopse autorizada " + label and x.get("ProductionYear") == 2024 for x in cards), "Native movie/show information missing")
             collected[-1].extend(programmes)
             print("NATIVE_ARTWORK_GUIDE_TWO_OWNERS=PASS", flush=True)
         if mock.movie_count > 64:

@@ -19,6 +19,7 @@ internal sealed record MegaSeriesInfo(
     string SeriesId, string? Title,
     IReadOnlyList<MegaSeasonEntry> Seasons,
     IReadOnlyList<MegaEpisodeEntry> Episodes);
+internal sealed record MegaNativeDetails(string? Overview, int? ProductionYear, long? RuntimeTicks);
 internal sealed record MegaProgramme(string Title, DateTime Start, DateTime End);
 
 public sealed class MegaResolverClient
@@ -58,6 +59,29 @@ public sealed class MegaResolverClient
         string category, string asset, CancellationToken ct) => ReadNativeMetadataAsync(
             token, "v1/catalog/artwork", new { platform, kind, category_id = category, asset_id = asset },
             2 * 1024 * 1024, ct);
+
+    internal async Task<MegaNativeDetails?> DetailsAsync(string? token, string platform, string kind,
+        string category, string asset, CancellationToken ct)
+    {
+        var bytes = await ReadNativeMetadataAsync(token, "v1/catalog/details",
+            new { platform, kind, category_id = category, asset_id = asset }, 32768, ct);
+        if (bytes is null) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(bytes);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            string? overview = root.TryGetProperty("overview", out var text) && text.ValueKind == JsonValueKind.String
+                ? text.GetString() : null;
+            if (overview is { Length: > 4000 } || overview?.Any(c => c < 32) == true) return null;
+            int? year = root.TryGetProperty("production_year", out var y) && y.ValueKind == JsonValueKind.Number && y.TryGetInt32(out var yearValue)
+                && yearValue is >= 1800 and <= 2200 ? yearValue : null;
+            long? ticks = root.TryGetProperty("runtime_ticks", out var t) && t.ValueKind == JsonValueKind.Number && t.TryGetInt64(out var ticksValue)
+                && ticksValue is > 0 and <= 1728000000000 ? ticksValue : null;
+            return new MegaNativeDetails(overview, year, ticks);
+        }
+        catch (JsonException) { return null; }
+    }
 
     internal async Task<IReadOnlyList<MegaProgramme>> EpgAsync(string? token, string platform,
         string category, string asset, CancellationToken ct)

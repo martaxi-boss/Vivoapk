@@ -100,6 +100,12 @@ class CatalogArtworkRequest(BaseModel):
     platform: ClientPlatform = ClientPlatform.ANDROID
 
 
+class CatalogDetailsResponse(BaseModel):
+    overview: str | None = Field(default=None, max_length=4000)
+    production_year: int | None = Field(default=None, ge=1800, le=2200)
+    runtime_ticks: int | None = Field(default=None, gt=0, le=1728000000000)
+
+
 class CatalogListResponse(BaseModel):
     kind: CatalogKind
     categories: list[CatalogCategory]

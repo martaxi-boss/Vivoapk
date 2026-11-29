@@ -329,6 +329,18 @@ public sealed class VivoapkNativePresentation : BackgroundService
             if (!channel.OwnsActiveSnapshot(owner)) break;
             var item = _library.GetItemById(cursor.Enrichment.Peek());
             if (item is null) { cursor.Enrichment.Dequeue(); continue; }
+            if (item is Movie or Series && !item.ProviderIds.ContainsKey("VivoapkNativeDetails"))
+            {
+                var details = await channel.NativeDetailsAsync(owner, item.ExternalId, ct);
+                if (details is not null)
+                {
+                    item.Overview = details.Overview ?? item.Overview;
+                    item.ProductionYear = details.ProductionYear ?? item.ProductionYear;
+                    item.RunTimeTicks = details.RuntimeTicks ?? item.RunTimeTicks;
+                    item.ProviderIds["VivoapkNativeDetails"] = "1";
+                    await _library.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataImport, ct);
+                }
+            }
             if (item is LiveTvChannel live)
             {
                 var programmes = await channel.NativeProgrammesAsync(owner, item.ExternalId, ct);
@@ -404,6 +416,10 @@ public sealed class VivoapkNativePresentation : BackgroundService
             throw new IOException("Native catalogue identity collision.");
         item.DateCreated = existing?.DateCreated ?? DateTime.UtcNow;
         item.ImageInfos = existing?.ImageInfos ?? item.ImageInfos;
+        item.Overview ??= existing?.Overview;
+        item.ProductionYear ??= existing?.ProductionYear;
+        item.RunTimeTicks ??= existing?.RunTimeTicks;
+        if (existing is not null) item.ProviderIds = existing.ProviderIds;
         item.DateModified = DateTime.UtcNow;
         if (existing is null)
             _library.CreateItem(item, parent);

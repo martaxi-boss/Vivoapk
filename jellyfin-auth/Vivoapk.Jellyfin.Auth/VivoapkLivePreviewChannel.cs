@@ -224,6 +224,29 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         return await _resolver.ArtworkAsync(session.Value.Token, snapshot.Platform, kind, category, asset, ct);
     }
 
+    internal async Task<MegaNativeDetails?> NativeDetailsAsync(Guid owner, string external, CancellationToken ct)
+    {
+        var snapshot = ForUser(owner);
+        if (snapshot is null) return null;
+        var value = VivoapkNativePresentation.ForFamily(external, _smartTv);
+        if (!value.StartsWith(MediaIdPrefix, StringComparison.Ordinal)) return null;
+        var parts = value[MediaIdPrefix.Length..].Split(':');
+        string kind, category, asset;
+        if (parts.Length >= 3 && parts[0] is "live" or "vod")
+        {
+            kind = parts[0]; category = parts[1]; asset = parts[2];
+        }
+        else if (parts.Length == 4 && parts[0] == "folder" && parts[1] == "show")
+        {
+            kind = "series"; category = parts[2]; asset = parts[3];
+        }
+        else return null;
+        if (!Digits(category) || !Digits(asset) || !HasCategory(snapshot, kind, category)) return null;
+        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, ct);
+        if (session is null) return null;
+        return await _resolver.DetailsAsync(session.Value.Token, snapshot.Platform, kind, category, asset, ct);
+    }
+
     internal async Task<IReadOnlyList<MegaProgramme>> NativeProgrammesAsync(Guid owner, string external, CancellationToken ct)
     {
         var snapshot = ForUser(owner);

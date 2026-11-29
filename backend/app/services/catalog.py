@@ -25,6 +25,7 @@ from app.config import Settings
 from app.models import SubscriptionMapping
 from app.schemas import (
     CatalogKind,
+    CatalogDetailsResponse,
     CatalogListResponse,
     ClientPlatform,
     EpgResponse,
@@ -289,6 +290,21 @@ class CatalogService:
             dns_link=origin, username=username, password=password, series_id=series_id
         )
         return SeriesDetailResponse.model_validate(payload)
+
+    def details(self, *, token: str, kind: CatalogKind, platform: ClientPlatform,
+                category_id: str, asset_id: str) -> CatalogDetailsResponse:
+        origin, username, password = self._authorize(token=token, platform=platform)
+        if kind not in (CatalogKind.VOD, CatalogKind.SERIES):
+            raise CatalogDenied("Metadata kind unavailable")
+        entries = self._authorized_category_items(
+            origin=origin, username=username, password=password, kind=kind, category_id=category_id,
+        )
+        if not any(entry["id"] == asset_id for entry in entries):
+            raise CatalogDenied("Metadata not available for this subscription")
+        payload = self._catalog_client_factory().details(
+            dns_link=origin, username=username, password=password, kind=kind, asset_id=asset_id,
+        )
+        return CatalogDetailsResponse.model_validate(payload)
 
     def artwork(
         self, *, token: str, kind: CatalogKind, platform: ClientPlatform,
