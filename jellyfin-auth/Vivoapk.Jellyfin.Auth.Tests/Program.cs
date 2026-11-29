@@ -65,13 +65,13 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
         var value = fixture.DeepClone().AsObject();
         value["format"]!["format_name"] = format;
         value["streams"]![2]!["codec_name"] = subtitle;
-        var result = Read(value);
-        if ((string?)result.GetType().GetProperty("Container")!.GetValue(result)
+        var finiteObservation = Read(value);
+        if ((string?)finiteObservation.GetType().GetProperty("Container")!.GetValue(finiteObservation)
                 != (format == "matroska,webm" ? "mkv" : "mp4")
-            || ((System.Collections.IEnumerable)result.GetType().GetProperty("Streams")!
-                .GetValue(result)!).Cast<object>().Count() != 2
-            || ((System.Collections.IEnumerable)result.GetType().GetProperty("AncillaryStreams")!
-                .GetValue(result)!).Cast<object>().Count() != 1)
+            || ((System.Collections.IEnumerable)finiteObservation.GetType().GetProperty("Streams")!
+                .GetValue(finiteObservation)!).Cast<object>().Count() != 2
+            || ((System.Collections.IEnumerable)finiteObservation.GetType().GetProperty("AncillaryStreams")!
+                .GetValue(finiteObservation)!).Cast<object>().Count() != 1)
             throw new InvalidOperationException("Finite container/embedded text metadata rejected");
     }
     foreach (var mutate in new Action<JsonObject>[]
