@@ -111,14 +111,22 @@ def capture_native_client(base, account, views):
                                     'a[href*="' + view["Id"] + '"]:visible').first
                 link.wait_for(timeout=15000)
                 link.click()
-                if kind == "livetv" and page.get_by_role("tab", name="Canais", exact=True).is_visible():
-                    page.get_by_role("tab", name="Canais", exact=True).click()
+                if kind == "livetv":
+                    # Modern Jellyfin selects library views from this real menu;
+                    # it does not render ARIA tabs. Keep the shipped client intact.
+                    page.locator('button[aria-controls="library-view-menu"]:visible').click()
+                    page.get_by_role("menuitem", name="Canais", exact=True).click()
                 page.wait_for_timeout(1800)
                 page.screenshot(path=str(output / (name + "-" + kind + "-loaded.png")), full_page=True)
                 print("NATIVE_CLIENT_PAGE=" + json.dumps({"screen": kind,
                     "text": page.locator("body").inner_text()[:1800]}), flush=True)
                 page.get_by_text(title, exact=True).filter(visible=True).first.wait_for(timeout=20000)
                 page.screenshot(path=str(output / (name + "-" + kind + ".png")), full_page=True)
+                if kind == "livetv":
+                    page.locator('button[aria-controls="library-view-menu"]:visible').click()
+                    page.get_by_role("menuitem", name="Guia", exact=True).click()
+                    page.get_by_text("Programa Azul 1001", exact=True).filter(visible=True).first.wait_for(timeout=20000)
+                    page.screenshot(path=str(output / (name + "-guide.png")), full_page=True)
             check(not errors, "Official web client page errors")
             page.close()
         browser.close()
