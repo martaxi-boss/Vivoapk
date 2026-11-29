@@ -17,7 +17,7 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users) : IAsyncResu
         if (VivoapkNativePresentation.Enabled && context.Result is ObjectResult result)
         {
             var owner = NativePlaybackAuthorization.AuthenticatedOwner(context.HttpContext.User);
-            var user = users.GetUserById(owner);
+            var user = owner == Guid.Empty ? null : users.GetUserById(owner);
             if (user is not null && user.AuthenticationProviderId == typeof(MegaAuthenticationProvider).FullName
                 && !user.HasPermission(Jellyfin.Database.Implementations.Enums.PermissionKind.IsAdministrator))
             {
