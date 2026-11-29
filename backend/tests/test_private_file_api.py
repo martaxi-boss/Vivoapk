@@ -27,8 +27,9 @@ EPISODE = b"synthetic episode file 9876543210"
 
 
 class RangePool:
-    def __init__(self, files):
+    def __init__(self, files, *, mimes=None):
         self.files = files
+        self.mimes = mimes or {}
         self.calls = []
         self.pools = []
         self.bad = None
@@ -61,7 +62,7 @@ class RangePool:
                 data = self.origin.files[url]
                 total = len(data)
                 body = data[start:end + 1]
-                mime = b"video/mp4"
+                mime = self.origin.mimes.get(url, "video/mp4").encode()
                 tag = b'"fixture-v1"'
                 status = 206
                 range_value = f"bytes {start}-{end}/{total}".encode()

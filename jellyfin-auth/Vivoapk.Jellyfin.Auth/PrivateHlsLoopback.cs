@@ -181,7 +181,8 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
         if (!_entries.TryGetValue(lease.Id, out var entry) || entry.Owner != owner)
             throw new InvalidOperationException("Private media session unavailable");
         bool finite = entry.File is not null;
-        if (finite && entry.File!.Mime != "video/mp4")
+        if (finite && entry.File!.Mime is not ("video/mp4" or "video/quicktime"
+            or "video/x-matroska" or "video/webm"))
             throw new InvalidOperationException("Private media format not yet certified");
         var exact = new Uri(_base, "/vivoapk/" + lease.Id + (finite ? "/file" : entry.ContinuousTs ? "/stream.ts" : "/index.m3u8"));
         if (lease.Playlist != exact)

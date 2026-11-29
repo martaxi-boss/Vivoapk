@@ -75,13 +75,20 @@ internal static class PrivateMediaProbe
         // No file or external protocol.
         foreach (var arg in new[] {
             "-hide_banner", "-v", "error", "-protocol_whitelist", "http,tcp",
-            "-format_whitelist", finite ? "mov,mp4,m4a,3gp,3g2,mj2" : continuousTs ? "mpegts" : "hls,mpegts",
+            "-format_whitelist", finite ? "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm" : continuousTs ? "mpegts" : "hls,mpegts",
             "-rw_timeout", finite ? "35000000" : "8000000", "-probesize", "2097152",
             "-analyzeduration", "5000000", "-max_alloc", "67108864",
-            "-f", finite ? "mov" : continuousTs ? "mpegts" : "hls",
             "-show_entries", "format=format_name,duration,bit_rate:stream=index,codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate,bit_rate",
             "-of", "json" })
             start.ArgumentList.Add(arg);
+        // Finite assets may be MP4/MOV or Matroska/WebM. Detect their actual
+        // bytes inside this whitelist; a MIME label must not force MOV parsing
+        // or enable playlists, arbitrary protocols or external input formats.
+        if (!finite)
+        {
+            start.ArgumentList.Add("-f");
+            start.ArgumentList.Add(continuousTs ? "mpegts" : "hls");
+        }
         if (continuousTs)
         {
             // A short TS sample normally has no format/video bit_rate. Counting
@@ -232,8 +239,20 @@ internal static class PrivateMediaProbe
             || streams.GetArrayLength() is < 2 or > 9)
             throw Unavailable();
         string? name = Value(format, "format_name");
-        if (name != (finite ? "mov,mp4,m4a,3gp,3g2,mj2" : continuousTs ? "mpegts" : "hls"))
-            throw Unavailable();
+        string container;
+        if (finite)
+            container = name switch
+            {
+                "mov,mp4,m4a,3gp,3g2,mj2" => "mp4",
+                "matroska,webm" => "mkv",
+                _ => throw Unavailable()
+            };
+        else
+        {
+            if (name != (continuousTs ? "mpegts" : "hls"))
+                throw Unavailable();
+            container = "mpegts";
+        }
         long? duration = null;
         var rawDuration = Value(format, "duration");
         // A probe window is not the duration of a continuous live channel.
@@ -280,6 +299,13 @@ internal static class PrivateMediaProbe
                     // it does not promise teletext subtitle delivery.
                     ancillary.Add(new AncillaryStreamInfo(index, codec));
                     break;
+                case "subtitle" when finite && (codec is "subrip" or "ass" or "ssa"
+                    or "mov_text" or "webvtt"):
+                    // These known embedded text tracks do not invalidate the
+                    // audio/video source. Keep their identity separate: this
+                    // private pipeline currently advertises video/audio only.
+                    ancillary.Add(new AncillaryStreamInfo(index, codec));
+                    break;
                 default:
                     // Every other extra track still needs explicit validation.
                     throw Unavailable();
@@ -305,7 +331,7 @@ internal static class PrivateMediaProbe
         int? total = IntValue(format, "bit_rate", 0, 500000000);
         if (continuousTs && parsed.Any(track => track.Video && track.Bitrate is > 0))
             total = checked(parsed.Sum(track => track.Bitrate ?? 0));
-        return new Observation(finite ? "mp4" : "mpegts", duration,
+        return new Observation(container, duration,
             total, parsed.OrderBy(s => s.Index).ToArray(), ancillary.ToArray());
     }
 }

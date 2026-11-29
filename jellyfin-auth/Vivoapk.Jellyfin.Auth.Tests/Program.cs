@@ -44,6 +44,58 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
     Console.WriteLine("VIVOAPK_LIVE_MEASURED_VIDEO_BITRATE=PASS");
 }
 
+// Real-source regression: MKV was admitted privately, then rejected by the
+// MP4-only probe gate before FFprobe ran. Keep finite formats and auxiliary
+// tracks explicit; a MIME label must not admit arbitrary demuxers or data.
+{
+    var probeType = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.PrivateMediaProbe", true)!;
+    var parse = probeType.GetMethod("Parse", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var fixture = JsonNode.Parse("""
+        {"format":{"format_name":"matroska,webm","duration":"12.023","bit_rate":"2000000"},
+         "streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":640,"height":360,"avg_frame_rate":"25/1"},
+                    {"index":1,"codec_type":"audio","codec_name":"aac","channels":1,"sample_rate":"48000"},
+                    {"index":2,"codec_type":"subtitle","codec_name":"subrip"}]}
+        """)!.AsObject();
+    object Read(JsonObject value, bool finite = true) => parse.Invoke(null,
+        new object[] { JsonSerializer.SerializeToUtf8Bytes(value), finite, false })!;
+    foreach (var format in new[] { "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm" })
+    foreach (var subtitle in new[] { "subrip", "ass", "ssa", "mov_text", "webvtt" })
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["format"]!["format_name"] = format;
+        value["streams"]![2]!["codec_name"] = subtitle;
+        var result = Read(value);
+        if ((string?)result.GetType().GetProperty("Container")!.GetValue(result)
+                != (format == "matroska,webm" ? "mkv" : "mp4")
+            || ((System.Collections.IEnumerable)result.GetType().GetProperty("Streams")!
+                .GetValue(result)!).Cast<object>().Count() != 2
+            || ((System.Collections.IEnumerable)result.GetType().GetProperty("AncillaryStreams")!
+                .GetValue(result)!).Cast<object>().Count() != 1)
+            throw new InvalidOperationException("Finite container/embedded text metadata rejected");
+    }
+    foreach (var mutate in new Action<JsonObject>[]
+    {
+        value => value["format"]!["format_name"] = "hls",
+        value => value["format"]!["format_name"] = "concat",
+        value => value["format"]!["format_name"] = "matroska,webm,unexpected",
+        value => value["format"]!["duration"] = null,
+        value => value["streams"]![2]!["codec_name"] = "unvalidated_subtitle",
+        value => value["streams"]![2]!["codec_type"] = "data",
+        value => value["streams"]![2]!["index"] = 1,
+        value => value["streams"]![0]!["codec_name"] = "unvalidated_video",
+    })
+    {
+        var value = fixture.DeepClone().AsObject();
+        mutate(value);
+        try { Read(value); throw new Exception("Uncertified finite metadata accepted"); }
+        catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+    }
+    try { Read(fixture, finite: false); throw new Exception("Finite format accepted as live HLS"); }
+    catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+    Console.WriteLine("VIVOAPK_FINITE_MATROSKA_MP4_TEXT_AND_DENIAL=PASS");
+}
+
 // Exact dual transport used by official native players on server HLS URLs.
 {
     const string own = "synthetic-native-owner-token";

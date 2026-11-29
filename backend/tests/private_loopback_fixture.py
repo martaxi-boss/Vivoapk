@@ -33,7 +33,7 @@ from app.config import Settings
 from app.db import Base
 from app.main import create_app
 from app.models import AuthRateWindow, SubscriptionMapping
-from app.schemas import EntitlementState
+from app.schemas import CatalogKind, EntitlementState
 from app.security import issue_session_token
 from app.services.private_hls import PrivateHlsSession
 from app.services.private_file import PrivateFileSession
@@ -459,14 +459,35 @@ def main():
             with dbfactory() as db:
                 db.query(AuthRateWindow).delete()
                 db.commit()
-            movie, episode = base / "movie.mp4", base / "episode.mp4"
+            # A genuine Matroska movie with an embedded text track exercises
+            # the real-provider regression; the episode retains MP4 coverage.
+            movie, episode = base / "movie.mkv", base / "episode.mp4"
+            source = base / "movie-source.mp4"
+            generate_file(ffmpeg, source, "a", 550)
+            subtitle = base / "generated-subtitle.srt"
+            subtitle.write_text("1\n00:00:00,000 --> 00:00:11,000\nSynthetic fixture text\n")
+            subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", str(source),
+                "-i", str(subtitle), "-map", "0:v:0", "-map", "0:a:0", "-map", "1:0",
+                "-c", "copy", str(movie)], check=True, capture_output=True, timeout=30)
+            # Append one valid EBML Void, preserving the existing multi-window
+            # and tail-seek assertions without an expensive large video encode.
+            padding = max(0, 16 * 1024 * 1024 + 8192 - movie.stat().st_size - 5)
+            if padding:
+                with movie.open("ab") as output:
+                    output.write(b"\xec" + ((1 << 28) | padding).to_bytes(4, "big"))
+                    output.write(bytes(padding))
+            class MatroskaCatalogue(MediaCatalogue):
+                def list_category_items(self, **kwargs):
+                    rows = super().list_category_items(**kwargs)
+                    if kwargs["kind"] is CatalogKind.VOD:
+                        rows[0]["container_extension"] = "mkv"
+                    return rows
             finite = RangePool({
-                ORIGIN + "/movie/sub-a/fixture-password-a/501.mp4":
-                    generate_file(ffmpeg, movie, "a", 550),
+                ORIGIN + "/movie/sub-a/fixture-password-a/501.mkv": movie.read_bytes(),
                 ORIGIN + "/series/sub-b/fixture-password-b/90.mp4":
                     generate_file(ffmpeg, episode, "b", 770),
-            })
-            app.state.catalog_client_factory = MediaCatalogue
+            }, mimes={ORIGIN + "/movie/sub-a/fixture-password-a/501.mkv": "video/x-matroska"})
+            app.state.catalog_client_factory = MatroskaCatalogue
             delayed_prefixes = set()
             @contextmanager
             def finite_body(src, **kwargs):

@@ -112,3 +112,27 @@ Installed remains backend `38e8cd6df8e05da34cae05b9bbcc67f91a368b04` and plugin
 `b058f358cdf727b39c0e5d7e35bed6dbc13df5a37b6db58ceae0541f0639240e`.
 NativePresentation remains false by default and has NOT been activated.
 No final acceptance or physical-device certification of the new presentation.
+
+## Subsequent real-source diagnosis (29 November)
+
+[r388](https://github.com/martaxi-boss/VPS/actions/runs/46265874724): real Episode
+also decoded88 video/130 audio frames, Stop2.882s, cache/private sessions0;
+TV decoded100/94, Stop1.992s. Movie remained visible200 and privately admitted200
+but PlaybackInfo returned404. All temporary resources removed; production intact.
+
+[r392](https://github.com/martaxi-boss/VPS/actions/runs/46266610070) established
+from512 authorized bytes: the same movie is genuine Matroska, extensionmkv,
+MIMEvideo/x-matroska. `PrivateHlsLoopback.ProbeAsync` only admitted video/mp4;
+`PrivateMediaProbe` additionally forced MOV input and only accepted MOV output.
+Thus failure occurs before FFprobe, without a provider authorization failure.
+
+The correction extends the finite probe to MP4/MOV and Matroska/WebM with an
+explicit demuxer whitelist and actual-byte autodetection. Known embedded text
+tracks are typed ancillary metadata; the existing private pipeline still
+advertises video/audio only. Unknown formats/tracks remain refused. Account,
+route, entitlement, range, process, byte and deadline checks are retained.
+A genuine generated MKV plus embedded SubRip now exercises the protected private
+lease, two-owner isolation, multi-window/tail seeking and decoded-frame equality;
+the episode and delayed finite fixture retain MP4 regression coverage.
+This correction is code awaiting new CI and exact-artifact real-source validation;
+the earlier8be green gates do not certify this new application candidate.

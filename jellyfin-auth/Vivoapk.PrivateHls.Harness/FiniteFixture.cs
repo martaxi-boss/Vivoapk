@@ -38,16 +38,20 @@ internal static class FiniteFixture
         var probe = Path.Combine(Path.GetDirectoryName(get("ffmpeg"))!, "ffprobe");
         var observed = await Task.WhenAll(bridge.ProbeAsync(ownerA, a, probe, ct),
             bridge.ProbeAsync(ownerB, b, probe, ct));
-        foreach (var info in observed)
+        for (int i = 0; i < observed.Length; i++)
         {
+            var info = observed[i];
             var video = info.Streams.Single(s => s.Video);
             var audio = info.Streams.Single(s => !s.Video);
-            if (info.Container != "mp4" || info.DurationTicks is not long ticks
+            if (info.Container != (i == 0 ? "mkv" : "mp4") || info.DurationTicks is not long ticks
                 || Math.Abs(ticks - TimeSpan.FromSeconds(12).Ticks) > TimeSpan.FromMilliseconds(100).Ticks
                 || video.Codec != "h264" || video.Width != 640 || video.Height != 360
                 || video.FrameRate != 25 || audio.Codec != "aac" || audio.Channels != 1
                 || audio.SampleRate != 48000)
                 throw new InvalidOperationException("Private media metadata differs from fixture");
+            if (i == 0 && (info.AncillaryStreams?.Count != 1
+                || info.AncillaryStreams[0].Codec != "subrip"))
+                throw new InvalidOperationException("Embedded Matroska text track was not validated");
         }
         await Task.WhenAll(DrainReaders(ownerA, a, "movie_after_probe"),
             DrainReaders(ownerB, b, "episode_after_probe"));
