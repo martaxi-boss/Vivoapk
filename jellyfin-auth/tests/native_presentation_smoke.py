@@ -125,7 +125,7 @@ def capture_native_client(base, account, views):
                 if kind == "livetv":
                     page.locator('button[aria-controls="library-view-menu"]:visible').click()
                     page.get_by_role("menuitem", name="Guia", exact=True).click()
-                    page.get_by_text("Programa Azul 1001", exact=True).filter(visible=True).first.wait_for(timeout=20000)
+                    page.get_by_text("Programa Azul 42", exact=True).filter(visible=True).first.wait_for(timeout=20000)
                     page.screenshot(path=str(output / (name + "-guide.png")), full_page=True)
             check(not errors, "Official web client page errors")
             page.close()
