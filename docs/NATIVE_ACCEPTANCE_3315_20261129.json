@@ -1,0 +1,220 @@
+{
+  "schema": 1,
+  "application_source": "3315e59d7a36ab176f7dfaeac6596871984529f4",
+  "ordinary_plugin_sha256": "abf5d7ec1070117e1d5c70f456720758be270a57085dc94e45d9a8d4ba1b62e1",
+  "installed": false,
+  "production": {
+    "backend": "38e8cd6df8e05da34cae05b9bbcc67f91a368b04",
+    "plugin": "b24fbfe6bd259928005a6a1587f07da847a3e145",
+    "native_presentation": false
+  },
+  "ci_passed": {
+    "build": 46272934434,
+    "native_ui": 46272934437,
+    "full_integration": 46272934427,
+    "independent_live_and_finite": 46300960735,
+    "host_adapter_infra": 46301453696
+  },
+  "real_evidence": {
+    "run": 46300971764,
+    "evidence_sha256": "ee6fb6b8099c910076e875a43a0be91a081591e89d2eb59257b190680d948671",
+    "media_completed": true,
+    "same_native_ids_general_and_tv": true,
+    "artwork_imported": true,
+    "information_imported": true,
+    "guide_programmes": 20,
+    "media_cases": [
+      {
+        "kind": "Movie",
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "first_mpegts_bytes_after_play_request_seconds": 24.109,
+        "client_family": "general",
+        "decoded_output_dimensions": [
+          3840,
+          2160
+        ],
+        "client_fixture": "HEVC10/HDR-capable",
+        "native_job_codecs": [
+          {
+            "video": "copy",
+            "audio": "copy"
+          }
+        ]
+      },
+      {
+        "kind": "Movie",
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "first_mpegts_bytes_after_play_request_seconds": 26.333,
+        "client_family": "general",
+        "decoded_output_dimensions": [
+          3840,
+          2160
+        ],
+        "client_fixture": "H264-only",
+        "native_job_codecs": [
+          {
+            "video": "libx264",
+            "audio": "copy"
+          }
+        ]
+      },
+      {
+        "kind": "Episode",
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "first_mpegts_bytes_after_play_request_seconds": 24.326,
+        "client_family": "general",
+        "decoded_output_dimensions": [
+          1280,
+          720
+        ],
+        "client_fixture": "H264-only",
+        "native_job_codecs": [
+          {
+            "video": "copy",
+            "audio": "copy"
+          }
+        ]
+      },
+      {
+        "kind": "TvChannel",
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "first_mpegts_bytes_after_play_request_seconds": 36.686,
+        "client_family": "general",
+        "decoded_output_dimensions": [
+          1280,
+          720
+        ],
+        "client_fixture": "H264-only",
+        "native_job_codecs": [
+          {
+            "video": "copy",
+            "audio": "copy"
+          }
+        ]
+      },
+      {
+        "kind": "Movie",
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "first_mpegts_bytes_after_play_request_seconds": 22.685,
+        "client_family": "tv",
+        "decoded_output_dimensions": [
+          3840,
+          2160
+        ],
+        "client_fixture": "HEVC10/HDR-capable",
+        "native_job_codecs": [
+          {
+            "video": "copy",
+            "audio": "copy"
+          }
+        ]
+      },
+      {
+        "kind": "TvChannel",
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "first_mpegts_bytes_after_play_request_seconds": 29.614,
+        "client_family": "tv",
+        "decoded_output_dimensions": [
+          1280,
+          720
+        ],
+        "client_fixture": "H264-only",
+        "native_job_codecs": [
+          {
+            "video": "copy",
+            "audio": "copy"
+          }
+        ]
+      }
+    ],
+    "catalogue": {
+      "completed": true,
+      "expected_native_movies": 611,
+      "actual_native_movies": 611,
+      "index_progress": [
+        {
+          "count": 0,
+          "seconds_after_login": 0.43
+        },
+        {
+          "count": 196,
+          "seconds_after_login": 6.859
+        },
+        {
+          "count": 256,
+          "seconds_after_login": 8.955
+        },
+        {
+          "count": 492,
+          "seconds_after_login": 19.337
+        },
+        {
+          "count": 512,
+          "seconds_after_login": 21.433
+        },
+        {
+          "count": 535,
+          "seconds_after_login": 31.895
+        },
+        {
+          "count": 611,
+          "seconds_after_login": 33.981
+        }
+      ],
+      "pagination_ids_stable": true,
+      "checked_distinct_ids": 192,
+      "full_provider_catalogue_certified": false
+    },
+    "rollback": {
+      "rehearsal_pass": true,
+      "exact_payload_count": 3,
+      "rounds": [
+        {
+          "injected_failure": true,
+          "new_reservation": false,
+          "payload_fields_restored": true,
+          "metadata_policies_favorites_restored": true,
+          "permanent_reservations_preserved": true,
+          "backup_manifest_present": true
+        },
+        {
+          "injected_failure": false,
+          "new_reservation": false,
+          "payload_fields_restored": true,
+          "metadata_policies_favorites_restored": true,
+          "permanent_reservations_preserved": true,
+          "backup_manifest_present": true
+        },
+        {
+          "injected_failure": true,
+          "new_reservation": true,
+          "payload_fields_restored": true,
+          "metadata_policies_favorites_restored": true,
+          "permanent_reservations_preserved": true,
+          "backup_manifest_present": true
+        },
+        {
+          "injected_failure": false,
+          "new_reservation": true,
+          "payload_fields_restored": true,
+          "metadata_policies_favorites_restored": true,
+          "permanent_reservations_preserved": true,
+          "backup_manifest_present": true
+        }
+      ]
+    },
+    "production_services_preserved": true
+  },
+  "remaining": [
+    "Cold startup phase latency: actual first TS bytes 22.685 to36.686 seconds; investigate before activation.",
+    "Read-only host adapter preflight pending.",
+    "Full-provider catalogue completeness and physical official clients not certified."
+  ],
+  "physical_devices_certified": 0
+}
