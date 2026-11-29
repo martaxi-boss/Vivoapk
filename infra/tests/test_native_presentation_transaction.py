@@ -61,7 +61,10 @@ class NativeMigrationTests(unittest.TestCase):
             if self.modify_slot or self.lose_reservation:
                 root = ET.fromstring(self.targets['plugin-config'].read_bytes())
                 slots = root.find('ChannelSlotOwners')
-                slots[1 if self.modify_slot else 0].text = 'c' * 32 if self.modify_slot else ''
+                if self.modify_slot:
+                    slots[1].text = 'c' * 32
+                if self.lose_reservation:
+                    slots[0].text = ''
                 self.targets['plugin-config'].write_bytes(ET.tostring(root))
 
     def health(self, side):
@@ -96,6 +99,61 @@ class NativeMigrationTests(unittest.TestCase):
         self.lose_reservation = True
         self.assertTrue(self.tx.activate(self.changes)['rolled_back'])
         self.assertEqual(self.targets['plugin-config'].read_bytes(), self.old_config)
+
+    def assert_added_reservation_survives_rollback(self):
+        config = ET.fromstring(self.targets['plugin-config'].read_bytes())
+        slots = config.find('ChannelSlotOwners')
+        self.assertEqual(len(slots), 64)
+        self.assertEqual(slots[0].text, 'a' * 32)
+        self.assertEqual(slots[1].text, 'c' * 32)
+        self.assertIsNone(config.find('NativePresentation'))
+        self.assertEqual(config.findtext('NativePrivatePlayback'), 'true')
+        self.assertEqual((self.tx.save / 'plugin-config.old').read_bytes(), self.old_config)
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute('select * from subscriber').fetchall(), [('a', 'slot-b', 'channel-a')])
+
+    def test_committed_rollback_keeps_new_permanent_reservations(self):
+        self.modify_slot = True
+        self.assertTrue(self.tx.activate(self.changes)['committed'])
+        self.assertTrue(self.tx.rollback()['metadata_restored'])
+        self.assert_added_reservation_survives_rollback()
+
+    def test_failed_postflight_keeps_new_permanent_reservations(self):
+        self.modify_slot = self.break_new = True
+        self.assertTrue(self.tx.activate(self.changes)['rolled_back'])
+        self.assert_added_reservation_survives_rollback()
+
+    def test_lost_old_reservation_is_repaired_without_losing_valid_new_slot(self):
+        self.modify_slot = self.lose_reservation = True
+        self.assertTrue(self.tx.activate(self.changes)['rolled_back'])
+        self.assert_added_reservation_survives_rollback()
+
+    def test_interruption_recovery_keeps_new_permanent_reservations(self):
+        original_restore = self.tx.restore
+        self.tx.restore = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError('interrupted restore'))
+        self.modify_slot = self.break_new = True
+        with self.assertRaisesRegex(MigrationBlocked, 'need_review'):
+            self.tx.activate(self.changes)
+        self.tx.restore = original_restore
+        self.assertTrue(self.tx.recover()['rolled_back'])
+        self.assert_added_reservation_survives_rollback()
+
+    def test_slot_reassignment_during_stop_is_refused_before_metadata_restore(self):
+        self.assertTrue(self.tx.activate(self.changes)['committed'])
+        original_stop = self.tx.stop
+        def changed_during_stop():
+            original_stop()
+            root = ET.fromstring(self.targets['plugin-config'].read_bytes())
+            root.find('ChannelSlotOwners')[0].text = 'd' * 32
+            self.targets['plugin-config'].write_bytes(ET.tostring(root))
+        self.tx.stop = changed_during_stop
+        with self.assertRaisesRegex(MigrationBlocked, 'unrelated_configuration'):
+            self.tx.rollback()
+        self.assertEqual(ET.fromstring(self.targets['plugin-config'].read_bytes())
+                         .find('ChannelSlotOwners')[0].text, 'd' * 32)
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute('select blocked,favorite from subscriber').fetchall(),
+                             [('new-slot-policy', 'new-favorite')])
 
     def test_wrong_existing_payload_refused_before_stop_or_backup(self):
         self.targets['plugin'].write_bytes(b'unrelated newer plugin')

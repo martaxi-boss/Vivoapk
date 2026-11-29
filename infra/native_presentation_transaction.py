@@ -161,6 +161,34 @@ class NativePresentationTransaction:
         self.stop()
         if not self.quiesced():
             raise MigrationBlocked("migration_rollback_not_quiesced")
+        # A legitimate login may reserve a previously empty slot between the
+        # snapshot and rollback. Keep those reservations permanently, including
+        # when the database itself returns to the pre-migration snapshot.
+        # Re-read after quiescence so an in-flight login cannot be missed.
+        current_config, _ = read_regular(self.targets["plugin-config"])
+        current_fields, current_slots = xml_identity(current_config)
+        known_fields = [xml_identity(read_regular(self.save / ("plugin-config." + side))[0])[0]
+                        for side in ("old", "new")]
+        if current_fields not in known_fields:
+            raise MigrationBlocked("unrelated_configuration_change_requires_review")
+        if not during_activation:
+            # The first check occurs before stopping services. Validate again
+            # against the final quiesced state, including existing slot owners.
+            matches = False
+            for side in ("old", "new"):
+                expected, _ = read_regular(self.save / ("plugin-config." + side))
+                try:
+                    validate_runtime_configuration(expected, current_config)
+                    matches = True
+                    break
+                except MigrationBlocked:
+                    pass
+            if not matches:
+                raise MigrationBlocked("unrelated_configuration_change_requires_review")
+        for name in ("plugin", "backend-dropin"):
+            current, _ = read_regular(self.targets[name])
+            if digest(current) not in (records[name]["old"], records[name]["new"]):
+                raise MigrationBlocked("unrelated_release_change_requires_review")
         # Verify every control backup before changing any destination.
         old = {}
         for name in NAMES:
@@ -168,6 +196,26 @@ class NativePresentationTransaction:
             if digest(raw) != records[name]["old"]:
                 raise MigrationBlocked("migration_backup_changed")
             old[name] = raw
+        _, original_slots = xml_identity(old["plugin-config"])
+        if current_slots:
+            merged = list(original_slots or [""] * 64)
+            reserved = {value.casefold() for value in merged if value}
+            for index, owner in enumerate(current_slots):
+                if not merged[index] and owner and owner.casefold() not in reserved:
+                    merged[index] = owner
+                    reserved.add(owner.casefold())
+            if merged != original_slots:
+                restored = ET.fromstring(old["plugin-config"])
+                slots_node = restored.find("ChannelSlotOwners")
+                if slots_node is None:
+                    slots_node = ET.SubElement(restored, "ChannelSlotOwners")
+                for child in list(slots_node):
+                    slots_node.remove(child)
+                for owner in merged:
+                    ET.SubElement(slots_node, "string").text = owner
+                restored_bytes = ET.tostring(restored, encoding="utf-8", xml_declaration=True)
+                validate_runtime_configuration(old["plugin-config"], restored_bytes)
+                old["plugin-config"] = restored_bytes
         self.journal("restoring", records, snapshot)
         if snapshot is not None:
             NativeMetadataSnapshot(self.jelly, self.save / "snapshots", self.quiesced).restore(
@@ -176,7 +224,7 @@ class NativePresentationTransaction:
             entry = records[name]
             atomic_write(self.targets[name], old[name], entry["mode"], entry["uid"], entry["gid"])
         self.reload()
-        self.check(records, "old")
+        self.check(records, "old", after_start=True)
         self.start("old")
         self.health("old")
         self.check(records, "old", after_start=True)

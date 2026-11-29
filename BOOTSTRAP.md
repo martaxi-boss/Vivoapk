@@ -4,27 +4,39 @@
 
 O utilizador autorizou avançar com TV/Filmes/Séries nativos e ferramentas REA/Ferrari.
 Ver [estado técnico e portas de aceitação](docs/NATIVE_PRESENTATION_20261129.md).
-Candidato de aplicação: `8be3e8002f6610a5157eff58244ca0188cdaa02b`,
-DLL SHA256 `0bf89cd36f7fc63aa56bd0a5f3f636500550ddfa28d7682d8daf01ff3ffc6dfd`.
-A validação visual oficial Web em computador e Android emulado passou, incluindo
-filmes, séries/temporadas/episódios, canais, favoritos e guia. O menu Modern
-“Programas” → “Canais” / “Guia TV” é utilizado; a aplicação não foi alterada.
-Passaram scan/reinício, reposição offline de metadados/políticas/favoritos,
-revogação/renovação e isolamento de duas contas, continuidade e atualização de
-catálogo sintético de 300 filmes/conta, e reprodução nativa sintética nas seis
-famílias de cliente/DNS. Ver os runs e limites no documento técnico.
+Candidato de aplicação atual: `25c89e9fc53abcb175b932108fb409169505974f`,
+DLL SHA256 `d11c86cd45f8c4a27c8a77dfd76a7c4a60eee0a8be62290e881c22e36c0353e1`.
+Build/protocolo e interface nativa computador/Android emulado passaram nesta SHA
+(runs46269184261/46269184252). O integrado completo25 é46269184267: consultar
+conclusão antes de promover. Aplicação ainda não instalada: produção mantém
+backend38e/pluginb24; NativePresentation não foi ativado.
 
-O ensaio real isolado r384 importou todas as entidades, capas, informações e20
-programas; TV real descodificada com imagem/som e Stop/cache0. Falhou depois no
-PlaybackInfo do filme com404. A validação real completa NÃO passou. r386 recolhe
-apenas diagnóstico sanitizado dessa falha. Produção permanece backend38e/pluginb24;
-`NativePresentation` não foi ativado. Não confundir testes com instalação.
+A versão266 anterior passou integrado completo e reprodução REAL de filme,
+episódio e TV (r394), com recusa anónima e limpeza total. A falha inicial do
+filme era uma limitação MP4: a origem é MKV/HEVC3840x2160. O candidato25 aceita
+Matroska, mantém formatos/protocolos limitados e preserva perfil, profundidade e
+cor/HDR nativos. Acrescenta um teto conservador de bitrate de vídeo a partir do
+bitrate REAL do ficheiro finito, sem inventar áudio nem alterar canais; isto
+corrige a recompressão desnecessária que o Jellyfin faz com bitrate desconhecido.
+O r396 preservou4K mas usou libx265: não foi prova de cópia. TV real copiou vídeo/
+áudio, amostra fria30,570s/preparada5,639s; não são tempos de ecrã físico.
 
-A recuperação transacional de metadados, políticas e três controlos/binários está
-implementada em `f267d263a22e43786271071fe22a410abe473707`, com nove testes aprovados
-localmente e CI de infraestrutura verde. O adaptador concreto de instalação ainda
-precisa de ensaio e a fonte real ainda precisa de passar. Preservar PINK/backups,
-transporte, logins, DNS, slots permanentes e isolamento. Não instalar `main`.
+r398 chegou a segmentos reais200 mas o ensaio excedeu o limite cumulativo12MiB
+antes de descodificar/parar; as recusas seguintes eram a proteção correta de uma
+conta com sessão ainda aberta. r400 corrige SOMENTE o ensaio: um segmento original
+com limite32MiB e Stop em finally, compara cópia compatível com conversão H264,
+repete episódio/TV, testa reversão e continuidade real até700 filmes. Consultar
+os resultados reais, não apenas o sucesso do transporte Ferrari.
+
+Continuidade/atualização,300 filmes/conta sintéticos, duas contas isoladas,
+scan/reinício, favoritos, expiração/desativação/renovação, famílias DNS e URLs
+nativas já passaram em laboratório. Há recuperação offline de data/config,
+políticas/favoritos e DLL/XML/dropin; os três caminhos antigos do backend (3
+referências, não2) são retargetados sem mudar outros bytes. A revisão acrescentou
+preservação de NOVAS reservas permanentes durante rollback, falha e recuperação:
+14 testes locais passaram. O helper de instalação é separado da SHA da aplicação.
+Falta fechar as verificações da candidata, ensaio concreto de implantação e
+validação das aplicações reais. Preservar PINK, backups, credenciais e transporte.
 
 ## Experiência visual rejeitada; expectativa IPTV ainda não satisfeita — 28/11/2026, 23h27
 

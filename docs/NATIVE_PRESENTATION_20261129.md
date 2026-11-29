@@ -181,3 +181,30 @@ Unknown levels stay unknown, invalid token references are refused; HDR is not
 inferred from resolution or the HEVC codec name. Added typed native projection
 regressions for Main10/HDR10, SDR/unknown level and rejected arbitrary pixel data.
 This does not certify Dolby Vision or every HDR/device combination.
+
+## Current exact application candidate and rollback hardening
+
+Application pin `25c89e9fc53abcb175b932108fb409169505974f`, DLL SHA256
+`d11c86cd45f8c4a27c8a77dfd76a7c4a60eee0a8be62290e881c22e36c0353e1`.
+[Build/protocol/model projection](https://github.com/martaxi-boss/Vivoapk/actions/runs/46269184261)
+and [native desktop/mobile acceptance](https://github.com/martaxi-boss/Vivoapk/actions/runs/46269184252)
+passed. Full integrated current gate is46269184267; require its actual final
+conclusion. Build25 includes only test-process Jellyfin runtime dependencies;
+the installable plugin continues excluding host-owned assemblies.
+
+r398 staged this exact DLL. Movie returned original HLS segments200 but the
+fixture's12MiB cumulative buffer was too small for two4K segments. Failure before
+Stop left its own binding active, correctly denying subsequent negotiations.
+This is a sampling/cleanup harness defect, not evidence to weaken admission or
+reduce source quality. r400 uses one original segment, explicit32MiB truncation
+refusal and Stop in finally. It also rehearses3 actual backend source references
+and checks bounded real catalogue continuation/pagination. Inspect inner results.
+
+Rollback helper now retains legitimate new slot reservations even when restoring
+the old metadata snapshot/configuration; never recycle an account slot created
+during the migration. Original saved config bytes remain intact in the private
+backup. It revalidates final quiesced controls against intervening administrator
+changes.14 transaction regressions pass locally, covering committed rollback,
+failed postflight, old-slot repair plus new-slot retention, interrupted recovery
+and a slot reassignment during stop that must not be overwritten. This helper
+revision does not change application25/DLLd11; stage/pin helpers separately.
