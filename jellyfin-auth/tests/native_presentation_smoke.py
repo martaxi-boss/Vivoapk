@@ -110,6 +110,10 @@ def main():
             check({x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"}, "Native movie/series hierarchy missing")
             check(len(channels) == 7, "Native live channels missing or foreign channels visible")
             check(all(label in x["Name"] or x["Type"] == "Season" for x in items + channels), "Foreign catalogue visible")
+            series = next(x for x in items if x["Type"] == "Series")
+            seasons = query(account, "/Shows/" + series["Id"] + "/Seasons?UserId=" + uid)
+            episodes = query(account, "/Shows/" + series["Id"] + "/Episodes?UserId=" + uid)
+            check(len(seasons) == 1 and len(episodes) == 1 and label in episodes[0]["Name"], "Native series navigation failed")
             views = query(account, "/Users/" + uid + "/Views")
             check({x.get("CollectionType") for x in views} >= {"movies", "tvshows", "livetv"}, "Native views missing")
             for view in (x for x in views if x.get("CollectionType") in ("movies", "tvshows")):

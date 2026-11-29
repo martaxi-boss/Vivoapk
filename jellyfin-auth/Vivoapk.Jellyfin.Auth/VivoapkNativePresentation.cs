@@ -223,6 +223,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                             var season = NativeItem<Season>(seasonEntry, slot, sourceId);
                             season.SeriesId = series.Id;
                             season.SeriesName = series.Name;
+                            season.SeriesPresentationUniqueKey = series.PresentationUniqueKey;
                             await SaveAsync(season, series, ct);
                             var episodes = await channel.GetChannelItems(new InternalChannelItemQuery
                                 { UserId = owner, FolderId = seasonEntry.Id }, ct);
@@ -232,6 +233,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                                 var episode = NativeItem<Episode>(ep, slot, sourceId);
                                 episode.SeriesId = series.Id;
                                 episode.SeriesName = series.Name;
+                                episode.SeriesPresentationUniqueKey = series.PresentationUniqueKey;
                                 episode.SeasonId = season.Id;
                                 episode.SeasonName = season.Name;
                                 await SaveAsync(episode, season, ct);
@@ -319,6 +321,9 @@ public sealed class VivoapkNativePresentation : BackgroundService
     private async Task SaveAsync(BaseItem item, BaseItem parent, CancellationToken ct)
     {
         item.ParentId = parent.Id;
+        // Jellyfin groups native queries by the stored presentation key.
+        // The low-level CreateItem API does not populate it automatically.
+        item.PresentationUniqueKey = item.Id.ToString("N");
         var existing = _library.GetItemById(item.Id);
         var existingGuide = existing is LiveTvProgram && item is LiveTvProgram &&
             existing.ParentId == parent.Id && IsManaged(parent);
@@ -360,9 +365,11 @@ public sealed class VivoapkNativePresentation : BackgroundService
         {
             physical = new Folder { Id = _library.GetNewItemId(root, typeof(Folder)), Path = root,
                 Name = title, ParentId = _library.RootFolder.Id, IsLocked = true };
+            physical.PresentationUniqueKey = physical.Id.ToString("N");
             _library.CreateItem(physical, _library.RootFolder);
         }
         collection.Name = title;
+        collection.PresentationUniqueKey = collection.Id.ToString("N");
         collection.IsLocked = true;
         collection.PhysicalLocationsList = new[] { root };
         collection.PhysicalFolderIds = new[] { physical.Id };
