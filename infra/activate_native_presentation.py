@@ -26,10 +26,10 @@ from xml.etree import ElementTree as ET
 from native_presentation_transaction import Change, MigrationBlocked, NativePresentationTransaction, digest, xml_identity
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
-SOURCE = '125b0b0296b2aff2575851c592fd3a53a3c68f3d'
+SOURCE = 'f1c53800f284f3f48d0f93234cf7f3ccdcdead01'
 OLD_BACKEND = '38e8cd6df8e05da34cae05b9bbcc67f91a368b04'
 OLD_PLUGIN = 'b058f358cdf727b39c0e5d7e35bed6dbc13df5a37b6db58ceae0541f0639240e'
-NEW_PLUGIN = 'bfd70e1f2674d390c32b6205279b9e634626fd803cc89afdb1e634a282a918a2'
+NEW_PLUGIN = 'ccc49fd1f2bad406f67036e72917454c9b8320681013b73748829f7d09ef420e'
 # Set by a subsequent host review of actual complete source/media/rollback gates.
 REVIEWED_GATE_DIGEST = None
 ROOT = Path('/srv/projects/Vivoapk')
