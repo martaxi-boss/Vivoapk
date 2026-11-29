@@ -4,31 +4,30 @@
 
 O utilizador autorizou avançar com TV/Filmes/Séries nativos e ferramentas REA/Ferrari.
 Ver [estado técnico e portas de aceitação](docs/NATIVE_PRESENTATION_20261129.md).
-Correção de latência seguinte em implementação: r404 mediu filme com3–5s de
-negociação +19–21s de leitura do primeiro segmento; TV fria35.305s/preparada5.934s.
-Foi corrigida a espera pela cauda não relacionada da playlist e o pacing de
-janelas finitas, sem retirar verificações de validade/isolamento. Exige novos
-gates e medição real antes de instalar. O preflight não alterou produção: falhou
-no caminho da base de dados do host, agora corrigido para data/data/jellyfin.db.
+Candidato de aplicação atual: `125b0b0296b2aff2575851c592fd3a53a3c68f3d`,
+DLL SHA256 `bfd70e1f2674d390c32b6205279b9e634626fd803cc89afdb1e634a282a918a2`.
+O HEAD posterior18428c8 altera só a fixture;6b4fbf8 fixa host/workflow.
+Passaram build46302566619, backend46302566588, interface46302566589,
+lifecycle com DLL exata46302716802 e ponte privada46302995905 (asserção da
+segunda janela antiga corrigida sem alterar a implementação).
+Integrado completo125b46302566587 estava em execução: confirmar conclusão.
 
-Candidato de aplicação atual: `3315e59d7a36ab176f7dfaeac6596871984529f4`,
-DLL SHA256 `abf5d7ec1070117e1d5c70f456720758be270a57085dc94e45d9a8d4ba1b62e1`.
-Passaram build46272934434, interface46272934437 e integrado COMPLETO46272934427.
-O teste independente com a mesma DLL e núcleo certificado também passou
-46300960735 (TV e finitos). A primeira execução rápida falhou no nome da base de
-dados descartável; corrigido apenas o workflow. Nenhuma autorização Stop foi
-relaxada. Produção permanece backend38e/pluginb24; NativePresentation=false.
+r406/run46302842415 passou8 casos REAIS de qualidade/descodificação/Stop/limpeza,
+mesmas IDs general/Tizen, preflight real somente de leitura,611 filmes em33.908s
+e4 reversões de3 payloads com novas reservas. Contudo ARRANQUE NÃO RESOLVIDO:
+filme26.035–27.571s, episódio28.586s, TVfria28.870s/TV-family29.881s,
+TVpreparada5.827s até primeiros bytes TS. A janela maior NÃO melhorou os filmes;
+não é solução validada, não instalar com base apenas nos gates funcionais.
 
-REA r402 / run46300971764 testa a candidata exata em isolamento: cópia4K vs
-conversão necessária, episódio/TV, mesmas IDs nativas em famílias general/Tizen,
-continuidade real até700 filmes e reversão de3 payloads com novas reservas.
-Consultar resultados COMPLETOS antes de promover. r401 confirmou revisão30,
-validação pendente. O adaptador `infra/activate_native_presentation.py` está em
-preparação: preflight por defeito, ativação bloqueada até revisão independente,
-snapshot offline data/config, proteção de administradores descobertos por
-permissão (sem nome fixo), chave/ambientes/núcleo/FFmpeg/serviços preservados.
-Oito testes locais do adaptador passaram; ainda requer preflight real. Os14
-testes de reversão com reservas também passaram.
+REA r407 confirmou revisão36/validação pendente. r408 diagnostica duração real/
+bytes/keyframes do primeiro segmento, limites numéricos FFmpeg/HLS e tempos
+cabeçalhos/corpo da origem versus operação autorizada. Não imprimir URLs,
+credenciais, comandos ou corpos. Preservar qualidade e verificações antes/depois
+de cada janela. O adaptador de3 ficheiros passou o preflight após corrigir o
+caminho estabelecido data/data/jellyfin.db; ativação continua bloqueada até
+revisão dos gates. Produção mantém backend38e/pluginb24 e NativePresentation
+não ativado. PINK/backups preservados. Catálogo integral do fornecedor e
+experiência física nas aplicações oficiais continuam por certificar.
 
 A versão266 anterior passou integrado completo e reprodução REAL de filme,
 episódio e TV (r394), com recusa anónima e limpeza total. A falha inicial do

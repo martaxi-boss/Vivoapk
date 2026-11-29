@@ -5,6 +5,35 @@ Jellyfin movie/show libraries and Live TV experience. No new APK/player/theme.
 The installed runtime remains backend 38e8cd6 and plugin b24fbfe; the new feature
 defaults to false and has NOT been activated in production.
 
+## Latest verified state — real startup remains a release blocker
+
+Repository application candidate: `125b0b0296b2aff2575851c592fd3a53a3c68f3d`;
+ordinary DLL `bfd70e1f2674d390c32b6205279b9e634626fd803cc89afdb1e634a282a918a2`.
+Later commits only pin the host/workflow or correct the regression fixture.
+Production is still backend38e/pluginb24, NativePresentation disabled.
+
+Passed: build46302566619, backend46302566588, native UI46302566589,
+exact-DLL live/finite46302716802, corrected private-loopback46302995905,
+read-only real host preflight, eight real A/V decode/quality/Stop/cleanup cases,
+same native IDs across general/Tizen families,611 real movies in33.908s with
+stable pagination, and four exact-payload rollback rounds preserving new slots.
+Full integrated125b run46302566587 was still running at this update; verify it.
+
+r406 / run46302842415 evidence SHA256:
+`b6395ab735fa35ad112ea866f2086b2fb70cd4e1a241631e3a23736ab04376fa`.
+First TS arrived26.035–27.571s for movies,28.586s for the episode,28.870s cold
+TV/29.881s TV-family cold and5.827s warm TV. The larger finite windows did NOT
+improve startup and are not a validated performance solution. No installation.
+The cold locator change also has not established a consistently fast cold path.
+
+r407 left validation pending at revision36. r408 measures only first-segment
+bytes/declared and actual duration/keyframes, native numeric input/HLS limits,
+and validated origin header/body versus authorization times. No provider URL,
+credential, raw command or payload is a diagnostic. Need measured correction
+before release; preserve both window entitlement checks and source quality.
+Full-provider catalogue completeness, real-source visual screenshots and
+physical official clients remain uncertified. Earlier sections are chronological.
+
 ## Implementation
 
 - `VivoapkNativePresentation` creates standard Movie, Series, Season, Episode,
