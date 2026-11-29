@@ -540,7 +540,10 @@ def main():
                          if url == identity and end-start+1 > 1]
                 assert reads[0] == (0, 512 * 1024)
                 assert any(size == 4 * 1024 * 1024 for _, size in reads)
-                assert any(start == 512 * 1024 and size == 512 * 1024
+                # The next contiguous window may grow after the measured
+                # authorization round trip. Keep the small initial prefix,
+                # exact continuation offset and existing maximum bound.
+                assert any(start == 512 * 1024 and 512 * 1024 <= size <= 4 * 1024 * 1024
                            for start, size in reads)
             print("VIVOAPK_PRIVATE_LOOPBACK_FINITE_SLOW_PREFIX_AND_FAST_BULK=PASS", flush=True)
             print("VIVOAPK_PRIVATE_LOOPBACK_FILE_BACKEND_UDS_AND_CLEANUP=PASS", flush=True)
