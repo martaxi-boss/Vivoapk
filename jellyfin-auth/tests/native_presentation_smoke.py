@@ -360,6 +360,11 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
         check(not any(secret in serialized for secret in ("/vivoapk/", "private-hls-fixture", "fixture-private-password", "media.example.com")), "Native source leak")
         check(source["Id"].replace("-", "") == item["Id"].replace("-", ""), "Native media source identity changed")
         route = fixture.native_route("/", source["TranscodingUrl"], item["Id"])
+        code, _ = fixture.request("POST", "/Sessions/Playing", {
+            "ItemId": item["Id"], "MediaSourceId": source["Id"],
+            "PlaySessionId": info["PlaySessionId"], "PositionTicks": 0,
+            "CanSeek": kind != "TvChannel", "PlayMethod": "Transcode"}, token=token)
+        check(code in (200, 204), "Native presentation playback-start report rejected")
         started = time.monotonic()
         fixture.require_native_denial(route, token, other, "native_presentation_master")
         body = fixture.require_native_owner(route, token, "native_presentation_master")
@@ -392,6 +397,19 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
         code, _ = fixture.request("POST", "/Sessions/Playing/Stopped", {
             "ItemId": item["Id"], "MediaSourceId": source["Id"],
             "PlaySessionId": info["PlaySessionId"], "PositionTicks": 10000000}, token=token)
+        if code not in (200, 204):
+            # Fixed diagnostics only; never dump native URLs, tokens or raw logs.
+            log_text = (base / "logs/launch.log").read_text(errors="replace")
+            reasons = re.findall(r"VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED=([a-z_]+)", log_text)
+            job_states = re.findall(r"STOP_REFUSED=job_source exited=(True|False) observed=(True|False) sourceMissing=(True|False)", log_text)
+            print("NATIVE_PRESENTATION_STOP_DIAGNOSTIC=" + json.dumps({
+                "kind": kind, "status": code,
+                "guard": getattr(fixture.request, "last_headers", {}).get("x-vivoapk-playback-guard"),
+                "active_backend_sessions": private_backend.count(),
+                "cache_file_count": len(fixture.transcode_cache_files(base)),
+                "refusal_stages": reasons[-8:],
+                "job_states": job_states[-4:],
+            }, sort_keys=True), flush=True)
         check(code in (200, 204), "Native presentation Stop rejected")
         for _ in range(30):
             if not fixture.transcode_cache_files(base) and private_backend.count() == 0:

@@ -466,10 +466,12 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
     internal async Task StopAsync(HttpContext http, RequestDelegate downstream,
         Guid owner, Guid item, string session)
     {
+        var stopLogger = http.RequestServices.GetRequiredService<ILogger<PrivateLiveRecovery>>();
         var device = http.User.FindFirst("Jellyfin-DeviceId")?.Value;
         if (string.IsNullOrEmpty(device) || !_states.TryGetValue(session, out var state)
             || state.Owner != owner || state.Item != item || state.Device != device)
         {
+            stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED=binding");
             Deny(http);
             return;
         }
@@ -482,6 +484,8 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             || !await lab.MatchesJobAsync(owner, job, device, session, http.RequestAborted)
                 .ConfigureAwait(false)))
         {
+            stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED=job_source exited={Exited} observed={Observed} sourceMissing={SourceMissing}",
+                job.HasExited, ReferenceEquals(state.Job, job), job.MediaSource is null);
             Deny(http);
             return;
         }
@@ -493,6 +497,8 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
                 || (job is not null && state.Job is not null && !ReferenceEquals(state.Job, job)
                     && (!state.Finite || state.Job.Path != job.Path)))
             {
+                stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED={Reason}",
+                    state.Recovering ? "recovering" : state.InFlight != 0 ? "inflight" : "job_changed");
                 Deny(http);
                 return;
             }
@@ -509,7 +515,11 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             await downstream(http).ConfigureAwait(false);
             var nativeMs = started.ElapsedMilliseconds;
             if (http.Response.StatusCode is not (200 or 204))
+            {
+                stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED=native_response status={Status}",
+                    http.Response.StatusCode);
                 return;
+            }
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
             var released = await lab.RecoverAsync(owner, state.SourcePath,
                 () => Task.FromResult(manager.GetTranscodingJob(session) is null),

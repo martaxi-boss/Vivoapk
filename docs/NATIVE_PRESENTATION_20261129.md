@@ -208,3 +208,30 @@ changes.14 transaction regressions pass locally, covering committed rollback,
 failed postflight, old-slot repair plus new-slot retention, interrupted recovery
 and a slot reassignment during stop that must not be overwritten. This helper
 revision does not change application25/DLLd11; stage/pin helpers separately.
+
+## Real-catalogue latency and full-gate Stop diagnostic
+
+r400 exact25 confirmed actual compatible HEVC Main10 video/audio copy at
+3840x2160; H264-only used libx264+audio copy with dimensions retained. Episode and
+TV also decoded/copied, all Stop results0 cache/grants; inner completed=true.
+The normalized terminal report truncated after6143chars, so retain only complete
+captured fields and obtain a compact complete report on the next exact artifact.
+The exact3-payload rehearsal passed both automatic and explicit metadata/policy/
+favourite/control restoration, with protected production unchanged. Online
+inventory: data555 entries/26,277,648bytes; config7 entries/12,116bytes, not a
+consistent production backup.
+
+The no-media real catalogue trial selected611 genuine entries. It reached256
+in8.908s and512 in125.169s;611 was not reached within the225-second poll budget.
+The64-per-pass image/detail enrichment consumed the continuation window. The
+next code gives pending catalogue work priority (at most4 enrichment items
+while pages remain), with a separate priority queue for channel/show enrichment.
+It retains fair owner scheduling and full64-item enrichment once indexing ends.
+
+Integrated25 failed native live Stop for the second synthetic owner after valid
+media decoding; it must not be promoted on real playback/UI success alone.
+The fixture now sends the official playback-start report before fetching media
+and records fixed Stop status/guard/cache/grant/refusal-stage diagnostics. Added
+server logs identify binding/job/inflight/native-response refusal without IDs,
+source paths or credentials. No Stop authorization condition has been weakened.
+Require a fresh exact-artifact full green result and corrected real continuation.

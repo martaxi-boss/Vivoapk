@@ -343,6 +343,7 @@ def request(method, uri, data=None, token=None, client_name=None):
         headers["X-Emby-Token"] = token
     conn.request(method, uri, body=json.dumps(data) if data is not None else None, headers=headers)
     response = conn.getresponse()
+    request.last_headers = {key.lower(): value for key, value in response.getheaders()}
     payload = response.read(200000)
     code = response.status
     conn.close()

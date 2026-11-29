@@ -62,6 +62,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
         public Guid Shows = shows;
         public Queue<Work> Work = new();
         public Queue<Guid> Enrichment = new();
+        public Queue<Guid> PriorityEnrichment = new();
         public HashSet<Guid> Seen = new();
         public Queue<Guid>? Stale;
         public DateTime CompletedAt;
@@ -306,7 +307,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
                         await SaveAsync(item, parent, ct);
                         cursor.Seen.Add(item.Id);
                         if (item is LiveTvChannel) cursor.LiveNumber++;
-                        if (item is Movie or Series or LiveTvChannel) cursor.Enrichment.Enqueue(item.Id);
+                        if (item is Series or LiveTvChannel) cursor.PriorityEnrichment.Enqueue(item.Id);
+                        else if (item is Movie) cursor.Enrichment.Enqueue(item.Id);
                         if (item is Series) cursor.Work.Enqueue(new Work("seasons", entry.Id, item.Id));
                         if (item is Season) cursor.Work.Enqueue(new Work("episodes", entry.Id, item.Id));
                     }
@@ -329,12 +331,18 @@ public sealed class VivoapkNativePresentation : BackgroundService
         EnsureManagedDirectory(artRoot);
         long bytesUsed = Directory.EnumerateFiles(artRoot).Sum(p => new FileInfo(p).Length);
         var requests = 0;
-        while (cursor.Enrichment.Count > 0 && requests++ < 64)
+        // Slow supplier artwork must not consume the whole two-minute pass
+        // before the next catalogue page can be materialized. Give channel/
+        // show metadata priority, then finish bulk movie artwork after indexing.
+        var enrichmentLimit = cursor.Work.Count > 0 ? 4 : 64;
+        while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0)
+            && requests++ < enrichmentLimit)
         {
             ct.ThrowIfCancellationRequested();
             if (!channel.OwnsActiveSnapshot(owner)) break;
-            var item = _library.GetItemById(cursor.Enrichment.Peek());
-            if (item is null) { cursor.Enrichment.Dequeue(); continue; }
+            var queue = cursor.PriorityEnrichment.Count > 0 ? cursor.PriorityEnrichment : cursor.Enrichment;
+            var item = _library.GetItemById(queue.Peek());
+            if (item is null) { queue.Dequeue(); continue; }
             var detailVersion = DateTime.UtcNow.ToString("yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture);
             if (item is Movie or Series && (!item.ProviderIds.TryGetValue("VivoapkNativeDetails", out var version) || version != detailVersion))
             {
@@ -364,12 +372,12 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 }
             }
             if (item.HasImage(ImageType.Primary) || bytesUsed >= 128L * 1024 * 1024)
-            { cursor.Enrichment.Dequeue(); continue; }
+            { queue.Dequeue(); continue; }
             var image = await channel.NativeArtworkAsync(owner, item.ExternalId, ct);
             var extension = image is null ? null : ImageExtension(image);
             if (image is null || extension is null || image.Length > 2 * 1024 * 1024 ||
                 bytesUsed + image.Length > 128L * 1024 * 1024)
-            { cursor.Enrichment.Dequeue(); continue; }
+            { queue.Dequeue(); continue; }
             var path = Path.Combine(artRoot, item.Id.ToString("N") + extension);
             if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Linked artwork file refused.");
@@ -377,9 +385,9 @@ public sealed class VivoapkNativePresentation : BackgroundService
             bytesUsed += image.Length;
             item.SetImagePath(ImageType.Primary, path);
             await _library.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.ImageUpdate, ct);
-            cursor.Enrichment.Dequeue();
+            queue.Dequeue();
         }
-        if (cursor.Work.Count == 0 && cursor.Enrichment.Count == 0)
+        if (cursor.Work.Count == 0 && cursor.Enrichment.Count == 0 && cursor.PriorityEnrichment.Count == 0)
         {
             if (!channel.OwnsActiveSnapshot(owner) || channel.GetCacheKey(owner.ToString("N")) != key)
                 throw new IOException("Native catalogue session changed before reconciliation.");
