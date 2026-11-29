@@ -23,6 +23,9 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
             ?.ImplementationInstance as MediaBrowser.Common.Configuration.IApplicationPaths;
         if (paths is not null && VivoapkNativePresentation.ConfigureFromHost(paths))
         {
+            services.AddScoped<VivoapkNativeMetadataFilter>();
+            services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options =>
+                options.Filters.AddService<VivoapkNativeMetadataFilter>());
             services.AddSingleton<ILiveTvService, VivoapkNativeLiveTvService>();
             services.AddSingleton<IMediaSourceProvider, VivoapkNativeTvSourceProvider>();
             services.AddSingleton<VivoapkNativePresentation>();

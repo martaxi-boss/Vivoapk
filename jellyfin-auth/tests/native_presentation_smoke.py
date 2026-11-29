@@ -219,7 +219,10 @@ def capture_native_client(base, account, views):
                     page.get_by_text("Temporada 1", exact=True).filter(visible=True).first.wait_for(timeout=20000)
                     page.screenshot(path=str(output / (name + "-series-detail.png")))
                     page.get_by_text("Temporada 1", exact=True).filter(visible=True).first.click()
-                    page.get_by_text("Episódio Azul", exact=True).filter(visible=True).first.wait_for(timeout=20000)
+                    page.wait_for_timeout(1500)
+                    print("NATIVE_SEASON_PAGE=" + json.dumps({"url": page.url, "text": page.locator("body").inner_text()[:2500]}), flush=True)
+                    page.screenshot(path=str(output / (name + "-season-loaded.png")), full_page=True)
+                    page.get_by_text(re.compile(r"Episódio Azul")).filter(visible=True).first.wait_for(timeout=20000)
                     page.screenshot(path=str(output / (name + "-episodes.png")))
                 if kind == "livetv":
                     page.locator('button[aria-controls="library-view-menu"]:visible').click()
@@ -523,6 +526,11 @@ def main():
                 print("NATIVE_ADMIN_ITEMS=" + json.dumps(query(admin, "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Season,Episode,TvChannel&Fields=Tags,Path,ParentId")), flush=True)
             check({x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"}, "Native movie/series hierarchy missing")
             check(len(channels) == 7, "Native live channels missing or foreign channels visible")
+            check(all(not any(t.startswith("vivoapk-") for t in x.get("Tags", [])) for x in items),
+                  "Internal isolation labels visible to subscriber")
+            first_item = next(x for x in items if x["Type"] == "Movie")
+            code, internal = request("GET", "/Users/" + admin["User"]["Id"] + "/Items/" + first_item["Id"], token=admin["AccessToken"])
+            check(code == 200 and "vivoapk-native-v1" in internal.get("Tags", []), "Persisted native permission tags missing")
             check(sum(x["Type"] == "Movie" for x in items) == mock.movie_count, "Native catalogue continuation lost movies")
             check(all(label in x["Name"] or x["Type"] == "Season" for x in items + channels), "Foreign catalogue visible")
             series = next(x for x in items if x["Type"] == "Series")
