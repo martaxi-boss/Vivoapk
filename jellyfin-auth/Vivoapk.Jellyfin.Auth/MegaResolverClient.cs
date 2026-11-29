@@ -19,9 +19,78 @@ internal sealed record MegaSeriesInfo(
     string SeriesId, string? Title,
     IReadOnlyList<MegaSeasonEntry> Seasons,
     IReadOnlyList<MegaEpisodeEntry> Episodes);
+internal sealed record MegaProgramme(string Title, DateTime Start, DateTime End);
 
 public sealed class MegaResolverClient
 {
+    private async Task<byte[]?> ReadNativeMetadataAsync(string? token, string route,
+        object payload, int limit, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(token) || token.Length > 4096) return null;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, route)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+            };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > limit) return null;
+            await using var input = await response.Content.ReadAsStreamAsync(ct);
+            using var output = new MemoryStream();
+            var buffer = new byte[8192];
+            while (true)
+            {
+                var count = await input.ReadAsync(buffer, ct);
+                if (count == 0) break;
+                if (output.Length + count > limit) return null;
+                output.Write(buffer, 0, count);
+            }
+            return output.ToArray();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return null;
+        }
+    }
+
+    internal Task<byte[]?> ArtworkAsync(string? token, string platform, string kind,
+        string category, string asset, CancellationToken ct) => ReadNativeMetadataAsync(
+            token, "v1/catalog/artwork", new { platform, kind, category_id = category, asset_id = asset },
+            2 * 1024 * 1024, ct);
+
+    internal async Task<IReadOnlyList<MegaProgramme>> EpgAsync(string? token, string platform,
+        string category, string asset, CancellationToken ct)
+    {
+        var bytes = await ReadNativeMetadataAsync(token, "v1/catalog/epg",
+            new { platform, category_id = category, stream_id = asset, limit = 20 }, 32768, ct);
+        if (bytes is null) return Array.Empty<MegaProgramme>();
+        try
+        {
+            using var document = JsonDocument.Parse(bytes);
+            if (!document.RootElement.TryGetProperty("programmes", out var rows) ||
+                rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > 20)
+                return Array.Empty<MegaProgramme>();
+            var result = new List<MegaProgramme>();
+            foreach (var row in rows.EnumerateArray())
+            {
+                if (!row.TryGetProperty("title", out var title) || title.ValueKind != JsonValueKind.String ||
+                    !row.TryGetProperty("start_timestamp", out var start) || !start.TryGetInt64(out var from) ||
+                    !row.TryGetProperty("end_timestamp", out var end) || !end.TryGetInt64(out var to) ||
+                    from < 946684800 || to > 4102444800 || from >= to || to - from > 172800)
+                    continue;
+                var label = title.GetString();
+                if (string.IsNullOrWhiteSpace(label) || label.Length > 250 || label.Any(char.IsControl)) continue;
+                result.Add(new MegaProgramme(label, DateTimeOffset.FromUnixTimeSeconds(from).UtcDateTime,
+                    DateTimeOffset.FromUnixTimeSeconds(to).UtcDateTime));
+            }
+            return result;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return Array.Empty<MegaProgramme>();
+        }
+    }
     private const int MaxResponseBytes = 8192;
     private const int MaxCatalogResponseBytes = 8 * 1024 * 1024;
     private const int MaxCatalogItems = 20000;

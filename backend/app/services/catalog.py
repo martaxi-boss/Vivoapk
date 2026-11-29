@@ -290,6 +290,22 @@ class CatalogService:
         )
         return SeriesDetailResponse.model_validate(payload)
 
+    def artwork(
+        self, *, token: str, kind: CatalogKind, platform: ClientPlatform,
+        category_id: str, asset_id: str,
+    ) -> tuple[bytes, str] | None:
+        origin, username, password = self._authorize(token=token, platform=platform)
+        entries = self._authorized_category_items(
+            origin=origin, username=username, password=password,
+            kind=kind, category_id=category_id,
+        )
+        if not any(entry["id"] == asset_id for entry in entries):
+            raise CatalogDenied("Artwork not available for this subscription")
+        return self._catalog_client_factory().artwork(
+            dns_link=origin, username=username, password=password, kind=kind,
+            category_id=category_id, asset_id=asset_id,
+        )
+
     def short_epg(
         self, *, token: str, platform: ClientPlatform,
         category_id: str, stream_id: str, limit: int

@@ -91,6 +91,15 @@ class CatalogItem(BaseModel):
     container_extension: str | None = None
 
 
+class CatalogArtworkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: CatalogKind
+    category_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    asset_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    platform: ClientPlatform = ClientPlatform.ANDROID
+
+
 class CatalogListResponse(BaseModel):
     kind: CatalogKind
     categories: list[CatalogCategory]

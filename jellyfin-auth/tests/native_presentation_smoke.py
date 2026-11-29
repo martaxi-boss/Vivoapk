@@ -66,13 +66,15 @@ def main():
         for _ in range(70):
             check(process.poll() is None, "Disposable Jellyfin exited during startup")
             try:
-                if request("GET", "/System/Info/Public")[0] == 200:
+                code, info = request("GET", "/System/Info/Public")
+                if code == 200 and isinstance(info, dict) and str(info.get("Version", "")).startswith("12.4.") \
+                        and request("GET", "/Startup/User")[0] == 200:
                     break
             except (OSError, ValueError):
                 pass
             time.sleep(1)
-        request("GET", "/Startup/User")
-        check(request("POST", "/Startup/User", {"Name": "ci-admin", "Password": "synthetic-admin-password"})[0] in (200, 204), "Startup user")
+        code, _ = request("POST", "/Startup/User", {"Name": "ci-admin", "Password": "synthetic-admin-password"})
+        check(code in (200, 204), "Startup user HTTP " + str(code))
         check(request("POST", "/Startup/Complete", {})[0] in (200, 204), "Startup completion")
         code, admin = request("POST", "/Users/AuthenticateByName", {"Username": "ci-admin", "Pw": "synthetic-admin-password"})
         check(code == 200, "Admin authentication")
@@ -83,7 +85,7 @@ def main():
         ):
             begin = time.monotonic()
             code, account = request("POST", "/Users/AuthenticateByName", {"Username": name, "Pw": password}, client_name=client)
-            check(code == 200 and account.get("AccessToken"), "Subscriber authentication")
+            check(code == 200 and account.get("AccessToken"), "Subscriber authentication HTTP " + str(code))
             accounts.append((account, label))
             print("NATIVE_LOGIN_SECONDS=" + str(round(time.monotonic() - begin, 3)), flush=True)
 

@@ -17,6 +17,7 @@ from app.db import build_session_factory, get_db
 from app.logging_config import configure_logging
 from app.private_media_api import install_private_hls_routes
 from app.schemas import (
+    CatalogArtworkRequest,
     CatalogCategoryItemsRequest,
     CatalogListRequest,
     CatalogListResponse,
@@ -278,6 +279,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=503, detail="Catalogue temporarily unavailable",
                 headers={"Cache-Control": "no-store"},
             ) from None
+
+    @app.post("/v1/catalog/artwork")
+    def read_artwork(
+        payload: CatalogArtworkRequest, request: Request,
+        authorization: str | None = Header(default=None),
+        session: Session = Depends(get_db),
+    ) -> Response:
+        headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+        if authorization is None or not authorization.startswith("Bearer ") or len(authorization) > 4120:
+            raise HTTPException(status_code=401, detail="Unauthorized", headers=headers)
+        try:
+            result = CatalogService(
+                session, runtime_settings,
+                mega_client_factory=request.app.state.mega_client_factory,
+                xtream_client_factory=request.app.state.xtream_client_factory,
+                catalog_client_factory=request.app.state.catalog_client_factory,
+            ).artwork(token=authorization[7:], kind=payload.kind, platform=payload.platform,
+                      category_id=payload.category_id, asset_id=payload.asset_id)
+        except CatalogDenied:
+            raise HTTPException(status_code=401, detail="Unauthorized", headers=headers) from None
+        except CatalogUnavailable:
+            raise HTTPException(status_code=503, detail="Artwork temporarily unavailable", headers=headers) from None
+        if result is None:
+            raise HTTPException(status_code=404, detail="Artwork unavailable", headers=headers)
+        return Response(content=result[0], media_type=result[1], headers=headers)
 
     @app.post("/v1/catalog/epg", response_model=EpgResponse)
     def read_epg(

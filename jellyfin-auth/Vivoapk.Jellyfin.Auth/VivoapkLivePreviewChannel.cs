@@ -201,6 +201,40 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
 
     internal bool OwnsActiveSnapshot(Guid userId) => ForUser(userId) is not null;
 
+    internal async Task<byte[]?> NativeArtworkAsync(Guid owner, string external, CancellationToken ct)
+    {
+        var snapshot = ForUser(owner);
+        if (snapshot is null) return null;
+        var value = VivoapkNativePresentation.ForFamily(external, _smartTv);
+        if (!value.StartsWith(MediaIdPrefix, StringComparison.Ordinal)) return null;
+        var parts = value[MediaIdPrefix.Length..].Split(':');
+        string kind, category, asset;
+        if (parts.Length >= 3 && parts[0] is "live" or "vod")
+        {
+            kind = parts[0]; category = parts[1]; asset = parts[2];
+        }
+        else if (parts.Length == 4 && parts[0] == "folder" && parts[1] == "show")
+        {
+            kind = "series"; category = parts[2]; asset = parts[3];
+        }
+        else return null;
+        if (!Digits(category) || !Digits(asset) || !HasCategory(snapshot, kind, category)) return null;
+        return await _resolver.ArtworkAsync(snapshot.CurrentToken, snapshot.Platform, kind, category, asset, ct);
+    }
+
+    internal Task<IReadOnlyList<MegaProgramme>> NativeProgrammesAsync(Guid owner, string external, CancellationToken ct)
+    {
+        var snapshot = ForUser(owner);
+        if (snapshot is null) return Task.FromResult<IReadOnlyList<MegaProgramme>>(Array.Empty<MegaProgramme>());
+        var value = VivoapkNativePresentation.ForFamily(external, _smartTv);
+        if (!value.StartsWith(MediaIdPrefix + "live:", StringComparison.Ordinal))
+            return Task.FromResult<IReadOnlyList<MegaProgramme>>(Array.Empty<MegaProgramme>());
+        var parts = value[MediaIdPrefix.Length..].Split(':');
+        if (parts.Length != 3 || !Digits(parts[1]) || !Digits(parts[2]) || !HasCategory(snapshot, "live", parts[1]))
+            return Task.FromResult<IReadOnlyList<MegaProgramme>>(Array.Empty<MegaProgramme>());
+        return _resolver.EpgAsync(snapshot.CurrentToken, snapshot.Platform, parts[1], parts[2], ct);
+    }
+
     public string GetCacheKey(string? userId)
     {
         if (!Guid.TryParse(userId, out var id))

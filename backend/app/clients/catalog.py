@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -286,6 +287,60 @@ class XtreamCatalogClient:
         items = _parse_items(raw, kind, id_field)
         return [entry for entry in items
                 if entry["category_id"] == category_id]
+
+    def artwork(
+        self, *, dns_link: str, username: str, password: str,
+        kind: CatalogKind, category_id: str, asset_id: str,
+    ) -> tuple[bytes, str] | None:
+        """Resolve an owner's provider item internally; never accept a caller URL.
+
+        Artwork origins get the same public-address pinning as catalogues.
+        Redirects, credentials in authority, non-images and large bodies fail closed.
+        Upstream URLs (which may include private query fields) stay in RAM.
+        """
+        if not isinstance(kind, CatalogKind) or not _ID.fullmatch(category_id) \
+                or not _ID.fullmatch(asset_id):
+            raise CatalogUnavailable("Invalid artwork identity")
+        _, action, id_field = _ACTIONS[kind]
+        raw = self._read_one_action(
+            dns_link=dns_link, username=username, password=password,
+            action=action, extra={"category_id": category_id},
+        )
+        if not isinstance(raw, list) or len(raw) > _MAX_ITEMS:
+            raise CatalogUnavailable("Invalid artwork catalogue")
+        rows = [r for r in raw if isinstance(r, dict)
+                and _clean_id(r.get(id_field)) == asset_id
+                and _clean_id(r.get("category_id")) == category_id]
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        url = row.get("stream_icon") if kind is CatalogKind.LIVE else row.get("cover") or row.get("stream_icon")
+        if not isinstance(url, str) or not url or len(url) > 4096:
+            return None
+        try:
+            parsed = urlsplit(url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname \
+                    or parsed.username is not None or parsed.password is not None \
+                    or parsed.fragment or any(ord(c) < 32 for c in url):
+                return None
+            origin = urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
+            target = resolve_dns_link_target(origin, resolver=self._resolver)
+            transport = self._transport_factory(target) if self._transport_factory else \
+                PinnedHTTPTransport(target, max_response_bytes=2 * 1024 * 1024)
+            with httpx.Client(transport=transport, timeout=httpx.Timeout(8),
+                              follow_redirects=False, trust_env=False,
+                              headers={"Accept": "image/png,image/jpeg,image/webp",
+                                       "Accept-Encoding": "identity"}) as client:
+                response = client.get(url)
+            data = response.content
+            if response.status_code != 200 or not data or len(data) > 2 * 1024 * 1024:
+                return None
+            mime = ("image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else
+                    "image/jpeg" if data.startswith(b"\xff\xd8\xff") else
+                    "image/webp" if data.startswith(b"RIFF") and data[8:12] == b"WEBP" else None)
+            return (data, mime) if mime else None
+        except (httpx.RequestError, UnsafeOutboundURL, ValueError, RuntimeError):
+            raise CatalogUnavailable("Artwork temporarily unavailable") from None
 
     def preview_live(
         self, *, dns_link: str, username: str, password: str

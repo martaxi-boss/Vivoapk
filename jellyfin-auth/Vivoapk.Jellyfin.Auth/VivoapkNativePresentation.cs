@@ -166,6 +166,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
 
         var root = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = owner }, ct);
         var count = 0;
+        var enrichment = new List<BaseItem>();
         foreach (var group in root.Items)
         {
             ct.ThrowIfCancellationRequested();
@@ -187,7 +188,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                         var external = CanonicalExternalId(entry.Id);
                         var id = _library.GetNewItemId((TvServiceName + external + "4").ToLowerInvariant(), typeof(LiveTvChannel));
                         var parent = _liveTv.GetInternalLiveTvFolder(ct);
-                        await SaveAsync(new LiveTvChannel
+                        var live = new LiveTvChannel
                         {
                             Id = id, Name = entry.Name, ExternalId = external,
                             ChannelId = sourceId, ServiceName = TvServiceName,
@@ -198,19 +199,23 @@ public sealed class VivoapkNativePresentation : BackgroundService
                             Path = "vivoapk-native:" + id.ToString("N"),
                             Number = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                             Tags = new[] { Marker, SlotTag(slot) }, Genres = new[] { category.Name },
-                        }, parent, ct);
+                        };
+                        await SaveAsync(live, parent, ct);
+                        enrichment.Add(live);
                     }
                     else if (entry.ContentType == ChannelMediaContentType.Movie)
                     {
                         var movie = NativeItem<Movie>(entry, slot, sourceId);
                         movie.Genres = new[] { category.Name };
                         await SaveAsync(movie, movies.Physical, ct);
+                        enrichment.Add(movie);
                     }
                     else if (entry.FolderType == ChannelFolderType.Series)
                     {
                         var series = NativeItem<Series>(entry, slot, sourceId);
                         series.Genres = new[] { category.Name };
                         await SaveAsync(series, shows.Physical, ct);
+                        enrichment.Add(series);
                         var seasons = await channel.GetChannelItems(new InternalChannelItemQuery
                             { UserId = owner, FolderId = entry.Id }, ct);
                         foreach (var seasonEntry in seasons.Items)
@@ -243,7 +248,54 @@ public sealed class VivoapkNativePresentation : BackgroundService
         user.SetPreference(PreferenceKind.MyMediaExcludes, excluded);
         await _users.UpdateUserAsync(user).ConfigureAwait(false);
         _logger.LogInformation("Native catalogue synchronization completed ({Count} entries).", count);
+        // Enrichment never delays first native catalogue visibility. Missing
+        // provider artwork/EPG is not replaced with fabricated station metadata.
+        var artRoot = Path.Combine(_paths.DataPath, "vivoapk-native-artwork", owner.ToString("N"));
+        Directory.CreateDirectory(artRoot);
+        if ((File.GetAttributes(artRoot) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Linked artwork directory refused.");
+        long bytesUsed = Directory.EnumerateFiles(artRoot).Sum(p => new FileInfo(p).Length);
+        var requests = 0;
+        foreach (var item in enrichment)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!channel.OwnsActiveSnapshot(owner)) break;
+            if (item is LiveTvChannel live)
+            {
+                var programmes = await channel.NativeProgrammesAsync(owner, item.ExternalId, ct);
+                foreach (var programme in programmes)
+                {
+                    var external = "vivoapk-programme:" + item.ExternalId + ":" + programme.Start.Ticks;
+                    await SaveAsync(new LiveTvProgram
+                    {
+                        Id = _library.GetNewItemId(("Emby" + external + "4").ToLowerInvariant(), typeof(LiveTvProgram)),
+                        ExternalId = external, Name = programme.Title, StartDate = programme.Start,
+                        EndDate = programme.End, ChannelId = live.Id, ServiceName = TvServiceName,
+                        Tags = new[] { Marker, SlotTag(slot) },
+                    }, live, ct);
+                }
+            }
+            if (item.HasImage(ImageType.Primary) || bytesUsed >= 128L * 1024 * 1024 || requests++ >= 64)
+                continue;
+            var image = await channel.NativeArtworkAsync(owner, item.ExternalId, ct);
+            var extension = image is null ? null : ImageExtension(image);
+            if (image is null || extension is null || image.Length > 2 * 1024 * 1024 ||
+                bytesUsed + image.Length > 128L * 1024 * 1024)
+                continue;
+            var path = Path.Combine(artRoot, item.Id.ToString("N") + extension);
+            if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Linked artwork file refused.");
+            await File.WriteAllBytesAsync(path, image, ct);
+            bytesUsed += image.Length;
+            item.SetImagePath(ImageType.Primary, path);
+            await _library.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.ImageUpdate, ct);
+        }
     }
+
+    private static string? ImageExtension(byte[] image) => image.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
+        ? ".png" : image.AsSpan().StartsWith(new byte[] { 255, 216, 255 }) ? ".jpg"
+        : image.Length >= 12 && System.Text.Encoding.ASCII.GetString(image, 0, 4) == "RIFF" &&
+            System.Text.Encoding.ASCII.GetString(image, 8, 4) == "WEBP" ? ".webp" : null;
 
     private T NativeItem<T>(ChannelItemInfo info, int slot, Guid sourceId) where T : BaseItem, new()
     {
@@ -268,9 +320,12 @@ public sealed class VivoapkNativePresentation : BackgroundService
     {
         item.ParentId = parent.Id;
         var existing = _library.GetItemById(item.Id);
-        if (existing is not null && (!IsManaged(existing) || existing.GetType() != item.GetType()))
+        var existingGuide = existing is LiveTvProgram && item is LiveTvProgram &&
+            existing.ParentId == parent.Id && IsManaged(parent);
+        if (existing is not null && ((!IsManaged(existing) && !existingGuide) || existing.GetType() != item.GetType()))
             throw new IOException("Native catalogue identity collision.");
         item.DateCreated = existing?.DateCreated ?? DateTime.UtcNow;
+        item.ImageInfos = existing?.ImageInfos ?? item.ImageInfos;
         item.DateModified = DateTime.UtcNow;
         if (existing is null)
             _library.CreateItem(item, parent);
