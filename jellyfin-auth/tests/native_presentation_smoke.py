@@ -15,6 +15,11 @@ from urllib.parse import urlencode
 
 import jellyfin_12_4_smoke as fixture
 
+MEDIA_MODE = os.environ.get("VIVOAPK_NATIVE_PRESENTATION_MEDIA", "")
+check_media_modes = ("", "finite", "live")
+if MEDIA_MODE not in check_media_modes:
+    raise RuntimeError("Unknown native presentation media fixture")
+
 
 class NativeBackendHandler(fixture.BackendHandler):
     """Adds bounded synthetic artwork/EPG to the existing two-owner fixture."""
@@ -116,6 +121,65 @@ def capture_native_client(base, account, views):
     print("NATIVE_OFFICIAL_WEB_DESKTOP_MOBILE_CARDS=PASS", flush=True)
 
 
+def exercise_native_media(base, accounts, collected, private_backend):
+    """Consume original native PlaybackInfo/HLS routes and decode their bytes."""
+    profile = {"Name": "Native presentation fixture", "MaxStreamingBitrate": 80000000,
+               "DirectPlayProfiles": [], "TranscodingProfiles": [{"Container": "ts",
+                   "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac", "Protocol": "hls",
+                   "Context": "Streaming", "MinSegments": 1, "SegmentLength": 3}]}
+    for index, (account, _) in enumerate(accounts):
+        token = account["AccessToken"]
+        other = accounts[1 - index][0]["AccessToken"]
+        kind = "TvChannel" if MEDIA_MODE == "live" else "Movie" if index == 0 else "Episode"
+        item = next(x for x in collected[index] if x["Type"] == kind and
+                    (kind != "TvChannel" or x.get("ChannelNumber", x.get("Number")) == "1"))
+        code, info = fixture.request("POST", "/Items/" + item["Id"] + "/PlaybackInfo", {
+            "UserId": account["User"]["Id"], "IsPlayback": True, "AutoOpenLiveStream": True,
+            "MaxStreamingBitrate": 80000000, "DeviceProfile": profile}, token=token)
+        sources = (info or {}).get("MediaSources", [])
+        check(code == 200 and len(sources) == 1 and sources[0].get("TranscodingUrl"), "Native " + kind + " negotiation HTTP " + str(code))
+        source = sources[0]
+        serialized = json.dumps(info)
+        check(not any(secret in serialized for secret in ("/vivoapk/", "private-hls-fixture", "fixture-private-password", "media.example.com")), "Native source leak")
+        check(source["Id"].replace("-", "") == item["Id"].replace("-", ""), "Native media source identity changed")
+        route = fixture.native_route("/", source["TranscodingUrl"], item["Id"])
+        started = time.monotonic()
+        fixture.require_native_denial(route, token, other, "native_presentation_master")
+        body = fixture.require_native_owner(route, token, "native_presentation_master")
+        if b"#EXT-X-STREAM-INF" in body:
+            relative = next(line for line in body.decode().splitlines() if line and not line.startswith("#"))
+            route = fixture.native_route(route, relative, item["Id"])
+            body = fixture.require_native_owner(route, token, "native_presentation_playlist")
+        segments = fixture.parse_timed_segments(body)
+        check(bool(segments), "Native presentation playlist has no segments")
+        media = bytearray()
+        for _, relative in segments[:2]:
+            part = fixture.native_route(route, relative, item["Id"])
+            fixture.require_native_denial(part, token, other, "native_presentation_segment")
+            media.extend(fixture.require_native_owner(part, token, "native_presentation_segment"))
+        decoded = subprocess.run([shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-f", "mpegts",
+                                  "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-f", "framemd5", "pipe:1"],
+                                 input=bytes(media), capture_output=True, timeout=30)
+        lines = decoded.stdout.decode().splitlines()
+        video = sum(x.startswith("0,") for x in lines)
+        audio = sum(x.startswith("1,") for x in lines)
+        check(decoded.returncode == 0 and video >= 20 and audio >= 20, "Native " + kind + " decode")
+        first_segment = round(time.monotonic() - started, 3)
+        began_stop = time.monotonic()
+        code, _ = fixture.request("POST", "/Sessions/Playing/Stopped", {
+            "ItemId": item["Id"], "MediaSourceId": source["Id"],
+            "PlaySessionId": info["PlaySessionId"], "PositionTicks": 10000000}, token=token)
+        check(code in (200, 204), "Native presentation Stop rejected")
+        for _ in range(30):
+            if not fixture.transcode_cache_files(base) and private_backend.count() == 0:
+                break
+            time.sleep(0.2)
+        check(not fixture.transcode_cache_files(base) and private_backend.count() == 0, "Native presentation cache/grant cleanup")
+        print("NATIVE_PRESENTATION_MEDIA=" + json.dumps({"kind": kind, "video_frames": video, "audio_frames": audio,
+              "through_first_sample_seconds": first_segment, "stop_seconds": round(time.monotonic() - began_stop, 3)}), flush=True)
+    print("NATIVE_PRESENTATION_" + MEDIA_MODE.upper() + "_PLAYBACK_AND_CLEANUP=PASS", flush=True)
+
+
 def main():
     base = Path(os.environ["RUNNER_TEMP"]) / "vivoapk-native-presentation"
     check(not base.exists(), "Use a fresh disposable presentation directory")
@@ -134,7 +198,8 @@ def main():
         "<ProvisionPrivateLibraries>true</ProvisionPrivateLibraries>"
         "<PilotLiveChannels>true</PilotLiveChannels>"
         "<CategoryNavigation>true</CategoryNavigation>"
-        "<NativePresentation>true</NativePresentation></PluginConfiguration>")
+        "<NativePresentation>true</NativePresentation><NativePrivatePlayback>"
+        + ("true" if MEDIA_MODE else "false") + "</NativePrivatePlayback></PluginConfiguration>")
     fixture.MOCK.parent.mkdir(parents=True, exist_ok=True)
     check(not fixture.MOCK.exists(), "Never overwrite a running backend socket")
     mock = fixture.BackendServer(str(fixture.MOCK), NativeBackendHandler)
@@ -143,6 +208,11 @@ def main():
     mock.provider_origin = "http://127.0.0.1:29998"
     mock.provider_origin_tv = "http://localhost:29998"
     mock.statuses = {"synthetic-mega-user": "ACTIVE", "synthetic-mega-user-b": "ACTIVE"}
+    private_backend = None
+    if MEDIA_MODE:
+        from private_backend_fixture import PrivateBackend
+        private_backend = PrivateBackend(base, mock.statuses, finite=MEDIA_MODE == "finite", live=MEDIA_MODE == "live")
+        mock.tokens = private_backend.tokens
     mock.artwork = {}
     for kind, label, size, color in (("live", "TV", "256x144", "0x16394A"),
                                      ("vod", "FILME", "200x300", "0x5B3141"),
@@ -161,6 +231,11 @@ def main():
     env.update({"JELLYFIN_Kestrel__Socket": "true",
                 "JELLYFIN_Kestrel__SocketPath": str(fixture.DATAROOT / "run/jellyfin.sock"),
                 "JELLYFIN_Kestrel__SocketPermissions": "0660"})
+    if MEDIA_MODE:
+        env.update({"VIVOAPK_NATIVE_PRIVATE_PLAYBACK": "1",
+                    "VIVOAPK_PRIVATE_MEDIA_SOCKET": "/srv/projects/Vivoapk/run/private-hls-fixture.sock",
+                    "VIVOAPK_PRIVATE_MEDIA_KEY_FILE": "/srv/projects/Vivoapk/run/private-hls-fixture.key",
+                    "VIVOAPK_PRIVATE_FFPROBE": shutil.which("ffprobe")})
     log = (base / "logs/launch.log").open("w")
     process = subprocess.Popen([
         os.environ["JELLYFIN_TEST_BINARY"], "--datadir", str(fixture.DATAROOT),
@@ -247,6 +322,8 @@ def main():
                 code, data = request("GET", "/Users/" + account["User"]["Id"] + "/Items/" + foreign["Id"], token=account["AccessToken"])
                 check(code in (401, 403, 404), "Foreign direct native entity exposed: " + foreign["Type"])
         print("NATIVE_REAL_VIEWS_TWO_OWNERS_DIRECT_IDS=PASS", flush=True)
+        if MEDIA_MODE:
+            exercise_native_media(base, accounts, collected, private_backend)
         if os.environ.get("VIVOAPK_NATIVE_BROWSER") == "1":
             account = accounts[0][0]
             views = query(account, "/Users/" + account["User"]["Id"] + "/Views")
@@ -266,6 +343,8 @@ def main():
         mock.server_close()
         fixture.MOCK.unlink(missing_ok=True)
         monitor.unlink(missing_ok=True)
+        if private_backend is not None:
+            private_backend.close()
         log.close()
 
 

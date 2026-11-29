@@ -213,6 +213,13 @@ public sealed class VivoapkNativePresentation : BackgroundService
                     else if (entry.FolderType == ChannelFolderType.Series)
                     {
                         var series = NativeItem<Series>(entry, slot, sourceId);
+                        // Native clients exclude virtual (pathless) shows.
+                        // Real metadata-only directories also give the normal
+                        // library scanner stable identities without STRM/media
+                        // files, upstream URLs or credentials on disk.
+                        series.Path = Path.Combine(shows.Physical.Path, series.Id.ToString("N"));
+                        EnsureManagedDirectory(series.Path);
+                        series.Id = _library.GetNewItemId(series.Path, typeof(Series));
                         series.Genres = new[] { category.Name };
                         await SaveAsync(series, shows.Physical, ct);
                         enrichment.Add(series);
@@ -221,6 +228,11 @@ public sealed class VivoapkNativePresentation : BackgroundService
                         foreach (var seasonEntry in seasons.Items)
                         {
                             var season = NativeItem<Season>(seasonEntry, slot, sourceId);
+                            season.Path = Path.Combine(series.Path, "Season " +
+                                (season.IndexNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                    ?? season.Id.ToString("N")));
+                            EnsureManagedDirectory(season.Path);
+                            season.Id = _library.GetNewItemId(season.Path, typeof(Season));
                             season.SeriesId = series.Id;
                             season.SeriesName = series.Name;
                             season.SeriesPresentationUniqueKey = series.PresentationUniqueKey;
