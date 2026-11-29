@@ -35,6 +35,7 @@ def capture_native_client(base, account, views):
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto("http://127.0.0.1:8096/web/index.html", wait_until="domcontentloaded")
             page.wait_for_timeout(1800)
+            page.screenshot(path=str(output / (name + "-initial.png")), full_page=True)
             if page.locator("#txtServerHost").is_visible():
                 page.locator("#txtServerHost").fill("http://127.0.0.1:8096")
                 page.locator(".addServerForm button[type=submit]").click()
@@ -44,7 +45,7 @@ def capture_native_client(base, account, views):
             page.locator("#txtManualName").fill("synthetic-mega-user")
             page.locator("#txtManualPassword").fill("synthetic-mega-password")
             page.locator(".manualLoginForm button[type=submit]").click()
-            page.get_by_text("Filmes", exact=True).first.wait_for(timeout=30000)
+            page.get_by_text("Filmes", exact=True).filter(visible=True).first.wait_for(timeout=30000)
             page.screenshot(path=str(output / (name + "-home.png")), full_page=True)
             home = page.url
             for kind, title in (("movies", "Filme Azul"), ("tvshows", "Série Azul"),
@@ -52,10 +53,13 @@ def capture_native_client(base, account, views):
                 if page.url != home:
                     page.goto(home, wait_until="domcontentloaded")
                 view = next(v for v in views if v.get("CollectionType") == kind)
-                link = page.locator('a[href*="' + view["Id"] + '"]').first
+                link = page.locator('a[href*="livetv"]:visible' if kind == "livetv" else
+                                    'a[href*="' + view["Id"] + '"]:visible').first
                 link.wait_for(timeout=15000)
                 link.click()
-                page.get_by_text(title, exact=True).first.wait_for(timeout=20000)
+                if kind == "livetv" and page.get_by_role("tab", name="Channels", exact=True).is_visible():
+                    page.get_by_role("tab", name="Channels", exact=True).click()
+                page.get_by_text(title, exact=True).filter(visible=True).first.wait_for(timeout=20000)
                 page.screenshot(path=str(output / (name + "-" + kind + ".png")), full_page=True)
             check(not errors, "Official web client page errors")
             page.close()

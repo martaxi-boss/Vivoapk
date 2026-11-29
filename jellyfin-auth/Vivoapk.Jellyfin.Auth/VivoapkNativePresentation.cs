@@ -253,9 +253,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
         // Enrichment never delays first native catalogue visibility. Missing
         // provider artwork/EPG is not replaced with fabricated station metadata.
         var artRoot = Path.Combine(_paths.DataPath, "vivoapk-native-artwork", owner.ToString("N"));
-        Directory.CreateDirectory(artRoot);
-        if ((File.GetAttributes(artRoot) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException("Linked artwork directory refused.");
+        EnsureManagedDirectory(artRoot);
         long bytesUsed = Directory.EnumerateFiles(artRoot).Sum(p => new FileInfo(p).Length);
         var requests = 0;
         foreach (var item in enrichment)
@@ -342,11 +340,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
         User user, string key, string title, CollectionTypeOptions type, CancellationToken ct)
     {
         var root = Path.Combine(_paths.DataPath, "vivoapk-native", user.Id.ToString("N"), key);
-        Directory.CreateDirectory(root);
-        for (var path = new DirectoryInfo(root); path is not null &&
-            path.FullName.StartsWith(_paths.DataPath, StringComparison.Ordinal); path = path.Parent)
-            if ((path.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Linked native catalogue directory refused.");
+        EnsureManagedDirectory(root);
         var folders = _library.GetVirtualFolders().Where(v => v.Locations.Length == 1 &&
             string.Equals(v.Locations[0], root, StringComparison.Ordinal)).ToArray();
         if (folders.Length == 0)
@@ -376,5 +370,24 @@ public sealed class VivoapkNativePresentation : BackgroundService
         await _library.UpdateItemAsync(collection, _library.GetUserRootFolder(),
             ItemUpdateType.MetadataEdit, ct);
         return (collection, physical);
+    }
+
+    private void EnsureManagedDirectory(string directory)
+    {
+        var boundary = Path.GetFullPath(_paths.DataPath).TrimEnd(Path.DirectorySeparatorChar);
+        var full = Path.GetFullPath(directory);
+        if (!full.StartsWith(boundary + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new IOException("Native catalogue directory escaped project data.");
+        void CheckLinks()
+        {
+            for (var path = new DirectoryInfo(full); path is not null &&
+                path.FullName != boundary; path = path.Parent)
+                if ((Directory.Exists(path.FullName) || File.Exists(path.FullName)) &&
+                    (File.GetAttributes(path.FullName) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Linked native catalogue directory refused.");
+        }
+        CheckLinks();
+        Directory.CreateDirectory(full);
+        CheckLinks();
     }
 }
