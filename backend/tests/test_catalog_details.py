@@ -2,15 +2,15 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-import pytest
+from test_catalog_privacy import FakeCatalog, FakeMega, FakeXtream
 
 from app.clients.catalog import XtreamCatalogClient
 from app.main import create_app
 from app.schemas import CatalogKind
 from app.security import issue_session_token
-from test_catalog_privacy import FakeCatalog, FakeMega, FakeXtream
 
 
 def test_details_authorize_current_account_category_item_and_reject_url(settings, session_factory, future_mapping):

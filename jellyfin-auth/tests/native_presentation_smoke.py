@@ -55,11 +55,14 @@ class NativeBackendHandler(fixture.BackendHandler):
                     if head.startswith(b"HTTP/1.1 200 "):
                         data = json.loads(content)
                         original_item = data["items"][0]
-                        data["items"] = [dict(original_item, id=str(501 + i),
-                            title=original_item["title"] + (" " + str(i) if i else ""))
+                        data["items"] = [dict(original_item, id=str(self.server.movie_start + i),
+                            title=original_item["title"] + self.server.movie_revision + (" " + str(i) if i else ""))
                             for i in range(self.server.movie_count)]
                         content = json.dumps(data).encode()
                         response = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + str(len(content)).encode() + b"\r\nConnection: close\r\n\r\n" + content
+                    if self.server.fail_native_vod:
+                        self.server.failed_native_vod_requests += 1
+                        response = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
                     destination.write(response)
             finally:
                 self.rfile = original
@@ -275,6 +278,53 @@ def exercise_native_revocation(accounts, collected, admin, mock):
     print("NATIVE_EXPIRY_DISABLED_RENEWAL_IDENTITIES_TWO_OWNERS=PASS", flush=True)
 
 
+def exercise_native_catalog_refresh(accounts, collected, query, mock):
+    owner, label = accounts[0]
+    uid = owner["User"]["Id"]
+    endpoint = "/Items?" + urlencode({"UserId": uid, "Recursive": "true", "IncludeItemTypes": "Movie"})
+    before = query(owner, endpoint)
+    old_first = next(x for x in before if x["Name"] == "Filme Azul")
+    other = accounts[1][0]
+    other_route = "/Items?" + urlencode({"UserId": other["User"]["Id"], "Recursive": "true", "IncludeItemTypes": "Movie"})
+    other_ids = {x["Id"] for x in query(other, other_route)}
+
+    def login():
+        code, account = fixture.request("POST", "/Users/AuthenticateByName", {
+            "Username": "synthetic-mega-user", "Pw": "synthetic-mega-password"}, client_name="Jellyfin Android")
+        check(code == 200 and account["User"]["Id"] == uid, "Catalogue refresh changed owner")
+        accounts[0] = (account, label)
+        return account
+
+    mock.fail_native_vod = True
+    owner = login()
+    for _ in range(100):
+        if mock.failed_native_vod_requests >= 2:
+            break
+        time.sleep(0.2)
+    check(mock.failed_native_vod_requests >= 2, "Catalogue failure was not exercised")
+    check({x["Id"] for x in query(owner, endpoint)} == {x["Id"] for x in before},
+          "Failed supplier refresh removed known items")
+    mock.fail_native_vod = False
+    mock.movie_start += 1
+    mock.movie_revision = " rev2"
+    owner = login()
+    for _ in range(160):
+        current = query(owner, endpoint)
+        if (len(current) == mock.movie_count and old_first["Id"] not in {x["Id"] for x in current}
+                and all("rev2" in x["Name"] for x in current)):
+            break
+        time.sleep(0.25)
+    check(len(current) == mock.movie_count and old_first["Id"] not in {x["Id"] for x in current}
+          and all("rev2" in x["Name"] for x in current), "Catalogue refresh did not add rename and remove metadata")
+    retained = {x["Id"] for x in before} - {old_first["Id"]}
+    check(retained <= {x["Id"] for x in current}, "Catalogue refresh changed surviving native IDs")
+    check({x["Id"] for x in query(other, other_route)} == other_ids, "Catalogue refresh changed other account")
+    for item in current:
+        check(fixture.request("GET", "/Users/" + other["User"]["Id"] + "/Items/" + item["Id"],
+            token=other["AccessToken"])[0] in (401, 403, 404), "Refreshed item crossed owner boundary")
+    print("NATIVE_CATALOGUE_FAILURE_PRESERVATION_ADD_RENAME_REMOVE_ISOLATION=PASS", flush=True)
+
+
 def exercise_native_media(base, accounts, collected, private_backend, owner_only=None):
     """Consume original native PlaybackInfo/HLS routes and decode their bytes."""
     profile = {"Name": "Native presentation fixture", "MaxStreamingBitrate": 80000000,
@@ -370,6 +420,10 @@ def main():
     mock = fixture.BackendServer(str(fixture.MOCK), NativeBackendHandler)
     mock.category_item_calls = 0
     mock.movie_count = int(os.environ.get("VIVOAPK_NATIVE_MOVIES", "1"))
+    mock.movie_start = 501
+    mock.movie_revision = ""
+    mock.fail_native_vod = False
+    mock.failed_native_vod_requests = 0
     check(1 <= mock.movie_count <= 1000, "Invalid native catalogue fixture size")
     mock.tokens = {"a": "ci-session-a", "b": "ci-session-b"}
     mock.provider_origin = "http://127.0.0.1:29998"
@@ -556,6 +610,7 @@ def main():
             capture_native_client(base, account, views)
         if os.environ.get("VIVOAPK_NATIVE_DURABILITY") == "1":
             exercise_native_revocation(accounts, collected, admin, mock)
+            exercise_native_catalog_refresh(accounts, collected, query, mock)
         for path in fixture.DATAROOT.rglob("*"):
             if path.is_file():
                 check(b"synthetic-mega-password" not in path.read_bytes(), "Provider credential persisted")

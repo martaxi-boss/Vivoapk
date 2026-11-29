@@ -5,8 +5,8 @@ The existing pinned outbound transport prevents private-network and DNS-rebindin
 """
 from __future__ import annotations
 
-import re
 import html
+import re
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit

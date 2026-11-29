@@ -24,8 +24,8 @@ from app.clients.xtream import XtreamClient, XtreamError
 from app.config import Settings
 from app.models import SubscriptionMapping
 from app.schemas import (
-    CatalogKind,
     CatalogDetailsResponse,
+    CatalogKind,
     CatalogListResponse,
     ClientPlatform,
     EpgResponse,

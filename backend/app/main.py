@@ -18,8 +18,8 @@ from app.logging_config import configure_logging
 from app.private_media_api import install_private_hls_routes
 from app.schemas import (
     CatalogArtworkRequest,
-    CatalogDetailsResponse,
     CatalogCategoryItemsRequest,
+    CatalogDetailsResponse,
     CatalogListRequest,
     CatalogListResponse,
     EntitlementCheckRequest,

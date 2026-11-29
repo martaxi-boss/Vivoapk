@@ -53,6 +53,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
         public Guid Parent = parent;
         public string Genre = genre;
         public int Offset;
+        public List<ChannelItemInfo>? Entries;
     }
     private sealed class SyncCursor(string snapshotKey, Guid movies, Guid shows)
     {
@@ -61,6 +62,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
         public Guid Shows = shows;
         public Queue<Work> Work = new();
         public Queue<Guid> Enrichment = new();
+        public HashSet<Guid> Seen = new();
+        public Queue<Guid>? Stale;
         public DateTime CompletedAt;
         public int LiveNumber;
     }
@@ -221,9 +224,11 @@ public sealed class VivoapkNativePresentation : BackgroundService
             if (!channel.OwnsActiveSnapshot(owner) || channel.GetCacheKey(owner.ToString("N")) != key)
                 throw new IOException("Native catalogue session changed.");
             var work = cursor.Work.Peek();
-            var page = await channel.GetChannelItems(new InternalChannelItemQuery
-                { UserId = owner, FolderId = work.Folder, StartIndex = work.Offset, Limit = 64 }, ct);
-            foreach (var entry in page.Items)
+            // One bounded provider response per folder: paging through newly
+            // fetched lists could skip items when the supplier changes order.
+            work.Entries ??= (await channel.GetChannelItems(new InternalChannelItemQuery
+                { UserId = owner, FolderId = work.Folder }, ct)).Items.ToList();
+            foreach (var entry in work.Entries.Skip(work.Offset).Take(64))
             {
                 ct.ThrowIfCancellationRequested();
                 if (work.Mode == "roots")
@@ -299,6 +304,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                     {
                         if (parent is null) throw new IOException("Native parent unavailable.");
                         await SaveAsync(item, parent, ct);
+                        cursor.Seen.Add(item.Id);
                         if (item is LiveTvChannel) cursor.LiveNumber++;
                         if (item is Movie or Series or LiveTvChannel) cursor.Enrichment.Enqueue(item.Id);
                         if (item is Series) cursor.Work.Enqueue(new Work("seasons", entry.Id, item.Id));
@@ -308,7 +314,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 work.Offset++;
                 count++;
             }
-            if (page.Items.Count == 0 || work.Offset >= page.TotalRecordCount) cursor.Work.Dequeue();
+            if (work.Offset >= work.Entries.Count) cursor.Work.Dequeue();
         }
         // Hide only the obsolete test tile, retaining the source-channel
         // permissions needed to authorize the real native playback entities.
@@ -329,7 +335,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
             if (!channel.OwnsActiveSnapshot(owner)) break;
             var item = _library.GetItemById(cursor.Enrichment.Peek());
             if (item is null) { cursor.Enrichment.Dequeue(); continue; }
-            if (item is Movie or Series && !item.ProviderIds.ContainsKey("VivoapkNativeDetails"))
+            var detailVersion = DateTime.UtcNow.ToString("yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture);
+            if (item is Movie or Series && (!item.ProviderIds.TryGetValue("VivoapkNativeDetails", out var version) || version != detailVersion))
             {
                 var details = await channel.NativeDetailsAsync(owner, item.ExternalId, ct);
                 if (details is not null)
@@ -337,7 +344,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                     item.Overview = details.Overview ?? item.Overview;
                     item.ProductionYear = details.ProductionYear ?? item.ProductionYear;
                     item.RunTimeTicks = details.RuntimeTicks ?? item.RunTimeTicks;
-                    item.ProviderIds["VivoapkNativeDetails"] = "1";
+                    item.ProviderIds["VivoapkNativeDetails"] = detailVersion;
                     await _library.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataImport, ct);
                 }
             }
@@ -374,6 +381,52 @@ public sealed class VivoapkNativePresentation : BackgroundService
         }
         if (cursor.Work.Count == 0 && cursor.Enrichment.Count == 0)
         {
+            if (!channel.OwnsActiveSnapshot(owner) || channel.GetCacheKey(owner.ToString("N")) != key)
+                throw new IOException("Native catalogue session changed before reconciliation.");
+            // Remove obsolete metadata only after every authorized folder has
+            // completed. An upstream failure never becomes an empty catalogue.
+            cursor.Stale ??= new Queue<Guid>(_library.GetItemList(new InternalItemsQuery
+            {
+                Tags = new[] { SlotTag(slot) }, Recursive = true,
+                IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Season,
+                    BaseItemKind.Episode, BaseItemKind.LiveTvChannel, BaseItemKind.LiveTvProgram },
+            }).Where(item => IsManaged(item) && item.Tags.Contains(SlotTag(slot), StringComparer.Ordinal)
+                && (item is LiveTvProgram p ? p.EndDate <= DateTime.UtcNow || !cursor.Seen.Contains(p.ChannelId)
+                    : !cursor.Seen.Contains(item.Id)))
+                .OrderBy(item => item is LiveTvProgram ? 0 : item is Episode or Movie ? 1 : item is Season ? 2 : item is Series ? 3 : 4)
+                .Select(item => item.Id));
+            for (var removed = 0; cursor.Stale.Count > 0 && removed < 256; removed++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var staleId = cursor.Stale.Peek();
+                var stale = _library.GetItemById(staleId);
+                if (stale is not null && IsManaged(stale) && stale.Tags.Contains(SlotTag(slot), StringComparer.Ordinal))
+                {
+                    var metadataDirectory = stale is Series or Season;
+                    if (metadataDirectory)
+                    {
+                        var boundary = Path.Combine(_paths.DataPath, "vivoapk-native", owner.ToString("N"), "series") + Path.DirectorySeparatorChar;
+                        if (!Path.GetFullPath(stale.Path).StartsWith(boundary, StringComparison.Ordinal))
+                            throw new IOException("Native stale directory escaped owner metadata.");
+                        EnsureManagedDirectory(stale.Path);
+                        // Foreign/physical files are never a migration cleanup target.
+                        if (Directory.EnumerateFileSystemEntries(stale.Path).Any())
+                        { cursor.Stale.Dequeue(); continue; }
+                    }
+                    var children = _library.GetItemList(new InternalItemsQuery { ParentId = stale.Id, Recursive = true });
+                    if (children.Any(child => !IsManaged(child) || cursor.Seen.Contains(child.Id) ||
+                        !child.Tags.Contains(SlotTag(slot), StringComparer.Ordinal)))
+                    { cursor.Stale.Dequeue(); continue; }
+                    _library.DeleteItem(stale, new DeleteOptions
+                        { DeleteFileLocation = false, DeleteFromExternalProvider = false }, notifyParentItem: false);
+                    if (metadataDirectory && !Directory.EnumerateFileSystemEntries(stale.Path).Any())
+                        Directory.Delete(stale.Path);
+                }
+                cursor.Stale.Dequeue();
+            }
+            if (cursor.Stale.Count > 0) return;
+            cursor.Seen.Clear();
+            cursor.Seen.TrimExcess();
             cursor.CompletedAt = DateTime.UtcNow;
             _logger.LogInformation("Native catalogue traversal and enrichment completed.");
         }
