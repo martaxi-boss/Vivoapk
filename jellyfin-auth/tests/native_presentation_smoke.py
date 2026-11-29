@@ -84,7 +84,7 @@ def capture_native_client(base, account, views):
         browser = playwright.chromium.launch(headless=True)
         for name, viewport in (("desktop", {"width": 1365, "height": 900}),
                                ("mobile", {"width": 390, "height": 844})):
-            page = browser.new_page(viewport=viewport)
+            page = browser.new_page(viewport=viewport, locale="pt-PT", timezone_id="Europe/Lisbon")
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto("http://127.0.0.1:8096/web/index.html", wait_until="domcontentloaded")
@@ -111,8 +111,8 @@ def capture_native_client(base, account, views):
                                     'a[href*="' + view["Id"] + '"]:visible').first
                 link.wait_for(timeout=15000)
                 link.click()
-                if kind == "livetv" and page.get_by_role("tab", name="Channels", exact=True).is_visible():
-                    page.get_by_role("tab", name="Channels", exact=True).click()
+                if kind == "livetv" and page.get_by_role("tab", name="Canais", exact=True).is_visible():
+                    page.get_by_role("tab", name="Canais", exact=True).click()
                 page.wait_for_timeout(1800)
                 page.screenshot(path=str(output / (name + "-" + kind + "-loaded.png")), full_page=True)
                 print("NATIVE_CLIENT_PAGE=" + json.dumps({"screen": kind,
