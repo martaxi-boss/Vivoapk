@@ -147,6 +147,7 @@ class EpgRequest(BaseModel):
 
     category_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     stream_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    prepare_live: bool = Field(default=False, strict=True)
     limit: int = Field(default=10, ge=1, le=20)
     platform: ClientPlatform = ClientPlatform.ANDROID
 

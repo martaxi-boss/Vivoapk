@@ -122,7 +122,10 @@ internal sealed class PrivateNativeHls(string socketPath, string keyPath) : IAsy
             Protocol = MediaProtocol.Http,
             IsRemote = true,
             IsInfiniteStream = infinite,
-            AnalyzeDurationMs = infinite ? 1000 : null,
+            // The admitted lease has already passed our typed bounded probe.
+            // Do not let the native encoder repeat its 200M default analysis
+            // before producing a first HLS segment. No codec/quality change.
+            AnalyzeDurationMs = 1000,
             Container = metadata.Container,
             RunTimeTicks = metadata.DurationTicks,
             // Zero is the native unknown-total sentinel: never infer a channel's

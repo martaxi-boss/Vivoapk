@@ -314,3 +314,34 @@ caches and media format/quality changes are not introduced. New tests exercise
 an unread delayed playlist tail, partial-cache misses and conflicting target
 routes in received metadata. Fresh build/integrated/real timing gates are
 required; these changes have not been installed or proven faster yet.
+
+## r408 diagnosis and next measured correction
+
+r408/run46303961084 completed with production unchanged. The finite native
+FFmpeg command really used analyzeduration200M/probesize1G although the lease
+had already passed a typed probe. One4K copied segment was18,508,412 bytes and
+spanned6.48s of video; the declared playlist segment was3s. The diagnostic's
+format duration0 means unavailable, not an actual zero-duration segment.
+Provider file network reads totalled38,688,390 bytes/29.904s; first-byte/header
+responses were typically0.23–0.39s. TV provider-list headers took22.537s before
+its first body byte; the selected target was seen22.603s. Earlier stopping of
+playlist parsing cannot remove that provider-side preparation delay.
+
+The following delta restores the original finite pacing and complete bounded
+positive locator cache (the125b experiments were not faster). Already-probed
+native sources explicitly limit the encoder's second analysis to1000ms; codecs,
+resolution, frame rate and source bytes remain unchanged. The native guide can
+opt into background preparation via prepare_live=true (default false for other
+callers). After a successful authorized EPG read, at most two coalesced metadata
+jobs reauthorize the actual channel for general/TV DNS families in separate DB
+scopes. They only prepare the existing RAM/signed route descriptors, never open
+media or reserve a stream. The requesting family is prepared first; normal
+playback continues to recheck current membership, DNS, credentials and expiry.
+Failed optional preparation cannot fail the guide; completed tracking is bounded
+128 and five minutes, and shutdown refuses queued/new work.
+
+Focused backend tests, including admission/coalescing/failure retry/shutdown,
+both-family fresh authorization and absence of media admission, pass locally.
+Fresh compiled-plugin, full regression and actual source measurements remain
+required. The125b full integrated gate46302566587 has now passed, but its startup
+problem still disqualifies it as a final performance solution. No activation.

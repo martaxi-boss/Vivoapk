@@ -199,8 +199,7 @@ try
     if (args.Length == 2 && args[1] == "file")
     {
         checkpoint = "bounded finite delivery pacing";
-        if (PrivateHlsLoopback.NextFileWindowBytes(512 * 1024, 1100) <= 512 * 1024
-            || PrivateHlsLoopback.NextFileWindowBytes(4 * 1024 * 1024, 32000) != 512 * 1024
+        if (PrivateHlsLoopback.NextFileWindowBytes(512 * 1024, 1100) != 512 * 1024
             || PrivateHlsLoopback.NextFileWindowBytes(512 * 1024, 10) != 4 * 1024 * 1024
             || PrivateHlsLoopback.NextFileWindowBytes(4 * 1024 * 1024, 0) != 4 * 1024 * 1024)
             throw new InvalidOperationException("Finite delivery pacing outside bounds");

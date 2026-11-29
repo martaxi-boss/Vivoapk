@@ -87,7 +87,7 @@ public sealed class MegaResolverClient
         string category, string asset, CancellationToken ct)
     {
         var bytes = await ReadNativeMetadataAsync(token, "v1/catalog/epg",
-            new { platform, category_id = category, stream_id = asset, limit = 20 }, 32768, ct);
+            new { platform, category_id = category, stream_id = asset, limit = 20, prepare_live = true }, 32768, ct);
         if (bytes is null) return Array.Empty<MegaProgramme>();
         try
         {

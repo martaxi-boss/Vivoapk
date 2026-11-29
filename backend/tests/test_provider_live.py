@@ -20,17 +20,16 @@ def source():
 
 
 class Response:
-    def __init__(self, body, status=200, block_size=13):
+    def __init__(self, body, status=200):
         self.status = status
         self.headers = []
         self.body = body
-        self.block_size = block_size
         self.reads = 0
 
     def iter_stream(self):
         self.reads += 1
-        for offset in range(0, len(self.body), self.block_size):
-            yield self.body[offset:offset + self.block_size]
+        for offset in range(0, len(self.body), 13):
+            yield self.body[offset:offset + 13]
 
 
 class Pool:
@@ -129,11 +128,8 @@ def test_http_still_requires_existing_explicit_transport_policy(source):
 def test_private_locator_cache_reuses_other_channel_metadata_not_authorization(source):
     from app.services.provider_live import ProviderLiveLocatorCache
     cache = ProviderLiveLocatorCache()
-    class AvailableMetadata(Response):
-        def iter_stream(self):
-            yield self.body
-    pool = Pool(AvailableMetadata(b"#EXTM3U\nhttps://assigned.example.com/owner/fixture-secret/101\n"
-                                  b"https://assigned.example.com/owner/fixture-secret/102\n"))
+    pool = Pool(Response(b"#EXTM3U\nhttps://assigned.example.com/owner/fixture-secret/101\n"
+                         b"https://assigned.example.com/owner/fixture-secret/102\n"))
     kwargs = dict(resolver=lambda *_: ["93.184.216.34"], pool_factory=lambda _: pool,
                   locator_cache=cache)
     assert lookup_provider_ts_source(source, **kwargs)._request_url().endswith("/101")
@@ -166,7 +162,7 @@ def test_cached_locator_still_rejects_foreign_origin_and_changed_credentials(sou
     from app.services.provider_live import ProviderLiveLocatorCache
     cache = ProviderLiveLocatorCache()
     pool = Pool(Response(b"#EXTM3U\nhttps://assigned.example.com/owner/fixture-secret/101\n"
-                         b"https://foreign.example.com/owner/fixture-secret/102\n", block_size=4096))
+                         b"https://foreign.example.com/owner/fixture-secret/102\n"))
     kwargs = dict(resolver=lambda *_: ["93.184.216.34"], pool_factory=lambda _: pool,
                   locator_cache=cache)
     lookup_provider_ts_source(source, **kwargs)
@@ -190,42 +186,3 @@ def test_cached_locator_requires_explicit_http_policy_on_every_hit(source):
     with pytest.raises(MediaReadError):
         lookup_provider_ts_source(source, **kwargs)
     assert len(pool.requests) == 1
-
-
-def test_cached_lookup_does_not_wait_for_unrelated_playlist_tail(source):
-    from app.services.provider_live import ProviderLiveLocatorCache
-    class DelayedTail(Response):
-        def iter_stream(self):
-            yield b"#EXTM3U\nhttps://assigned.example.com/owner/fixture-secret/101\n"
-            raise AssertionError("Unrelated tail must not be read before playback")
-    pool = Pool(DelayedTail(b""))
-    kwargs = dict(resolver=lambda *_: ["93.184.216.34"], pool_factory=lambda _: pool,
-                  locator_cache=ProviderLiveLocatorCache())
-    assert lookup_provider_ts_source(source, **kwargs)._request_url().endswith("/101")
-    assert lookup_provider_ts_source(source, **kwargs)._request_url().endswith("/101")
-    assert len(pool.requests) == 1 and pool.closed
-
-
-def test_cached_lookup_rejects_conflicting_target_in_received_block(source):
-    from app.services.provider_live import ProviderLiveLocatorCache
-    class ConflictingBlock(Response):
-        def iter_stream(self):
-            yield (b"#EXTM3U\nhttps://assigned.example.com/owner/fixture-secret/101\n"
-                   b"https://assigned.example.com/live/owner/fixture-secret/101.ts\n")
-    pool = Pool(ConflictingBlock(b""))
-    with pytest.raises(MediaReadError):
-        lookup_provider_ts_source(source, resolver=lambda *_: ["93.184.216.34"],
-                                  pool_factory=lambda _: pool, locator_cache=ProviderLiveLocatorCache())
-    assert pool.closed
-
-
-def test_partial_received_cache_miss_reloads_instead_of_inventing_locator(source):
-    from app.services.provider_live import ProviderLiveLocatorCache
-    pool = Pool(Response(b"#EXTM3U\nhttps://assigned.example.com/owner/fixture-secret/101\n"
-                         b"https://assigned.example.com/owner/fixture-secret/102\n"))
-    kwargs = dict(resolver=lambda *_: ["93.184.216.34"], pool_factory=lambda _: pool,
-                  locator_cache=ProviderLiveLocatorCache())
-    lookup_provider_ts_source(source, **kwargs)
-    second = replace(source, asset=MediaAsset(CatalogKind.LIVE,"10","102"))
-    assert lookup_provider_ts_source(second, **kwargs)._request_url().endswith("/102")
-    assert len(pool.requests) == 2

@@ -163,6 +163,8 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
             new[] { Read(value), "vod" })!;
         var nativeVideo = nativeSource.MediaStreams.Single(stream =>
             stream.Type == MediaBrowser.Model.Entities.MediaStreamType.Video);
+        if (nativeSource.AnalyzeDurationMs is null or <= 0 or > 1000)
+            throw new InvalidOperationException("Already-probed native source inherited excessive encoder analysis");
         if (nativeVideo.Profile != "Main 10" || nativeVideo.Level != 150
             || nativeVideo.BitDepth != 10 || nativeVideo.PixelFormat != "yuv420p10le"
             || nativeVideo.ColorPrimaries != "bt2020" || nativeVideo.ColorSpace != "bt2020nc"

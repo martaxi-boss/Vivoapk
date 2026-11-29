@@ -4,6 +4,17 @@
 
 O utilizador autorizou avançar com TV/Filmes/Séries nativos e ferramentas REA/Ferrari.
 Ver [estado técnico e portas de aceitação](docs/NATIVE_PRESENTATION_20261129.md).
+Delta seguinte por compilar/medir: r408 confirmou FFmpeg finito com200M de
+análise redundante; o primeiro segmento4K copiado tinha18.508.412 bytes/6,48s de
+vídeo. A origem da lista TV demorou22,537s só para enviar os cabeçalhos.
+Foi reposto pacing/cache integral anteriores (as experiências125b não aceleram),
+limitada a segunda análise nativa a1000ms após probe tipado e acrescentada
+preparação opcional de metadados TV em background no guia nativo. Não abre
+streams:2 jobs máximos, contas/famílias coalescidas, DB própria e reautorização
+completa, descritores assinados existentes. A autorização de reprodução não é
+cache. Carece de nova compilação e ensaio real. Produção continua intacta.
+O integrado completo125b46302566587 entretanto passou, mas não resolve arranque.
+
 Candidato de aplicação atual: `125b0b0296b2aff2575851c592fd3a53a3c68f3d`,
 DLL SHA256 `bfd70e1f2674d390c32b6205279b9e634626fd803cc89afdb1e634a282a918a2`.
 O HEAD posterior18428c8 altera só a fixture;6b4fbf8 fixa host/workflow.
