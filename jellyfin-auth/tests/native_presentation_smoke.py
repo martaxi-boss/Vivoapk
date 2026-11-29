@@ -172,7 +172,13 @@ def capture_native_client(base, account, views):
         browser = playwright.chromium.launch(headless=True)
         for name, viewport in (("desktop", {"width": 1365, "height": 900}),
                                ("mobile", {"width": 390, "height": 844})):
-            page = browser.new_page(viewport=viewport, locale="pt-PT", timezone_id="Europe/Lisbon")
+            options = {"viewport": viewport, "locale": "pt-PT", "timezone_id": "Europe/Lisbon"}
+            if name == "mobile":
+                # A narrow desktop window retains desktop interaction/layout
+                # rules. Emulate an actual touch/Android browser for phone QA.
+                options.update(is_mobile=True, has_touch=True, device_scale_factor=1,
+                    user_agent=playwright.devices["Pixel 7"]["user_agent"])
+            page = browser.new_page(**options)
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto("http://127.0.0.1:8096/web/index.html", wait_until="domcontentloaded")
