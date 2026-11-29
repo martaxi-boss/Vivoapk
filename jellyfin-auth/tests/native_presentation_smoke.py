@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import threading
 import time
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import jellyfin_12_4_smoke as fixture
 
@@ -92,7 +92,7 @@ def check(value, message):
         raise RuntimeError(message)
 
 
-def exercise_native_durability(accounts, collected, admin, query, restart):
+def exercise_native_durability(accounts, collected, admin, query, restart, snapshot_roundtrip):
     """Use the real scan/restart paths without re-login or re-index repair."""
     owner = accounts[0][0]
     channel = next(x for x in collected[0] if x["Type"] == "TvChannel")
@@ -137,6 +137,22 @@ def exercise_native_durability(accounts, collected, admin, query, restart):
     verify("scan")
     restart()
     verify("restart")
+
+    def change_disposable_state():
+        # Change actual native user state through the official API. The
+        # snapshot must restore these DB records together with the item index.
+        check(fixture.request("DELETE", favorite, token=owner["AccessToken"])[0] in (200, 204),
+              "Cannot change disposable favorite for rollback")
+        other = accounts[1][0]
+        code, user = fixture.request("GET", "/Users/" + other["User"]["Id"], token=admin["AccessToken"])
+        check(code == 200, "Cannot read disposable policy for rollback")
+        policy = user["Policy"]
+        policy["IsDisabled"] = True
+        check(fixture.request("POST", "/Users/" + other["User"]["Id"] + "/Policy", policy,
+              token=admin["AccessToken"])[0] in (200, 204), "Cannot change disposable rollback policy")
+
+    snapshot_roundtrip(change_disposable_state)
+    verify("metadata_rollback")
 
 
 def capture_native_client(base, account, views):
@@ -244,13 +260,17 @@ def exercise_native_revocation(accounts, collected, admin, mock):
     print("NATIVE_EXPIRY_DISABLED_RENEWAL_IDENTITIES_TWO_OWNERS=PASS", flush=True)
 
 
-def exercise_native_media(base, accounts, collected, private_backend):
+def exercise_native_media(base, accounts, collected, private_backend, owner_only=None):
     """Consume original native PlaybackInfo/HLS routes and decode their bytes."""
     profile = {"Name": "Native presentation fixture", "MaxStreamingBitrate": 80000000,
                "DirectPlayProfiles": [], "TranscodingProfiles": [{"Container": "ts",
                    "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac", "Protocol": "hls",
                    "Context": "Streaming", "MinSegments": 1, "SegmentLength": 3}]}
     for index, (account, _) in enumerate(accounts):
+        if owner_only is not None and index != owner_only:
+            continue
+        origin_calls = len(private_backend.upstream.calls)
+        file_calls = len(private_backend.file_upstream.calls)
         token = account["AccessToken"]
         other = accounts[1 - index][0]["AccessToken"]
         kind = "TvChannel" if MEDIA_MODE == "live" else "Movie" if index == 0 else "Episode"
@@ -287,6 +307,12 @@ def exercise_native_media(base, accounts, collected, private_backend):
         video = sum(x.startswith("0,") for x in lines)
         audio = sum(x.startswith("1,") for x in lines)
         check(decoded.returncode == 0 and video >= 20 and audio >= 20, "Native " + kind + " decode")
+        observed = list(private_backend.upstream.calls[origin_calls:]) + [
+            call[0] for call in private_backend.file_upstream.calls[file_calls:]]
+        client = fixture._SESSION_TEST_CLIENTS[token]
+        expected_host = "tv.media.example.com" if any(x in client.lower() for x in ("tizen", "webos")) else "media.example.com"
+        check(observed and all(urlsplit(url).hostname == expected_host for url in observed),
+              "Native media selected the wrong authorized DNS family")
         first_segment = round(time.monotonic() - started, 3)
         began_stop = time.monotonic()
         code, _ = fixture.request("POST", "/Sessions/Playing/Stopped", {
@@ -337,8 +363,10 @@ def main():
     private_backend = None
     if MEDIA_MODE:
         from private_backend_fixture import PrivateBackend
-        private_backend = PrivateBackend(base, mock.statuses, finite=MEDIA_MODE == "finite", live=MEDIA_MODE == "live")
+        private_backend = PrivateBackend(base, mock.statuses, finite=MEDIA_MODE == "finite", live=MEDIA_MODE == "live", native_dns_families=True)
         mock.tokens = private_backend.tokens
+        mock.provider_origin = "https://media.example.com"
+        mock.provider_origin_tv = "https://tv.media.example.com"
     mock.artwork = {}
     for kind, label, size, color in (("live", "TV", "256x144", "0x16394A"),
                                      ("vod", "FILME", "200x300", "0x5B3141"),
@@ -463,12 +491,24 @@ def main():
         print("NATIVE_REAL_VIEWS_TWO_OWNERS_DIRECT_IDS=PASS", flush=True)
         if MEDIA_MODE:
             exercise_native_media(base, accounts, collected, private_backend)
+            original_owner = accounts[0][0]["User"]["Id"]
+            for client in ("Jellyfin Android TV", "Jellyfin iOS", "Jellyfin Windows", "Jellyfin Tizen", "Jellyfin webOS"):
+                private_backend.begin_independent_case("native-family-" + client)
+                code, account = request("POST", "/Users/AuthenticateByName", {
+                    "Username": "synthetic-mega-user", "Pw": "synthetic-mega-password"}, client_name=client)
+                check(code == 200 and account["User"]["Id"] == original_owner, "Native platform login changed owner")
+                exercise_native_media(base, [(account, "Azul"), accounts[1]], collected, private_backend, owner_only=0)
+                print("NATIVE_MEDIA_DEVICE_FAMILY=" + client + ":PASS", flush=True)
+            print("NATIVE_SIX_CLIENT_FAMILIES_AUTHORITATIVE_ORIGINS=PASS", flush=True)
         if os.environ.get("VIVOAPK_NATIVE_DURABILITY") == "1":
-            def restart():
+            def restart(stopped_action=None):
                 nonlocal process
                 args = process.args
                 process.terminate()
                 process.wait(timeout=20)
+                (fixture.DATAROOT / "run/jellyfin.sock").unlink(missing_ok=True)
+                if stopped_action is not None:
+                    stopped_action()
                 process = subprocess.Popen(args, env=env, stdout=log, stderr=log)
                 for _ in range(70):
                     check(process.poll() is None, "Disposable Jellyfin exited on restart")
@@ -481,7 +521,19 @@ def main():
                         pass
                     time.sleep(1)
                 raise RuntimeError("Restart readiness timed out")
-            exercise_native_durability(accounts, collected, admin, query, restart)
+            def snapshot_roundtrip(mutate):
+                import importlib.util
+                spec = importlib.util.spec_from_file_location("native_metadata_snapshot", Path("infra/native_metadata_snapshot.py"))
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                state = base.parent / "native-metadata-rollback"
+                state.mkdir(mode=0o700)
+                snapshot = module.NativeMetadataSnapshot(base, state, lambda: process.poll() is not None)
+                saved = {}
+                restart(lambda: saved.update(snapshot.capture(os.environ["GITHUB_SHA"])))
+                mutate()
+                restart(lambda: snapshot.restore(saved["snapshot"], saved["manifest_sha256"]))
+            exercise_native_durability(accounts, collected, admin, query, restart, snapshot_roundtrip)
         if os.environ.get("VIVOAPK_NATIVE_BROWSER") == "1":
             account = accounts[0][0]
             views = query(account, "/Users/" + account["User"]["Id"] + "/Views")

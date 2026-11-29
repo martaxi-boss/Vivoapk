@@ -65,12 +65,14 @@ class Catalogue(FakeCatalog):
 
 
 class PrivateBackend:
-    def __init__(self, base, statuses, live=False, finite=False):
+    def __init__(self, base, statuses, live=False, finite=False, native_dns_families=False):
         self.server = self.thread = None
         self.tokens = {}
         self.routes = {}
         self.file_routes = {}
         self.finite = finite
+        self.native_dns_families = native_dns_families
+        tv_origin = "https://tv.media.example.com" if native_dns_families else ORIGIN
         self.continuous_ts = os.environ.get("VIVOAPK_CI_PRIVATE_TS") == "1"
         assert not self.continuous_ts or live
         ts_sources = {}
@@ -169,18 +171,34 @@ class PrivateBackend:
                         self.routes[root] = lambda p=playlist.encode(): response(p)
                 mapping = SubscriptionMapping(
                     mega_subscription_id=900+i, username=username, dns_link=ORIGIN,
-                    dns_link_samsung_lg=ORIGIN, expiring_at=future, last_synced_at=datetime.now(UTC),
+                    dns_link_samsung_lg=tv_origin, expiring_at=future, last_synced_at=datetime.now(UTC),
                 )
                 db.add(mapping)
                 db.flush()
                 self.tokens[suffix], _ = issue_session_token(mapping.id, settings)
                 self.accounts[900+i] = SimpleNamespace(
                     id=900+i, username=username, password=SecretStr(password),
-                    expiring_at=future, dns_link=ORIGIN, dns_link_for_samsung_lg=ORIGIN,
+                    expiring_at=future, dns_link=ORIGIN, dns_link_for_samsung_lg=tv_origin,
                 )
             db.commit()
+        if native_dns_families:
+            # Different authoritative hosts, identical generated content. No
+            # network access: the existing fake pools serve only these routes.
+            for routes in (self.routes, self.file_routes, ts_sources):
+                routes.update({key.replace(ORIGIN, tv_origin, 1): value for key, value in list(routes.items())})
         self.upstream = ContinuousOrigin(ts_sources) if self.continuous_ts else Origin(self.routes)
         self.file_upstream = RangePool(self.file_routes)
+        if native_dns_families:
+            for pool in (self.upstream, self.file_upstream):
+                original_factory = pool.factory
+
+                def family_factory(target, original=original_factory):
+                    assert target.hostname in ("media.example.com", "tv.media.example.com")
+                    # The original fixture checks this constant hostname but
+                    # routes using the original requested URL, observed below.
+                    return original(SimpleNamespace(hostname="media.example.com", addresses=target.addresses))
+
+                pool.factory = family_factory
         class Xtream(FakeXtream):
             def authenticate(inner, **kwargs):
                 label = "synthetic-mega-user" if kwargs["username"] == "sub-a" else "synthetic-mega-user-b"
