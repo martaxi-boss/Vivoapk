@@ -4,6 +4,13 @@
 
 O utilizador autorizou avançar com TV/Filmes/Séries nativos e ferramentas REA/Ferrari.
 Ver [estado técnico e portas de aceitação](docs/NATIVE_PRESENTATION_20261129.md).
+Correção de latência seguinte em implementação: r404 mediu filme com3–5s de
+negociação +19–21s de leitura do primeiro segmento; TV fria35.305s/preparada5.934s.
+Foi corrigida a espera pela cauda não relacionada da playlist e o pacing de
+janelas finitas, sem retirar verificações de validade/isolamento. Exige novos
+gates e medição real antes de instalar. O preflight não alterou produção: falhou
+no caminho da base de dados do host, agora corrigido para data/data/jellyfin.db.
+
 Candidato de aplicação atual: `3315e59d7a36ab176f7dfaeac6596871984529f4`,
 DLL SHA256 `abf5d7ec1070117e1d5c70f456720758be270a57085dc94e45d9a8d4ba1b62e1`.
 Passaram build46272934434, interface46272934437 e integrado COMPLETO46272934427.

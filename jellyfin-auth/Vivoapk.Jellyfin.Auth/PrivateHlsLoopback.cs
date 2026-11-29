@@ -233,6 +233,11 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
         lifetime.Token.ThrowIfCancellationRequested();
         if (!_entries.TryGetValue(lease.Id, out var current) || !ReferenceEquals(current, entry))
             throw new InvalidOperationException("Private media session unavailable");
+        // Metadata keeps its small initial read. A successfully probed finite
+        // source can deliver native HLS input at the existing bounded ceiling,
+        // rather than paying repeated fixed authorization costs per 512 KiB.
+        if (finite)
+            Volatile.Write(ref entry.FileDeliveryWindowBytes, PrivateHlsSocketClient.FileWindowBytes);
         return metadata;
     }
 
@@ -429,8 +434,11 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
             Volatile.Read(ref entry.FileReaderFailures));
     }
 
+    // Every window still performs both entitlement checks. Grow within the
+    // existing 4 MiB bound, rather than repeatedly paying a full authorization
+    // round trip for 512 KiB on ordinary one-second provider operations.
     internal static int NextFileWindowBytes(int bytes, long elapsedMilliseconds)
-        => (int)Math.Clamp((long)bytes * 1000 / Math.Max(1, elapsedMilliseconds),
+        => (int)Math.Clamp((long)bytes * 4000 / Math.Max(1, elapsedMilliseconds),
             512 * 1024, PrivateHlsSocketClient.FileWindowBytes);
 
     private async Task ServeFileAsync(HttpContext http, string id, Entry entry,
@@ -468,7 +476,7 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
             for (long offset = start; offset <= end;)
             {
                 // Start every HTTP range promptly. Subsequent validated
-                // windows target one second of measured backend work, within
+                // windows target four seconds of measured backend work, within
                 // the existing ceiling. A fixed small window needlessly
                 // multiplies entitlement checks on a fast finite source.
                 int limit = offset == start ? 512 * 1024

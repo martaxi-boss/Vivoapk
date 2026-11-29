@@ -42,7 +42,7 @@ def invoke(source, store, pool):
 def test_restart_reuses_exact_issued_routes_without_fetching_or_storing_secrets(tmp_path, source):
     store = ProviderDescriptors(tmp_path / "descriptors", KEY)
     urls = [locator(source), locator(source, "102", family=1), locator(source, "103", port=False)]
-    pool = Pool(Response(("#EXTM3U\n" + "\n".join(urls) + "\n").encode()))
+    pool = Pool(Response(("#EXTM3U\n" + "\n".join(urls) + "\n").encode(), block_size=4096))
     assert invoke(source, store, pool)._request_url() == urls[0]
     assert len(pool.requests) == 1
     files = list((tmp_path / "descriptors").glob("*.json"))

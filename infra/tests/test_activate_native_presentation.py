@@ -1,4 +1,3 @@
-import importlib.util
 from pathlib import Path
 import sqlite3
 import sys
@@ -14,8 +13,8 @@ class AdministratorProtectionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
-        (root / 'data').mkdir()
-        self.database = root / 'data/jellyfin.db'
+        (root / 'data/data').mkdir(parents=True)
+        self.database = root / 'data/data/jellyfin.db'
         self.root_patch = patch.object(adapter, 'JELLY', root)
         self.root_patch.start()
         with sqlite3.connect(self.database) as db:

@@ -258,3 +258,30 @@ identity/password/permissions/preferences are protected, while activity counters
 may change. Eight host-adapter unit tests and14 migration tests pass locally;
 real host preflight and activation have not yet run. No physical client is
 certified by these server-side or emulated-client results.
+
+## Measured startup follow-up (r404)
+
+r402 passed all six real quality/owner-family cases,611-item continuation in
+33.981s, and four reservation-safe rollback rounds. The sanitized exact record
+is `NATIVE_ACCEPTANCE_3315_20261129.json`; installed production remains38e/b24.
+
+r404 / run46301810470 passed four real repeated media cases and complete cleanup.
+Movie negotiation took4.694/3.584s, but first segment reads took20.937/19.382s;
+56 finite window operations accumulated58.127s (max1.99s each). Cold TV open
+spent29.571s selecting provider metadata; subsequent TV first TS arrived5.934s.
+No first-frame/physical-client claim follows from these server measurements.
+The read-only deployment preflight failed before changing anything because the
+adapter used data/jellyfin.db; the established host path is data/data/jellyfin.db.
+The adapter and fixture now use that exact path; real preflight must repeat.
+
+The next application change stops a cached provider lookup after the selected
+channel's complete received block, retaining only observed positive metadata;
+misses reload and current membership/DNS/credentials checks remain mandatory.
+It no longer waits for the unrelated playlist tail. Finite delivery keeps small
+initial probing, then uses the existing4MiB window ceiling after successful
+probe, adapting toward four seconds rather than one second of operation time.
+Both entitlement checks per window remain. Larger buffered files, credential
+caches and media format/quality changes are not introduced. New tests exercise
+an unread delayed playlist tail, partial-cache misses and conflicting target
+routes in received metadata. Fresh build/integrated/real timing gates are
+required; these changes have not been installed or proven faster yet.

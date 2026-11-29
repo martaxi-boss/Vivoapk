@@ -195,6 +195,13 @@ def _lookup_provider_ts_source(
                             return selected, locators
                     if len(pending) > _LINE_CAP:
                         raise MediaReadError("Invalid provider playlist line")
+                    if selected is not None and collect:
+                        # Keep all complete metadata already received in this
+                        # block. Do not delay the admitted channel while reading
+                        # the rest of a potentially huge unrelated playlist.
+                        # This remains a positive partial index: a missing asset
+                        # must reload, and every cache hit is reauthorized.
+                        return selected, locators
                 # A matching final line without LF is also a complete URL.
                 if header and pending:
                     line = pending.removesuffix(b"\r").decode("utf-8", errors="strict")

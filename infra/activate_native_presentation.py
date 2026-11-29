@@ -76,7 +76,7 @@ def fingerprint(path, limit=64 * 1024**2):
 
 def admin_fingerprint():
     """Discover administrators by permission, without assuming account names."""
-    with sqlite3.connect('file:' + str(JELLY / 'data/jellyfin.db') + '?mode=ro', uri=True, timeout=8) as db:
+    with sqlite3.connect('file:' + str(JELLY / 'data/data/jellyfin.db') + '?mode=ro', uri=True, timeout=8) as db:
         db.execute('PRAGMA query_only=ON')
         identifiers = [row[0] for row in db.execute(
             'SELECT UserId FROM Permissions WHERE Kind=0 AND Value=1 ORDER BY UserId')]
