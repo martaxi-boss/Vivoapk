@@ -144,6 +144,47 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
     }
     Console.WriteLine("VIVOAPK_FINITE_MATROSKA_MP4_TEXT_AND_DENIAL=PASS");
     Console.WriteLine("VIVOAPK_FINITE_CONSERVATIVE_VIDEO_RATE=PASS");
+    {
+        var value = fixture.DeepClone().AsObject();
+        var videoNode = value["streams"]![0]!;
+        videoNode["codec_name"] = "hevc";
+        videoNode["profile"] = "Main 10";
+        videoNode["level"] = 150;
+        videoNode["pix_fmt"] = "yuv420p10le";
+        videoNode["bits_per_raw_sample"] = "0";
+        videoNode["color_transfer"] = "smpte2084";
+        videoNode["color_primaries"] = "bt2020";
+        videoNode["color_space"] = "bt2020nc";
+        videoNode["color_range"] = "tv";
+        var nativeType = typeof(MegaResolverClient).Assembly.GetType(
+            "Jellyfin.Plugin.VivoapkMegaAuth.PrivateNativeHls", true)!;
+        var projection = nativeType.GetMethod("FromObservation", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var nativeSource = (MediaBrowser.Model.Dto.MediaSourceInfo)projection.Invoke(null,
+            new[] { Read(value), "vod" })!;
+        var nativeVideo = nativeSource.MediaStreams.Single(stream =>
+            stream.Type == MediaBrowser.Model.Entities.MediaStreamType.Video);
+        if (nativeVideo.Profile != "Main 10" || nativeVideo.Level != 150
+            || nativeVideo.BitDepth != 10 || nativeVideo.PixelFormat != "yuv420p10le"
+            || nativeVideo.ColorPrimaries != "bt2020" || nativeVideo.ColorSpace != "bt2020nc"
+            || nativeVideo.ColorTransfer != "smpte2084" || nativeVideo.ColorRange != "tv"
+            || nativeVideo.VideoRangeType.ToString() != "HDR10")
+            throw new InvalidOperationException("Native client lost HEVC bit-depth/HDR compatibility metadata");
+        videoNode["level"] = -99;
+        videoNode["bits_per_raw_sample"] = null;
+        videoNode["pix_fmt"] = "yuv420p";
+        videoNode["color_transfer"] = "bt709";
+        var sdrSource = (MediaBrowser.Model.Dto.MediaSourceInfo)projection.Invoke(null,
+            new[] { Read(value), "vod" })!;
+        var sdrVideo = sdrSource.MediaStreams.Single(stream =>
+            stream.Type == MediaBrowser.Model.Entities.MediaStreamType.Video);
+        if (sdrVideo.BitDepth != 8 || sdrVideo.Level is not null
+            || sdrVideo.VideoRangeType.ToString() != "SDR")
+            throw new InvalidOperationException("Unknown level/SDR metadata became HDR");
+        videoNode["pix_fmt"] = "https://untrusted.invalid/pixel";
+        try { Read(value); throw new Exception("Arbitrary pixel-format reference accepted"); }
+        catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+    }
+    Console.WriteLine("VIVOAPK_NATIVE_HEVC_DEPTH_COLOR_METADATA=PASS");
 }
 
 // Exact dual transport used by official native players on server HLS URLs.

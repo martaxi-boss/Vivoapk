@@ -21,7 +21,9 @@ internal static class PrivateMediaProbe
 
     internal sealed record StreamInfo(int Index, bool Video, string Codec, int? Width, int? Height,
         float? FrameRate, int? Channels, int? SampleRate, int? Bitrate,
-        string? Profile = null, int? Level = null, bool BitrateIsUpperBound = false);
+        string? Profile = null, int? Level = null, bool BitrateIsUpperBound = false,
+        int? BitDepth = null, string? PixelFormat = null, string? ColorRange = null,
+        string? ColorSpace = null, string? ColorTransfer = null, string? ColorPrimaries = null);
     internal sealed record AncillaryStreamInfo(int Index, string Codec);
     internal sealed record Observation(string Container, long? DurationTicks,
         int? Bitrate, IReadOnlyList<StreamInfo> Streams,
@@ -78,7 +80,7 @@ internal static class PrivateMediaProbe
             "-format_whitelist", finite ? "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm" : continuousTs ? "mpegts" : "hls,mpegts",
             "-rw_timeout", finite ? "35000000" : "8000000", "-probesize", "2097152",
             "-analyzeduration", "5000000", "-max_alloc", "67108864",
-            "-show_entries", "format=format_name,duration,bit_rate:stream=index,codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate,bit_rate",
+            "-show_entries", "format=format_name,duration,bit_rate:stream=index,codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate,bit_rate,profile,level,pix_fmt,bits_per_raw_sample,color_range,color_space,color_transfer,color_primaries",
             "-of", "json" })
             start.ArgumentList.Add(arg);
         // Finite assets may be MP4/MOV or Matroska/WebM. Detect their actual
@@ -100,7 +102,7 @@ internal static class PrivateMediaProbe
             start.ArgumentList.Add("%+1");
             start.ArgumentList.Add("-show_packets");
             start.ArgumentList.Add("-show_entries");
-            start.ArgumentList.Add("format=format_name,duration,bit_rate:stream=index,codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate,bit_rate,profile,level:packet=stream_index,size,pts_time,duration_time");
+            start.ArgumentList.Add("format=format_name,duration,bit_rate:stream=index,codec_type,codec_name,width,height,avg_frame_rate,channels,sample_rate,bit_rate,profile,level,pix_fmt,bits_per_raw_sample,color_range,color_space,color_transfer,color_primaries:packet=stream_index,size,pts_time,duration_time");
         }
         start.ArgumentList.Add(source.AbsoluteUri);
         Process? process = null;
@@ -186,6 +188,28 @@ internal static class PrivateMediaProbe
             || a <= 0 || b <= 0 || (double)a / b > 240)
             throw Unavailable();
         return (float)a / b;
+    }
+
+    private static string? MetadataToken(JsonElement stream, string key)
+    {
+        var value = Value(stream, key);
+        if (value is null or "N/A" or "unknown") return null;
+        if (!Regex.IsMatch(value, @"\A[A-Za-z0-9_.-]{1,32}\z", RegexOptions.CultureInvariant))
+            throw Unavailable();
+        return value;
+    }
+
+    private static int? PixelDepth(string? format)
+    {
+        if (format is null) return null;
+        if (format is "yuv420p" or "yuvj420p" or "yuv422p" or "yuvj422p"
+            or "yuv444p" or "yuvj444p" or "nv12" or "nv21" or "gbrp") return 8;
+        if (format is "p010le" or "p010be") return 10;
+        if (format is "p012le" or "p012be") return 12;
+        if (format is "p016le" or "p016be") return 16;
+        var match = Regex.Match(format, @"\A(?:yuv(?:420|422|444)p|gbrp)(9|10|12|14|16)(?:le|be)\z",
+            RegexOptions.CultureInvariant);
+        return match.Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
 
     private static Dictionary<int, int> PacketBitrates(JsonElement root)
@@ -328,7 +352,18 @@ internal static class PrivateMediaProbe
             var profile = Value(observed, "profile");
             if (profile is not null && (profile.Length > 64 || profile.Any(char.IsControl)))
                 throw Unavailable();
-            return track with { Profile = profile, Level = IntValue(observed, "level", 0, 1000) };
+            var level = Value(observed, "level") == "-99" ? null : IntValue(observed, "level", 0, 1000);
+            if (!track.Video)
+                return track with { Profile = profile, Level = level };
+            var pixel = MetadataToken(observed, "pix_fmt");
+            var depth = IntValue(observed, "bits_per_raw_sample", 0, 16);
+            if (depth is null or 0)
+                depth = PixelDepth(pixel);
+            return track with { Profile = profile, Level = level, PixelFormat = pixel,
+                BitDepth = depth, ColorRange = MetadataToken(observed, "color_range"),
+                ColorSpace = MetadataToken(observed, "color_space"),
+                ColorTransfer = MetadataToken(observed, "color_transfer"),
+                ColorPrimaries = MetadataToken(observed, "color_primaries") };
         }).ToList();
         int? total = IntValue(format, "bit_rate", 0, 500000000);
         if (finite && total is > 0 && parsed.Single(track => track.Video).Bitrate is not > 0)

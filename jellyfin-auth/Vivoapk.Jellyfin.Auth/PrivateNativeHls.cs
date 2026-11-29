@@ -134,7 +134,9 @@ internal sealed class PrivateNativeHls(string socketPath, string keyPath) : IAsy
                 Index = s.Index, Type = s.Video ? MediaStreamType.Video : MediaStreamType.Audio,
                 Codec = s.Codec, Width = s.Width, Height = s.Height,
                 AverageFrameRate = s.FrameRate, Channels = s.Channels,
-                SampleRate = s.SampleRate, BitRate = s.Bitrate, Profile = s.Profile, Level = s.Level
+                SampleRate = s.SampleRate, BitRate = s.Bitrate, Profile = s.Profile, Level = s.Level,
+                BitDepth = s.BitDepth, PixelFormat = s.PixelFormat, ColorRange = s.ColorRange,
+                ColorSpace = s.ColorSpace, ColorTransfer = s.ColorTransfer, ColorPrimaries = s.ColorPrimaries
             }).ToList(),
             SupportsDirectPlay = false, SupportsDirectStream = true, SupportsTranscoding = true,
             SupportsProbing = false, RequiresOpening = false, RequiresClosing = false

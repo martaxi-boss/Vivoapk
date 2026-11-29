@@ -172,3 +172,12 @@ from audio, or bypass the client's bitrate/codec limits. The internal observatio
 marks inferred ceilings separately. Missing/inconsistent totals stay unknown.
 This correction requires new build/protocol, native/integrated and exact real
 copy validation; do not transfer266 results to a new DLL without checking.
+
+The compatibility metadata correction also retains FFprobe's actual finite
+profile/level, pixel format/bit depth and colour primaries/transfer/space/range.
+These fields pass into native MediaStream so Jellyfin can distinguish Main10/HDR
+from an8-bit/SDR client's capabilities while deciding copy versus conversion.
+Unknown levels stay unknown, invalid token references are refused; HDR is not
+inferred from resolution or the HEVC codec name. Added typed native projection
+regressions for Main10/HDR10, SDR/unknown level and rejected arbitrary pixel data.
+This does not certify Dolby Vision or every HDR/device combination.
