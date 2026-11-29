@@ -28,6 +28,7 @@ namespace Jellyfin.Plugin.VivoapkMegaAuth;
 /// </summary>
 public sealed class VivoapkNativePresentation : BackgroundService
 {
+    private static bool _registered;
     internal const string Marker = "vivoapk-native-v1";
     internal const string SlotTagPrefix = "vivoapk-subscriber-slot-";
     internal const string TvServiceName = "VivoAPK Mega OTT";
@@ -55,8 +56,30 @@ public sealed class VivoapkNativePresentation : BackgroundService
         _logger = logger;
     }
 
-    internal static bool Enabled => Plugin.Instance?.Configuration is
+    internal static bool Enabled => _registered && Plugin.Instance?.Configuration is
         { Enabled: true, CategoryNavigation: true, NativePresentation: true };
+
+    // Plugins are constructed after service registration. Read only this
+    // operator opt-in before registering a native TV service; registering it
+    // unconditionally would expose an empty Live TV view when disabled.
+    internal static bool ConfigureFromHost(IApplicationPaths paths)
+    {
+        try
+        {
+            var file = Path.Combine(paths.PluginConfigurationsPath, "Jellyfin.Plugin.VivoapkMegaAuth.xml");
+            if (!File.Exists(file) || new FileInfo(file).Length > 65536)
+                return _registered = false;
+            using var reader = System.Xml.XmlReader.Create(file, new System.Xml.XmlReaderSettings
+                { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+            var root = System.Xml.Linq.XDocument.Load(reader).Root;
+            return _registered = root?.Elements().Any(e =>
+                e.Name.LocalName == "NativePresentation" && e.Value == "true") == true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            return _registered = false;
+        }
+    }
 
     internal static string SlotTag(int slot) => SlotTagPrefix + slot;
 
@@ -110,7 +133,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
             {
                 // Upstream errors can contain private source details. Only the
                 // constant diagnostic is logged; do not interpolate exceptions.
-                _logger.LogWarning("Native catalogue synchronization unavailable; existing index preserved.");
+                _logger.LogWarning("Native catalogue synchronization unavailable ({FailureType}); existing index preserved.",
+                    ex.GetType().Name);
             }
             finally
             {
@@ -129,8 +153,6 @@ public sealed class VivoapkNativePresentation : BackgroundService
             || user.AuthenticationProviderId != typeof(MegaAuthenticationProvider).FullName)
             return;
         var slot = channel.NativeSlot;
-        await _channelManager.GetChannelsInternalAsync(new MediaBrowser.Model.Channels.ChannelQuery
-            { UserId = owner }).ConfigureAwait(false);
         var sourceId = _library.GetNewItemId("Channel " + channel.Name, typeof(Channel));
         var movies = await CollectionAsync(user, "movies", "Filmes", CollectionTypeOptions.movies, ct);
         var shows = await CollectionAsync(user, "series", "Séries", CollectionTypeOptions.tvshows, ct);

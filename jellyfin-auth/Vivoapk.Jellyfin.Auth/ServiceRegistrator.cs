@@ -18,7 +18,10 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         services.AddSingleton<IStartupFilter, NativePlaybackFilter>();
         services.AddSingleton<PrivateNativeHls>(_ => NativePrivatePlaybackMode.CreateTransport());
         services.AddSingleton<IAuthenticationProvider, MegaAuthenticationProvider>();
-        if (VivoapkNativePresentation.Enabled)
+        var paths = services.LastOrDefault(d =>
+            d.ServiceType == typeof(MediaBrowser.Common.Configuration.IApplicationPaths))
+            ?.ImplementationInstance as MediaBrowser.Common.Configuration.IApplicationPaths;
+        if (paths is not null && VivoapkNativePresentation.ConfigureFromHost(paths))
         {
             services.AddSingleton<ILiveTvService, VivoapkNativeLiveTvService>();
             services.AddSingleton<IMediaSourceProvider, VivoapkNativeTvSourceProvider>();

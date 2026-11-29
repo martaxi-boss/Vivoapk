@@ -191,7 +191,14 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
                     VivoapkNativePresentation.ApplyIsolationPolicy(user, slot);
                 await users.UpdateUserAsync(user).ConfigureAwait(false);
                 if (VivoapkNativePresentation.Enabled)
+                {
+                    // Materialize the source channel while the authenticating
+                    // client's real DNS-family headers are still in scope.
+                    await _appHost.Resolve<MediaBrowser.Controller.Channels.IChannelManager>()
+                        .GetChannelsInternalAsync(new MediaBrowser.Model.Channels.ChannelQuery
+                            { UserId = user.Id }).ConfigureAwait(false);
                     _appHost.Resolve<VivoapkNativePresentation>().Enqueue(user.Id);
+                }
             }
         }
 
