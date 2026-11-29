@@ -25,11 +25,11 @@ jobs:
         env:
           POSTGRES_USER: vivoapk_fixture
           POSTGRES_PASSWORD: disposable-native-lifecycle-only
-          POSTGRES_DB: vivoapk_native_ci
+          POSTGRES_DB: vivoapk_native_private_ci
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U vivoapk_fixture -d vivoapk_native_ci"
+          --health-cmd "pg_isready -U vivoapk_fixture -d vivoapk_native_private_ci"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -91,7 +91,7 @@ jobs:
       - name: Exercise original native routes and official start-stop reports
         env:
           VIVOAPK_NATIVE_PRESENTATION_MEDIA: ${{ matrix.mode }}
-          VIVOAPK_NATIVE_PRIVATE_DATABASE_URL: postgresql+psycopg://vivoapk_fixture:disposable-native-lifecycle-only@127.0.0.1:5432/vivoapk_native_ci
+          VIVOAPK_NATIVE_PRIVATE_DATABASE_URL: postgresql+psycopg://vivoapk_fixture:disposable-native-lifecycle-only@127.0.0.1:5432/vivoapk_native_private_ci
           VIVOAPK_CI_REGULAR_PRIVATE: '1'
           VIVOAPK_CI_CATEGORY_MODE: '1'
           VIVOAPK_CI_SERVER_PLAYBACK: '1'
