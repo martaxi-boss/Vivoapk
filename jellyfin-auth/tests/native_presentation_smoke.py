@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import threading
 import time
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 import jellyfin_12_4_smoke as fixture
 
@@ -352,9 +352,19 @@ def main():
             print("NATIVE_LOGIN_SECONDS=" + str(round(time.monotonic() - begin, 3)), flush=True)
 
         def query(account, endpoint):
-            code, data = request("GET", endpoint, token=account["AccessToken"])
-            check(code == 200 and isinstance(data, dict), "Native query failed: " + endpoint.split("?")[0])
-            return data.get("Items", [])
+            # The shared fixture deliberately caps response bytes. Exercise
+            # native pagination instead of truncating a large JSON response.
+            path, _, parameters = endpoint.partition("?")
+            parameters = dict(parse_qsl(parameters))
+            items = []
+            while True:
+                page = dict(parameters, Limit=64, StartIndex=len(items))
+                code, data = request("GET", path + "?" + urlencode(page), token=account["AccessToken"])
+                check(code == 200 and isinstance(data, dict), "Native query failed: " + path + " HTTP " + str(code))
+                rows = data.get("Items", [])
+                items.extend(rows)
+                if not rows or len(items) >= data.get("TotalRecordCount", len(items)):
+                    return items
 
         collected = []
         for account, label in accounts:
