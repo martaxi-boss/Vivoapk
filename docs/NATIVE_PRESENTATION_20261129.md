@@ -36,14 +36,15 @@ defaults to false and has NOT been activated in production.
 
 ## Current exact candidate and evidence
 
-Application candidate: `8be3e8002f6610a5157eff58244ca0188cdaa02b`.
+Application candidate: `3315e59d7a36ab176f7dfaeac6596871984529f4`.
 Ordinary plugin DLL SHA256:
-`0bf89cd36f7fc63aa56bd0a5f3f636500550ddfa28d7682d8daf01ff3ffc6dfd`.
-Staged under `/srv/projects/Vivoapk/native-presentation-stage/<candidate>/`;
-immutable public source/plugin staging is not installation.
+`abf5d7ec1070117e1d5c70f456720758be270a57085dc94e45d9a8d4ba1b62e1`.
+Immutable source/plugin staging is not installation. Production remains38e/b24.
 
-- [Ordinary build](https://github.com/martaxi-boss/Vivoapk/actions/runs/46257859079): passed.
-- [Native presentation](https://github.com/martaxi-boss/Vivoapk/actions/runs/46257859121): passed.
+- [Ordinary build](https://github.com/martaxi-boss/Vivoapk/actions/runs/46272934434): passed.
+- [Complete integrated gate](https://github.com/martaxi-boss/Vivoapk/actions/runs/46272934427): passed.
+- [Independent exact-DLL native lifecycle](https://github.com/martaxi-boss/Vivoapk/actions/runs/46300960735): passed, live and finite. Initial quick run failed before playback because its disposable database name disagreed with the fixture; only workflow configuration changed.
+- [Native presentation](https://github.com/martaxi-boss/Vivoapk/actions/runs/46272934437): passed.
   Two synthetic accounts,300 movies each, standard libraries, show/season/episode
   queries, artwork, native channels/favourites/guide, foreign direct-ID denial.
   Official Web desktop and proper Android mobile UA/touch emulation captured
@@ -235,3 +236,25 @@ and records fixed Stop status/guard/cache/grant/refusal-stage diagnostics. Added
 server logs identify binding/job/inflight/native-response refusal without IDs,
 source paths or credentials. No Stop authorization condition has been weakened.
 Require a fresh exact-artifact full green result and corrected real continuation.
+
+## Exact3315 follow-up and deployment adapter
+
+REA r402 / run46300971764 exercises the exact ordinary candidate against the
+existing authorized source in isolated backend/Jellyfin/schema/namespaces. Six
+media cases cover general/Tizen families with identical native IDs, source4K
+copy/copy versus required H264 conversion, Episode/TV decoding, Stop/grant/cache
+cleanup. A separate real category trial observes continuation beyond256 (up to
+700); it does not certify the entire provider catalogue. Four exact-payload
+rollback rounds include added permanent slot reservations. Results must be read
+in full before promotion. r401 left revision30/validation pending.
+
+`infra/activate_native_presentation.py` prepares a concrete three-file adapter:
+plugin DLL, opt-in XML and three backend-source substitutions. Its default is
+read-only preflight; activation remains blocked pending independent gate review.
+Offline data/config snapshots and original controls are retained. Recovery uses
+the original private baseline even if services are down. Administrator discovery
+uses existing administrator permissions rather than a fixed account name; stable
+identity/password/permissions/preferences are protected, while activity counters
+may change. Eight host-adapter unit tests and14 migration tests pass locally;
+real host preflight and activation have not yet run. No physical client is
+certified by these server-side or emulated-client results.

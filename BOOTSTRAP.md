@@ -4,12 +4,24 @@
 
 O utilizador autorizou avançar com TV/Filmes/Séries nativos e ferramentas REA/Ferrari.
 Ver [estado técnico e portas de aceitação](docs/NATIVE_PRESENTATION_20261129.md).
-Candidato de aplicação atual: `25c89e9fc53abcb175b932108fb409169505974f`,
-DLL SHA256 `d11c86cd45f8c4a27c8a77dfd76a7c4a60eee0a8be62290e881c22e36c0353e1`.
-Build/protocolo e interface nativa computador/Android emulado passaram nesta SHA
-(runs46269184261/46269184252). O integrado completo25 é46269184267: consultar
-conclusão antes de promover. Aplicação ainda não instalada: produção mantém
-backend38e/pluginb24; NativePresentation não foi ativado.
+Candidato de aplicação atual: `3315e59d7a36ab176f7dfaeac6596871984529f4`,
+DLL SHA256 `abf5d7ec1070117e1d5c70f456720758be270a57085dc94e45d9a8d4ba1b62e1`.
+Passaram build46272934434, interface46272934437 e integrado COMPLETO46272934427.
+O teste independente com a mesma DLL e núcleo certificado também passou
+46300960735 (TV e finitos). A primeira execução rápida falhou no nome da base de
+dados descartável; corrigido apenas o workflow. Nenhuma autorização Stop foi
+relaxada. Produção permanece backend38e/pluginb24; NativePresentation=false.
+
+REA r402 / run46300971764 testa a candidata exata em isolamento: cópia4K vs
+conversão necessária, episódio/TV, mesmas IDs nativas em famílias general/Tizen,
+continuidade real até700 filmes e reversão de3 payloads com novas reservas.
+Consultar resultados COMPLETOS antes de promover. r401 confirmou revisão30,
+validação pendente. O adaptador `infra/activate_native_presentation.py` está em
+preparação: preflight por defeito, ativação bloqueada até revisão independente,
+snapshot offline data/config, proteção de administradores descobertos por
+permissão (sem nome fixo), chave/ambientes/núcleo/FFmpeg/serviços preservados.
+Oito testes locais do adaptador passaram; ainda requer preflight real. Os14
+testes de reversão com reservas também passaram.
 
 A versão266 anterior passou integrado completo e reprodução REAL de filme,
 episódio e TV (r394), com recusa anónima e limpeza total. A falha inicial do
