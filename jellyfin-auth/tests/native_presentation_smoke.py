@@ -103,6 +103,10 @@ def main():
                 if {x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"} and len(channels) == 7:
                     break
                 time.sleep(0.5)
+            if not ({x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"}):
+                print("NATIVE_OWNER_ITEMS=" + json.dumps([{k: x.get(k) for k in ("Name", "Type", "ParentId", "Tags", "Path")} for x in items]), flush=True)
+                print("NATIVE_OWNER_VIEWS=" + json.dumps(query(account, "/Users/" + uid + "/Views")), flush=True)
+                print("NATIVE_ADMIN_ITEMS=" + json.dumps(query(admin, "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Season,Episode,TvChannel&Fields=Tags,Path,ParentId")), flush=True)
             check({x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"}, "Native movie/series hierarchy missing")
             check(len(channels) == 7, "Native live channels missing or foreign channels visible")
             check(all(label in x["Name"] or x["Type"] == "Season" for x in items + channels), "Foreign catalogue visible")
