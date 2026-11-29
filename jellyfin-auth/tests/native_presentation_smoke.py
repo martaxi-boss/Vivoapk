@@ -3,6 +3,7 @@
 This gate certifies native entity/view ownership, not media or visual quality.
 The production flag must stay off until the separate playback/artwork gates pass.
 """
+import io
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,54 @@ import time
 from urllib.parse import urlencode
 
 import jellyfin_12_4_smoke as fixture
+
+
+class NativeBackendHandler(fixture.BackendHandler):
+    """Adds bounded synthetic artwork/EPG to the existing two-owner fixture."""
+    def handle(self):
+        original = self.rfile
+        line = original.readline(1500)
+        headers = []
+        values = {}
+        while True:
+            header = original.readline(4096)
+            headers.append(header)
+            if header in (b"\r\n", b""):
+                break
+            key, _, value = header.partition(b":")
+            values[key.lower().strip()] = value.strip()
+        length = int(values.get(b"content-length", b"0"))
+        if not 0 < length < 4096:
+            return
+        body = original.read(length)
+        route = line.split(b" ")[1]
+        if route not in (b"/v1/catalog/artwork", b"/v1/catalog/epg"):
+            self.rfile = io.BytesIO(line + b"".join(headers) + body)
+            try:
+                super().handle()
+            finally:
+                self.rfile = original
+            return
+        payload = json.loads(body)
+        auth = values.get(b"authorization", b"")
+        a = auth == ("Bearer " + self.server.tokens["a"]).encode()
+        b = auth == ("Bearer " + self.server.tokens["b"]).encode()
+        category = payload.get("category_id")
+        allowed = ("10", "11", "110", "210") if a else ("20", "21", "120", "220")
+        if not (a or b) or category not in allowed:
+            status, content, mime = b"401 Unauthorized", b"{}", b"application/json"
+        elif route == b"/v1/catalog/artwork":
+            status, content, mime = b"200 OK", self.server.artwork[payload["kind"]], b"image/png"
+        else:
+            start = int(time.time()) // 3600 * 3600
+            content = json.dumps({"stream_id": payload["stream_id"], "programmes": [{
+                "title": "Programa " + ("Azul" if a else "Verde") + " " + payload["stream_id"],
+                "start_timestamp": start, "end_timestamp": start + 3600,
+            }]}).encode()
+            status, mime = b"200 OK", b"application/json"
+        self.wfile.write(b"HTTP/1.1 " + status + b"\r\nContent-Type: " + mime
+                         + b"\r\nContent-Length: " + str(len(content)).encode()
+                         + b"\r\nConnection: close\r\n\r\n" + content)
 
 
 def check(value, message):
@@ -88,12 +137,22 @@ def main():
         "<NativePresentation>true</NativePresentation></PluginConfiguration>")
     fixture.MOCK.parent.mkdir(parents=True, exist_ok=True)
     check(not fixture.MOCK.exists(), "Never overwrite a running backend socket")
-    mock = fixture.BackendServer(str(fixture.MOCK), fixture.BackendHandler)
+    mock = fixture.BackendServer(str(fixture.MOCK), NativeBackendHandler)
     mock.category_item_calls = 0
     mock.tokens = {"a": "ci-session-a", "b": "ci-session-b"}
     mock.provider_origin = "http://127.0.0.1:29998"
     mock.provider_origin_tv = "http://localhost:29998"
     mock.statuses = {"synthetic-mega-user": "ACTIVE", "synthetic-mega-user-b": "ACTIVE"}
+    mock.artwork = {}
+    for kind, label, size, color in (("live", "TV", "256x144", "0x16394A"),
+                                     ("vod", "FILME", "200x300", "0x5B3141"),
+                                     ("series", "SERIE", "200x300", "0x38315B")):
+        path = base / (kind + ".png")
+        subprocess.run([shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y",
+                        "-f", "lavfi", "-i", "color=c=" + color + ":s=" + size,
+                        "-vf", "drawtext=text='" + label + "':fontcolor=white:fontsize=25:x=(w-text_w)/2:y=(h-text_h)/2",
+                        "-frames:v", "1", "-threads", "1", str(path)], check=True, timeout=20)
+        mock.artwork[kind] = path.read_bytes()
     monitor = fixture.MOCK.parent / "entitlement-monitor.key"
     check(not monitor.exists(), "Never overwrite a running monitor key")
     monitor.write_text("synthetic-private-monitor-key-1234567890")
@@ -172,6 +231,16 @@ def main():
                 check(children and all(label in x["Name"] or x["Type"] == "Season" for x in children), "Native collection view empty or foreign")
             collected.append(items + channels)
             print("NATIVE_ENTITY_COUNTS=" + json.dumps({kind: sum(x["Type"] == kind for x in items + channels) for kind in ("Movie", "Series", "Season", "Episode", "TvChannel")}), flush=True)
+            for _ in range(40):
+                programmes = query(account, "/LiveTv/Programs?UserId=" + uid)
+                cards = query(account, "/Items?" + urlencode({"UserId": uid, "Recursive": "true", "IncludeItemTypes": "Movie,Series"}))
+                if len(programmes) == 7 and all(x.get("ImageTags", {}).get("Primary") for x in cards):
+                    break
+                time.sleep(0.5)
+            check(len(programmes) == 7 and all(label in x["Name"] for x in programmes), "Native programme guide missing or foreign")
+            check(all(x.get("ImageTags", {}).get("Primary") for x in cards), "Native artwork missing")
+            collected[-1].extend(programmes)
+            print("NATIVE_ARTWORK_GUIDE_TWO_OWNERS=PASS", flush=True)
 
         for index, (account, _) in enumerate(accounts):
             for foreign in collected[1 - index]:
