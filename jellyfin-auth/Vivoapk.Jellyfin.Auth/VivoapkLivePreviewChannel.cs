@@ -219,20 +219,24 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         }
         else return null;
         if (!Digits(category) || !Digits(asset) || !HasCategory(snapshot, kind, category)) return null;
-        return await _resolver.ArtworkAsync(snapshot.CurrentToken, snapshot.Platform, kind, category, asset, ct);
+        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, ct);
+        if (session is null) return null;
+        return await _resolver.ArtworkAsync(session.Value.Token, snapshot.Platform, kind, category, asset, ct);
     }
 
-    internal Task<IReadOnlyList<MegaProgramme>> NativeProgrammesAsync(Guid owner, string external, CancellationToken ct)
+    internal async Task<IReadOnlyList<MegaProgramme>> NativeProgrammesAsync(Guid owner, string external, CancellationToken ct)
     {
         var snapshot = ForUser(owner);
-        if (snapshot is null) return Task.FromResult<IReadOnlyList<MegaProgramme>>(Array.Empty<MegaProgramme>());
+        if (snapshot is null) return Array.Empty<MegaProgramme>();
         var value = VivoapkNativePresentation.ForFamily(external, _smartTv);
         if (!value.StartsWith(MediaIdPrefix + "live:", StringComparison.Ordinal))
-            return Task.FromResult<IReadOnlyList<MegaProgramme>>(Array.Empty<MegaProgramme>());
+            return Array.Empty<MegaProgramme>();
         var parts = value[MediaIdPrefix.Length..].Split(':');
         if (parts.Length != 3 || !Digits(parts[1]) || !Digits(parts[2]) || !HasCategory(snapshot, "live", parts[1]))
-            return Task.FromResult<IReadOnlyList<MegaProgramme>>(Array.Empty<MegaProgramme>());
-        return _resolver.EpgAsync(snapshot.CurrentToken, snapshot.Platform, parts[1], parts[2], ct);
+            return Array.Empty<MegaProgramme>();
+        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, ct);
+        if (session is null) return Array.Empty<MegaProgramme>();
+        return await _resolver.EpgAsync(session.Value.Token, snapshot.Platform, parts[1], parts[2], ct);
     }
 
     public string GetCacheKey(string? userId)

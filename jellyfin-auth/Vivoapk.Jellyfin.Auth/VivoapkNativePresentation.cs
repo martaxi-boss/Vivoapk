@@ -42,6 +42,28 @@ public sealed class VivoapkNativePresentation : BackgroundService
     private readonly System.Threading.Channels.Channel<Guid> _queue =
         System.Threading.Channels.Channel.CreateBounded<Guid>(64);
     private readonly ConcurrentDictionary<Guid, byte> _pending = new();
+    private readonly ConcurrentDictionary<Guid, byte> _owners = new();
+    // Only the single queue consumer touches cursors. They contain metadata,
+    // never credentials. A restart starts a new idempotent traversal on login.
+    private readonly Dictionary<Guid, SyncCursor> _cursors = new();
+    private sealed class Work(string mode, string? folder, Guid parent, string genre = "")
+    {
+        public string Mode = mode;
+        public string? Folder = folder;
+        public Guid Parent = parent;
+        public string Genre = genre;
+        public int Offset;
+    }
+    private sealed class SyncCursor(string snapshotKey, Guid movies, Guid shows)
+    {
+        public string SnapshotKey = snapshotKey;
+        public Guid Movies = movies;
+        public Guid Shows = shows;
+        public Queue<Work> Work = new();
+        public Queue<Guid> Enrichment = new();
+        public DateTime CompletedAt;
+        public int LiveNumber;
+    }
 
     public VivoapkNativePresentation(ILibraryManager library, IUserManager users,
         IApplicationPaths paths, ILiveTvManager liveTv, IChannelManager channelManager, IEnumerable<IChannel> channels,
@@ -109,21 +131,34 @@ public sealed class VivoapkNativePresentation : BackgroundService
 
     public void Enqueue(Guid owner)
     {
-        if (!Enabled || !_pending.TryAdd(owner, 0))
-            return;
+        if (!Enabled) return;
+        _owners.TryAdd(owner, 0);
+        if (!_pending.TryAdd(owner, 0)) return;
         if (!_queue.Writer.TryWrite(owner))
             _pending.TryRemove(owner, out _);
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+        => Task.WhenAll(ConsumeAsync(stoppingToken), ScheduleAsync(stoppingToken));
+
+    private async Task ScheduleAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
+        while (await timer.WaitForNextTickAsync(ct))
+            foreach (var owner in _owners.Keys) Enqueue(owner);
+    }
+
+    private async Task ConsumeAsync(CancellationToken stoppingToken)
     {
         await foreach (var owner in _queue.Reader.ReadAllAsync(stoppingToken))
         {
+            var progressed = false;
             try
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 deadline.CancelAfter(TimeSpan.FromMinutes(2));
                 await SynchronizeAsync(owner, deadline.Token).ConfigureAwait(false);
+                progressed = true;
             }
             catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
             {
@@ -140,6 +175,10 @@ public sealed class VivoapkNativePresentation : BackgroundService
             {
                 _pending.TryRemove(owner, out _);
             }
+            // Yield ownership between bounded passes so one large catalogue
+            // cannot starve another subscriber. Failed passes retry on timer.
+            if (progressed && _cursors.TryGetValue(owner, out var cursor) && cursor.CompletedAt == default)
+                Enqueue(owner);
         }
     }
 
@@ -150,110 +189,126 @@ public sealed class VivoapkNativePresentation : BackgroundService
         var user = _users.GetUserById(owner);
         var channel = _channels.FirstOrDefault(c => c.OwnsActiveSnapshot(owner));
         if (user is null || channel is null || user.HasPermission(PermissionKind.IsAdministrator)
+            || user.HasPermission(PermissionKind.IsDisabled)
             || user.AuthenticationProviderId != typeof(MegaAuthenticationProvider).FullName)
+        {
+            _cursors.Remove(owner);
+            _owners.TryRemove(owner, out _);
             return;
+        }
         var slot = channel.NativeSlot;
         var sourceId = _library.GetNewItemId("Channel " + channel.Name, typeof(Channel));
-        var movies = await CollectionAsync(user, "movies", "Filmes", CollectionTypeOptions.movies, ct);
-        var shows = await CollectionAsync(user, "series", "Séries", CollectionTypeOptions.tvshows, ct);
-
-        // Native Live TV is a global catalogue. Block every other permanently
-        // reserved slot using native inherited-tag permissions, including slots
-        // which have not yet been allocated. No account-to-account race exists.
-        ApplyIsolationPolicy(user, slot);
-        user.SetPreference(PreferenceKind.EnabledFolders, new[] { movies.Collection.Id, shows.Collection.Id });
-        await _users.UpdateUserAsync(user).ConfigureAwait(false);
-
-        var root = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = owner }, ct);
+        var key = channel.GetCacheKey(owner.ToString("N"));
+        if (!_cursors.TryGetValue(owner, out var cursor) || cursor.SnapshotKey != key ||
+            (cursor.CompletedAt != default && DateTime.UtcNow - cursor.CompletedAt >= TimeSpan.FromMinutes(10)))
+        {
+            var movies = await CollectionAsync(user, "movies", "Filmes", CollectionTypeOptions.movies, ct);
+            var shows = await CollectionAsync(user, "series", "Séries", CollectionTypeOptions.tvshows, ct);
+            ApplyIsolationPolicy(user, slot);
+            user.SetPreference(PreferenceKind.EnabledFolders, new[] { movies.Collection.Id, shows.Collection.Id });
+            await _users.UpdateUserAsync(user).ConfigureAwait(false);
+            cursor = new SyncCursor(key, movies.Physical.Id, shows.Physical.Id);
+            cursor.Work.Enqueue(new Work("roots", null, Guid.Empty));
+            _cursors[owner] = cursor;
+        }
+        if (cursor.CompletedAt != default) return;
         var count = 0;
-        var enrichment = new List<BaseItem>();
-        foreach (var group in root.Items)
+        // Folder/page cursors advance only after a successful item write. A
+        // deadline or failed provider request retries that exact item/page.
+        while (cursor.Work.Count > 0 && count < 256)
         {
             ct.ThrowIfCancellationRequested();
-            if (!channel.OwnsActiveSnapshot(owner))
+            if (!channel.OwnsActiveSnapshot(owner) || channel.GetCacheKey(owner.ToString("N")) != key)
                 throw new IOException("Native catalogue session changed.");
-            var categories = await channel.GetChannelItems(new InternalChannelItemQuery
-                { UserId = owner, FolderId = group.Id }, ct);
-            foreach (var category in categories.Items)
+            var work = cursor.Work.Peek();
+            var page = await channel.GetChannelItems(new InternalChannelItemQuery
+                { UserId = owner, FolderId = work.Folder, StartIndex = work.Offset, Limit = 64 }, ct);
+            foreach (var entry in page.Items)
             {
-                var entries = await channel.GetChannelItems(new InternalChannelItemQuery
-                    { UserId = owner, FolderId = category.Id }, ct);
-                foreach (var entry in entries.Items)
+                ct.ThrowIfCancellationRequested();
+                if (work.Mode == "roots")
+                    cursor.Work.Enqueue(new Work("categories", entry.Id, Guid.Empty));
+                else if (work.Mode == "categories")
+                    cursor.Work.Enqueue(new Work("entries", entry.Id, Guid.Empty, entry.Name));
+                else
                 {
-                    ct.ThrowIfCancellationRequested();
-                    if (++count > 50000)
-                        throw new IOException("Native catalogue budget exceeded.");
+                    BaseItem? item = null;
+                    BaseItem? parent = null;
                     if (entry.IsLiveStream)
                     {
                         var external = CanonicalExternalId(entry.Id);
                         var id = _library.GetNewItemId((TvServiceName + external + "4").ToLowerInvariant(), typeof(LiveTvChannel));
-                        var parent = _liveTv.GetInternalLiveTvFolder(ct);
-                        var live = new LiveTvChannel
+                        parent = _liveTv.GetInternalLiveTvFolder(ct);
+                        item = new LiveTvChannel
                         {
                             Id = id, Name = entry.Name, ExternalId = external,
-                            ChannelId = sourceId, ServiceName = TvServiceName,
-                            ChannelType = ChannelType.TV,
-                            // Nonempty opaque path bypasses the unrelated native
-                            // tuner source provider. The private provider below
-                            // supplies the only usable source during negotiation.
+                            ChannelId = sourceId, ServiceName = TvServiceName, ChannelType = ChannelType.TV,
                             Path = "vivoapk-native:" + id.ToString("N"),
-                            Number = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                            Tags = new[] { Marker, SlotTag(slot) }, Genres = new[] { category.Name },
+                            Number = (cursor.LiveNumber + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            Tags = new[] { Marker, SlotTag(slot) }, Genres = new[] { work.Genre },
                         };
-                        await SaveAsync(live, parent, ct);
-                        enrichment.Add(live);
                     }
                     else if (entry.ContentType == ChannelMediaContentType.Movie)
                     {
                         var movie = NativeItem<Movie>(entry, slot, sourceId);
-                        movie.Genres = new[] { category.Name };
-                        await SaveAsync(movie, movies.Physical, ct);
-                        enrichment.Add(movie);
+                        movie.Genres = new[] { work.Genre };
+                        item = movie;
+                        parent = _library.GetItemById(cursor.Movies);
                     }
                     else if (entry.FolderType == ChannelFolderType.Series)
                     {
                         var series = NativeItem<Series>(entry, slot, sourceId);
-                        // Native clients exclude virtual (pathless) shows.
-                        // Real metadata-only directories also give the normal
-                        // library scanner stable identities without STRM/media
-                        // files, upstream URLs or credentials on disk.
-                        series.Path = Path.Combine(shows.Physical.Path, series.Id.ToString("N"));
+                        parent = _library.GetItemById(cursor.Shows);
+                        if (parent is null) throw new IOException("Native parent unavailable.");
+                        series.Path = Path.Combine(parent.Path, series.Id.ToString("N"));
                         EnsureManagedDirectory(series.Path);
                         series.Id = _library.GetNewItemId(series.Path, typeof(Series));
-                        series.Genres = new[] { category.Name };
-                        await SaveAsync(series, shows.Physical, ct);
-                        enrichment.Add(series);
-                        var seasons = await channel.GetChannelItems(new InternalChannelItemQuery
-                            { UserId = owner, FolderId = entry.Id }, ct);
-                        foreach (var seasonEntry in seasons.Items)
-                        {
-                            var season = NativeItem<Season>(seasonEntry, slot, sourceId);
-                            season.Path = Path.Combine(series.Path, "Season " +
-                                (season.IndexNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                                    ?? season.Id.ToString("N")));
-                            EnsureManagedDirectory(season.Path);
-                            season.Id = _library.GetNewItemId(season.Path, typeof(Season));
-                            season.SeriesId = series.Id;
-                            season.SeriesName = series.Name;
-                            season.SeriesPresentationUniqueKey = series.PresentationUniqueKey;
-                            await SaveAsync(season, series, ct);
-                            var episodes = await channel.GetChannelItems(new InternalChannelItemQuery
-                                { UserId = owner, FolderId = seasonEntry.Id }, ct);
-                            foreach (var ep in episodes.Items)
-                            {
-                                if (++count > 50000) throw new IOException("Native catalogue budget exceeded.");
-                                var episode = NativeItem<Episode>(ep, slot, sourceId);
-                                episode.SeriesId = series.Id;
-                                episode.SeriesName = series.Name;
-                                episode.SeriesPresentationUniqueKey = series.PresentationUniqueKey;
-                                episode.SeasonId = season.Id;
-                                episode.SeasonName = season.Name;
-                                await SaveAsync(episode, season, ct);
-                            }
-                        }
+                        series.Genres = new[] { work.Genre };
+                        item = series;
+                    }
+                    else if (entry.FolderType == ChannelFolderType.Season)
+                    {
+                        var season = NativeItem<Season>(entry, slot, sourceId);
+                        var series = _library.GetItemById(work.Parent) as Series;
+                        if (series is null) throw new IOException("Native series unavailable.");
+                        season.Path = Path.Combine(series.Path, "Season " +
+                            (season.IndexNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? season.Id.ToString("N")));
+                        EnsureManagedDirectory(season.Path);
+                        season.Id = _library.GetNewItemId(season.Path, typeof(Season));
+                        season.SeriesId = series.Id;
+                        season.SeriesName = series.Name;
+                        season.SeriesPresentationUniqueKey = series.PresentationUniqueKey;
+                        item = season;
+                        parent = series;
+                    }
+                    else if (entry.ContentType == ChannelMediaContentType.Episode)
+                    {
+                        var episode = NativeItem<Episode>(entry, slot, sourceId);
+                        var season = _library.GetItemById(work.Parent) as Season;
+                        var series = season is null ? null : _library.GetItemById(season.SeriesId) as Series;
+                        if (season is null || series is null) throw new IOException("Native season unavailable.");
+                        episode.SeriesId = series.Id;
+                        episode.SeriesName = series.Name;
+                        episode.SeriesPresentationUniqueKey = series.PresentationUniqueKey;
+                        episode.SeasonId = season.Id;
+                        episode.SeasonName = season.Name;
+                        item = episode;
+                        parent = season;
+                    }
+                    if (item is not null)
+                    {
+                        if (parent is null) throw new IOException("Native parent unavailable.");
+                        await SaveAsync(item, parent, ct);
+                        if (item is LiveTvChannel) cursor.LiveNumber++;
+                        if (item is Movie or Series or LiveTvChannel) cursor.Enrichment.Enqueue(item.Id);
+                        if (item is Series) cursor.Work.Enqueue(new Work("seasons", entry.Id, item.Id));
+                        if (item is Season) cursor.Work.Enqueue(new Work("episodes", entry.Id, item.Id));
                     }
                 }
+                work.Offset++;
+                count++;
             }
+            if (page.Items.Count == 0 || work.Offset >= page.TotalRecordCount) cursor.Work.Dequeue();
         }
         // Hide only the obsolete test tile, retaining the source-channel
         // permissions needed to authorize the real native playback entities.
@@ -261,17 +316,19 @@ public sealed class VivoapkNativePresentation : BackgroundService
             .Concat(user.GetPreferenceValues<Guid>(PreferenceKind.EnabledChannels)).Distinct().ToArray();
         user.SetPreference(PreferenceKind.MyMediaExcludes, excluded);
         await _users.UpdateUserAsync(user).ConfigureAwait(false);
-        _logger.LogInformation("Native catalogue synchronization completed ({Count} entries).", count);
+        _logger.LogDebug("Native catalogue pass indexed {Count} entries.", count);
         // Enrichment never delays first native catalogue visibility. Missing
         // provider artwork/EPG is not replaced with fabricated station metadata.
         var artRoot = Path.Combine(_paths.DataPath, "vivoapk-native-artwork", owner.ToString("N"));
         EnsureManagedDirectory(artRoot);
         long bytesUsed = Directory.EnumerateFiles(artRoot).Sum(p => new FileInfo(p).Length);
         var requests = 0;
-        foreach (var item in enrichment)
+        while (cursor.Enrichment.Count > 0 && requests++ < 64)
         {
             ct.ThrowIfCancellationRequested();
             if (!channel.OwnsActiveSnapshot(owner)) break;
+            var item = _library.GetItemById(cursor.Enrichment.Peek());
+            if (item is null) { cursor.Enrichment.Dequeue(); continue; }
             if (item is LiveTvChannel live)
             {
                 var programmes = await channel.NativeProgrammesAsync(owner, item.ExternalId, ct);
@@ -287,13 +344,13 @@ public sealed class VivoapkNativePresentation : BackgroundService
                     }, live, ct);
                 }
             }
-            if (item.HasImage(ImageType.Primary) || bytesUsed >= 128L * 1024 * 1024 || requests++ >= 64)
-                continue;
+            if (item.HasImage(ImageType.Primary) || bytesUsed >= 128L * 1024 * 1024)
+            { cursor.Enrichment.Dequeue(); continue; }
             var image = await channel.NativeArtworkAsync(owner, item.ExternalId, ct);
             var extension = image is null ? null : ImageExtension(image);
             if (image is null || extension is null || image.Length > 2 * 1024 * 1024 ||
                 bytesUsed + image.Length > 128L * 1024 * 1024)
-                continue;
+            { cursor.Enrichment.Dequeue(); continue; }
             var path = Path.Combine(artRoot, item.Id.ToString("N") + extension);
             if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Linked artwork file refused.");
@@ -301,6 +358,12 @@ public sealed class VivoapkNativePresentation : BackgroundService
             bytesUsed += image.Length;
             item.SetImagePath(ImageType.Primary, path);
             await _library.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.ImageUpdate, ct);
+            cursor.Enrichment.Dequeue();
+        }
+        if (cursor.Work.Count == 0 && cursor.Enrichment.Count == 0)
+        {
+            cursor.CompletedAt = DateTime.UtcNow;
+            _logger.LogInformation("Native catalogue traversal and enrichment completed.");
         }
     }
 

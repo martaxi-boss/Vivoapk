@@ -43,10 +43,27 @@ class NativeBackendHandler(fixture.BackendHandler):
         route = line.split(b" ")[1]
         if route not in (b"/v1/catalog/artwork", b"/v1/catalog/epg"):
             self.rfile = io.BytesIO(line + b"".join(headers) + body)
+            destination = self.wfile
+            expanded = route == b"/v1/catalog/category-items" and json.loads(body).get("kind") == "vod"
+            if expanded:
+                self.wfile = io.BytesIO()
             try:
                 super().handle()
+                if expanded:
+                    response = self.wfile.getvalue()
+                    head, _, content = response.partition(b"\r\n\r\n")
+                    if head.startswith(b"HTTP/1.1 200 "):
+                        data = json.loads(content)
+                        original_item = data["items"][0]
+                        data["items"] = [dict(original_item, id=str(501 + i),
+                            title=original_item["title"] + (" " + str(i) if i else ""))
+                            for i in range(self.server.movie_count)]
+                        content = json.dumps(data).encode()
+                        response = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + str(len(content)).encode() + b"\r\nConnection: close\r\n\r\n" + content
+                    destination.write(response)
             finally:
                 self.rfile = original
+                self.wfile = destination
             return
         payload = json.loads(body)
         auth = values.get(b"authorization", b"")
@@ -174,7 +191,7 @@ def capture_native_client(base, account, views):
                 page.screenshot(path=str(output / (name + "-" + kind + ".png")), full_page=True)
                 if kind == "livetv":
                     page.locator('button[aria-controls="library-view-menu"]:visible').click()
-                    page.get_by_role("menuitem", name="Guia", exact=True).click()
+                    page.get_by_role("menuitem", name="Guia TV", exact=True).click()
                     page.get_by_text("Programa Azul 42", exact=True).filter(visible=True).first.wait_for(timeout=20000)
                     page.screenshot(path=str(output / (name + "-guide.png")), full_page=True)
             check(not errors, "Official web client page errors")
@@ -266,6 +283,8 @@ def main():
     check(not fixture.MOCK.exists(), "Never overwrite a running backend socket")
     mock = fixture.BackendServer(str(fixture.MOCK), NativeBackendHandler)
     mock.category_item_calls = 0
+    mock.movie_count = int(os.environ.get("VIVOAPK_NATIVE_MOVIES", "1"))
+    check(1 <= mock.movie_count <= 1000, "Invalid native catalogue fixture size")
     mock.tokens = {"a": "ci-session-a", "b": "ci-session-b"}
     mock.provider_origin = "http://127.0.0.1:29998"
     mock.provider_origin_tv = "http://localhost:29998"
@@ -343,7 +362,7 @@ def main():
             for _ in range(40):
                 items = query(account, "/Items?" + urlencode({"UserId": uid, "Recursive": "true", "IncludeItemTypes": "Movie,Series,Season,Episode", "Fields": "Tags,Path"}))
                 channels = query(account, "/LiveTv/Channels?UserId=" + uid)
-                if {x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"} and len(channels) == 7:
+                if {x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"} and len(channels) == 7 and sum(x["Type"] == "Movie" for x in items) == mock.movie_count:
                     break
                 time.sleep(0.5)
             if not ({x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"}):
@@ -352,6 +371,7 @@ def main():
                 print("NATIVE_ADMIN_ITEMS=" + json.dumps(query(admin, "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Season,Episode,TvChannel&Fields=Tags,Path,ParentId")), flush=True)
             check({x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"}, "Native movie/series hierarchy missing")
             check(len(channels) == 7, "Native live channels missing or foreign channels visible")
+            check(sum(x["Type"] == "Movie" for x in items) == mock.movie_count, "Native catalogue continuation lost movies")
             check(all(label in x["Name"] or x["Type"] == "Season" for x in items + channels), "Foreign catalogue visible")
             series = next(x for x in items if x["Type"] == "Series")
             seasons = query(account, "/Shows/" + series["Id"] + "/Seasons?UserId=" + uid)
@@ -378,6 +398,8 @@ def main():
             check(all(x.get("ImageTags", {}).get("Primary") for x in cards), "Native artwork missing")
             collected[-1].extend(programmes)
             print("NATIVE_ARTWORK_GUIDE_TWO_OWNERS=PASS", flush=True)
+        if mock.movie_count > 64:
+            print("NATIVE_MULTIPAGE_CATALOGUE_AND_ARTWORK_CONTINUATION=PASS", flush=True)
 
         for index, (account, _) in enumerate(accounts):
             for foreign in collected[1 - index]:
@@ -386,10 +408,6 @@ def main():
         print("NATIVE_REAL_VIEWS_TWO_OWNERS_DIRECT_IDS=PASS", flush=True)
         if MEDIA_MODE:
             exercise_native_media(base, accounts, collected, private_backend)
-        if os.environ.get("VIVOAPK_NATIVE_BROWSER") == "1":
-            account = accounts[0][0]
-            views = query(account, "/Users/" + account["User"]["Id"] + "/Views")
-            capture_native_client(base, account, views)
         if os.environ.get("VIVOAPK_NATIVE_DURABILITY") == "1":
             def restart():
                 nonlocal process
@@ -407,6 +425,10 @@ def main():
                     time.sleep(1)
                 raise RuntimeError("Restart readiness timed out")
             exercise_native_durability(accounts, collected, admin, query, restart)
+        if os.environ.get("VIVOAPK_NATIVE_BROWSER") == "1":
+            account = accounts[0][0]
+            views = query(account, "/Users/" + account["User"]["Id"] + "/Views")
+            capture_native_client(base, account, views)
         for path in fixture.DATAROOT.rglob("*"):
             if path.is_file():
                 check(b"synthetic-mega-password" not in path.read_bytes(), "Provider credential persisted")
