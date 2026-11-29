@@ -136,3 +136,39 @@ lease, two-owner isolation, multi-window/tail seeking and decoded-frame equality
 the episode and delayed finite fixture retain MP4 regression coverage.
 This correction is code awaiting new CI and exact-artifact real-source validation;
 the earlier8be green gates do not certify this new application candidate.
+
+## Exact Matroska candidate266: real media passed; copy optimization pending
+
+Candidate `266af0673cb03325369c2cbf4fda89cff758ab08`, ordinary DLL SHA256
+`4f5e5002a83f33181a2e3138b844363c657716af5cf883d966f8a31d6d5bd505`:
+[build/protocol](https://github.com/martaxi-boss/Vivoapk/actions/runs/46267082905)
+and [native presentation](https://github.com/martaxi-boss/Vivoapk/actions/runs/46267082912)
+passed. [Protected loopback MKV/SubRip+MP4 regression](https://github.com/martaxi-boss/Vivoapk/actions/runs/46266993926)
+passed on parent2bc, whose sole difference is a test-variable naming correction.
+Full native integrated run266 is46267082902; inspect its final status separately.
+
+[r394](https://github.com/martaxi-boss/VPS/actions/runs/46267320923) staged exact266
+and passed real native Movie/Episode/TV decoding and anonymous denial. Movie
+source HEVC3840x2160@25/AAC,74video/141audio; episode88/130; TV100/94. Each Stop
+left cache/private sessions0; all isolated schema/process/file cleanup and
+protected production identities passed. The H264-only test profile required
+video conversion for the HEVC movie. This is real-source server proof, not
+physical-device or full-catalogue certification.
+
+[r396](https://github.com/martaxi-boss/VPS/actions/runs/46267947572) used a declared
+HEVC-capable profile. Actual decoded dimensions stayed3840x2160, but native
+command used libx265+audio copy, so this copy gate FAILED. Finite source video
+bitrate was null; pinned upstream EncodingHelper.CanStreamCopyVideo refuses a
+finite video with unknown bitrate whenever the native request has a bitrate
+limit. TV used video/audio copy at1280x720@50: cold sample30.570s versus warm
+sample5.639s; warm PlaybackInfo2.571s. These are server sample/request timings,
+not first physical display times. Production unchanged and all cleanup passed.
+
+The next correction supplies a conservative finite-video rate ceiling only
+when the actual finite container rate is known: container rate minus known
+audio rates, retaining unknown audio/subtitles/overhead in the ceiling. It does
+not invent an audio rate, overwrite a known video rate, infer a channel bitrate
+from audio, or bypass the client's bitrate/codec limits. The internal observation
+marks inferred ceilings separately. Missing/inconsistent totals stay unknown.
+This correction requires new build/protocol, native/integrated and exact real
+copy validation; do not transfer266 results to a new DLL without checking.

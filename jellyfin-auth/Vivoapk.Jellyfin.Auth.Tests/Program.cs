@@ -93,7 +93,57 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
     }
     try { Read(fixture, finite: false); throw new Exception("Finite format accepted as live HLS"); }
     catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+    object VideoMetadata(JsonObject value)
+    {
+        var finiteParsedSource = Read(value);
+        return ((System.Collections.IEnumerable)finiteParsedSource.GetType().GetProperty("Streams")!
+            .GetValue(finiteParsedSource)!).Cast<object>()
+            .Single(track => (bool)track.GetType().GetProperty("Video")!.GetValue(track)!);
+    }
+    foreach (var knownAudio in new int?[] { null, 160000 })
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["streams"]![1]!["bit_rate"] = knownAudio;
+        var track = VideoMetadata(value);
+        if ((int?)track.GetType().GetProperty("Bitrate")!.GetValue(track) != 2000000 - (knownAudio ?? 0)
+            || !(bool)track.GetType().GetProperty("BitrateIsUpperBound")!.GetValue(track)!)
+            throw new InvalidOperationException("Missing finite video rate has no conservative file-rate ceiling");
+    }
+    foreach (var totalRate in new int?[] { null, 0, 100000 })
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["format"]!["bit_rate"] = totalRate;
+        value["streams"]![1]!["bit_rate"] = 160000;
+        var track = VideoMetadata(value);
+        if (track.GetType().GetProperty("Bitrate")!.GetValue(track) is not null
+            || (bool)track.GetType().GetProperty("BitrateIsUpperBound")!.GetValue(track)!)
+            throw new InvalidOperationException("Unknown/inconsistent finite rates fabricated a video rate");
+    }
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["streams"]![1]!["bit_rate"] = 160000;
+        value["streams"]!.AsArray().Add(JsonNode.Parse("""
+            {"index":3,"codec_type":"audio","codec_name":"aac","channels":2,"sample_rate":"48000","bit_rate":"320000"}
+            """));
+        var track = VideoMetadata(value);
+        if ((int?)track.GetType().GetProperty("Bitrate")!.GetValue(track) != 1520000)
+            throw new InvalidOperationException("Finite rate ceiling omitted a known audio track");
+        value["format"]!["bit_rate"] = null;
+        value["streams"]![0]!["bit_rate"] = 0;
+        track = VideoMetadata(value);
+        if (track.GetType().GetProperty("Bitrate")!.GetValue(track) is not null)
+            throw new InvalidOperationException("Zero video rate was treated as a known track rate");
+    }
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["streams"]![0]!["bit_rate"] = 1234567;
+        var track = VideoMetadata(value);
+        if ((int?)track.GetType().GetProperty("Bitrate")!.GetValue(track) != 1234567
+            || (bool)track.GetType().GetProperty("BitrateIsUpperBound")!.GetValue(track)!)
+            throw new InvalidOperationException("Observed finite video rate was overwritten");
+    }
     Console.WriteLine("VIVOAPK_FINITE_MATROSKA_MP4_TEXT_AND_DENIAL=PASS");
+    Console.WriteLine("VIVOAPK_FINITE_CONSERVATIVE_VIDEO_RATE=PASS");
 }
 
 // Exact dual transport used by official native players on server HLS URLs.

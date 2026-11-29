@@ -21,7 +21,7 @@ internal static class PrivateMediaProbe
 
     internal sealed record StreamInfo(int Index, bool Video, string Codec, int? Width, int? Height,
         float? FrameRate, int? Channels, int? SampleRate, int? Bitrate,
-        string? Profile = null, int? Level = null);
+        string? Profile = null, int? Level = null, bool BitrateIsUpperBound = false);
     internal sealed record AncillaryStreamInfo(int Index, string Codec);
     internal sealed record Observation(string Container, long? DurationTicks,
         int? Bitrate, IReadOnlyList<StreamInfo> Streams,
@@ -279,6 +279,8 @@ internal static class PrivateMediaProbe
             if (!indices.Add(index))
                 throw Unavailable();
             int? bitrate = IntValue(stream, "bit_rate", 0, 500000000);
+            if (bitrate == 0)
+                bitrate = null;
             switch (Value(stream, "codec_type"))
             {
                 case "video" when VideoCodecs.Contains(codec):
@@ -329,6 +331,22 @@ internal static class PrivateMediaProbe
             return track with { Profile = profile, Level = IntValue(observed, "level", 0, 1000) };
         }).ToList();
         int? total = IntValue(format, "bit_rate", 0, 500000000);
+        if (finite && total is > 0 && parsed.Single(track => track.Video).Bitrate is not > 0)
+        {
+            // Matroska commonly omits the video track bitrate. Jellyfin's
+            // EncodingHelper refuses finite stream copy when that value is
+            // unknown, even for an otherwise compatible HEVC client. The
+            // observed finite file's total rate minus known audio rates is
+            // a conservative video-rate ceiling (also including any unknown
+            // audio, subtitles and container overhead), not a measured track
+            // rate. Never guess an audio rate or apply this to a live sample.
+            long ceiling = total.Value - parsed.Where(track => !track.Video)
+                .Sum(track => (long)(track.Bitrate ?? 0));
+            if (ceiling > 0)
+                parsed = parsed.Select(track => track.Video
+                    ? track with { Bitrate = (int)ceiling, BitrateIsUpperBound = true }
+                    : track).ToList();
+        }
         if (continuousTs && parsed.Any(track => track.Video && track.Bitrate is > 0))
             total = checked(parsed.Sum(track => track.Bitrate ?? 0));
         return new Observation(container, duration,
