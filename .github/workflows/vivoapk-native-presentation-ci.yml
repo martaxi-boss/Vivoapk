@@ -38,12 +38,22 @@ jobs:
           if ! command -v ffmpeg >/dev/null; then sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg; fi
           sudo mkdir -p /srv/projects/Vivoapk/run
           sudo chown "$(id -u):$(id -g)" /srv/projects/Vivoapk/run
+      - name: Prepare isolated browser acceptance tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/native-presentation-python"
+          "$RUNNER_TEMP/native-presentation-python/bin/pip" install 'playwright==1.56.0'
+          "$RUNNER_TEMP/native-presentation-python/bin/python" -m playwright install --with-deps chromium
+          echo "$RUNNER_TEMP/native-presentation-python/bin" >> "$GITHUB_PATH"
       - name: Exercise native views and foreign entity IDs with two synthetic owners
+        env:
+          VIVOAPK_NATIVE_BROWSER: "1"
         run: python3 jellyfin-auth/tests/native_presentation_smoke.py
       - name: Preserve disposable diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: vivoapk-native-presentation
-          path: ${{ runner.temp }}/vivoapk-native-presentation/logs
+          path: |
+            ${{ runner.temp }}/vivoapk-native-presentation/logs
+            ${{ runner.temp }}/vivoapk-native-presentation/browser
           retention-days: 7

@@ -20,6 +20,49 @@ def check(value, message):
         raise RuntimeError(message)
 
 
+def capture_native_client(base, account, views):
+    """Drive the shipped official web client through its real login/cards."""
+    from playwright.sync_api import sync_playwright
+
+    output = base / "browser"
+    output.mkdir()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        for name, viewport in (("desktop", {"width": 1365, "height": 900}),
+                               ("mobile", {"width": 390, "height": 844})):
+            page = browser.new_page(viewport=viewport)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto("http://127.0.0.1:8096/web/index.html", wait_until="domcontentloaded")
+            page.wait_for_timeout(1800)
+            if page.locator("#txtServerHost").is_visible():
+                page.locator("#txtServerHost").fill("http://127.0.0.1:8096")
+                page.locator(".addServerForm button[type=submit]").click()
+            page.locator("#loginPage").wait_for(timeout=30000)
+            if not page.locator("#txtManualName").is_visible():
+                page.locator(".btnManual").click()
+            page.locator("#txtManualName").fill("synthetic-mega-user")
+            page.locator("#txtManualPassword").fill("synthetic-mega-password")
+            page.locator(".manualLoginForm button[type=submit]").click()
+            page.get_by_text("Filmes", exact=True).first.wait_for(timeout=30000)
+            page.screenshot(path=str(output / (name + "-home.png")), full_page=True)
+            home = page.url
+            for kind, title in (("movies", "Filme Azul"), ("tvshows", "Série Azul"),
+                                ("livetv", "Canal CI Azul")):
+                if page.url != home:
+                    page.goto(home, wait_until="domcontentloaded")
+                view = next(v for v in views if v.get("CollectionType") == kind)
+                link = page.locator('a[href*="' + view["Id"] + '"]').first
+                link.wait_for(timeout=15000)
+                link.click()
+                page.get_by_text(title, exact=True).first.wait_for(timeout=20000)
+                page.screenshot(path=str(output / (name + "-" + kind + ".png")), full_page=True)
+            check(not errors, "Official web client page errors")
+            page.close()
+        browser.close()
+    print("NATIVE_OFFICIAL_WEB_DESKTOP_MOBILE_CARDS=PASS", flush=True)
+
+
 def main():
     base = Path(os.environ["RUNNER_TEMP"]) / "vivoapk-native-presentation"
     check(not base.exists(), "Use a fresh disposable presentation directory")
@@ -117,7 +160,11 @@ def main():
             views = query(account, "/Users/" + uid + "/Views")
             check({x.get("CollectionType") for x in views} >= {"movies", "tvshows", "livetv"}, "Native views missing")
             for view in (x for x in views if x.get("CollectionType") in ("movies", "tvshows")):
-                children = query(account, "/Items?" + urlencode({"UserId": uid, "ParentId": view["Id"], "Recursive": "true"}))
+                # Native movie/show screens request their concrete item kind;
+                # a generic recursive query can also include the physical root.
+                children = query(account, "/Items?" + urlencode({"UserId": uid, "ParentId": view["Id"], "Recursive": "true",
+                    "IncludeItemTypes": "Movie" if view.get("CollectionType") == "movies" else "Series"}))
+                print("NATIVE_COLLECTION_CHILDREN=" + json.dumps({"collection": view.get("CollectionType"), "children": [{"name": x.get("Name"), "type": x.get("Type")} for x in children]}), flush=True)
                 check(children and all(label in x["Name"] or x["Type"] == "Season" for x in children), "Native collection view empty or foreign")
             collected.append(items + channels)
             print("NATIVE_ENTITY_COUNTS=" + json.dumps({kind: sum(x["Type"] == kind for x in items + channels) for kind in ("Movie", "Series", "Season", "Episode", "TvChannel")}), flush=True)
@@ -127,6 +174,10 @@ def main():
                 code, data = request("GET", "/Users/" + account["User"]["Id"] + "/Items/" + foreign["Id"], token=account["AccessToken"])
                 check(code in (401, 403, 404), "Foreign direct native entity exposed: " + foreign["Type"])
         print("NATIVE_REAL_VIEWS_TWO_OWNERS_DIRECT_IDS=PASS", flush=True)
+        if os.environ.get("VIVOAPK_NATIVE_BROWSER") == "1":
+            account = accounts[0][0]
+            views = query(account, "/Users/" + account["User"]["Id"] + "/Views")
+            capture_native_client(base, account, views)
         for path in fixture.DATAROOT.rglob("*"):
             if path.is_file():
                 check(b"synthetic-mega-password" not in path.read_bytes(), "Provider credential persisted")
