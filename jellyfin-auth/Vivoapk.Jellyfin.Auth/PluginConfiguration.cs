@@ -10,6 +10,10 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     // Never create libraries in production until explicit opt-in and isolation validation.
     public bool ProvisionPrivateLibraries { get; set; } = false;
 
+    // Real native collections/Live TV. Staging only until presentation,
+    // multiuser isolation and private playback regressions pass together.
+    public bool NativePresentation { get; set; } = false;
+
     // Entitlement scanning is separate opt-in: never affect production accounts by default.
     public bool MonitorEntitlements { get; set; } = false;
 

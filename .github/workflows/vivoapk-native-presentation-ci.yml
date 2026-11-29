@@ -1,0 +1,47 @@
+name: VivoAPK native presentation isolation
+on:
+  push:
+    paths:
+      - "jellyfin-auth/**"
+      - ".github/workflows/vivoapk-native-presentation-ci.yml"
+  pull_request:
+    paths:
+      - "jellyfin-auth/**"
+      - ".github/workflows/vivoapk-native-presentation-ci.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-presentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Compile opt-in native presentation
+        run: dotnet build jellyfin-auth/Vivoapk.Jellyfin.Auth/Vivoapk.Jellyfin.Auth.csproj -c Release
+      - name: Prepare official disposable Jellyfin runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-presentation-bin" "$RUNNER_TEMP/native-presentation-web"
+          curl -fsSL --retry 2 --max-time 300 'https://repo.jellyfin.org/files/server/linux/latest-stable/amd64/jellyfin_12.4-amd64.tar.gz' -o "$RUNNER_TEMP/native-presentation-server.tar.gz"
+          curl -fsSL --retry 2 --max-time 300 'https://repo.jellyfin.org/files/server/ubuntu/latest-stable/amd64/jellyfin-web_12.4+ubu2404_all.deb' -o "$RUNNER_TEMP/native-presentation-web.deb"
+          tar -xzf "$RUNNER_TEMP/native-presentation-server.tar.gz" -C "$RUNNER_TEMP/native-presentation-bin"
+          dpkg-deb -x "$RUNNER_TEMP/native-presentation-web.deb" "$RUNNER_TEMP/native-presentation-web"
+          echo "JELLYFIN_TEST_BINARY=$RUNNER_TEMP/native-presentation-bin/jellyfin/jellyfin" >> "$GITHUB_ENV"
+          echo "JELLYFIN_TEST_WEB=$RUNNER_TEMP/native-presentation-web/usr/share/jellyfin/web" >> "$GITHUB_ENV"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg; fi
+      - name: Exercise native views and foreign entity IDs with two synthetic owners
+        run: python3 jellyfin-auth/tests/native_presentation_smoke.py
+      - name: Preserve disposable diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vivoapk-native-presentation
+          path: ${{ runner.temp }}/vivoapk-native-presentation/logs
+          retention-days: 7

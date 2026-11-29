@@ -1,0 +1,284 @@
+using System.Collections.Concurrent;
+using System.Threading.Channels;
+using Jellyfin.Data;
+using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
+using MediaBrowser.Common.Configuration;
+using MediaBrowser.Controller.Channels;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.LiveTv;
+using MediaBrowser.Model.Channels;
+using MediaBrowser.Model.Configuration;
+using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.LiveTv;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Channel = MediaBrowser.Controller.Channels.Channel;
+
+namespace Jellyfin.Plugin.VivoapkMegaAuth;
+
+/// <summary>
+/// Materializes actual Jellyfin entities. No response rewriting, provider URLs,
+/// media files or credentials are used to manufacture client library views.
+/// Indexing runs outside the authentication and playback request paths.
+/// </summary>
+public sealed class VivoapkNativePresentation : BackgroundService
+{
+    internal const string Marker = "vivoapk-native-v1";
+    internal const string SlotTagPrefix = "vivoapk-subscriber-slot-";
+    internal const string TvServiceName = "VivoAPK Mega OTT";
+    private readonly ILibraryManager _library;
+    private readonly IUserManager _users;
+    private readonly IApplicationPaths _paths;
+    private readonly ILiveTvManager _liveTv;
+    private readonly IChannelManager _channelManager;
+    private readonly VivoapkLivePreviewChannel[] _channels;
+    private readonly ILogger<VivoapkNativePresentation> _logger;
+    private readonly System.Threading.Channels.Channel<Guid> _queue =
+        System.Threading.Channels.Channel.CreateBounded<Guid>(64);
+    private readonly ConcurrentDictionary<Guid, byte> _pending = new();
+
+    public VivoapkNativePresentation(ILibraryManager library, IUserManager users,
+        IApplicationPaths paths, ILiveTvManager liveTv, IChannelManager channelManager, IEnumerable<IChannel> channels,
+        ILogger<VivoapkNativePresentation> logger)
+    {
+        _library = library;
+        _users = users;
+        _paths = paths;
+        _liveTv = liveTv;
+        _channelManager = channelManager;
+        _channels = channels.OfType<VivoapkLivePreviewChannel>().ToArray();
+        _logger = logger;
+    }
+
+    internal static bool Enabled => Plugin.Instance?.Configuration is
+        { Enabled: true, CategoryNavigation: true, NativePresentation: true };
+
+    internal static string SlotTag(int slot) => SlotTagPrefix + slot;
+
+    internal static bool IsManaged(BaseItem item) => item.Tags.Contains(Marker,
+        StringComparer.Ordinal);
+
+    internal static string CanonicalExternalId(string value) =>
+        value.Replace(":tv:", ":general:", StringComparison.Ordinal);
+
+    internal static string ForFamily(string value, bool smartTv) => smartTv
+        ? value.Replace(":general:", ":tv:", StringComparison.Ordinal)
+        : CanonicalExternalId(value);
+
+    public void Enqueue(Guid owner)
+    {
+        if (!Enabled || !_pending.TryAdd(owner, 0))
+            return;
+        if (!_queue.Writer.TryWrite(owner))
+            _pending.TryRemove(owner, out _);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await foreach (var owner in _queue.Reader.ReadAllAsync(stoppingToken))
+        {
+            try
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                deadline.CancelAfter(TimeSpan.FromMinutes(2));
+                await SynchronizeAsync(owner, deadline.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogWarning("Native catalogue synchronization reached its time budget.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Upstream errors can contain private source details. Only the
+                // constant diagnostic is logged; do not interpolate exceptions.
+                _logger.LogWarning("Native catalogue synchronization unavailable; existing index preserved.");
+            }
+            finally
+            {
+                _pending.TryRemove(owner, out _);
+            }
+        }
+    }
+
+    internal async Task SynchronizeAsync(Guid owner, CancellationToken ct)
+    {
+        if (!Enabled)
+            return;
+        var user = _users.GetUserById(owner);
+        var channel = _channels.FirstOrDefault(c => c.OwnsActiveSnapshot(owner));
+        if (user is null || channel is null || user.HasPermission(PermissionKind.IsAdministrator)
+            || user.AuthenticationProviderId != typeof(MegaAuthenticationProvider).FullName)
+            return;
+        var slot = channel.NativeSlot;
+        await _channelManager.GetChannelsInternalAsync(new MediaBrowser.Model.Channels.ChannelQuery
+            { UserId = owner }).ConfigureAwait(false);
+        var sourceId = _library.GetNewItemId("Channel " + channel.Name, typeof(Channel));
+        var movies = await CollectionAsync(user, "movies", "Filmes", CollectionTypeOptions.movies, ct);
+        var shows = await CollectionAsync(user, "series", "Séries", CollectionTypeOptions.tvshows, ct);
+
+        // Native Live TV is a global catalogue. Block every other permanently
+        // reserved slot using native inherited-tag permissions, including slots
+        // which have not yet been allocated. No account-to-account race exists.
+        var blocked = user.GetPreference(PreferenceKind.BlockedTags)
+            .Where(t => !t.StartsWith(SlotTagPrefix, StringComparison.Ordinal))
+            .Concat(Enumerable.Range(0, VivoapkLivePreviewChannel.MaxChannels)
+                .Where(i => i != slot).Select(SlotTag)).ToArray();
+        user.SetPreference(PreferenceKind.BlockedTags, blocked);
+        user.SetPermission(PermissionKind.EnableAllFolders, false);
+        user.SetPreference(PreferenceKind.EnabledFolders, new[] { movies.Collection.Id, shows.Collection.Id });
+        user.SetPermission(PermissionKind.EnableLiveTvAccess, true);
+        user.SetPermission(PermissionKind.EnableLiveTvManagement, false);
+        await _users.UpdateUserAsync(user).ConfigureAwait(false);
+
+        var root = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = owner }, ct);
+        var count = 0;
+        foreach (var group in root.Items)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!channel.OwnsActiveSnapshot(owner))
+                throw new IOException("Native catalogue session changed.");
+            var categories = await channel.GetChannelItems(new InternalChannelItemQuery
+                { UserId = owner, FolderId = group.Id }, ct);
+            foreach (var category in categories.Items)
+            {
+                var entries = await channel.GetChannelItems(new InternalChannelItemQuery
+                    { UserId = owner, FolderId = category.Id }, ct);
+                foreach (var entry in entries.Items)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (++count > 50000)
+                        throw new IOException("Native catalogue budget exceeded.");
+                    if (entry.IsLiveStream)
+                    {
+                        var external = CanonicalExternalId(entry.Id);
+                        var id = _library.GetNewItemId((TvServiceName + external + "4").ToLowerInvariant(), typeof(LiveTvChannel));
+                        var parent = _liveTv.GetInternalLiveTvFolder(ct);
+                        await SaveAsync(new LiveTvChannel
+                        {
+                            Id = id, Name = entry.Name, ExternalId = external,
+                            ChannelId = sourceId, ServiceName = TvServiceName,
+                            ChannelType = ChannelType.TV,
+                            // Nonempty opaque path bypasses the unrelated native
+                            // tuner source provider. The private provider below
+                            // supplies the only usable source during negotiation.
+                            Path = "vivoapk-native:" + id.ToString("N"),
+                            Number = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            Tags = new[] { Marker, SlotTag(slot) }, Genres = new[] { category.Name },
+                        }, parent, ct);
+                    }
+                    else if (entry.ContentType == ChannelMediaContentType.Movie)
+                    {
+                        var movie = NativeItem<Movie>(entry, slot, sourceId);
+                        movie.Genres = new[] { category.Name };
+                        await SaveAsync(movie, movies.Physical, ct);
+                    }
+                    else if (entry.FolderType == ChannelFolderType.Series)
+                    {
+                        var series = NativeItem<Series>(entry, slot, sourceId);
+                        series.Genres = new[] { category.Name };
+                        await SaveAsync(series, shows.Physical, ct);
+                        var seasons = await channel.GetChannelItems(new InternalChannelItemQuery
+                            { UserId = owner, FolderId = entry.Id }, ct);
+                        foreach (var seasonEntry in seasons.Items)
+                        {
+                            var season = NativeItem<Season>(seasonEntry, slot, sourceId);
+                            season.SeriesId = series.Id;
+                            season.SeriesName = series.Name;
+                            await SaveAsync(season, series, ct);
+                            var episodes = await channel.GetChannelItems(new InternalChannelItemQuery
+                                { UserId = owner, FolderId = seasonEntry.Id }, ct);
+                            foreach (var ep in episodes.Items)
+                            {
+                                if (++count > 50000) throw new IOException("Native catalogue budget exceeded.");
+                                var episode = NativeItem<Episode>(ep, slot, sourceId);
+                                episode.SeriesId = series.Id;
+                                episode.SeriesName = series.Name;
+                                episode.SeasonId = season.Id;
+                                episode.SeasonName = season.Name;
+                                await SaveAsync(episode, season, ct);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Hide only the obsolete test tile, retaining the source-channel
+        // permissions needed to authorize the real native playback entities.
+        var excluded = user.GetPreferenceValues<Guid>(PreferenceKind.MyMediaExcludes)
+            .Concat(user.GetPreferenceValues<Guid>(PreferenceKind.EnabledChannels)).Distinct().ToArray();
+        user.SetPreference(PreferenceKind.MyMediaExcludes, excluded);
+        await _users.UpdateUserAsync(user).ConfigureAwait(false);
+        _logger.LogInformation("Native catalogue synchronization completed ({Count} entries).", count);
+    }
+
+    private T NativeItem<T>(ChannelItemInfo info, int slot, Guid sourceId) where T : BaseItem, new()
+    {
+        var external = CanonicalExternalId(info.Id);
+        return new T
+        {
+            Id = _library.GetNewItemId("vivoapk-native-v1:" + external, typeof(T)),
+            ExternalId = external, ChannelId = sourceId, Name = info.Name,
+            IndexNumber = info.IndexNumber, ParentIndexNumber = info.ParentIndexNumber,
+            Overview = info.Overview, ProductionYear = info.ProductionYear,
+            RunTimeTicks = info.RunTimeTicks, Tags = new[] { Marker, SlotTag(slot) },
+            IsLocked = true,
+        };
+    }
+
+    private async Task SaveAsync(BaseItem item, BaseItem parent, CancellationToken ct)
+    {
+        item.ParentId = parent.Id;
+        var existing = _library.GetItemById(item.Id);
+        if (existing is not null && (!IsManaged(existing) || existing.GetType() != item.GetType()))
+            throw new IOException("Native catalogue identity collision.");
+        item.DateCreated = existing?.DateCreated ?? DateTime.UtcNow;
+        item.DateModified = DateTime.UtcNow;
+        if (existing is null)
+            _library.CreateItem(item, parent);
+        else
+            await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false);
+    }
+
+    private async Task<(CollectionFolder Collection, Folder Physical)> CollectionAsync(
+        User user, string key, string title, CollectionTypeOptions type, CancellationToken ct)
+    {
+        var root = Path.Combine(_paths.DataPath, "vivoapk-native", user.Id.ToString("N"), key);
+        Directory.CreateDirectory(root);
+        for (var path = new DirectoryInfo(root); path is not null &&
+            path.FullName.StartsWith(_paths.DataPath, StringComparison.Ordinal); path = path.Parent)
+            if ((path.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Linked native catalogue directory refused.");
+        var folders = _library.GetVirtualFolders().Where(v => v.Locations.Length == 1 &&
+            string.Equals(v.Locations[0], root, StringComparison.Ordinal)).ToArray();
+        if (folders.Length == 0)
+        {
+            await _library.AddVirtualFolder("VivoAPK-native-" + user.Id.ToString("N") + "-" + key,
+                type, new LibraryOptions { PathInfos = new[] { new MediaPathInfo(root) },
+                    EnableRealtimeMonitor = false, SaveLocalMetadata = false }, refreshLibrary: false);
+            folders = _library.GetVirtualFolders().Where(v => v.Locations.Length == 1 &&
+                string.Equals(v.Locations[0], root, StringComparison.Ordinal)).ToArray();
+        }
+        if (folders.Length != 1 || !Guid.TryParse(folders[0].ItemId, out var id) ||
+            _library.GetItemById(id) is not CollectionFolder collection)
+            throw new IOException("Native collection unavailable.");
+        var physical = _library.FindByPath(root, true) as Folder;
+        if (physical is null)
+        {
+            physical = new Folder { Id = _library.GetNewItemId(root, typeof(Folder)), Path = root,
+                Name = title, ParentId = _library.RootFolder.Id, IsLocked = true };
+            _library.CreateItem(physical, _library.RootFolder);
+        }
+        collection.Name = title;
+        collection.IsLocked = true;
+        collection.PhysicalLocationsList = new[] { root };
+        collection.PhysicalFolderIds = new[] { physical.Id };
+        await _library.UpdateItemAsync(collection, _library.GetUserRootFolder(),
+            ItemUpdateType.MetadataEdit, ct);
+        return (collection, physical);
+    }
+}

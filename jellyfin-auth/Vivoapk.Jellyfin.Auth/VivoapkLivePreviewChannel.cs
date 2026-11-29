@@ -27,6 +27,8 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
     public const int MaxChannels = 64; // 64 subscriber reservations, two source families each
     private readonly int _slot;
     private readonly bool _smartTv;
+    internal int NativeSlot => _slot;
+    internal bool NativeSmartTv => _smartTv;
     private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly MegaResolverClient _resolver = new();
     public VivoapkLivePreviewChannel(int slot, bool smartTv = false, IHttpContextAccessor? httpContextAccessor = null)
@@ -572,6 +574,34 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
     public async Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(
         string id, CancellationToken cancellationToken)
     {
+        var http = _httpContextAccessor?.HttpContext;
+        if (VivoapkNativePresentation.Enabled && !NativePrivatePlaybackMode.PrivateRoutes)
+            return Array.Empty<MediaSourceInfo>();
+        if (VivoapkNativePresentation.Enabled && NativePrivatePlaybackMode.IsNativeProjection(http))
+        {
+            var smartTv = IsSmartTv(ClientPlatformHint());
+            var external = VivoapkNativePresentation.ForFamily(id, smartTv);
+            if (smartTv != _smartTv)
+            {
+                var target = http?.RequestServices.GetServices<IChannel>()
+                    .OfType<VivoapkLivePreviewChannel>()
+                    .FirstOrDefault(c => c._slot == _slot && c._smartTv == smartTv);
+                var owner = NativePlaybackAuthorization.AuthenticatedOwner(http?.User);
+                if (target is null || http is null || !target.OwnsActiveSnapshot(owner) ||
+                    !NativePrivatePlaybackMode.CanBind(http, owner, id))
+                    return Array.Empty<MediaSourceInfo>();
+                NativePrivatePlaybackMode.EnterSourceScope(http, owner, external, nativeProjection: true);
+                return await target.GetChannelItemMediaInfo(external, cancellationToken).ConfigureAwait(false);
+            }
+            if (http is not null && id != external)
+            {
+                var owner = NativePlaybackAuthorization.AuthenticatedOwner(http.User);
+                if (!NativePrivatePlaybackMode.CanBind(http, owner, id))
+                    return Array.Empty<MediaSourceInfo>();
+                NativePrivatePlaybackMode.EnterSourceScope(http, owner, external, nativeProjection: true);
+                id = external;
+            }
+        }
         PilotSnapshot? snapshot;
         lock (Gate)
         {

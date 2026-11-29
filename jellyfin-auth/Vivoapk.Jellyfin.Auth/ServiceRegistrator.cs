@@ -4,6 +4,9 @@ using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Hosting;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.LiveTv;
+using Microsoft.Extensions.Hosting;
 
 namespace Jellyfin.Plugin.VivoapkMegaAuth;
 
@@ -15,6 +18,13 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         services.AddSingleton<IStartupFilter, NativePlaybackFilter>();
         services.AddSingleton<PrivateNativeHls>(_ => NativePrivatePlaybackMode.CreateTransport());
         services.AddSingleton<IAuthenticationProvider, MegaAuthenticationProvider>();
+        if (VivoapkNativePresentation.Enabled)
+        {
+            services.AddSingleton<ILiveTvService, VivoapkNativeLiveTvService>();
+            services.AddSingleton<IMediaSourceProvider, VivoapkNativeTvSourceProvider>();
+            services.AddSingleton<VivoapkNativePresentation>();
+            services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<VivoapkNativePresentation>());
+        }
         // ChannelManager persists item IDs under a global ChannelId. Isolate
         // the channel itself, not merely its user-dependent cache key.
         for (int i = 0; i < VivoapkLivePreviewChannel.MaxChannels; i++)

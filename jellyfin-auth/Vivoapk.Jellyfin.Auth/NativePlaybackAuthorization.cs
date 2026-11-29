@@ -188,6 +188,15 @@ internal static class NativePlaybackAuthorization
             return Guid.Empty;
         var channel = services.GetServices<IChannel>().OfType<VivoapkLivePreviewChannel>()
             .FirstOrDefault(c => library.GetNewItemId("Channel " + c.Name, typeof(Channel)) == item.ChannelId);
+        if (channel is not null && VivoapkNativePresentation.Enabled && VivoapkNativePresentation.IsManaged(item))
+        {
+            var smartTv = VivoapkLivePreviewChannel.IsSmartTv(JellyfinClientPlatformDetector.FromHeaders(
+                string.Concat(http.Request.Headers["X-Emby-Authorization"].ToString(), " ",
+                    http.Request.Headers["Authorization"].ToString()), http.Request.Headers["User-Agent"].ToString()));
+            var slot = channel.NativeSlot;
+            channel = services.GetServices<IChannel>().OfType<VivoapkLivePreviewChannel>()
+                .FirstOrDefault(c => c.NativeSlot == slot && c.NativeSmartTv == smartTv);
+        }
         if (channel is null || !channel.OwnsActiveSnapshot(owner))
             return Guid.Empty;
         if (await Entitlements.CheckEntitlementAsync(user.Username, http.RequestAborted)

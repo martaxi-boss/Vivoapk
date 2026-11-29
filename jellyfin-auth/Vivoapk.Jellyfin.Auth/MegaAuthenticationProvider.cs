@@ -188,6 +188,8 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
                 user.SetPermission(PermissionKind.EnableAllChannels, false);
                 user.SetPreference(PreferenceKind.EnabledChannels, channelIds);
                 await users.UpdateUserAsync(user).ConfigureAwait(false);
+                if (VivoapkNativePresentation.Enabled)
+                    _appHost.Resolve<VivoapkNativePresentation>().Enqueue(user.Id);
             }
         }
 

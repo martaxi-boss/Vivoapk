@@ -10,7 +10,7 @@ internal static class NativePrivatePlaybackMode
 {
     private const string RunDirectory = "/srv/projects/Vivoapk/run";
     private static readonly object SourceScopeKey = new();
-    private sealed record SourceScope(Guid Owner, string ExternalId);
+    private sealed record SourceScope(Guid Owner, string ExternalId, bool NativeProjection);
 
     private static bool HostOptIn =>
         Environment.GetEnvironmentVariable("VIVOAPK_NATIVE_PRIVATE_PLAYBACK") == "1";
@@ -97,8 +97,12 @@ internal static class NativePrivatePlaybackMode
 #endif
     }
 
-    internal static void EnterSourceScope(HttpContext http, Guid owner, string externalId) =>
-        http.Items[SourceScopeKey] = new SourceScope(owner, externalId);
+    internal static bool IsNativeProjection(HttpContext? http) =>
+        http?.Items[SourceScopeKey] is SourceScope { NativeProjection: true };
+
+    internal static void EnterSourceScope(HttpContext http, Guid owner, string externalId,
+        bool nativeProjection = false) =>
+        http.Items[SourceScopeKey] = new SourceScope(owner, externalId, nativeProjection);
 
     internal static void ExitSourceScope(HttpContext http) => http.Items.Remove(SourceScopeKey);
 

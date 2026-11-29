@@ -340,7 +340,8 @@ public sealed class NativePlaybackFilter : IStartupFilter
                             Reject(http, logger);
                             return;
                         }
-                        NativePrivatePlaybackMode.EnterSourceScope(http, owner, entity!.ExternalId!);
+                    NativePrivatePlaybackMode.EnterSourceScope(http, owner, entity!.ExternalId!,
+                        VivoapkNativePresentation.Enabled && VivoapkNativePresentation.IsManaged(entity));
                     }
                     try
                     {
@@ -366,6 +367,7 @@ public sealed class NativePlaybackFilter : IStartupFilter
         bool reserved = false;
         bool bound = false;
         string? cacheKey = null;
+        bool nativeProjection = false;
         IMemoryCache? cache = null;
         var services = http.RequestServices;
         var logger = services.GetRequiredService<ILogger<NativePlaybackFilter>>();
@@ -375,6 +377,8 @@ public sealed class NativePlaybackFilter : IStartupFilter
             var entity = user is null ? null :
                 services.GetRequiredService<ILibraryManager>().GetItemById<BaseItem>(item, user);
             cacheKey = entity?.ExternalId;
+            nativeProjection = VivoapkNativePresentation.Enabled && entity is not null &&
+                VivoapkNativePresentation.IsManaged(entity);
             if (!NativePrivatePlaybackMode.AllowsCacheKey(cacheKey)
                 || (NativePrivatePlaybackMode.Required
                     && !await ValidateNegotiationSelectorsAsync(http, owner, item).ConfigureAwait(false))
@@ -396,7 +400,8 @@ public sealed class NativePlaybackFilter : IStartupFilter
             {
                 cache!.Remove(cacheKey!);
                 if (NativePrivatePlaybackMode.Required)
-                    NativePrivatePlaybackMode.EnterSourceScope(http, owner, cacheKey!);
+                    NativePrivatePlaybackMode.EnterSourceScope(http, owner, cacheKey!,
+                        nativeProjection);
             }
             await downstream(http).ConfigureAwait(false);
             if (buffer.Length > 512 * 1024)

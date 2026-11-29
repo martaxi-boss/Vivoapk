@@ -1,0 +1,139 @@
+"""Real disposable Jellyfin native presentation test; synthetic accounts only.
+
+This gate certifies native entity/view ownership, not media or visual quality.
+The production flag must stay off until the separate playback/artwork gates pass.
+"""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import threading
+import time
+from urllib.parse import urlencode
+
+import jellyfin_12_4_smoke as fixture
+
+
+def check(value, message):
+    if not value:
+        raise RuntimeError(message)
+
+
+def main():
+    base = Path(os.environ["RUNNER_TEMP"]) / "vivoapk-native-presentation"
+    check(not base.exists(), "Use a fresh disposable presentation directory")
+    fixture.DATAROOT = base / "data"
+    for path in (fixture.DATAROOT / "run", base / "cache", base / "config", base / "logs"):
+        path.mkdir(parents=True, exist_ok=True)
+    plugin = fixture.DATAROOT / "plugins/VivoAPK Mega OTT Auth_0.1.0.0"
+    plugin.mkdir(parents=True)
+    source = Path("jellyfin-auth/Vivoapk.Jellyfin.Auth")
+    shutil.copy2(source / "bin/Release/net10.0/Jellyfin.Plugin.VivoapkMegaAuth.dll", plugin)
+    shutil.copy2(source / "meta.json", plugin)
+    configs = fixture.DATAROOT / "plugins/configurations"
+    configs.mkdir(parents=True)
+    (configs / "Jellyfin.Plugin.VivoapkMegaAuth.xml").write_text(
+        "<PluginConfiguration><Enabled>true</Enabled>"
+        "<ProvisionPrivateLibraries>true</ProvisionPrivateLibraries>"
+        "<PilotLiveChannels>true</PilotLiveChannels>"
+        "<CategoryNavigation>true</CategoryNavigation>"
+        "<NativePresentation>true</NativePresentation></PluginConfiguration>")
+    fixture.MOCK.parent.mkdir(parents=True, exist_ok=True)
+    check(not fixture.MOCK.exists(), "Never overwrite a running backend socket")
+    mock = fixture.BackendServer(str(fixture.MOCK), fixture.BackendHandler)
+    mock.category_item_calls = 0
+    mock.tokens = {"a": "ci-session-a", "b": "ci-session-b"}
+    mock.provider_origin = "http://127.0.0.1:29998"
+    mock.provider_origin_tv = "http://localhost:29998"
+    mock.statuses = {"synthetic-mega-user": "ACTIVE", "synthetic-mega-user-b": "ACTIVE"}
+    monitor = fixture.MOCK.parent / "entitlement-monitor.key"
+    check(not monitor.exists(), "Never overwrite a running monitor key")
+    monitor.write_text("synthetic-private-monitor-key-1234567890")
+    threading.Thread(target=mock.serve_forever, daemon=True).start()
+    env = os.environ.copy()
+    env.update({"JELLYFIN_Kestrel__Socket": "true",
+                "JELLYFIN_Kestrel__SocketPath": str(fixture.DATAROOT / "run/jellyfin.sock"),
+                "JELLYFIN_Kestrel__SocketPermissions": "0660"})
+    log = (base / "logs/launch.log").open("w")
+    process = subprocess.Popen([
+        os.environ["JELLYFIN_TEST_BINARY"], "--datadir", str(fixture.DATAROOT),
+        "--cachedir", str(base / "cache"), "--configdir", str(base / "config"),
+        "--logdir", str(base / "logs"), "--webdir", os.environ["JELLYFIN_TEST_WEB"],
+        "--ffmpeg", shutil.which("ffmpeg"), "--service"], env=env, stdout=log, stderr=log)
+    request = fixture.request
+    try:
+        for _ in range(70):
+            check(process.poll() is None, "Disposable Jellyfin exited during startup")
+            try:
+                if request("GET", "/System/Info/Public")[0] == 200:
+                    break
+            except (OSError, ValueError):
+                pass
+            time.sleep(1)
+        request("GET", "/Startup/User")
+        check(request("POST", "/Startup/User", {"Name": "ci-admin", "Password": "synthetic-admin-password"})[0] in (200, 204), "Startup user")
+        check(request("POST", "/Startup/Complete", {})[0] in (200, 204), "Startup completion")
+        code, admin = request("POST", "/Users/AuthenticateByName", {"Username": "ci-admin", "Pw": "synthetic-admin-password"})
+        check(code == 200, "Admin authentication")
+        accounts = []
+        for name, password, client, label in (
+            ("synthetic-mega-user", "synthetic-mega-password", "Jellyfin Android", "Azul"),
+            ("synthetic-mega-user-b", "synthetic-mega-password-b", "Jellyfin Tizen", "Verde"),
+        ):
+            begin = time.monotonic()
+            code, account = request("POST", "/Users/AuthenticateByName", {"Username": name, "Pw": password}, client_name=client)
+            check(code == 200 and account.get("AccessToken"), "Subscriber authentication")
+            accounts.append((account, label))
+            print("NATIVE_LOGIN_SECONDS=" + str(round(time.monotonic() - begin, 3)), flush=True)
+
+        def query(account, endpoint):
+            code, data = request("GET", endpoint, token=account["AccessToken"])
+            check(code == 200 and isinstance(data, dict), "Native query failed: " + endpoint.split("?")[0])
+            return data.get("Items", [])
+
+        collected = []
+        for account, label in accounts:
+            uid = account["User"]["Id"]
+            for _ in range(40):
+                items = query(account, "/Items?" + urlencode({"UserId": uid, "Recursive": "true", "IncludeItemTypes": "Movie,Series,Season,Episode", "Fields": "Tags,Path"}))
+                channels = query(account, "/LiveTv/Channels?UserId=" + uid)
+                if {x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"} and len(channels) == 7:
+                    break
+                time.sleep(0.5)
+            check({x["Type"] for x in items} >= {"Movie", "Series", "Season", "Episode"}, "Native movie/series hierarchy missing")
+            check(len(channels) == 7, "Native live channels missing or foreign channels visible")
+            check(all(label in x["Name"] or x["Type"] == "Season" for x in items + channels), "Foreign catalogue visible")
+            views = query(account, "/Users/" + uid + "/Views")
+            check({x.get("CollectionType") for x in views} >= {"movies", "tvshows", "livetv"}, "Native views missing")
+            for view in (x for x in views if x.get("CollectionType") in ("movies", "tvshows")):
+                children = query(account, "/Items?" + urlencode({"UserId": uid, "ParentId": view["Id"], "Recursive": "true"}))
+                check(children and all(label in x["Name"] or x["Type"] == "Season" for x in children), "Native collection view empty or foreign")
+            collected.append(items + channels)
+            print("NATIVE_ENTITY_COUNTS=" + json.dumps({kind: sum(x["Type"] == kind for x in items + channels) for kind in ("Movie", "Series", "Season", "Episode", "TvChannel")}), flush=True)
+
+        for index, (account, _) in enumerate(accounts):
+            for foreign in collected[1 - index]:
+                code, data = request("GET", "/Users/" + account["User"]["Id"] + "/Items/" + foreign["Id"], token=account["AccessToken"])
+                check(code in (401, 403, 404), "Foreign direct native entity exposed: " + foreign["Type"])
+        print("NATIVE_REAL_VIEWS_TWO_OWNERS_DIRECT_IDS=PASS", flush=True)
+        for path in fixture.DATAROOT.rglob("*"):
+            if path.is_file():
+                check(b"synthetic-mega-password" not in path.read_bytes(), "Provider credential persisted")
+        print("NATIVE_CREDENTIAL_STORAGE=PASS", flush=True)
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        mock.shutdown()
+        mock.server_close()
+        fixture.MOCK.unlink(missing_ok=True)
+        monitor.unlink(missing_ok=True)
+        log.close()
+
+
+if __name__ == "__main__":
+    main()
