@@ -4,13 +4,27 @@
 
 O utilizador autorizou avançar com TV/Filmes/Séries nativos e ferramentas REA/Ferrari.
 Ver [estado técnico e portas de aceitação](docs/NATIVE_PRESENTATION_20261129.md).
-Há código opt-in `NativePresentation=false` para entidades e coleções nativas,
-imagens autorizadas e EPG. Os testes de consultas nativas, navegação de temporadas/
-episódios e recusa de IDs alheios já passaram com duas contas sintéticas; o gate
-visual completo ainda falhou e está a ser corrigido. Não confundir estes avanços
-com instalação ou acabamento final: backend38e/pluginb24 continuam em produção.
-Não instalar esta migração antes de validar interface, media, isolamento, scan/
-restart, catálogo grande e rollback de metadados/permissões. Preservar PINK/backups.
+Candidato de aplicação: `8be3e8002f6610a5157eff58244ca0188cdaa02b`,
+DLL SHA256 `0bf89cd36f7fc63aa56bd0a5f3f636500550ddfa28d7682d8daf01ff3ffc6dfd`.
+A validação visual oficial Web em computador e Android emulado passou, incluindo
+filmes, séries/temporadas/episódios, canais, favoritos e guia. O menu Modern
+“Programas” → “Canais” / “Guia TV” é utilizado; a aplicação não foi alterada.
+Passaram scan/reinício, reposição offline de metadados/políticas/favoritos,
+revogação/renovação e isolamento de duas contas, continuidade e atualização de
+catálogo sintético de 300 filmes/conta, e reprodução nativa sintética nas seis
+famílias de cliente/DNS. Ver os runs e limites no documento técnico.
+
+O ensaio real isolado r384 importou todas as entidades, capas, informações e20
+programas; TV real descodificada com imagem/som e Stop/cache0. Falhou depois no
+PlaybackInfo do filme com404. A validação real completa NÃO passou. r386 recolhe
+apenas diagnóstico sanitizado dessa falha. Produção permanece backend38e/pluginb24;
+`NativePresentation` não foi ativado. Não confundir testes com instalação.
+
+A recuperação transacional de metadados, políticas e três controlos/binários está
+implementada em `f267d263a22e43786271071fe22a410abe473707`, com nove testes aprovados
+localmente e CI de infraestrutura verde. O adaptador concreto de instalação ainda
+precisa de ensaio e a fonte real ainda precisa de passar. Preservar PINK/backups,
+transporte, logins, DNS, slots permanentes e isolamento. Não instalar `main`.
 
 ## Experiência visual rejeitada; expectativa IPTV ainda não satisfeita — 28/11/2026, 23h27
 

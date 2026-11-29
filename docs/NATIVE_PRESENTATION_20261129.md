@@ -17,8 +17,16 @@ defaults to false and has NOT been activated in production.
   Live TV metadata. Rights are applied before authentication returns a token.
 - Physical metadata-only show/season folders allow native client location
   filters and the ordinary scanner to recognize shows without credential STRMs.
-- Indexing runs outside login/playback, with a two-minute job budget and a
-  50,000-entity ceiling. Large-catalogue continuation/refresh remains unfinished.
+- Indexing runs outside login/playback: per-owner resumable work queues, pages
+  of64, bounded256-entry passes, two-minute deadlines and fair20-second retries.
+  Completed catalogues refresh after10minutes; failed traversals never become an
+  authoritative empty catalogue. Stale owned metadata is removed only after a
+  complete successful traversal. The old50,000-entity ceiling was removed.
+- Authorized `/v1/catalog/details` supplies bounded overview/year/runtime.
+  Subscriber DTOs hide internal marker/slot tags; stored permission tags remain.
+  Enrichment resumes across passes. Provider category20,000-entry/8MiB response
+  bounds and the128MiB artwork budget remain; full real-catalogue completeness
+  and cold-start latency have not been measured.
 - Artwork is fetched by authenticated kind/category/asset identity. Callers
   cannot submit a URL. The backend pins public IPs, refuses redirects and checks
   image signatures/2 MiB size; provider image URLs stay in RAM. The plugin stores
@@ -26,42 +34,81 @@ defaults to false and has NOT been activated in production.
 - Guide entries come from the owner's authorized EPG; none are invented when
   the provider lacks data.
 
-## Verified evidence and failures
+## Current exact candidate and evidence
 
-- Native build/protocol checks pass, including the existing 24 protocol checks.
-- Backend artwork/catalogue checks: 24 tests pass; broader artwork/catalogue/
-  media-origin/URL checks: 60 tests pass. This does not certify image rendering.
-- [291bdc3 native gate](https://github.com/martaxi-boss/Vivoapk/actions/runs/46209475075)
-  and [71e37cb native gate](https://github.com/martaxi-boss/Vivoapk/actions/runs/46209757575)
-  prove both accounts have their own Movie, Series, Season, Episode and seven
-  native TV channels; library-scoped movie/show queries and ordinary Seasons/
-  Episodes APIs pass. Direct foreign item IDs are denied.
-- Those workflows are NOT green: the browser gate first selected a hidden
-  sidebar label; after that fix, the movie screen rendered but the pathless
-  Series was excluded by the official client's location filter. Metadata-only
-  real show/season directories address that second issue and must be re-tested.
-- [REA source stage r372](https://github.com/martaxi-boss/VPS/actions/runs/46208859469)
-  staged exact source 2edfc668 with hashes and Python parse checks, preserving
-  production service identities and changing no installed runtime. The tool
-  evidence SHA256 is 171f98f877e136f959a89922460b0fa612004680412afc8e5e08d3f7a0b33aab.
-  It is source evidence, not a deployed/native-playback certification.
-- Ruflo team `vivoapk-native-ux-20261129`: design approved; implementation was
-  explicitly returned for changes (r373); validation is pending. The same host
-  reasons through the roles; no independent LLM agents were launched.
+Application candidate: `8be3e8002f6610a5157eff58244ca0188cdaa02b`.
+Ordinary plugin DLL SHA256:
+`0bf89cd36f7fc63aa56bd0a5f3f636500550ddfa28d7682d8daf01ff3ffc6dfd`.
+Staged under `/srv/projects/Vivoapk/native-presentation-stage/<candidate>/`;
+immutable public source/plugin staging is not installation.
+
+- [Ordinary build](https://github.com/martaxi-boss/Vivoapk/actions/runs/46257859079): passed.
+- [Native presentation](https://github.com/martaxi-boss/Vivoapk/actions/runs/46257859121): passed.
+  Two synthetic accounts,300 movies each, standard libraries, show/season/episode
+  queries, artwork, native channels/favourites/guide, foreign direct-ID denial.
+  Official Web desktop and proper Android mobile UA/touch emulation captured
+  Movies, Series/detail/episodes, Channels and Guide. Modern LibraryViewMenu is
+  used, including Portuguese “Guia TV”. No official client code was modified.
+  Scan and actual restart preserve identities, permissions and favourites;
+  offline data/config snapshot round-trip restores them. Expiry/disabled denies,
+  renewal restores the same native IDs. Failed refresh keeps known items;
+  successful refresh adds/renames/removes only the correct owner's stale items.
+- [Full integrated media](https://github.com/martaxi-boss/Vivoapk/actions/runs/46257859081): passed.
+  Native Movie/Episode/TV PlaybackInfo → original HLS URLs → actual audio/video
+  decoding → Stop/cache cleanup, foreign/anonymous denial. Android, Android TV,
+  iOS, Windows, Tizen and webOS identities exercise distinct synthetic general/TV
+  DNS origin families. These are server fixtures, not physical-device playback.
+- [Rollback infrastructure](https://github.com/martaxi-boss/Vivoapk/actions/runs/46264893561): passed.
+  Helper commit `f267d263a22e43786271071fe22a410abe473707` follows the application
+  candidate without changing its code. Full offline metadata/config snapshot,
+  plugin/config/backend-dropin journal, failed-postflight restoration, interrupted
+  recovery and explicit rollback; protects permanent subscriber reservations and
+  refuses unrelated later administrator changes. Nine transaction tests pass
+  locally and in CI. This is a trusted-host library, not a production adapter;
+  concrete production payload rehearsal and activation remain outstanding.
+
+## Authorized real-source evidence; validation still blocked
+
+[r377](https://github.com/martaxi-boss/VPS/actions/runs/46257076200) authenticated
+the private authorized line against general and Samsung/LG families, active/idle
+and distinct authoritative hosts. Credentials were neither printed nor committed.
+
+[r384](https://github.com/martaxi-boss/VPS/actions/runs/46264985796), exact8be
+ordinary DLL, separate private PostgreSQL schema, backend and loopback-only
+Jellyfin namespace: imported Movie/Series/Season/Episode/channel, supplier artwork,
+information and20 programmes. Metadata was intentionally restricted to a small
+sample; this is not full-catalogue validation. Real TV supplied H2641280×720@50
+and AAC;100 video/94 audio frames decoded. Through-first-sample38.110s includes
+negotiation and fetching up to two segments; it is not a player startup metric
+and does not establish the requested fast playback. Stop2.357s, zero TS cache
+and zero private backend sessions. Movie PlaybackInfo then returned404:
+`completed=false`. Episode was not reached. The workflow being green only proves
+transport execution; do not accept it as complete real playback.
+
+All temporary processes/files and the isolated database namespace were removed;
+production service PIDs, backend socket and host namespace were preserved.
+Earlier startup failures were temporary plugin manifest permissions: immutable
+staged meta.json0444 must become owner-writable0644 in the disposable runtime,
+as required by official PluginManager.SaveManifest. Candidate DLL unchanged.
+
+Ruflo `vivoapk-native-ux-20261129`: design and implementation approved; validation
+returned for corrections at revision14 after r385 review. r386 diagnoses Movie404
+with sanitized request phases, item existence and backend status counters. The
+same host performs the roles; no autonomous model agents were launched.
 
 ## Required before promotion
 
-1. Finish desktop/mobile official-client navigation, real image and guide tests.
-2. Run native Movie/Episode and native TV PlaybackInfo → original returned HLS
-   routes → decoded audio/video → Stop/cache cleanup; deny foreign/anonymous
-   requests. New native gates are added to the existing disposable media CI.
-3. Prove catalogue scan/restart durability, large-catalogue continuation, expiry,
-   revocation and device-family routing using the new native IDs.
-4. Stage current exact artifacts, review meaningful UI screenshots and perform
-   authorized real-source playback measurements in an isolated runtime.
-5. Back up/restore the affected native metadata and per-user policies as well as
-   binaries/configuration; the old binary-only rollback is insufficient for this
-   structural migration. Preserve PINK, other projects and all working transport.
+1. Diagnose and resolve real Movie404, then pass real Movie/Episode/TV decoding,
+   source quality negotiation, authorization, Stop and cleanup for the exact DLL.
+2. Evaluate real catalogue warmup/continuation and artwork budgets; do not claim
+   complete large-source enrichment from a300-item synthetic catalogue.
+3. Rehearse the concrete production adapter and exact three payload changes with
+   full metadata/policy/binary rollback and protected production service checks.
+4. Install only the concrete validated release; verify official apps on actual
+   devices before claiming final product acceptance. Preserve PINK/backups.
 
-No zero-delay, physical-device playback, complete catalogue, final professional
-presentation, production activation or final acceptance has been certified.
+Installed remains backend `38e8cd6df8e05da34cae05b9bbcc67f91a368b04` and plugin
+`b24fbfe6bd259928005a6a1587f07da847a3e145`, DLL
+`b058f358cdf727b39c0e5d7e35bed6dbc13df5a37b6db58ceae0541f0639240e`.
+NativePresentation remains false by default and has NOT been activated.
+No final acceptance or physical-device certification of the new presentation.
