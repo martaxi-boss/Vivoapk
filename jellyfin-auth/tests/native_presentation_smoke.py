@@ -6,6 +6,7 @@ The production flag must stay off until the separate playback/artwork gates pass
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -74,6 +75,53 @@ def check(value, message):
         raise RuntimeError(message)
 
 
+def exercise_native_durability(accounts, collected, admin, query, restart):
+    """Use the real scan/restart paths without re-login or re-index repair."""
+    owner = accounts[0][0]
+    channel = next(x for x in collected[0] if x["Type"] == "TvChannel")
+    favorite = "/Users/" + owner["User"]["Id"] + "/FavoriteItems/" + channel["Id"]
+    check(fixture.request("POST", favorite, token=owner["AccessToken"])[0] in (200, 204),
+          "Cannot favorite native channel")
+
+    def verify(phase):
+        for index, (account, label) in enumerate(accounts):
+            uid = account["User"]["Id"]
+            items = query(account, "/Items?" + urlencode({"UserId": uid, "Recursive": "true",
+                "IncludeItemTypes": "Movie,Series,Season,Episode"}))
+            channels = query(account, "/LiveTv/Channels?UserId=" + uid)
+            expected = {x["Id"] for x in collected[index] if x["Type"] in ("Movie", "Series", "Season", "Episode", "TvChannel")}
+            check({x["Id"] for x in items + channels} == expected,
+                  "Native identities changed after " + phase)
+            check(all(label in x["Name"] or x["Type"] == "Season" for x in items + channels),
+                  "Foreign items after " + phase)
+            for foreign in collected[1 - index]:
+                check(fixture.request("GET", "/Users/" + uid + "/Items/" + foreign["Id"],
+                    token=account["AccessToken"])[0] in (401, 403, 404),
+                    "Foreign direct ID after " + phase)
+            favorites = query(account, "/LiveTv/Channels?" + urlencode({"UserId": uid, "IsFavorite": "true"}))
+            check({x["Id"] for x in favorites} == ({channel["Id"]} if index == 0 else set()),
+                  "Favorites not private or durable after " + phase)
+        print("NATIVE_" + phase.upper() + "_IDENTITIES_POLICIES_FAVORITES=PASS", flush=True)
+
+    code, tasks = fixture.request("GET", "/ScheduledTasks", token=admin["AccessToken"])
+    check(code == 200, "Cannot read scan task")
+    scan = next(t for t in tasks if t["Key"] == "RefreshLibrary")
+    before = scan.get("LastExecutionResult")
+    check(fixture.request("POST", "/Library/Refresh", token=admin["AccessToken"])[0] in (200, 204),
+          "Cannot start native scan")
+    for _ in range(240):
+        code, task = fixture.request("GET", "/ScheduledTasks/" + scan["Id"], token=admin["AccessToken"])
+        if code == 200 and task.get("State") == "Idle" and task.get("LastExecutionResult") != before:
+            check(task["LastExecutionResult"].get("Status") == "Completed", "Native scan failed")
+            break
+        time.sleep(0.25)
+    else:
+        raise RuntimeError("No new completed native scan")
+    verify("scan")
+    restart()
+    verify("restart")
+
+
 def capture_native_client(base, account, views):
     """Drive the shipped official web client through its real login/cards."""
     from playwright.sync_api import sync_playwright
@@ -120,7 +168,9 @@ def capture_native_client(base, account, views):
                 page.screenshot(path=str(output / (name + "-" + kind + "-loaded.png")), full_page=True)
                 print("NATIVE_CLIENT_PAGE=" + json.dumps({"screen": kind,
                     "text": page.locator("body").inner_text()[:1800]}), flush=True)
-                page.get_by_text(title, exact=True).filter(visible=True).first.wait_for(timeout=20000)
+                # Native channel cards include their channel number in the label.
+                card_title = re.compile(r"^\d+ " + re.escape(title) + r"$") if kind == "livetv" else title
+                page.get_by_text(card_title, exact=True).filter(visible=True).first.wait_for(timeout=20000)
                 page.screenshot(path=str(output / (name + "-" + kind + ".png")), full_page=True)
                 if kind == "livetv":
                     page.locator('button[aria-controls="library-view-menu"]:visible').click()
@@ -340,6 +390,23 @@ def main():
             account = accounts[0][0]
             views = query(account, "/Users/" + account["User"]["Id"] + "/Views")
             capture_native_client(base, account, views)
+        if os.environ.get("VIVOAPK_NATIVE_DURABILITY") == "1":
+            def restart():
+                nonlocal process
+                args = process.args
+                process.terminate()
+                process.wait(timeout=20)
+                process = subprocess.Popen(args, env=env, stdout=log, stderr=log)
+                for _ in range(70):
+                    check(process.poll() is None, "Disposable Jellyfin exited on restart")
+                    try:
+                        if request("GET", "/System/Info/Public")[0] == 200:
+                            return
+                    except (OSError, ValueError):
+                        pass
+                    time.sleep(1)
+                raise RuntimeError("Restart readiness timed out")
+            exercise_native_durability(accounts, collected, admin, query, restart)
         for path in fixture.DATAROOT.rglob("*"):
             if path.is_file():
                 check(b"synthetic-mega-password" not in path.read_bytes(), "Provider credential persisted")

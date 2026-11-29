@@ -47,6 +47,7 @@ jobs:
       - name: Exercise native views and foreign entity IDs with two synthetic owners
         env:
           VIVOAPK_NATIVE_BROWSER: "1"
+          VIVOAPK_NATIVE_DURABILITY: "1"
         run: python3 jellyfin-auth/tests/native_presentation_smoke.py
       - name: Preserve disposable diagnostics
         if: always()
