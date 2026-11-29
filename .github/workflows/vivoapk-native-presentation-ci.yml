@@ -36,6 +36,8 @@ jobs:
           echo "JELLYFIN_TEST_BINARY=$RUNNER_TEMP/native-presentation-bin/jellyfin/jellyfin" >> "$GITHUB_ENV"
           echo "JELLYFIN_TEST_WEB=$RUNNER_TEMP/native-presentation-web/usr/share/jellyfin/web" >> "$GITHUB_ENV"
           if ! command -v ffmpeg >/dev/null; then sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg; fi
+          sudo mkdir -p /srv/projects/Vivoapk/run
+          sudo chown "$(id -u):$(id -g)" /srv/projects/Vivoapk/run
       - name: Exercise native views and foreign entity IDs with two synthetic owners
         run: python3 jellyfin-auth/tests/native_presentation_smoke.py
       - name: Preserve disposable diagnostics

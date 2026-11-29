@@ -129,7 +129,7 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
 
         // Optional private library creation is gated independently from Mega authentication.
         // A failed provision fails this login closed; other users and libraries are not changed.
-        if (Plugin.Instance?.Configuration.ProvisionPrivateLibraries == true)
+        if (Plugin.Instance?.Configuration.ProvisionPrivateLibraries == true && !VivoapkNativePresentation.Enabled)
         {
             await VivoapkPrivateLibraryProvisioner.EnsureAsync(
                 user, users, _appHost.Resolve<ILibraryManager>(), _appPaths
@@ -187,6 +187,8 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
                     .ToArray();
                 user.SetPermission(PermissionKind.EnableAllChannels, false);
                 user.SetPreference(PreferenceKind.EnabledChannels, channelIds);
+                if (VivoapkNativePresentation.Enabled)
+                    VivoapkNativePresentation.ApplyIsolationPolicy(user, slot);
                 await users.UpdateUserAsync(user).ConfigureAwait(false);
                 if (VivoapkNativePresentation.Enabled)
                     _appHost.Resolve<VivoapkNativePresentation>().Enqueue(user.Id);

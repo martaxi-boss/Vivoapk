@@ -60,6 +60,20 @@ public sealed class VivoapkNativePresentation : BackgroundService
 
     internal static string SlotTag(int slot) => SlotTagPrefix + slot;
 
+    internal static void ApplyIsolationPolicy(User user, int slot)
+    {
+        if (slot is < 0 or >= VivoapkLivePreviewChannel.MaxChannels)
+            throw new InvalidOperationException("Invalid native owner slot.");
+        var blocked = user.GetPreference(PreferenceKind.BlockedTags)
+            .Where(t => !t.StartsWith(SlotTagPrefix, StringComparison.Ordinal))
+            .Concat(Enumerable.Range(0, VivoapkLivePreviewChannel.MaxChannels)
+                .Where(i => i != slot).Select(SlotTag)).ToArray();
+        user.SetPreference(PreferenceKind.BlockedTags, blocked);
+        user.SetPermission(PermissionKind.EnableAllFolders, false);
+        user.SetPermission(PermissionKind.EnableLiveTvAccess, true);
+        user.SetPermission(PermissionKind.EnableLiveTvManagement, false);
+    }
+
     internal static bool IsManaged(BaseItem item) => item.Tags.Contains(Marker,
         StringComparer.Ordinal);
 
@@ -124,15 +138,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
         // Native Live TV is a global catalogue. Block every other permanently
         // reserved slot using native inherited-tag permissions, including slots
         // which have not yet been allocated. No account-to-account race exists.
-        var blocked = user.GetPreference(PreferenceKind.BlockedTags)
-            .Where(t => !t.StartsWith(SlotTagPrefix, StringComparison.Ordinal))
-            .Concat(Enumerable.Range(0, VivoapkLivePreviewChannel.MaxChannels)
-                .Where(i => i != slot).Select(SlotTag)).ToArray();
-        user.SetPreference(PreferenceKind.BlockedTags, blocked);
-        user.SetPermission(PermissionKind.EnableAllFolders, false);
+        ApplyIsolationPolicy(user, slot);
         user.SetPreference(PreferenceKind.EnabledFolders, new[] { movies.Collection.Id, shows.Collection.Id });
-        user.SetPermission(PermissionKind.EnableLiveTvAccess, true);
-        user.SetPermission(PermissionKind.EnableLiveTvManagement, false);
         await _users.UpdateUserAsync(user).ConfigureAwait(false);
 
         var root = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = owner }, ct);
@@ -219,7 +226,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
     private T NativeItem<T>(ChannelItemInfo info, int slot, Guid sourceId) where T : BaseItem, new()
     {
         var external = CanonicalExternalId(info.Id);
-        return new T
+        var item = new T
         {
             Id = _library.GetNewItemId("vivoapk-native-v1:" + external, typeof(T)),
             ExternalId = external, ChannelId = sourceId, Name = info.Name,
@@ -228,6 +235,11 @@ public sealed class VivoapkNativePresentation : BackgroundService
             RunTimeTicks = info.RunTimeTicks, Tags = new[] { Marker, SlotTag(slot) },
             IsLocked = true,
         };
+        // Native Series/Season navigation must use the indexed hierarchy.
+        // A ChannelId on a Folder makes Jellyfin call ChannelManager instead.
+        if (item.IsFolder)
+            item.ChannelId = Guid.Empty;
+        return item;
     }
 
     private async Task SaveAsync(BaseItem item, BaseItem parent, CancellationToken ct)
