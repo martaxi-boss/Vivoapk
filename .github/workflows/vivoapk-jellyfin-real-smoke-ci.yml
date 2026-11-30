@@ -199,15 +199,19 @@ jobs:
           echo JELLYFIN_EXACT_FINITE_HLS_TAIL_LAB_BUILD=PASS
           mkdir -p "$RUNNER_TEMP/native-stop-core-lab"
           install -m 0644 "$candidate" "$RUNNER_TEMP/native-stop-core-lab/MediaBrowser.Controller.dll"
+          install -m 0644 jellyfin-auth/Vivoapk.Jellyfin.Auth/bin/Release/net10.0/Jellyfin.Plugin.VivoapkMegaAuth.dll "$RUNNER_TEMP/native-stop-core-lab/Jellyfin.Plugin.VivoapkMegaAuth.dll"
+          install -m 0644 jellyfin-auth/Vivoapk.Jellyfin.Auth/meta.json "$RUNNER_TEMP/native-stop-core-lab/meta.json"
           python3 - "$RUNNER_TEMP/native-stop-core-lab" "$GITHUB_SHA" <<'PY'
           import hashlib, json, sys
           from pathlib import Path
           root = Path(sys.argv[1])
           data = (root / 'MediaBrowser.Controller.dll').read_bytes()
           (root / 'stop-core-manifest.json').write_text(json.dumps({
-              'source': sys.argv[2], 'scope': 'disposable_core_only_no_activation',
+              'source': sys.argv[2], 'scope': 'disposable_native_stop_candidate_no_activation',
               'baseline_closed_pipe_failures': 2, 'corrected_controller_tests_passed': True,
               'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data),
+              'ordinary_plugin_sha256': hashlib.sha256((root / 'Jellyfin.Plugin.VivoapkMegaAuth.dll').read_bytes()).hexdigest(),
+              'plugin_metadata_sha256': hashlib.sha256((root / 'meta.json').read_bytes()).hexdigest(),
               'production_activation': False}, sort_keys=True) + '\n')
           PY
       - name: Preserve isolated native Stop core after actual process regressions
