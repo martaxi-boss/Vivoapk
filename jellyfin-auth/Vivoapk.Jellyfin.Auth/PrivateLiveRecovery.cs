@@ -53,8 +53,8 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         internal readonly bool Finite = finite;
         internal readonly bool Progressive = progressive;
         internal readonly string Container = container;
-        internal readonly CancellationTokenSource ProgressiveStop = new();
-        internal bool ProgressiveStopping;
+        internal readonly CancellationTokenSource MediaStop = new();
+        internal bool Stopping;
         internal readonly string SourcePath = sourcePath;
         internal readonly SemaphoreSlim FiniteRequests = new(1, 1);
         internal readonly object Gate = new();
@@ -235,6 +235,9 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         // during a seek. Serialize these requests for that one play session
         // so an old response cannot publish a different job concurrently.
         bool finiteLocked = false;
+        var originalAbort = http.RequestAborted;
+        using var mediaCancellation = CancellationTokenSource.CreateLinkedTokenSource(originalAbort, state.MediaStop.Token);
+        http.RequestAborted = mediaCancellation.Token;
         try
         {
             if (state.Finite)
@@ -264,7 +267,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
                 // Existing finite jobs may end or be replaced by the native
                 // dynamic segment controller. Accept replacement only for
                 // this exact authorized source/session and same cache stem.
-                if (state.Recovering || (state.Job is not null
+                if (state.Recovering || state.Stopping || (state.Job is not null
                         && !ReferenceEquals(state.Job, existing)
                         && (!state.Finite || (existing is not null
                             && !string.Equals(state.Job.Path, existing.Path, StringComparison.Ordinal))))
@@ -315,8 +318,11 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
                 }
             }
         }
+        catch (OperationCanceledException) when (mediaCancellation.IsCancellationRequested) { http.Abort(); }
+        catch (IOException) when (mediaCancellation.IsCancellationRequested) { http.Abort(); }
         finally
         {
+            http.RequestAborted = originalAbort;
             if (finiteLocked)
                 state.FiniteRequests.Release();
         }
@@ -336,7 +342,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         }
         lock (state.Gate)
         {
-            if (state.Recovering || state.ProgressiveStopping || state.InFlight >= 2
+            if (state.Recovering || state.Stopping || state.InFlight >= 2
                 || !_states.TryGetValue(session, out var active) || !ReferenceEquals(active, state))
             {
                 Deny(http);
@@ -346,7 +352,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             state.LastMedia = Environment.TickCount64;
         }
         var original = http.RequestAborted;
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(original, state.ProgressiveStop.Token);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(original, state.MediaStop.Token);
         http.RequestAborted = cancellation.Token;
         try
         {
@@ -374,6 +380,10 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         ITranscodeManager manager, PrivateNativeHls lab, Guid owner, Guid item,
         string device, string session)
     {
+        // This native playlist is rewritten as text, so compression must
+        // remain outside its private buffer, as with PlaybackInfo JSON.
+        var hadAcceptEncoding = http.Request.Headers.TryGetValue("Accept-Encoding", out var acceptEncoding);
+        http.Request.Headers.Remove("Accept-Encoding");
         var original = http.Response.Body;
         await using var buffer = new MemoryStream();
         http.Response.Body = buffer;
@@ -404,7 +414,12 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             http.Response.Body = original;
             await original.WriteAsync(content, http.RequestAborted).ConfigureAwait(false);
         }
-        finally { http.Response.Body = original; }
+        finally
+        {
+            http.Response.Body = original;
+            if (hadAcceptEncoding) http.Request.Headers["Accept-Encoding"] = acceptEncoding;
+            else http.Request.Headers.Remove("Accept-Encoding");
+        }
     }
 
     // A ping carries no item ID; resolve only an existing binding. The
@@ -436,7 +451,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         }
         lock (state.Gate)
         {
-            if (state.Recovering || (state.Progressive && state.ProgressiveStopping)
+            if (state.Recovering || state.Stopping
                 || !_states.TryGetValue(session, out var active)
                 || !ReferenceEquals(active, state)
                 || !ReferenceEquals(manager.GetTranscodingJob(session), job))
@@ -484,7 +499,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             // exact negotiated lease; do not interrupt a seek's new request.
             lock (state.Gate)
             {
-                if (state.Recovering || state.ProgressiveStopping || job is not null
+                if (state.Recovering || state.Stopping || job is not null
                     || !_states.TryGetValue(session, out var active) || !ReferenceEquals(active, state))
                     Deny(http);
                 else
@@ -566,19 +581,30 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         var manager = services.GetRequiredService<ITranscodeManager>();
         var lab = services.GetRequiredService<PrivateNativeHls>();
         var job = manager.GetTranscodingJob(session);
-        if (state.Progressive)
+        if (job is not null && (state.Progressive || job.Type != TranscodingJobType.Hls
+            || job.MediaSource?.Path != state.SourcePath
+            || !await lab.MatchesJobAsync(owner, job, device, session, http.RequestAborted).ConfigureAwait(false)))
+        {
+            stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED=job_source");
+            Deny(http);
+            return;
+        }
+        // Official HLS clients can stop while a segment is still being
+        // prepared. Cancel only this binding's requests, then await drain
+        // before native Stop and exact source/lease retirement.
         {
             lock (state.Gate)
             {
-                if (state.Recovering || !_states.TryGetValue(session, out var active)
-                    || !ReferenceEquals(active, state) || job is not null)
+                if (state.Recovering || state.Stopping || !_states.TryGetValue(session, out var active)
+                    || !ReferenceEquals(active, state) || (state.Progressive && job is not null))
                 {
                     Deny(http);
                     return;
                 }
-                state.ProgressiveStopping = true;
+                state.Stopping = true;
+                stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_DRAIN active={Active}", state.InFlight);
             }
-            state.ProgressiveStop.Cancel();
+            state.MediaStop.Cancel();
             var deadline = Environment.TickCount64 + 8000;
             while (true)
             {
@@ -591,7 +617,8 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
                 await Task.Delay(25, http.RequestAborted).ConfigureAwait(false);
             }
         }
-        if (job is not null && (job.Type != TranscodingJobType.Hls
+        job = manager.GetTranscodingJob(session);
+        if (job is not null && (state.Progressive || job.Type != TranscodingJobType.Hls
             || job.MediaSource?.Path != state.SourcePath
             || !await lab.MatchesJobAsync(owner, job, device, session, http.RequestAborted)
                 .ConfigureAwait(false)))
@@ -603,6 +630,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         }
         lock (state.Gate)
         {
+            if (manager.GetTranscodingJob(session) is null) job = null;
             if (state.Recovering || state.InFlight != 0
                 || !_states.TryGetValue(session, out var active) || !ReferenceEquals(active, state)
                 || !ReferenceEquals(manager.GetTranscodingJob(session), job)

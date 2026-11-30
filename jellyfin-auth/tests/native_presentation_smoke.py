@@ -401,10 +401,30 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
         check(observed and all(urlsplit(url).hostname == expected_host for url in observed),
               "Native media selected the wrong authorized DNS family")
         first_segment = round(time.monotonic() - started, 3)
+        slow_reader = None
+        if MEDIA_MODE == "finite":
+            # Keep a >4MiB generated source's cached segment response under
+            # real Unix-socket backpressure. Stop must cancel this OWN request,
+            # rather than require that a user wait for its body to finish.
+            slow_reader = fixture.Connection(fixture.DATAROOT / "run/jellyfin.sock")
+            slow_route = fixture.safe_fixture_route(fixture.native_route(route, segments[0][1], item["Id"]), token)
+            slow_reader.request("GET", slow_route, headers={
+                "X-Emby-Token": token,
+                "Authorization": 'MediaBrowser Client="' + fixture._SESSION_TEST_CLIENTS[token]
+                    + '", Device="CI", DeviceId="' + fixture._SESSION_TEST_DEVICES[token]
+                    + '", Version="1.0.0", Token="' + token + '"'})
+            slow_response = slow_reader.getresponse()
+            check(slow_response.status == 200, "Cannot exercise native HLS Stop with pending body")
+            time.sleep(.1)
         began_stop = time.monotonic()
         code, _ = fixture.request("POST", "/Sessions/Playing/Stopped", {
             "ItemId": item["Id"], "MediaSourceId": source["Id"],
             "PlaySessionId": info["PlaySessionId"], "PositionTicks": 10000000}, token=token)
+        if slow_reader is not None:
+            slow_reader.close()
+            drains = re.findall(r"VIVOAPK_PRIVATE_NATIVE_STOP_DRAIN active=(\d+)",
+                (base / "logs/launch.log").read_text(errors="replace"))
+            check(any(int(value) > 0 for value in drains), "Native pending-request Stop branch was not exercised")
         if code not in (200, 204):
             # Fixed diagnostics only; never dump native URLs, tokens or raw logs.
             log_text = (base / "logs/launch.log").read_text(errors="replace")

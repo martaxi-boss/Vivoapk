@@ -5,6 +5,36 @@ Jellyfin movie/show libraries and Live TV experience. No new APK/player/theme.
 The installed runtime remains backend 38e8cd6 and plugin b24fbfe; the new feature
 defaults to false and has NOT been activated in production.
 
+## Official Web episode passed; active HLS Stop correction pending
+
+47a993c/13b47672 passed actual official Episode on desktop/mobile with NORMAL
+headers/proxy: r461/run46382951100/evidence
+`a9f6a91cbca3467a1b17f26c4a5702d04e24c7811c97ebb68e6f73f855facac8`.
+Presented1280x720 frames, decoded audio, native206, Start/Progress/Stop204, page
+errors0, backend/cache0, own DB/process/files cleanup and production preserved.
+The old first_frame_seconds field actually held performance.now milliseconds;
+normalized first-frame values24.3853s/23.7934s remain slow. New harness corrects
+units; no unsupported claim of a completed latency gate.
+Exact47 pinned lifecycle46383096533 passed all3 modes, including browser content
+encodings, owned queue positives/foreign negatives and both native80s watchdogs.
+
+r463/run46384516206/evidence
+`ac613204ba66bbfb448f1b2aff81202c8e53cde754bacf68f4e9da3f70259a72`
+showed actual official Movie3840x2160/audio with required libx264, first frame
+37.026s; Start/Progress204 but Stop404 while HLS requests remained pending.
+The probe reaped1 orphan encoder before full cleanup; this is NOT accepted Stop
+behavior. Mobile Movie and TV were not reached. The harness also needs canonical
+case/GUID normalization for owned HLS URLs, not an application selector change.
+
+Correction in source: give all owned HLS requests the same per-binding Stop
+cancellation/drain mechanism already used for progressive requests; close that
+binding to new media/reports, await at most8s, revalidate exact native source/job,
+then retain existing native Stop and private lease retirement. Never cancel a
+foreign binding. Restore browser encoding around the rewritten live playlist
+buffer as with PlaybackInfo. New generated-source regression stops with a cached
+segment response deliberately held under Unix-socket backpressure; live playlist
+reads negotiate browser compression. Not yet compiled/accepted or installed.
+
 ## Actual official-client compatibility correction — pending exact validation
 
 r459/run46381048432/evidence

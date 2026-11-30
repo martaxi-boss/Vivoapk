@@ -368,6 +368,10 @@ def native_bytes(uri, token=None, *, auth_headers=None):
             'DeviceId="' + _SESSION_TEST_DEVICES.get(token, "vivoapk-ci-invalid") + '", Version="1.0.0", Token="' + token + '"')
     if auth_headers is not None:
         headers = {"Accept": "*/*", **auth_headers}
+    # The guarded live playlist is buffered/re-written; exercise the exact
+    # content-encoding negotiation sent by the official browser there.
+    if urlsplit(uri).path.lower().endswith("/live.m3u8"):
+        headers["Accept-Encoding"] = "gzip, deflate, br"
     conn.request("GET", uri, headers=headers)
     response = conn.getresponse()
     result = (response.status, response.read(8 * 1024 * 1024),
