@@ -1,5 +1,17 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
+## Retoma mais recente — 30/11/2026, pós-higienização e preparação da ativação
+
+Produção verificada por Ferrari/REA r494, run [46474007494](https://github.com/martaxi-boss/VPS/actions/runs/46474007494):
+backend38e8cd6, pluginb24fbfe/DLLb058f358, checkout limpo, sockets HTTP200, quatro serviços ativos e PIDs preservados, NativePresentation e NativeProgressivePlayback desligados. 25+20 revisões de stage; 2902 entradas de cache inspecionadas; zero ficheiros elegíveis apagados, nenhum backup eliminado. Relatório persistente no [VPS](https://github.com/martaxi-boss/VPS/blob/1666bcaa6faf4d474cd8a8b60f2a6f1b9413d5d4/docs/audits/vivoapk-alignment-20261130.md).
+
+Candidata exata: aplicação 68f6496116c3ebcc24b222ea716b14bfdd1efd0a; DLL ordinária 63e315e53edb1dce960a80387a13918cee4228159edcf041f0c612dec930fdc1; Controller corrigido 485fcc9f41dc30072dbd2f7a023e652fd70afb97a715b56b5339fc6594411944. O build46471719043, vistas46471718961, ciclo pinado46472393735 e ensaio real isolado r493/46473359941 passaram. O integrado completo [46471719442](https://github.com/martaxi-boss/Vivoapk/actions/runs/46471719442) ainda estava em curso na verificação. Não confundir prova real em Web com certificação física.
+
+Adaptador de instalação preparado no commit 35d8269a178cb82d3d4d71284285404d6d3ae0bf: quatro alvos transacionais (plugin, configuração, backend-dropin e Controller), pins antigo/novo, manifesto Stop imutável, 73 ficheiros backend e digest completo, verificação de inode dos binários carregados, rollback conjunto. [CI 46474793581](https://github.com/martaxi-boss/Vivoapk/actions/runs/46474793581): 111 testes aprovados. Ferrari r495 [46474932152](https://github.com/martaxi-boss/VPS/actions/runs/46474932152) submeteu os testes de migração e preflight dos quatro alvos diretamente na VPS, exclusivamente leitura e temporários isolados. Verificar resultado estruturado antes de prosseguir.
+
+REVIEWED_GATE_DIGEST continua None; **NÃO ATIVAR** antes de integrado completo, preflight exato e revisão independente das provas/rollback. Não reduzir qualidade silenciosamente, não apagar PINK/backups/cofre, não fundir main divergente automaticamente. As secções seguintes são histórico.
+
+
 ## Bloqueio atual — Stop nativo Live TV, 30/11/2026
 
 Integrado46463665264 terminou REPROVADO: nove gates passaram (incluindo
