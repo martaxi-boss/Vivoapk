@@ -37,7 +37,7 @@ STOP_MANIFEST = 'd74a9ae211cd6e78341391698d698384c325141d6135988e962a82fb06f2e01
 BACKEND_DIGEST = '0ef24d225ce66dbc3afbce796b4b03ec9235c2fefbbb1eab86c2aaaf31bb7506'
 BACKEND_FILES = 73
 # Set by a subsequent host review of actual complete source/media/rollback gates.
-REVIEWED_GATE_DIGEST = None
+REVIEWED_GATE_DIGEST = '77dd68df74677388aeaa9624a04b30d908a08134a67e87a5c0bc795ddacb0647'
 REQUIRED_GATE_RUNS = {
     'ordinary_build': 46471719043,
     'native_views': 46471718961,
