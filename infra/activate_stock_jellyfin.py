@@ -150,7 +150,7 @@ class Host:
         else:
             self.baseline=baseline
 
-    def health(self,side):
+    def health(self,side,plugin_sha=None):
         b=self.baseline
         need(protected()==b["protected"],"protected_services_changed")
         need(existing.admin_fingerprint()==b["admin"],"administrator_changed")
@@ -176,7 +176,7 @@ class Host:
         maps=[line.split(maxsplit=5) for line in Path("/proc",pid,"maps").read_text().splitlines()]
         for p in (TARGETS["plugin"],*(RUNTIME/v[0] for v in CORES.values())):
             need(any(len(row)==6 and row[5]==str(p) and row[4]==str(p.stat().st_ino) for row in maps),"loaded_assembly_missing")
-        need(file_hash(TARGETS["plugin"])==(NEW_PLUGIN if side=="new" else OLD_PLUGIN),"loaded_plugin_changed")
+        need(file_hash(TARGETS["plugin"])==(plugin_sha or (NEW_PLUGIN if side=="new" else OLD_PLUGIN)),"loaded_plugin_changed")
         cfg=ET.fromstring(read_regular(TARGETS["plugin-config"],65536)[0])
         for name in ("Enabled","PilotLiveChannels","CategoryNavigation","NativePresentation","NativePrivatePlayback","NativeProgressivePlayback"):
             need(cfg.findtext(name)=="true","existing_plugin_feature_disabled")
