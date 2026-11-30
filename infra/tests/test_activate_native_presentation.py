@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from xml.etree import ElementTree as ET
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import activate_native_presentation as adapter
@@ -165,6 +165,79 @@ class ExactCandidateTests(unittest.TestCase):
         (self.source / '__pycache__').mkdir()
         (self.source / '__pycache__/fixture.pyc').write_bytes(b'generated')
         self.assertEqual(adapter.verify_candidate(self.stage), (self.plugin, self.controller))
+
+
+class ReviewedGateTests(unittest.TestCase):
+    def setUp(self):
+        self.report = {
+            'schema': 1, 'source': adapter.SOURCE,
+            'ordinary_plugin_sha256': adapter.NEW_PLUGIN,
+            'controller_sha256': adapter.NEW_CONTROLLER,
+            'backend_sha256': adapter.BACKEND_DIGEST,
+            'stop_manifest_sha256': adapter.STOP_MANIFEST,
+            'runs': {name: {'id': run, 'conclusion': 'success'}
+                     for name, run in adapter.REQUIRED_GATE_RUNS.items()},
+            'host_proofs': dict(adapter.REVIEWED_HOST_PROOFS),
+            'production_activation': False,
+            'integrated_archive_sha256': 'a' * 64,
+        }
+
+    def check(self, reason=None, pin=None, owner=0, mode=0o600):
+        raw = json.dumps(self.report, sort_keys=True).encode()
+        info = Mock(st_uid=owner, st_mode=mode)
+        expected = adapter.digest(raw) if pin is None else pin
+        with patch.object(adapter, 'REVIEWED_GATE_DIGEST', expected), \
+                patch.object(adapter, 'read_regular', return_value=(raw, info)):
+            if reason:
+                with self.assertRaisesRegex(adapter.MigrationBlocked, reason):
+                    adapter.verify_reviewed_gate()
+            else:
+                self.assertEqual(adapter.verify_reviewed_gate(), expected)
+
+    def test_exact_reviewed_gate(self):
+        self.check()
+
+    def test_invalid_nonempty_pin(self):
+        self.check('complete_independent_gates_not_reviewed', pin='not-a-digest')
+
+    def test_changed_reviewed_gate_digest(self):
+        self.check('reviewed_gate_digest_changed', pin='f' * 64)
+
+    def test_unfinished_integrated_gate(self):
+        self.report['runs']['integrated']['conclusion'] = 'in_progress'
+        self.check('reviewed_gate_release_contract')
+
+    def test_incorrect_integrated_run(self):
+        self.report['runs']['integrated']['id'] = 1
+        self.check('reviewed_gate_release_contract')
+
+    def test_wrong_source(self):
+        self.report['source'] = 'f' * 40
+        self.check('reviewed_gate_release_contract')
+
+    def test_wrong_plugin(self):
+        self.report['ordinary_plugin_sha256'] = 'f' * 64
+        self.check('reviewed_gate_release_contract')
+
+    def test_missing_integrated_archive_digest(self):
+        self.report['integrated_archive_sha256'] = None
+        self.check('reviewed_integrated_artifact_missing')
+
+    def test_gate_requires_root_owner(self):
+        self.check('reviewed_gate_not_root_controlled', owner=1000)
+
+    def test_gate_rejects_group_writable(self):
+        self.check('reviewed_gate_not_root_controlled', mode=0o660)
+
+    def test_rollback_during_activation_returns_failure(self):
+        self.assertFalse(adapter.action_succeeded('activate', {'production_activation': False, 'rolled_back': True}))
+
+    def test_action_success_requires_exact_positive_result(self):
+        self.assertTrue(adapter.action_succeeded('activate', {'production_activation': True, 'rolled_back': False}))
+        self.assertTrue(adapter.action_succeeded('preflight', {'preflight_pass': True}))
+        self.assertTrue(adapter.action_succeeded('rollback', {'production_activation': False, 'rolled_back': True}))
+        self.assertFalse(adapter.action_succeeded('preflight', {'completed': False}))
+        self.assertFalse(adapter.action_succeeded('recover', {}))
 
 
 if __name__ == '__main__':

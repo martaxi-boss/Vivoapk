@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import shutil
 import socket
 import sqlite3
@@ -37,6 +38,19 @@ BACKEND_DIGEST = '0ef24d225ce66dbc3afbce796b4b03ec9235c2fefbbb1eab86c2aaaf31bb75
 BACKEND_FILES = 73
 # Set by a subsequent host review of actual complete source/media/rollback gates.
 REVIEWED_GATE_DIGEST = None
+REQUIRED_GATE_RUNS = {
+    'ordinary_build': 46471719043,
+    'native_views': 46471718961,
+    'integrated': 46471719442,
+    'pinned_lifecycle': 46472393735,
+    'deployment_quality': 46474793581,
+    'real_media': 46473359941,
+    'host_preflight': 46474932152,
+}
+REVIEWED_HOST_PROOFS = {
+    'real_media_archive_sha256': 'db60b6125839aaa88efffc4caf6dd706cc885a83e0dc454e7405401a6c98ac81',
+    'preflight_archive_sha256': '2af4120a34faa32ee80c86ba783e5ae61cf9dcf7e48dd3d32afb9f05766f578e',
+}
 ROOT = Path('/srv/projects/Vivoapk')
 JELLY = Path('/srv/projects/jellyfin-server')
 STAGE = ROOT / 'native-presentation-stage' / SOURCE
@@ -80,6 +94,34 @@ def candidate_configuration(original):
     need(preserved(before_fields) == preserved(after_fields) and before_slots == after_slots,
          'configuration_identity_changed')
     return candidate
+
+
+def verify_reviewed_gate():
+    """Only an independently reviewed, exact, root-owned evidence record can unlock activation."""
+    need(isinstance(REVIEWED_GATE_DIGEST, str)
+         and re.fullmatch('[a-f0-9]{64}', REVIEWED_GATE_DIGEST) is not None,
+         'complete_independent_gates_not_reviewed')
+    raw, info = read_regular(STAGE / 'reviewed-gates.json', 65536)
+    need(info.st_uid == 0 and not stat.S_IMODE(info.st_mode) & 0o022,
+         'reviewed_gate_not_root_controlled')
+    need(digest(raw) == REVIEWED_GATE_DIGEST, 'reviewed_gate_digest_changed')
+    report = json.loads(raw)
+    expected = {
+        'schema': 1, 'source': SOURCE, 'ordinary_plugin_sha256': NEW_PLUGIN,
+        'controller_sha256': NEW_CONTROLLER, 'backend_sha256': BACKEND_DIGEST,
+        'stop_manifest_sha256': STOP_MANIFEST,
+        'runs': {name: {'id': run, 'conclusion': 'success'}
+                 for name, run in REQUIRED_GATE_RUNS.items()},
+        'host_proofs': REVIEWED_HOST_PROOFS,
+        'production_activation': False,
+    }
+    need(isinstance(report, dict) and set(report) == set(expected) | {'integrated_archive_sha256'}
+         and all(report.get(name) == value for name, value in expected.items()),
+         'reviewed_gate_release_contract')
+    artifact = report['integrated_archive_sha256']
+    need(isinstance(artifact, str) and re.fullmatch('[a-f0-9]{64}', artifact) is not None,
+         'reviewed_integrated_artifact_missing')
+    return REVIEWED_GATE_DIGEST
 
 
 def verify_backend(root):
@@ -323,6 +365,8 @@ class Host:
 
 
 def execute(action):
+    if action == 'activate':
+        verify_reviewed_gate()
     baseline = None
     if action in ('recover', 'rollback'):
         raw, _ = read_regular(STATE / (SOURCE + '.baseline.json'), 65536)
@@ -332,8 +376,6 @@ def execute(action):
         changes = host.changes()
         return {'preflight_pass': True, 'production_activation': False, 'source': SOURCE,
                 'exact_payload_count': len(changes), 'administrator_and_private_transport_preserved': True}
-    if action == 'activate':
-        need(REVIEWED_GATE_DIGEST is not None, 'complete_independent_gates_not_reviewed')
     if not STATE.exists():
         STATE.mkdir(mode=0o700)
     checked_directory(STATE)
@@ -351,6 +393,14 @@ def execute(action):
             'source': SOURCE, 'metadata_snapshot_retained': bool(result.get('metadata_snapshot') or result.get('metadata_restored'))}
 
 
+def action_succeeded(action, report):
+    if action == 'preflight':
+        return report.get('preflight_pass') is True
+    if action == 'activate':
+        return report.get('production_activation') is True and report.get('rolled_back') is False
+    return report.get('rolled_back') is True and report.get('production_activation') is False
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('action', nargs='?', default='preflight', choices=('preflight','activate','recover','rollback'))
@@ -364,3 +414,5 @@ if __name__ == '__main__':
         if isinstance(error, MigrationBlocked):
             report['reason'] = str(error)
     print(json.dumps(report, separators=(',', ':')))
+    # A transport success must not be mistaken for an installation success.
+    raise SystemExit(0 if action_succeeded(args.action, report) else 1)
