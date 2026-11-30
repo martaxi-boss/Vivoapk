@@ -1,7 +1,9 @@
 """Vivoapk: Mega OTT login control plane, never an IPTV restreamer."""
+import asyncio
 import hmac
+from contextlib import asynccontextmanager, suppress
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -13,8 +15,11 @@ from app.clients.xtream import XtreamClient
 from app.config import Settings, get_settings
 from app.db import build_session_factory, get_db
 from app.logging_config import configure_logging
+from app.private_media_api import install_private_hls_routes
 from app.schemas import (
+    CatalogArtworkRequest,
     CatalogCategoryItemsRequest,
+    CatalogDetailsResponse,
     CatalogListRequest,
     CatalogListResponse,
     EntitlementCheckRequest,
@@ -28,14 +33,41 @@ from app.schemas import (
 )
 from app.services.catalog import CatalogDenied, CatalogService
 from app.services.entitlement import EntitlementService
+from app.services.native_preparation import NativePreparation, schedule_native_live
+from app.services.private_subscription_cache import PrivateSubscriptionCache, private_mega_client
 from app.services.session import SessionResolver
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     runtime_settings = settings or get_settings()
     configure_logging()
-    app = FastAPI(title="Vivoapk Mega OTT Resolver", version="0.1.0")
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        registry = getattr(application.state, "private_hls_registry", None)
+        async def sweep():
+            while True:
+                if registry is not None:
+                    registry.sweep()
+                application.state.private_subscription_cache.prune()
+                await asyncio.sleep(5)
+        task = asyncio.create_task(sweep())
+        try:
+            yield
+        finally:
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+            try:
+                if registry is not None:
+                    registry.shutdown()
+            finally:
+                application.state.native_preparation.close()
+                application.state.private_subscription_cache.clear()
+
+    app = FastAPI(title="Vivoapk Mega OTT Resolver", version="0.1.0", lifespan=lifespan)
     app.state.settings = runtime_settings
+    app.state.native_preparation = NativePreparation()
     app.state.session_factory = build_session_factory(runtime_settings.database_url)
     app.state.xtream_client_factory = XtreamClient
     app.state.catalog_client_factory = XtreamCatalogClient
@@ -43,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         base_url=runtime_settings.mega_ott_api_base,
         token=runtime_settings.require_mega_token(),
     )
+    app.state.private_subscription_cache = PrivateSubscriptionCache()
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, _error: RequestValidationError) -> JSONResponse:
@@ -95,7 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         state = EntitlementService(
             session,
-            mega_client_factory=request.app.state.mega_client_factory,
+            mega_client_factory=lambda: private_mega_client(request.app),
             xtream_client_factory=request.app.state.xtream_client_factory,
         ).check(payload.username)
         return EntitlementCheckResponse(state=state)
@@ -251,9 +284,58 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 headers={"Cache-Control": "no-store"},
             ) from None
 
+    @app.post("/v1/catalog/details", response_model=CatalogDetailsResponse)
+    def read_catalog_details(
+        payload: CatalogArtworkRequest, response: Response, request: Request,
+        authorization: str | None = Header(default=None),
+        session: Session = Depends(get_db),
+    ) -> CatalogDetailsResponse:
+        headers = {"Cache-Control": "private, no-store"}
+        response.headers.update(headers)
+        if authorization is None or not authorization.startswith("Bearer ") or len(authorization) > 4120:
+            raise HTTPException(status_code=401, detail="Unauthorized", headers=headers)
+        try:
+            return CatalogService(
+                session, runtime_settings,
+                mega_client_factory=request.app.state.mega_client_factory,
+                xtream_client_factory=request.app.state.xtream_client_factory,
+                catalog_client_factory=request.app.state.catalog_client_factory,
+            ).details(token=authorization[7:], kind=payload.kind, platform=payload.platform,
+                      category_id=payload.category_id, asset_id=payload.asset_id)
+        except CatalogDenied:
+            raise HTTPException(status_code=401, detail="Unauthorized", headers=headers) from None
+        except CatalogUnavailable:
+            raise HTTPException(status_code=503, detail="Metadata temporarily unavailable", headers=headers) from None
+
+    @app.post("/v1/catalog/artwork")
+    def read_artwork(
+        payload: CatalogArtworkRequest, request: Request,
+        authorization: str | None = Header(default=None),
+        session: Session = Depends(get_db),
+    ) -> Response:
+        headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+        if authorization is None or not authorization.startswith("Bearer ") or len(authorization) > 4120:
+            raise HTTPException(status_code=401, detail="Unauthorized", headers=headers)
+        try:
+            result = CatalogService(
+                session, runtime_settings,
+                mega_client_factory=request.app.state.mega_client_factory,
+                xtream_client_factory=request.app.state.xtream_client_factory,
+                catalog_client_factory=request.app.state.catalog_client_factory,
+            ).artwork(token=authorization[7:], kind=payload.kind, platform=payload.platform,
+                      category_id=payload.category_id, asset_id=payload.asset_id,
+                      episode_id=payload.episode_id)
+        except CatalogDenied:
+            raise HTTPException(status_code=401, detail="Unauthorized", headers=headers) from None
+        except CatalogUnavailable:
+            raise HTTPException(status_code=503, detail="Artwork temporarily unavailable", headers=headers) from None
+        if result is None:
+            raise HTTPException(status_code=404, detail="Artwork unavailable", headers=headers)
+        return Response(content=result[0], media_type=result[1], headers=headers)
+
     @app.post("/v1/catalog/epg", response_model=EpgResponse)
     def read_epg(
-        payload: EpgRequest, response: Response, request: Request,
+        payload: EpgRequest, response: Response, request: Request, background_tasks: BackgroundTasks,
         authorization: str | None = Header(default=None),
         session: Session = Depends(get_db),
     ) -> EpgResponse:
@@ -265,7 +347,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 headers={"Cache-Control": "no-store"},
             )
         try:
-            return CatalogService(
+            result = CatalogService(
                 session, runtime_settings,
                 mega_client_factory=request.app.state.mega_client_factory,
                 xtream_client_factory=request.app.state.xtream_client_factory,
@@ -275,6 +357,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 category_id=payload.category_id,
                 stream_id=payload.stream_id, limit=payload.limit
             )
+            if payload.prepare_live:
+                schedule_native_live(request.app, background_tasks, authorization[7:],
+                                     payload.category_id, payload.stream_id, payload.platform)
+            return result
         except CatalogDenied:
             raise HTTPException(
                 status_code=401, detail="Unauthorized",
@@ -286,7 +372,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 headers={"Cache-Control": "no-store"},
             ) from None
 
+    if runtime_settings.private_hls_enabled:
+        install_private_hls_routes(app, runtime_settings)
+
     return app
 
 
 app = create_app()
+

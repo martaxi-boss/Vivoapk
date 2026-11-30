@@ -1,8 +1,10 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
+using MediaBrowser.Common.Extensions;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Channels;
@@ -25,6 +27,8 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
     public const int MaxChannels = 64; // 64 subscriber reservations, two source families each
     private readonly int _slot;
     private readonly bool _smartTv;
+    internal int NativeSlot => _slot;
+    internal bool NativeSmartTv => _smartTv;
     private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly MegaResolverClient _resolver = new();
     public VivoapkLivePreviewChannel(int slot, bool smartTv = false, IHttpContextAccessor? httpContextAccessor = null)
@@ -58,7 +62,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
 
     public string Name => ChannelNameFor(_slot, _smartTv);
     public string Description => "Canais da subscrição Mega OTT autenticada (teste limitado).";
-    public string DataVersion => "vivoapk-native-catalog-root-v15-two-client-direct-hls-profiles";
+    public string DataVersion => "vivoapk-native-catalog-root-v16-scoped-folders";
     // Embedded local preview artwork only. NOT the official logo of any station.
     // Never download upstream logos, query external image URLs or store credentials.
     private const string ChannelCoverPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAABjElEQVR42u3dO4oCQQBFUfdgKEYm4gYEt+CGXYHrMTEwMzBTlLa7iq5XfeCGQw28M9AfxFmttwfN2MoEAAAIAAABACAAAAQAgAAAEAAAAgBAAAAIAAABACAAAAQAgAAAEAAA6gpgf728iv4VPQBUGqj2+V0BFN+o6uH9XAPeZiqyVI0ze74Il92r8fUbvQsqtVr76zd9Gzpxu/anD3gOGD1iyvoBD2IjpgxaP+NJ+K9Bs9aPeRUxcNa49ZPeBf2+pYm44Yl/Gfdt5dz1896Gfm4dvX7q6+g+pp8KMOSPcTkBAAAAAAAA8wHsTudFBQAAAAAAAAAA8A1gczh2EwAAAAAAqAhwuz+GN/y0iT8DAACAxV4D/hoIAAAAAAAAAAAAAAAAAADMC/DjkHHHAgAAAAAAAAAAZAGUOg0AAAA+FeFTEQAAAPDhXAAAAAAAAAAAAAEAIAAANAeA/AsTAAIAoInvCs39GlEAAAAAAOAiLAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAPTVE+Jq1wctAnKeAAAAAElFTkSuQmCC";
@@ -195,6 +199,74 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         }
     }
 
+    internal bool OwnsActiveSnapshot(Guid userId) => ForUser(userId) is not null;
+
+    internal async Task<byte[]?> NativeArtworkAsync(Guid owner, string external, CancellationToken ct)
+    {
+        var snapshot = ForUser(owner);
+        if (snapshot is null) return null;
+        var value = VivoapkNativePresentation.ForFamily(external, _smartTv);
+        if (!value.StartsWith(MediaIdPrefix, StringComparison.Ordinal)) return null;
+        var parts = value[MediaIdPrefix.Length..].Split(':');
+        string kind, category, asset;
+        string? episode = null;
+        if (parts.Length >= 3 && parts[0] is "live" or "vod")
+        {
+            kind = parts[0]; category = parts[1]; asset = parts[2];
+        }
+        else if (parts.Length == 4 && parts[0] == "folder" && parts[1] == "show")
+        {
+            kind = "series"; category = parts[2]; asset = parts[3];
+        }
+        else if (parts.Length == 5 && parts[0] == "ep" && Digits(parts[3]))
+        {
+            kind = "series"; category = parts[1]; asset = parts[2]; episode = parts[3];
+        }
+        else return null;
+        if (!Digits(category) || !Digits(asset) || !HasCategory(snapshot, kind, category)) return null;
+        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, ct);
+        if (session is null) return null;
+        return await _resolver.ArtworkAsync(session.Value.Token, snapshot.Platform, kind, category, asset, ct, episode);
+    }
+
+    internal async Task<MegaNativeDetails?> NativeDetailsAsync(Guid owner, string external, CancellationToken ct)
+    {
+        var snapshot = ForUser(owner);
+        if (snapshot is null) return null;
+        var value = VivoapkNativePresentation.ForFamily(external, _smartTv);
+        if (!value.StartsWith(MediaIdPrefix, StringComparison.Ordinal)) return null;
+        var parts = value[MediaIdPrefix.Length..].Split(':');
+        string kind, category, asset;
+        if (parts.Length >= 3 && parts[0] is "live" or "vod")
+        {
+            kind = parts[0]; category = parts[1]; asset = parts[2];
+        }
+        else if (parts.Length == 4 && parts[0] == "folder" && parts[1] == "show")
+        {
+            kind = "series"; category = parts[2]; asset = parts[3];
+        }
+        else return null;
+        if (!Digits(category) || !Digits(asset) || !HasCategory(snapshot, kind, category)) return null;
+        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, ct);
+        if (session is null) return null;
+        return await _resolver.DetailsAsync(session.Value.Token, snapshot.Platform, kind, category, asset, ct);
+    }
+
+    internal async Task<IReadOnlyList<MegaProgramme>> NativeProgrammesAsync(Guid owner, string external, CancellationToken ct)
+    {
+        var snapshot = ForUser(owner);
+        if (snapshot is null) return Array.Empty<MegaProgramme>();
+        var value = VivoapkNativePresentation.ForFamily(external, _smartTv);
+        if (!value.StartsWith(MediaIdPrefix + "live:", StringComparison.Ordinal))
+            return Array.Empty<MegaProgramme>();
+        var parts = value[MediaIdPrefix.Length..].Split(':');
+        if (parts.Length != 3 || !Digits(parts[1]) || !Digits(parts[2]) || !HasCategory(snapshot, "live", parts[1]))
+            return Array.Empty<MegaProgramme>();
+        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, ct);
+        if (session is null) return Array.Empty<MegaProgramme>();
+        return await _resolver.EpgAsync(session.Value.Token, snapshot.Platform, parts[1], parts[2], ct);
+    }
+
     public string GetCacheKey(string? userId)
     {
         if (!Guid.TryParse(userId, out var id))
@@ -231,8 +303,20 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         InternalChannelItemQuery query, CancellationToken cancellationToken)
     {
         var snapshot = ForUser(query.UserId);
+        // ChannelManager reconciles missing items after a successful result.
+        // Never represent denial or a failed refresh as an authoritative empty list.
         if (snapshot is null)
-            return EmptyResult();
+            throw new ResourceNotFoundException("Channel catalogue unavailable");
+        var folderId = query.FolderId;
+        var folderPrefix = MediaIdPrefix + "folder:";
+        if (!string.IsNullOrEmpty(folderId))
+        {
+            if (!folderId.StartsWith(folderPrefix, StringComparison.Ordinal))
+                throw new ResourceNotFoundException("Channel folder unavailable");
+            folderId = folderId[folderPrefix.Length..];
+            if (folderId.Length == 0)
+                throw new ResourceNotFoundException("Channel folder unavailable");
+        }
         List<ChannelItemInfo> list;
         if (!snapshot.CategoryNavigation)
         {
@@ -246,7 +330,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 IsLiveStream = true
             }).ToList();
         }
-        else if (string.IsNullOrEmpty(query.FolderId))
+        else if (string.IsNullOrEmpty(folderId))
         {
             // This first-level folder deliberately prevents Jellyfin's
             // GetLatestChannelItems automatic one-level refresh from eagerly
@@ -263,16 +347,16 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                     continue;
                 list.Add(new ChannelItemInfo
                 {
-                    Id = id, Name = name,
+                    Id = folderPrefix + id, Name = name,
                     Type = ChannelItemType.Folder,
                     FolderType = ChannelFolderType.Container,
                     MediaType = ChannelMediaType.Video
                 });
             }
         }
-        else if (query.FolderId is "vivo:live-root" or "vivo:vod-root" or "vivo:series-root")
+        else if (folderId is "vivo:live-root" or "vivo:vod-root" or "vivo:series-root")
         {
-            var entries = query.FolderId switch
+            var entries = folderId switch
             {
                 "vivo:vod-root" => snapshot.MovieCategories,
                 "vivo:series-root" => snapshot.SeriesCategories,
@@ -280,28 +364,28 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             };
             list = entries.Select(category => new ChannelItemInfo
             {
-                Id = category.ExternalId, Name = category.Title,
+                Id = folderPrefix + category.ExternalId, Name = category.Title,
                 Type = ChannelItemType.Folder,
                 FolderType = ChannelFolderType.Container,
                 MediaType = ChannelMediaType.Video
             }).ToList();
         }
-        else if (query.FolderId.StartsWith("cat:", StringComparison.Ordinal))
+        else if (folderId.StartsWith("cat:", StringComparison.Ordinal))
         {
-            var parts = query.FolderId.Split(':');
+            var parts = folderId.Split(':');
             if (parts.Length != 3 || !Digits(parts[2]))
-                return EmptyResult();
+                throw new ResourceNotFoundException("Channel folder unavailable");
             var kind = parts[1];
             var authorized = KindCategories(snapshot, kind);
             var category = authorized?.FirstOrDefault(entry =>
-                string.Equals(entry.ExternalId, query.FolderId, StringComparison.Ordinal));
+                string.Equals(entry.ExternalId, folderId, StringComparison.Ordinal));
             if (category is null)
-                return EmptyResult();
+                throw new ResourceNotFoundException("Channel folder unavailable");
             var entries = await FetchCategoryItemsAsync(
                 snapshot, category.ProviderId, kind, cancellationToken)
                 .ConfigureAwait(false);
             if (entries is null)
-                return EmptyResult();
+                throw new IOException("Channel catalogue refresh unavailable");
             list = new List<ChannelItemInfo>(entries.Count);
             foreach (var entry in entries)
             {
@@ -311,7 +395,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 {
                     list.Add(new ChannelItemInfo
                     {
-                        Id = "show:" + category.ProviderId + ":" + entry.Id,
+                        Id = folderPrefix + "show:" + category.ProviderId + ":" + entry.Id,
                         Name = entry.Title,
                         Type = ChannelItemType.Folder,
                         FolderType = ChannelFolderType.Series,
@@ -337,60 +421,39 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 }
             }
         }
-        else if (query.FolderId.StartsWith("show:", StringComparison.Ordinal))
+        else if (folderId.StartsWith("show:", StringComparison.Ordinal))
         {
-            var parts = query.FolderId.Split(':');
+            var parts = folderId.Split(':');
             if (parts.Length != 3 || !Digits(parts[1]) || !Digits(parts[2]) ||
                 !HasCategory(snapshot, "series", parts[1]))
-                return EmptyResult();
+                throw new ResourceNotFoundException("Channel folder unavailable");
             var detail = await FetchSeriesAsync(snapshot, parts[1], parts[2],
                 cancellationToken).ConfigureAwait(false);
             if (detail is null)
-                return EmptyResult();
-            list = detail.Seasons.Select(season => new ChannelItemInfo
-            {
-                Id = "season:" + parts[1] + ":" + parts[2] + ":" + season.Id,
-                Name = season.Title,
-                Type = ChannelItemType.Folder,
-                FolderType = ChannelFolderType.Season,
-                MediaType = ChannelMediaType.Video,
-                SeriesName = detail.Title
-            }).ToList();
+                throw new IOException("Channel series refresh unavailable");
+            list = SeriesSeasons(detail, folderPrefix, parts[1], parts[2]);
         }
-        else if (query.FolderId.StartsWith("season:", StringComparison.Ordinal))
+        else if (folderId.StartsWith("season:", StringComparison.Ordinal))
         {
-            var parts = query.FolderId.Split(':');
+            var parts = folderId.Split(':');
             if (parts.Length != 4 || !Digits(parts[1]) || !Digits(parts[2]) ||
                 !Digits(parts[3]) || !HasCategory(snapshot, "series", parts[1]))
-                return EmptyResult();
+                throw new ResourceNotFoundException("Channel folder unavailable");
             var detail = await FetchSeriesAsync(snapshot, parts[1], parts[2],
                 cancellationToken).ConfigureAwait(false);
-            if (detail is null || !detail.Seasons.Any(x =>
+            if (detail is null)
+                throw new IOException("Channel series refresh unavailable");
+            if (!detail.Seasons.Any(x =>
                     string.Equals(x.Id, parts[3], StringComparison.Ordinal)))
-                return EmptyResult();
-            list = detail.Episodes
-                .Where(episode => string.Equals(
-                    episode.SeasonId, parts[3], StringComparison.Ordinal))
-                .Select(episode => new ChannelItemInfo
-                {
-                    Id = MediaIdPrefix + "ep:" + parts[1] + ":" + parts[2] + ":" + episode.Id
-                        + ":" + (ValidExtension(episode.Extension) ?? "unknown"),
-                    Name = episode.Title,
-                    Type = ChannelItemType.Media,
-                    MediaType = ChannelMediaType.Video,
-                    ContentType = ChannelMediaContentType.Episode,
-                    IsLiveStream = false,
-                    SeriesName = detail.Title,
-                    IndexNumber = int.TryParse(episode.EpisodeNumber, out var epnum)
-                        ? epnum : null,
-                    ParentIndexNumber = int.TryParse(parts[3], out var season)
-                        ? season : null
-                }).ToList();
+                throw new ResourceNotFoundException("Channel folder unavailable");
+            list = SeriesEpisodes(detail, parts[1], parts[2], parts[3]);
         }
         else
         {
-            return EmptyResult();
+            throw new ResourceNotFoundException("Channel folder unavailable");
         }
+        if (!ReferenceEquals(ForUser(query.UserId), snapshot))
+            throw new IOException("Channel catalogue changed during refresh");
         var total = list.Count;
         if (query.StartIndex is > 0)
             list = list.Skip(query.StartIndex.Value).ToList();
@@ -398,6 +461,70 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             list = list.Take(query.Limit.Value).ToList();
         return new ChannelItemResult { Items = list, TotalRecordCount = total };
     }
+
+    // A single authorized get_series_info response already includes every
+    // season and episode. Reuse those rows rather than repeating the same
+    // provider request for each season.
+    internal async Task<IReadOnlyList<(ChannelItemInfo Season, List<ChannelItemInfo> Episodes)>>
+        NativeSeriesHierarchyAsync(Guid owner, string external, CancellationToken ct)
+    {
+        var snapshot = ForUser(owner);
+        var prefix = MediaIdPrefix + "folder:show:";
+        var source = VivoapkNativePresentation.ForFamily(external, _smartTv);
+        if (snapshot is null || !source.StartsWith(prefix, StringComparison.Ordinal))
+            throw new ResourceNotFoundException("Channel series unavailable");
+        var parts = source[prefix.Length..].Split(':');
+        if (parts.Length != 2 || !Digits(parts[0]) || !Digits(parts[1])
+            || !HasCategory(snapshot, "series", parts[0]))
+            throw new ResourceNotFoundException("Channel series unavailable");
+        var detail = await FetchSeriesAsync(snapshot, parts[0], parts[1], ct).ConfigureAwait(false);
+        if (detail is null || !ReferenceEquals(ForUser(owner), snapshot))
+            throw new IOException("Channel series refresh unavailable");
+        var result = new List<(ChannelItemInfo, List<ChannelItemInfo>)>();
+        foreach (var season in SeriesSeasons(detail, MediaIdPrefix + "folder:", parts[0], parts[1]))
+        {
+            var seasonId = season.Id[(season.Id.LastIndexOf(':') + 1)..];
+            result.Add((season, SeriesEpisodes(detail, parts[0], parts[1], seasonId)));
+        }
+        return result;
+    }
+
+    private static List<ChannelItemInfo> SeriesSeasons(MegaSeriesInfo detail, string folderPrefix,
+        string categoryId, string seriesId)
+        => detail.Seasons.Select(season => new ChannelItemInfo
+        {
+            Id = folderPrefix + "season:" + categoryId + ":" + seriesId + ":" + season.Id,
+            Name = season.Title,
+            Type = ChannelItemType.Folder,
+            FolderType = ChannelFolderType.Season,
+            MediaType = ChannelMediaType.Video,
+            // Match the same season identifier used for episode ParentIndexNumber.
+            // Otherwise Jellyfin can synthesize a second season during metadata refresh.
+            IndexNumber = int.TryParse(season.Id, NumberStyles.None, CultureInfo.InvariantCulture,
+                out var seasonNumber) ? seasonNumber : null,
+            SeriesName = detail.Title
+        }).ToList();
+
+    private List<ChannelItemInfo> SeriesEpisodes(MegaSeriesInfo detail, string categoryId,
+        string seriesId, string seasonId)
+        => detail.Episodes
+            .Where(episode => string.Equals(
+                episode.SeasonId, seasonId, StringComparison.Ordinal))
+            .Select(episode => new ChannelItemInfo
+            {
+                Id = MediaIdPrefix + "ep:" + categoryId + ":" + seriesId + ":" + episode.Id
+                    + ":" + (ValidExtension(episode.Extension) ?? "unknown"),
+                Name = episode.Title,
+                Type = ChannelItemType.Media,
+                MediaType = ChannelMediaType.Video,
+                ContentType = ChannelMediaContentType.Episode,
+                IsLiveStream = false,
+                SeriesName = detail.Title,
+                IndexNumber = int.TryParse(episode.EpisodeNumber, out var epnum)
+                    ? epnum : null,
+                ParentIndexNumber = int.TryParse(seasonId, out var season)
+                    ? season : null
+            }).ToList();
 
     private static bool Digits(string? value)
         => !string.IsNullOrEmpty(value) && value.Length <= 64 &&
@@ -545,14 +672,37 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         return true;
     }
 
-    private static ChannelItemResult EmptyResult() => new()
-    {
-        Items = new List<ChannelItemInfo>(), TotalRecordCount = 0
-    };
-
     public async Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(
         string id, CancellationToken cancellationToken)
     {
+        var http = _httpContextAccessor?.HttpContext;
+        if (VivoapkNativePresentation.Enabled && !NativePrivatePlaybackMode.PrivateRoutes)
+            return Array.Empty<MediaSourceInfo>();
+        if (VivoapkNativePresentation.Enabled && NativePrivatePlaybackMode.IsNativeProjection(http))
+        {
+            var smartTv = IsSmartTv(ClientPlatformHint());
+            var external = VivoapkNativePresentation.ForFamily(id, smartTv);
+            if (smartTv != _smartTv)
+            {
+                var target = http?.RequestServices.GetServices<IChannel>()
+                    .OfType<VivoapkLivePreviewChannel>()
+                    .FirstOrDefault(c => c._slot == _slot && c._smartTv == smartTv);
+                var owner = NativePlaybackAuthorization.AuthenticatedOwner(http?.User);
+                if (target is null || http is null || !target.OwnsActiveSnapshot(owner) ||
+                    !NativePrivatePlaybackMode.CanBind(http, owner, id))
+                    return Array.Empty<MediaSourceInfo>();
+                NativePrivatePlaybackMode.EnterSourceScope(http, owner, external, nativeProjection: true);
+                return await target.GetChannelItemMediaInfo(external, cancellationToken).ConfigureAwait(false);
+            }
+            if (http is not null && id != external)
+            {
+                var owner = NativePlaybackAuthorization.AuthenticatedOwner(http.User);
+                if (!NativePrivatePlaybackMode.CanBind(http, owner, id))
+                    return Array.Empty<MediaSourceInfo>();
+                NativePrivatePlaybackMode.EnterSourceScope(http, owner, external, nativeProjection: true);
+                id = external;
+            }
+        }
         PilotSnapshot? snapshot;
         lock (Gate)
         {
@@ -561,6 +711,15 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 stored.Expires > DateTime.UtcNow ? stored : null;
         }
         if (snapshot is null)
+            return Array.Empty<MediaSourceInfo>();
+        if (NativePrivatePlaybackMode.Required
+            && (!snapshot.CategoryNavigation || !NativePrivatePlaybackMode.CanBind(
+                _httpContextAccessor?.HttpContext, snapshot.Owner, id)))
+            return Array.Empty<MediaSourceInfo>();
+        if (NativePlaybackLab.Enabled && !NativePrivatePlaybackMode.Required &&
+            (!NativePlaybackLab.IsFixtureAccount(snapshot.Username) ||
+             NativePlaybackLab.AuthenticatedOwner(_httpContextAccessor?.HttpContext?.User) != snapshot.Owner ||
+             !snapshot.CategoryNavigation))
             return Array.Empty<MediaSourceInfo>();
         if (!snapshot.CategoryNavigation)
         {
@@ -638,8 +797,37 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 return Array.Empty<MediaSourceInfo>();
         }
 
-        // The URL is passed to the client's own Jellyfin player. It is NOT a
-        // Jellyfin relay/transcode URL and never lands in the item database.
+        // The ordinary opt-in uses the private socket and server-observed
+        // stream metadata. No direct provider fallback after a failed probe.
+        if (NativePrivatePlaybackMode.Required)
+        {
+            var transport = _httpContextAccessor?.HttpContext?.RequestServices
+                .GetRequiredService<PrivateNativeHls>();
+            var source = transport is null || string.IsNullOrEmpty(session.Value.Token) ? null
+                : await NativePrivatePlaybackMode.CreateSourceAsync(transport, snapshot.Owner,
+                    session.Value.Token, categoryId, providerId, platform, kind, seriesId,
+                    cancellationToken, nativeProjection: NativePrivatePlaybackMode.IsNativeProjection(http))
+                    .ConfigureAwait(false);
+            return source is null ? Array.Empty<MediaSourceInfo>() : new[] { source };
+        }
+        // Legacy default policy is unchanged until the host explicitly opts in.
+        if (NativePlaybackLab.Enabled)
+        {
+#if VIVOAPK_NATIVE_PLAYBACK_LAB
+            if (PrivateHlsNativeLab.Enabled)
+            {
+                var privateLab = _httpContextAccessor?.HttpContext?.RequestServices
+                    .GetRequiredService<PrivateNativeHls>();
+                var privateSource = privateLab is null ? null : await PrivateHlsNativeLab.CreateSourceAsync(
+                    privateLab, snapshot.Owner, snapshot.Username, session.Value.Token, session.Value.Origin,
+                    kind, categoryId, providerId, seriesId, extension, platform, cancellationToken)
+                    .ConfigureAwait(false);
+                return privateSource is null ? Array.Empty<MediaSourceInfo>() : new[] { privateSource };
+            }
+#endif
+            var fixture = NativePlaybackLab.CreateSource(session.Value.Origin, kind, providerId);
+            return fixture is null ? Array.Empty<MediaSourceInfo>() : new[] { fixture };
+        }
         var direct = DirectSource(snapshot, session.Value.Origin, providerId, kind, extension);
         return kind == "live" ? LiveSourceVariants(direct, id) : new[] { direct };
     }

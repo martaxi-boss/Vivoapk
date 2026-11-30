@@ -90,26 +90,21 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
             _logger.LogInformation("Created restricted VivoAPK Jellyfin identity.");
         }
 
-        // Jellyfin 12.4 MediaSourceManager overwrites plugin DirectStream/
-        // Transcoding flags using the authenticated user's permissions.
-        // Enforce direct-only media for every authenticated VivoAPK identity,
-        // including identities created by earlier versions. This never reaches
-        // Jellyfin administrators or accounts owned by another provider.
+        // Normal opt-in is separate from synthetic lab compilation.
+        var serverPlayback = NativePrivatePlaybackMode.Required
+            ? NativePrivatePlaybackMode.Active
+            : NativePlaybackLab.Enabled && NativePlaybackLab.IsFixtureAccount(canonicalUsername);
         var mediaPolicyChanged = false;
-        if (user.HasPermission(PermissionKind.EnablePlaybackRemuxing))
+        foreach (var permission in new[] {
+            PermissionKind.EnablePlaybackRemuxing,
+            PermissionKind.EnableVideoPlaybackTranscoding,
+            PermissionKind.EnableAudioPlaybackTranscoding })
         {
-            user.SetPermission(PermissionKind.EnablePlaybackRemuxing, false);
-            mediaPolicyChanged = true;
-        }
-        if (user.HasPermission(PermissionKind.EnableVideoPlaybackTranscoding))
-        {
-            user.SetPermission(PermissionKind.EnableVideoPlaybackTranscoding, false);
-            mediaPolicyChanged = true;
-        }
-        if (user.HasPermission(PermissionKind.EnableAudioPlaybackTranscoding))
-        {
-            user.SetPermission(PermissionKind.EnableAudioPlaybackTranscoding, false);
-            mediaPolicyChanged = true;
+            if (user.HasPermission(permission) != serverPlayback)
+            {
+                user.SetPermission(permission, serverPlayback);
+                mediaPolicyChanged = true;
+            }
         }
         if (user.HasPermission(PermissionKind.ForceRemoteSourceTranscoding))
         {
@@ -134,7 +129,7 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
 
         // Optional private library creation is gated independently from Mega authentication.
         // A failed provision fails this login closed; other users and libraries are not changed.
-        if (Plugin.Instance?.Configuration.ProvisionPrivateLibraries == true)
+        if (Plugin.Instance?.Configuration.ProvisionPrivateLibraries == true && !VivoapkNativePresentation.Enabled)
         {
             await VivoapkPrivateLibraryProvisioner.EnsureAsync(
                 user, users, _appHost.Resolve<ILibraryManager>(), _appPaths
@@ -192,7 +187,18 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
                     .ToArray();
                 user.SetPermission(PermissionKind.EnableAllChannels, false);
                 user.SetPreference(PreferenceKind.EnabledChannels, channelIds);
+                if (VivoapkNativePresentation.Enabled)
+                    VivoapkNativePresentation.ApplyIsolationPolicy(user, slot);
                 await users.UpdateUserAsync(user).ConfigureAwait(false);
+                if (VivoapkNativePresentation.Enabled)
+                {
+                    // Materialize the source channel while the authenticating
+                    // client's real DNS-family headers are still in scope.
+                    await _appHost.Resolve<MediaBrowser.Controller.Channels.IChannelManager>()
+                        .GetChannelsInternalAsync(new MediaBrowser.Model.Channels.ChannelQuery
+                            { UserId = user.Id }).ConfigureAwait(false);
+                    _appHost.Resolve<VivoapkNativePresentation>().Enqueue(user.Id);
+                }
             }
         }
 

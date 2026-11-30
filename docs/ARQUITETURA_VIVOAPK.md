@@ -1,20 +1,22 @@
-# Arquitetura atual — VivoAPK / Jellyfin
+# Arquitetura única — Mega OTT → Jellyfin original
 
-Fonte normativa: [BOOTSTRAP](../BOOTSTRAP.md), decisão de 25/11/2026. A arquitetura de reprodução exclusivamente direta é histórica.
+O [Bootstrap](../BOOTSTRAP.md) é o contrato obrigatório. Estado comprovado em [ESTADO_PRODUCAO.md](ESTADO_PRODUCAO.md).
 
 ```text
-Aplicação oficial Jellyfin (Android, Android TV, iOS, Windows, Tizen, webOS)
-    -> HTTPS serveriptv.duckdns.org, login Mega OTT
-Jellyfin 12.4 / plugin VivoAPK
-    -> socket Unix privado -> backend VivoAPK
-    -> valida subscrição, DNS atribuído e catálogo individual
-    -> origem autorizada por subscrição
-    -> reprodução nativa Jellyfin: remux quando possível, FFmpeg quando necessário
-    -> imagem e áudio compatíveis entregues pelo Jellyfin via HTTPS
+App oficial Jellyfin
+  https://serveriptv.duckdns.org + utilizador/password Mega OTT
+       |
+Nginx -> Jellyfin 12.4 original
+       | plugin: autenticação, catálogo, metadados e fonte autorizada
+       | socket Unix privado
+       v
+Backend VivoAPK -> Mega OTT / Xtream (DNS autorizado por plataforma)
 ```
 
-O painel Mega OTT é o único painel de gestão de clientes. Não criar APK, tuner M3U global, biblioteca partilhada, outro servidor ou login. Preservar o isolamento, a expiração e a conta administrativa existente; nenhum segredo ou endereço privado no cliente, logs ou GitHub. Cache de media estritamente temporária, com limites e limpeza.
+O DuckDNS é o endereço público, não uma tradução da API Xtream. O conector é a adaptação indispensável para comunicar com as interfaces suportadas pelo Jellyfin. Não expõe as origens ou credenciais Mega OTT ao cliente. Não descarrega ficheiros multimédia completos; a media passa pela ligação privada necessária. Preservar os bytes originais quando o cliente suporta DirectPlay; qualquer adaptação de reprodução fica a cargo do Jellyfin original. Não impor formatos.
 
-**Realidade instalada:** o plugin usa `IChannel` e pastas por categoria/subscrição (64 reservas lógicas, duas famílias de origem). O caminho de reprodução atual ainda é histórico de Direct Play; a nova arquitetura não está instalada. O FFmpeg está presente, mas as rotas nativas da experiência sintética não passaram o controlo de acesso. A rede do serviço permanece isolada. O EPG visual nativo e os aparelhos físicos ainda precisam de validação. Não confundir requisitos com resultados.
+**Estado efetivo:** o núcleo e a Web são oficiais. O plugin contém ainda proteções privadas de transporte e uma política própria de janela HLS ativada; estas não são características stock e não constituem autorização para acrescentar novos mecanismos. Preservar as proteções atuais durante a higiene, não reativar protótipos, e retirar apenas redundâncias demonstradas. A monitorização periódica de subscrições estava desativada na última auditoria; não afirmar revogação contínua sem prova.
 
-Provas, SHA e decisões anteriores: [arquivo histórico](HISTORICO_BOOTSTRAP_20261125.md). Não seguir instruções de reprodução direta dos estudos datados.
+O catálogo de produção ainda não corresponde ao pretendido: a captura real mostra 163.256 filmes, muitos sem cartaz. As referências a imagens fornecidas nas listagens são descartadas pelo parser backend atual, que volta a consultar categorias para obter cada imagem. A próxima alteração funcional, separada desta limpeza, deve utilizar os dados já recebidos e a integração nativa de imagens e catálogo, mantendo isolamento por subscrição e segredos privados.
+
+Sem novo player, APK, painel, DLL modificada do núcleo, ensaios do player, experiências de encoder ou novos serviços paralelos. As ferramentas de instalação não integram a reprodução.

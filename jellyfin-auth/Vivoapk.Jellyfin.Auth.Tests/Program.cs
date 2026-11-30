@@ -1,6 +1,348 @@
+using Microsoft.AspNetCore.Http;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using Jellyfin.Plugin.VivoapkMegaAuth;
+
+// Official QueueItem reports contain IDs, never embedded item/source objects.
+{
+    var type = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.PrivateNativeReportQueue", true)!;
+    var read = type.GetMethod("Read", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var id = Guid.NewGuid().ToString("N");
+    IReadOnlyList<Guid> Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return (IReadOnlyList<Guid>)read.Invoke(null, new object[] { document.RootElement })!;
+    }
+    if (Parse("[]").Count != 0 || Parse("[{\"Id\":\"" + id + "\",\"PlaylistItemId\":\"entry-a\"}]").Single() != Guid.Parse(id))
+        throw new InvalidOperationException("Official native queue rejected");
+    foreach (var invalid in new[] {
+        "{}", "[1]", "[{}]", "[{\"Id\":null}]", "[{\"Id\":\"not-a-guid\"}]",
+        "[{\"Id\":\"" + id + "\",\"id\":\"" + id + "\"}]",
+        "[{\"Id\":\"" + id + "\",\"Path\":\"https://untrusted.invalid/source\"}]",
+        "[{\"Id\":\"" + id + "\",\"ServerId\":\"other-server\"}]",
+        "[{\"Id\":\"" + id + "\",\"PlaylistItemId\":7}]",
+        JsonSerializer.Serialize(Enumerable.Repeat(new { Id = id }, 1001)) })
+    {
+        try { Parse(invalid); throw new Exception("Unsafe native queue accepted"); }
+        catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException) { }
+    }
+    Console.WriteLine("VIVOAPK_NATIVE_QUEUE_BOUNDED_IDENTITIES=PASS");
+}
+
+// The experimental native original-byte route is off by default and can
+// advertise only a profile-approved finite source with exact selectors.
+{
+    if (new PluginConfiguration().NativeProgressivePlayback)
+        throw new InvalidOperationException("Progressive trial enabled by default");
+    var type = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.PrivateNativeProgressive", true)!;
+    var direct = type.GetMethod("IsDirect", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var constrain = type.GetMethod("Constrain", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var selectors = type.GetMethod("SelectorsMatch", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var item = Guid.NewGuid(); var owner = Guid.NewGuid(); var session = Guid.NewGuid().ToString("N");
+    JsonNode Make(bool playable = true, bool live = false, string format = "mkv") => JsonNode.Parse(
+        JsonSerializer.Serialize(new { PlaySessionId = session, MediaSources = new[] {
+            new { Id = item.ToString("N"), SupportsDirectPlay = playable,
+                IsInfiniteStream = live, Container = format } } }))!;
+    foreach (var refused in new[] { Make(false), Make(live: true), Make(format: "mpegts"), Make(format: "file:///private") })
+        if ((bool)direct.Invoke(null, new object[] { refused, item })!)
+            throw new InvalidOperationException("Unsafe progressive source accepted");
+    var node = Make();
+    if ((bool)direct.Invoke(null, new object[] { node, Guid.NewGuid() })!)
+        throw new InvalidOperationException("Progressive source selected another item");
+    constrain.Invoke(null, new object[] { node, item, "synthetic-client-token", "device-a", "https://jellyfin.example/base" });
+    var route = node["MediaSources"]![0]!["DirectStreamUrl"]!.GetValue<string>();
+    var delivery = node["MediaSources"]![0]!;
+    if (delivery["Path"]!.GetValue<string>() != "https://jellyfin.example/base" + route
+        || delivery["IsRemote"]!.GetValue<bool>() || delivery["SupportsDirectStream"]!.GetValue<bool>()
+        || delivery["SupportsTranscoding"]!.GetValue<bool>())
+        throw new InvalidOperationException("Native client proxy delivery projection is inconsistent");
+    var split = route.Split('?', 2);
+    var context = new DefaultHttpContext(); context.Request.Method = "GET";
+    context.Request.Path = split[0]; context.Request.QueryString = new QueryString("?" + split[1]);
+    var parts = split[0].Split('/', StringSplitOptions.RemoveEmptyEntries);
+    bool Allowed() => (bool)selectors.Invoke(null, new object[] {
+        context.Request, parts, owner, item, "device-a", session, "mkv" })!;
+    if (!Allowed() || !route.StartsWith("/Videos/", StringComparison.Ordinal)
+        || route.Contains("127.0.0.1", StringComparison.Ordinal) || route.Contains("/vivoapk/", StringComparison.Ordinal))
+        throw new InvalidOperationException("Progressive source location leaked or route mismatched");
+    var original = context.Request.QueryString;
+    foreach (var extra in new[] { "&Static=false", "&MediaSourceId=" + Guid.NewGuid(),
+        "&DeviceId=device-b", "&PlaySessionId=" + Guid.NewGuid(),
+        "&UserId=" + Guid.NewGuid(), "&Params=encoded", "&LiveStreamId=other" })
+    {
+        context.Request.QueryString = new QueryString(original.Value + extra);
+        if (Allowed()) throw new InvalidOperationException("Progressive selector substitution accepted");
+    }
+    context.Request.QueryString = original;
+    context.Request.Method = "POST";
+    if (Allowed()) throw new InvalidOperationException("Progressive media POST accepted");
+    var leaked = Make(); leaked["MediaSources"]![0]!["Path"] = "https://provider.example/private";
+    try
+    {
+        constrain.Invoke(null, new object[] { leaked, item, "synthetic-client-token", "device-a", "https://jellyfin.example" });
+        throw new InvalidOperationException("Unexpected progressive source path accepted");
+    }
+    catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException) { }
+}
+
+// A backlog of series/channel metadata must leave progress for both movie
+// posters and episode thumbnails during each bounded enrichment pass.
+{
+    var nativeType = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.VivoapkNativePresentation", true)!;
+    var cursorType = nativeType.GetNestedType("SyncCursor", BindingFlags.NonPublic)!;
+    var cursor = Activator.CreateInstance(cursorType,
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+        new object[] { "synthetic-snapshot", Guid.NewGuid(), Guid.NewGuid() }, null)!;
+    var queues = new[] { "PriorityEnrichment", "Enrichment", "EpisodeEnrichment" }
+        .Select(name => (Queue<Guid>)cursorType.GetField(name)!.GetValue(cursor)!).ToArray();
+    foreach (var queue in queues)
+        for (var i = 0; i < 100; i++) queue.Enqueue(Guid.NewGuid());
+    var next = cursorType.GetMethod("NextEnrichmentQueue")!;
+    for (var pass = 0; pass < 8; pass++)
+    {
+        var before = queues.Select(q => q.Count).ToArray();
+        for (var i = 0; i < 4; i++)
+            ((Queue<Guid>)next.Invoke(cursor, null)!).Dequeue();
+        if (queues.Where((q, i) => q.Count >= before[i]).Any())
+            throw new InvalidOperationException("Native enrichment starved a pending item type");
+    }
+    queues[0].Clear(); queues[1].Clear();
+    for (var i = 0; i < 4; i++)
+        if (!ReferenceEquals(next.Invoke(cursor, null), queues[2]))
+            throw new InvalidOperationException("Native episode-only enrichment selected an empty queue");
+}
+
+// Regression: a live TS probe may report only the audio bit_rate. Its actual
+// video packets must determine the channel rate rather than selecting 234p.
+{
+    var probeType = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.PrivateMediaProbe", true)!;
+    var probeParse = probeType.GetMethod("Parse", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var probeFixture = new
+    {
+        format = new { format_name = "mpegts" },
+        streams = new object[]
+        {
+            new { index = 0, codec_type = "video", codec_name = "h264", width = 1280,
+                height = 720, avg_frame_rate = "25/1", profile = "High", level = 40 },
+            new { index = 1, codec_type = "audio", codec_name = "aac", channels = 2,
+                sample_rate = "48000", bit_rate = "160000", profile = "LC" },
+        },
+        packets = new object[]
+        {
+            new { stream_index = 0, size = "10000", pts_time = "0.00", duration_time = "0.04" },
+            new { stream_index = 0, size = "10000", pts_time = "0.04", duration_time = "0.04" },
+            new { stream_index = 0, size = "10000", pts_time = "0.08", duration_time = "0.04" },
+            new { stream_index = 1, size = "480", pts_time = "0.000", duration_time = "0.024" },
+            new { stream_index = 1, size = "480", pts_time = "0.024", duration_time = "0.024" },
+            new { stream_index = 1, size = "480", pts_time = "0.048", duration_time = "0.024" },
+            new { stream_index = 1, size = "480", pts_time = "0.072", duration_time = "0.024" },
+            new { stream_index = 1, size = "480", pts_time = "0.096", duration_time = "0.024" },
+        },
+    };
+    var probeResult = probeParse.Invoke(null, new object[] {
+        JsonSerializer.SerializeToUtf8Bytes(probeFixture), false, true })!;
+    if ((int?)probeResult.GetType().GetProperty("Bitrate")!.GetValue(probeResult) != 2160000)
+        throw new InvalidOperationException("Live TS total bitrate omitted encoded video packets");
+    if (probeResult.GetType().GetProperty("DurationTicks")!.GetValue(probeResult) is not null)
+        throw new InvalidOperationException("Probe sample incorrectly became live channel duration");
+    Console.WriteLine("VIVOAPK_LIVE_MEASURED_VIDEO_BITRATE=PASS");
+}
+
+// Real-source regression: MKV was admitted privately, then rejected by the
+// MP4-only probe gate before FFprobe ran. Keep finite formats and auxiliary
+// tracks explicit; a MIME label must not admit arbitrary demuxers or data.
+{
+    var probeType = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.PrivateMediaProbe", true)!;
+    var parse = probeType.GetMethod("Parse", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var fixture = JsonNode.Parse("""
+        {"format":{"format_name":"matroska,webm","duration":"12.023","bit_rate":"2000000"},
+         "streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":640,"height":360,"avg_frame_rate":"25/1"},
+                    {"index":1,"codec_type":"audio","codec_name":"aac","channels":1,"sample_rate":"48000"},
+                    {"index":2,"codec_type":"subtitle","codec_name":"subrip"}]}
+        """)!.AsObject();
+    object Read(JsonObject value, bool finite = true) => parse.Invoke(null,
+        new object[] { JsonSerializer.SerializeToUtf8Bytes(value), finite, false })!;
+    foreach (var format in new[] { "mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm" })
+    foreach (var subtitle in new[] { "subrip", "ass", "ssa", "mov_text", "webvtt" })
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["format"]!["format_name"] = format;
+        value["streams"]![2]!["codec_name"] = subtitle;
+        var finiteObservation = Read(value);
+        if ((string?)finiteObservation.GetType().GetProperty("Container")!.GetValue(finiteObservation)
+                != (format == "matroska,webm" ? "mkv" : "mp4")
+            || ((System.Collections.IEnumerable)finiteObservation.GetType().GetProperty("Streams")!
+                .GetValue(finiteObservation)!).Cast<object>().Count() != 2
+            || ((System.Collections.IEnumerable)finiteObservation.GetType().GetProperty("AncillaryStreams")!
+                .GetValue(finiteObservation)!).Cast<object>().Count() != 1)
+            throw new InvalidOperationException("Finite container/embedded text metadata rejected");
+    }
+    foreach (var mutate in new Action<JsonObject>[]
+    {
+        value => value["format"]!["format_name"] = "hls",
+        value => value["format"]!["format_name"] = "concat",
+        value => value["format"]!["format_name"] = "matroska,webm,unexpected",
+        value => value["format"]!["duration"] = null,
+        value => value["streams"]![2]!["codec_name"] = "unvalidated_subtitle",
+        value => value["streams"]![2]!["codec_type"] = "data",
+        value => value["streams"]![2]!["index"] = 1,
+        value => value["streams"]![0]!["codec_name"] = "unvalidated_video",
+    })
+    {
+        var value = fixture.DeepClone().AsObject();
+        mutate(value);
+        try { Read(value); throw new Exception("Uncertified finite metadata accepted"); }
+        catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+    }
+    try { Read(fixture, finite: false); throw new Exception("Finite format accepted as live HLS"); }
+    catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+    object VideoMetadata(JsonObject value)
+    {
+        var finiteParsedSource = Read(value);
+        return ((System.Collections.IEnumerable)finiteParsedSource.GetType().GetProperty("Streams")!
+            .GetValue(finiteParsedSource)!).Cast<object>()
+            .Single(track => (bool)track.GetType().GetProperty("Video")!.GetValue(track)!);
+    }
+    foreach (var knownAudio in new int?[] { null, 160000 })
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["streams"]![1]!["bit_rate"] = knownAudio;
+        var track = VideoMetadata(value);
+        if ((int?)track.GetType().GetProperty("Bitrate")!.GetValue(track) != 2000000 - (knownAudio ?? 0)
+            || !(bool)track.GetType().GetProperty("BitrateIsUpperBound")!.GetValue(track)!)
+            throw new InvalidOperationException("Missing finite video rate has no conservative file-rate ceiling");
+    }
+    foreach (var totalRate in new int?[] { null, 0, 100000 })
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["format"]!["bit_rate"] = totalRate;
+        value["streams"]![1]!["bit_rate"] = 160000;
+        var track = VideoMetadata(value);
+        if (track.GetType().GetProperty("Bitrate")!.GetValue(track) is not null
+            || (bool)track.GetType().GetProperty("BitrateIsUpperBound")!.GetValue(track)!)
+            throw new InvalidOperationException("Unknown/inconsistent finite rates fabricated a video rate");
+    }
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["streams"]![1]!["bit_rate"] = 160000;
+        value["streams"]!.AsArray().Add(JsonNode.Parse("""
+            {"index":3,"codec_type":"audio","codec_name":"aac","channels":2,"sample_rate":"48000","bit_rate":"320000"}
+            """));
+        var track = VideoMetadata(value);
+        if ((int?)track.GetType().GetProperty("Bitrate")!.GetValue(track) != 1520000)
+            throw new InvalidOperationException("Finite rate ceiling omitted a known audio track");
+        value["format"]!["bit_rate"] = null;
+        value["streams"]![0]!["bit_rate"] = 0;
+        track = VideoMetadata(value);
+        if (track.GetType().GetProperty("Bitrate")!.GetValue(track) is not null)
+            throw new InvalidOperationException("Zero video rate was treated as a known track rate");
+    }
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["streams"]![0]!["bit_rate"] = 1234567;
+        var track = VideoMetadata(value);
+        if ((int?)track.GetType().GetProperty("Bitrate")!.GetValue(track) != 1234567
+            || (bool)track.GetType().GetProperty("BitrateIsUpperBound")!.GetValue(track)!)
+            throw new InvalidOperationException("Observed finite video rate was overwritten");
+    }
+    Console.WriteLine("VIVOAPK_FINITE_MATROSKA_MP4_TEXT_AND_DENIAL=PASS");
+    Console.WriteLine("VIVOAPK_FINITE_CONSERVATIVE_VIDEO_RATE=PASS");
+    {
+        var value = fixture.DeepClone().AsObject();
+        var videoNode = value["streams"]![0]!;
+        videoNode["codec_name"] = "hevc";
+        videoNode["profile"] = "Main 10";
+        videoNode["level"] = 150;
+        videoNode["pix_fmt"] = "yuv420p10le";
+        videoNode["bits_per_raw_sample"] = "0";
+        videoNode["color_transfer"] = "smpte2084";
+        videoNode["color_primaries"] = "bt2020";
+        videoNode["color_space"] = "bt2020nc";
+        videoNode["color_range"] = "tv";
+        var nativeType = typeof(MegaResolverClient).Assembly.GetType(
+            "Jellyfin.Plugin.VivoapkMegaAuth.PrivateNativeHls", true)!;
+        var projection = nativeType.GetMethod("FromObservation", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var nativeSource = (MediaBrowser.Model.Dto.MediaSourceInfo)projection.Invoke(null,
+            new[] { Read(value), "vod" })!;
+        var nativeVideo = nativeSource.MediaStreams.Single(stream =>
+            stream.Type == MediaBrowser.Model.Entities.MediaStreamType.Video);
+        if (nativeSource.AnalyzeDurationMs is null or <= 0 or > 1000)
+            throw new InvalidOperationException("Already-probed native source inherited excessive encoder analysis");
+        if (nativeVideo.Profile != "Main 10" || nativeVideo.Level != 150
+            || nativeVideo.BitDepth != 10 || nativeVideo.PixelFormat != "yuv420p10le"
+            || nativeVideo.ColorPrimaries != "bt2020" || nativeVideo.ColorSpace != "bt2020nc"
+            || nativeVideo.ColorTransfer != "smpte2084" || nativeVideo.ColorRange != "tv"
+            || nativeVideo.VideoRangeType.ToString() != "HDR10")
+            throw new InvalidOperationException("Native client lost HEVC bit-depth/HDR compatibility metadata");
+        videoNode["level"] = -99;
+        videoNode["bits_per_raw_sample"] = null;
+        videoNode["pix_fmt"] = "yuv420p";
+        videoNode["color_transfer"] = "bt709";
+        var sdrSource = (MediaBrowser.Model.Dto.MediaSourceInfo)projection.Invoke(null,
+            new[] { Read(value), "vod" })!;
+        var sdrVideo = sdrSource.MediaStreams.Single(stream =>
+            stream.Type == MediaBrowser.Model.Entities.MediaStreamType.Video);
+        if (sdrVideo.BitDepth != 8 || sdrVideo.Level is not null
+            || sdrVideo.VideoRangeType.ToString() != "SDR")
+            throw new InvalidOperationException("Unknown level/SDR metadata became HDR");
+        videoNode["pix_fmt"] = "https://untrusted.invalid/pixel";
+        try { Read(value); throw new Exception("Arbitrary pixel-format reference accepted"); }
+        catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+    }
+    Console.WriteLine("VIVOAPK_NATIVE_HEVC_DEPTH_COLOR_METADATA=PASS");
+}
+
+// Exact dual transport used by official native players on server HLS URLs.
+{
+    const string own = "synthetic-native-owner-token";
+    const string foreign = "synthetic-native-foreign-token";
+    var type = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.NativePlaybackAuthorization", true)!;
+    var parse = type.GetMethod("TryGetExplicitToken", BindingFlags.NonPublic | BindingFlags.Static)!;
+    (bool Allowed, string Token) Explicit(string query, params (string Key, string Value)[] headers)
+    {
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        context.Request.QueryString = new Microsoft.AspNetCore.Http.QueryString(query);
+        foreach (var pair in headers)
+            context.Request.Headers.Append(pair.Key, pair.Value);
+        object?[] arguments = { context.Request, null };
+        var allowed = (bool)parse.Invoke(null, arguments)!;
+        return (allowed, arguments[1] as string ?? "");
+    }
+    string Header(string value) => "MediaBrowser Client=\"Jellyfin for Android\", DeviceId=\"synthetic-device\", Version=\"2.7.3\", Token=\"" + value + "\"";
+    foreach (var credentialCase in new[]
+    {
+        Explicit("?ApiKey=" + own),
+        Explicit("", ("Authorization", Header(own))),
+        Explicit("?ApiKey=" + own, ("Authorization", Header(own))),
+        Explicit("?ApiKey=" + own, ("Authorization", Header(own)), ("X-Emby-Token", own)),
+    })
+        if (!credentialCase.Allowed || credentialCase.Token != own)
+            throw new InvalidOperationException("Identical native credentials were rejected");
+    foreach (var credentialCase in new[]
+    {
+        Explicit("?ApiKey=" + own, ("Authorization", Header(foreign))),
+        Explicit("?ApiKey=" + foreign, ("Authorization", Header(own))),
+        Explicit("?ApiKey=" + own, ("Authorization", Header(own)), ("X-Emby-Token", foreign)),
+        Explicit("?ApiKey=" + own + "&ApiKey=" + own),
+        Explicit("?ApiKey=" + own + "&api_key=" + own),
+        Explicit("?ApiKey=" + own, ("Authorization", Header(own) + ", Token=\"" + own + "\"")),
+        Explicit("?ApiKey=" + own, ("Authorization", "Bearer " + own)),
+        Explicit("?ApiKey=" + own, ("Authorization", "MediaBrowser Client=\"metadata only\"")),
+    })
+        if (credentialCase.Allowed)
+            throw new InvalidOperationException("Ambiguous native credentials were accepted");
+    Console.WriteLine("VIVOAPK_NATIVE_IDENTICAL_QUERY_HEADER_TOKENS=PASS");
+}
 
 var cases = new (string Response, HttpStatusCode Status, bool Expected)[]
 {
@@ -91,6 +433,77 @@ using (var handler = new SyntheticHandler("{\"code\":\"SUCCESS\"}", HttpStatusCo
     passed++;
 }
 Console.WriteLine($"VivoAPK Jellyfin auth and monitor synthetic checks: {passed}/{passed} PASS");
+
+// Read the actual ordinary plugin DLL, not a source-linked harness or a
+// reflection load of all Jellyfin-dependent types. The shared guard and
+// regular opt-in must exist; the fixture-only transport must not.
+var assembly = typeof(MegaResolverClient).Assembly;
+using (var dll = File.OpenRead(assembly.Location))
+using (var pe = new PEReader(dll))
+{
+    var reader = pe.GetMetadataReader();
+    var names = reader.TypeDefinitions.Select(h =>
+        reader.GetString(reader.GetTypeDefinition(h).Name)).ToHashSet(StringComparer.Ordinal);
+    if (!names.Contains("PrivateNativeHls") || !names.Contains("PrivateLiveRecovery")
+        || !names.Contains("PrivatePlaybackResponse") || names.Contains("PrivateHlsNativeLab")
+        || !names.Contains("NativePlaybackFilter") || !names.Contains("NativePrivatePlaybackMode"))
+        throw new InvalidOperationException("Ordinary plugin shared/fixture type boundary failed.");
+}
+Console.WriteLine("VIVOAPK_REGULAR_DLL_SHARED_NATIVE_CORE=PASS");
+
+// Exercise the actual common response sanitizer in the normal assembly.
+var sanitizer = assembly.GetType("Jellyfin.Plugin.VivoapkMegaAuth.PrivatePlaybackResponse", true)!
+    .GetMethod("SanitizePlaybackInfo", BindingFlags.Static | BindingFlags.NonPublic)
+    ?? throw new InvalidOperationException("Shared sanitizer not found.");
+var response = JsonNode.Parse("""
+    {"PlaySessionId":"safe","MediaSources":[{"Id":"safe-id","Path":"http://127.0.0.1:12345/vivoapk/opaque/index.m3u8",
+    "EncoderPath":"http://127.0.0.1:12345/vivoapk/opaque/index.m3u8","TranscodingUrl":"/Videos/item/master.m3u8"}]}
+    """)!;
+sanitizer.Invoke(null, [response]);
+var result = response.ToJsonString();
+if (result.Contains("/vivoapk/", StringComparison.OrdinalIgnoreCase)
+    || !result.Contains("/Videos/item/master.m3u8", StringComparison.Ordinal)
+    || response["MediaSources"]![0]!["Id"]!.GetValue<string>() != "safe-id")
+    throw new InvalidOperationException("Normal DLL leaked private source or removed native playback route.");
+foreach (var path in new[] {
+    "http://127.0.0.1:12345/vivoapk/opaque/index.m3u8",
+    "http://127.0.0.1:12345/%2fvivoapk%2fopaque",
+    "/srv/projects/Vivoapk/run/backend.sock",
+    "private-hls-fixture.key"})
+{
+    var unsafeResponse = new JsonObject { ["TranscodingUrl"] = path };
+    bool refused = false;
+    try { sanitizer.Invoke(null, [unsafeResponse]); }
+    catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException)
+    { refused = true; }
+    if (!refused)
+        throw new InvalidOperationException("Normal DLL accepted unexpected private source reference.");
+}
+Console.WriteLine("VIVOAPK_REGULAR_DLL_PRIVATE_RESPONSE_SANITATION=PASS");
+
+// The optional rolling policy is a pure, exact output-suffix transform.
+// Do not use any provider path or alter codec/input parameters.
+var windowRewrite = assembly.GetType("Jellyfin.Plugin.VivoapkMegaAuth.StockLiveWindowArguments", true)!
+    .GetMethod("Rewrite", BindingFlags.Static | BindingFlags.NonPublic)!;
+const string stockLiveArgs = "-i fixture -codec:v:0 copy -codec:a:0 copy -f hls -hls_segment_type mpegts -hls_playlist_type event -hls_list_size 0 -y output.m3u8";
+const string expectedWindowArgs = "-i fixture -codec:v:0 copy -codec:a:0 copy -f hls -hls_segment_type mpegts -hls_list_size 12 -hls_delete_threshold 12 -hls_flags delete_segments+temp_file -y output.m3u8";
+if ((string?)windowRewrite.Invoke(null, [stockLiveArgs]) != expectedWindowArgs)
+    throw new InvalidOperationException("Native live output policy changed unexpected arguments.");
+foreach (var incompatible in new[] {
+    stockLiveArgs.Replace("event", "vod", StringComparison.Ordinal),
+    stockLiveArgs.Replace("mpegts", "fmp4", StringComparison.Ordinal),
+    stockLiveArgs + " -hls_list_size 99",
+    stockLiveArgs.Replace(" -y ", " -hls_flags append_list -y ", StringComparison.Ordinal),
+    stockLiveArgs + " " + stockLiveArgs,
+})
+{
+    bool refused = false;
+    try { windowRewrite.Invoke(null, [incompatible]); }
+    catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { refused = true; }
+    if (!refused) throw new InvalidOperationException("Unexpected stock output arguments accepted.");
+}
+Console.WriteLine("VIVOAPK_STOCK_LIVE_WINDOW_EXACT_SUFFIX_AND_DENIAL=PASS");
+
 
 internal sealed class SyntheticHandler(string body, HttpStatusCode status, string expectedPlatform = "android") : HttpMessageHandler
 {

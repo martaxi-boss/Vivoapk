@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 
 class ClientPlatform(StrEnum):
@@ -91,6 +91,28 @@ class CatalogItem(BaseModel):
     container_extension: str | None = None
 
 
+class CatalogArtworkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: CatalogKind
+    category_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    asset_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    platform: ClientPlatform = ClientPlatform.ANDROID
+    episode_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[0-9]+$")
+
+    @model_validator(mode="after")
+    def require_episode_parent(self):
+        if self.episode_id is not None and self.kind is not CatalogKind.SERIES:
+            raise ValueError("Episode artwork requires an authorized series")
+        return self
+
+
+class CatalogDetailsResponse(BaseModel):
+    overview: str | None = Field(default=None, max_length=4000)
+    production_year: int | None = Field(default=None, ge=1800, le=2200)
+    runtime_ticks: int | None = Field(default=None, gt=0, le=1728000000000)
+
+
 class CatalogListResponse(BaseModel):
     kind: CatalogKind
     categories: list[CatalogCategory]
@@ -132,6 +154,7 @@ class EpgRequest(BaseModel):
 
     category_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     stream_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    prepare_live: bool = Field(default=False, strict=True)
     limit: int = Field(default=10, ge=1, le=20)
     platform: ClientPlatform = ClientPlatform.ANDROID
 

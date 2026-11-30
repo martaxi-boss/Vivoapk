@@ -1,12 +1,18 @@
-name: VivoAPK Jellyfin 12.4 native auth plugin build
+name: VivoAPK - connector compilation and authorization
 on:
   push:
+    branches:
+      - "vivoapk/authorized-http-media-20261126"
     paths:
-      - "jellyfin-auth/**"
+      - "jellyfin-auth/Vivoapk.Jellyfin.Auth/**"
+      - "jellyfin-auth/Vivoapk.Jellyfin.Auth.Tests/**"
       - ".github/workflows/vivoapk-jellyfin-auth-ci.yml"
   pull_request:
+    branches:
+      - "vivoapk/authorized-http-media-20261126"
     paths:
-      - "jellyfin-auth/**"
+      - "jellyfin-auth/Vivoapk.Jellyfin.Auth/**"
+      - "jellyfin-auth/Vivoapk.Jellyfin.Auth.Tests/**"
       - ".github/workflows/vivoapk-jellyfin-auth-ci.yml"
   workflow_dispatch:
 permissions:
@@ -26,7 +32,7 @@ jobs:
         run: |
           dotnet restore jellyfin-auth/Vivoapk.Jellyfin.Auth/Vivoapk.Jellyfin.Auth.csproj
           dotnet build jellyfin-auth/Vivoapk.Jellyfin.Auth/Vivoapk.Jellyfin.Auth.csproj -c Release --no-restore
-      - name: Run synthetic authorization protocol checks
+      - name: Verify authorization and source protocol invariants (no player)
         run: |
           dotnet run --project jellyfin-auth/Vivoapk.Jellyfin.Auth.Tests/Vivoapk.Jellyfin.Auth.Tests.csproj --configuration Release
       - name: Validate installable plugin DLL and metadata

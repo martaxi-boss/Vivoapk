@@ -1,17 +1,11 @@
-# VivoAPK — índice de produção
+# VivoAPK — ligação direta compatível com Jellyfin original
 
-**Atenção: esta branch main conserva desenvolvimento histórico e não corresponde à versão atualmente instalada. Não implantar a main.**
+**Regra única: [BOOTSTRAP.md](BOOTSTRAP.md).** O cliente abre a aplicação oficial Jellyfin, introduz `https://serveriptv.duckdns.org`, o utilizador e a palavra-passe Mega OTT. O conector fornece autenticação, catálogo, metadados e fontes autorizadas; apresentação e reprodução pertencem ao Jellyfin original.
 
-A produção foi migrada para Jellyfin 12.4 original em 30/11/2026, [r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674).
+Produção confirmada: Jellyfin 12.4 original [r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674), plugin [r513](https://github.com/martaxi-boss/VPS/actions/runs/46526947629). O catálogo tem imagens em falta e não foi aceite pelo proprietário. A única tarefa funcional pendente é simplificar a ligação de catálogo e imagens usando as referências já disponíveis na origem.
 
-- [Branch operacional e código ativo](https://github.com/martaxi-boss/Vivoapk/tree/vivoapk/authorized-http-media-20261126)
-- [Manifesto atualizado da instalação](https://github.com/martaxi-boss/Vivoapk/blob/vivoapk/authorized-http-media-20261126/docs/ESTADO_PRODUCAO.md)
-- [Contrato de arquitetura](https://github.com/martaxi-boss/Vivoapk/blob/vivoapk/authorized-http-media-20261126/BOOTSTRAP.md)
-- [Plugin efetivamente instalado — fonte imutável](https://github.com/martaxi-boss/Vivoapk/tree/1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4/jellyfin-auth)
-- [Backend efetivamente instalado — fonte imutável](https://github.com/martaxi-boss/Vivoapk/tree/68f6496116c3ebcc24b222ea716b14bfdd1efd0a/backend)
+- [Estado instalado e referências de recuperação](docs/ESTADO_PRODUCAO.md)
+- [Arquitetura única](docs/ARQUITETURA_VIVOAPK.md)
+- [Arquivo histórico — não executar](docs/ARQUIVO.md)
 
-O cliente utiliza apenas a aplicação oficial Jellyfin, servidor `https://serveriptv.duckdns.org`, utilizador e palavra-passe Mega OTT. Sem APK ou leitor adicional. A VPS preserva o Jellyfin e o backend autorizado, com qualidade original sempre que a app suporta DirectPlay.
-
-A main tinha 128 commits exclusivos e a branch operacional 256 exclusivos na comparação anterior à higienização. O histórico é preservado, sem reset, force-push ou merge automático. A documentação antiga nesta branch descreve fases de desenvolvimento, não a situação de produção. O catálogo integral e as aplicações físicas ainda necessitam de confirmação.
-
-README anterior: [revisão histórica](https://github.com/martaxi-boss/Vivoapk/blob/3e8abda2b922e24541ee5449c257757b2e9f9385/README.md).
+A branch de implantação é `vivoapk/authorized-http-media-20261126`, com revisões imutáveis verificadas. Não misturar código de branches antigas. `backend/` e `jellyfin-auth/Vivoapk.Jellyfin.Auth/` contêm a fonte ativa. `infra/` conserva os mecanismos necessários de instalação e recuperação. Não utilizar módulos históricos como novos instaladores. Os workflows ativos limitam-se à compilação e verificações de autorização/segurança; não existem workflows automáticos de ensaios do player.

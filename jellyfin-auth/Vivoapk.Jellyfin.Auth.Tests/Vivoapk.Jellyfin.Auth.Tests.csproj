@@ -7,6 +7,11 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../Vivoapk.Jellyfin.Auth/Vivoapk.Jellyfin.Auth.csproj" />
+    <!-- Projection assertions execute the real native model in this test
+         process. The plugin correctly excludes host-owned runtime assemblies. -->
+    <PackageReference Include="Jellyfin.Model" Version="12.4.0" />
+    <PackageReference Include="Jellyfin.Controller" Version="12.4.0" />
   </ItemGroup>
 </Project>

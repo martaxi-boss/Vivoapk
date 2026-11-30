@@ -5,9 +5,13 @@ The existing pinned outbound transport prevents private-network and DNS-rebindin
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import html
 import re
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -101,6 +105,30 @@ def _clean_title(value: Any) -> str | None:
     if not text or len(text) > 250:
         return None
     return text
+
+
+def _epg_title(value: Any) -> str | None:
+    """Xtream guide titles may be UTF-8 Base64 or ordinary display text."""
+    # 250 Unicode characters occupy at most 1000 UTF-8 bytes. Bound the
+    # encoded input before decoding; do not apply this to catalogue names.
+    if not isinstance(value, str) or len(value) > 1336:
+        return None
+    text = value.strip()
+    try:
+        raw = base64.b64decode(text, validate=True)
+        if base64.b64encode(raw).decode("ascii") == text:
+            decoded = raw.decode("utf-8")
+            # Binary/control data is not a programme name. Decode once only.
+            if any(ord(c) < 32 or ord(c) == 127 for c in decoded):
+                return None
+            text = decoded
+    except (ValueError, binascii.Error, UnicodeError):
+        # Suppliers also return plain text, including accented titles.
+        pass
+    text = html.unescape(re.sub(r"<[^>]*>", " ", text))
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return None
+    return _clean_title(" ".join(text.split()))
 
 
 def _parse_categories(raw: Any) -> list[dict[str, str]]:
@@ -287,6 +315,96 @@ class XtreamCatalogClient:
         return [entry for entry in items
                 if entry["category_id"] == category_id]
 
+    def artwork(
+        self, *, dns_link: str, username: str, password: str,
+        kind: CatalogKind, category_id: str, asset_id: str, episode_id: str | None = None,
+    ) -> tuple[bytes, str] | None:
+        """Resolve an owner's provider item internally; never accept a caller URL.
+
+        Artwork origins get the same public-address pinning as catalogues.
+        Redirects, credentials in authority, non-images and large bodies fail closed.
+        Upstream URLs (which may include private query fields) stay in RAM.
+        """
+        if not isinstance(kind, CatalogKind) or not _ID.fullmatch(category_id) \
+                or not _ID.fullmatch(asset_id):
+            raise CatalogUnavailable("Invalid artwork identity")
+        if episode_id is not None and (kind is not CatalogKind.SERIES
+                or not isinstance(episode_id, str) or not _ID.fullmatch(episode_id)):
+            raise CatalogUnavailable("Invalid episode artwork identity")
+        _, action, id_field = _ACTIONS[kind]
+        raw = self._read_one_action(
+            dns_link=dns_link, username=username, password=password,
+            action=action, extra={"category_id": category_id},
+        )
+        if not isinstance(raw, list) or len(raw) > _MAX_ITEMS:
+            raise CatalogUnavailable("Invalid artwork catalogue")
+        rows = [r for r in raw if isinstance(r, dict)
+                and _clean_id(r.get(id_field)) == asset_id
+                and _clean_id(r.get("category_id")) == category_id]
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        url = row.get("stream_icon") if kind is CatalogKind.LIVE else row.get("cover") or row.get("stream_icon")
+        if episode_id is not None:
+            # The parent must belong to this account/category before requesting
+            # its detail. Never search another show or accept an image URL.
+            detail = self._detail_request(
+                dns_link=dns_link, username=username, password=password,
+                action="get_series_info", extra={"series_id": asset_id},
+            )
+            if not isinstance(detail, dict):
+                raise CatalogUnavailable("Invalid episode artwork detail")
+            groups = detail.get("episodes") or {}
+            if not isinstance(groups, dict | list) or len(groups) > _MAX_ITEMS:
+                raise CatalogUnavailable("Invalid episode artwork entries")
+            batches = groups.values() if isinstance(groups, dict) else [groups]
+            matching = []
+            count = 0
+            for batch in batches:
+                if not isinstance(batch, list):
+                    raise CatalogUnavailable("Invalid episode artwork entries")
+                count += len(batch)
+                if count > _MAX_ITEMS:
+                    raise CatalogUnavailable("Too many episode artwork entries")
+                matching.extend(item for item in batch if isinstance(item, dict)
+                    and (_clean_id(item.get("id")) or _clean_id(item.get("episode_id"))) == episode_id)
+            if len(matching) != 1:
+                return None
+            episode = matching[0]
+            info = episode.get("info") if isinstance(episode.get("info"), dict) else {}
+            url = (info.get("movie_image") or info.get("cover_big") or info.get("cover")
+                   or episode.get("movie_image") or episode.get("thumbnail"))
+        return self._fetch_artwork(url)
+
+    def _fetch_artwork(self, url: Any) -> tuple[bytes, str] | None:
+        # Only provider metadata resolved above can supply this private value.
+        if not isinstance(url, str) or not url or len(url) > 4096:
+            return None
+        try:
+            parsed = urlsplit(url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname \
+                    or parsed.username is not None or parsed.password is not None \
+                    or parsed.fragment or any(ord(c) < 32 for c in url):
+                return None
+            origin = urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
+            target = resolve_dns_link_target(origin, resolver=self._resolver)
+            transport = self._transport_factory(target) if self._transport_factory else \
+                PinnedHTTPTransport(target, max_response_bytes=2 * 1024 * 1024)
+            with httpx.Client(transport=transport, timeout=httpx.Timeout(8),
+                              follow_redirects=False, trust_env=False,
+                              headers={"Accept": "image/png,image/jpeg,image/webp",
+                                       "Accept-Encoding": "identity"}) as client:
+                response = client.get(url)
+            data = response.content
+            if response.status_code != 200 or not data or len(data) > 2 * 1024 * 1024:
+                return None
+            mime = ("image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else
+                    "image/jpeg" if data.startswith(b"\xff\xd8\xff") else
+                    "image/webp" if data.startswith(b"RIFF") and data[8:12] == b"WEBP" else None)
+            return (data, mime) if mime else None
+        except (httpx.RequestError, UnsafeOutboundURL, ValueError, RuntimeError):
+            raise CatalogUnavailable("Artwork temporarily unavailable") from None
+
     def preview_live(
         self, *, dns_link: str, username: str, password: str
     ) -> tuple[list[dict[str, str]], list[dict[str, str | None]]]:
@@ -401,6 +519,33 @@ class XtreamCatalogClient:
                 extra=extra,
             )
 
+    def details(self, *, dns_link: str, username: str, password: str,
+                kind: CatalogKind, asset_id: str) -> dict[str, Any]:
+        if kind not in (CatalogKind.VOD, CatalogKind.SERIES) or _clean_id(asset_id) != asset_id:
+            raise CatalogUnavailable("Invalid metadata identity")
+        payload = self._detail_request(
+            dns_link=dns_link, username=username, password=password,
+            action="get_vod_info" if kind is CatalogKind.VOD else "get_series_info",
+            extra={"vod_id" if kind is CatalogKind.VOD else "series_id": asset_id},
+        )
+        if not isinstance(payload, dict):
+            raise CatalogUnavailable("Invalid metadata response")
+        info = payload.get("info")
+        if not isinstance(info, dict):
+            info = {}
+        overview = info.get("plot") or info.get("description") or info.get("overview")
+        if isinstance(overview, str) and len(overview) <= 16000:
+            overview = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", html.unescape(re.sub(r"<[^>]*>", " ", overview))).split())[:4000] or None
+        else:
+            overview = None
+        date = info.get("releasedate") or info.get("releaseDate") or info.get("release_date") or info.get("year")
+        year = re.match(r"^([0-9]{4})(?:$|[-/])", str(date or ""))
+        year = int(year[1]) if year and 1800 <= int(year[1]) <= 2200 else None
+        duration = str(info.get("duration_secs") or "")
+        seconds = int(duration) if re.fullmatch(r"[0-9]{1,6}", duration) else 0
+        ticks = seconds * 10_000_000 if 0 < seconds <= 172800 else None
+        return {"overview": overview, "production_year": year, "runtime_ticks": ticks}
+
     def series_detail(
         self, *, dns_link: str, username: str, password: str, series_id: str
     ) -> dict[str, Any]:
@@ -499,7 +644,7 @@ class XtreamCatalogClient:
         for item in raw[:limit]:
             if not isinstance(item, dict):
                 continue
-            title = _clean_title(item.get("title"))
+            title = _epg_title(item.get("title"))
             if title is None:
                 continue
             # Timestamps are numeric seconds; never place arbitrary upstream

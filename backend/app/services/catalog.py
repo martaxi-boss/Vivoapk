@@ -7,12 +7,14 @@ Only sanitized display metadata is returned: never stream URLs or provider secre
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import jwt
+from pydantic import SecretStr
 from sqlalchemy.orm import Session
 
 from app.auth_rate_limit import charge_auth_attempt
@@ -22,15 +24,19 @@ from app.clients.xtream import XtreamClient, XtreamError
 from app.config import Settings
 from app.models import SubscriptionMapping
 from app.schemas import (
+    CatalogDetailsResponse,
     CatalogKind,
     CatalogListResponse,
     ClientPlatform,
     EpgResponse,
     SeriesDetailResponse,
 )
+from app.services.media_origin import AuthorizedMediaOrigin, MediaAsset
 from app.services.provider_dns import ProviderDNSUnavailable, select_provider_dns
+from app.services.provider_live import ProviderLiveLocatorCache, lookup_provider_ts_source
 
 _SUB = re.compile(r"^mapping:([1-9][0-9]{0,18})$")
+_LOG = logging.getLogger(__name__)
 
 
 class CatalogDenied(RuntimeError):
@@ -75,15 +81,29 @@ class CatalogService:
         mega_client_factory: Callable[[], MegaOTTClient],
         xtream_client_factory: Callable[[], XtreamClient],
         catalog_client_factory: Callable[[], XtreamCatalogClient],
+        provider_locator_cache: ProviderLiveLocatorCache | None = None,
     ) -> None:
         self._db = db
         self._settings = settings
         self._mega_client_factory = mega_client_factory
         self._xtream_client_factory = xtream_client_factory
         self._catalog_client_factory = catalog_client_factory
+        self._provider_locator_cache = provider_locator_cache
 
-    def _authorize(self, *, token: str, platform: ClientPlatform) -> tuple[str, str, str]:
-        mapping_id = mapping_id_for_token(token, self._settings)
+    def _authorize(
+        self, *, token: str, platform: ClientPlatform, required_live_format: str | None = None,
+    ) -> tuple[str, str, str]:
+        return self._authorize_mapping(
+            mapping_id=mapping_id_for_token(token, self._settings), platform=platform,
+            required_live_format=required_live_format,
+        )
+
+    def _authorize_mapping(
+        self, *, mapping_id: int, platform: ClientPlatform, required_live_format: str | None = None,
+    ) -> tuple[str, str, str]:
+        # Only trusted in-process callers that have already authenticated a
+        # signed catalogue token or an exact private media grant may call this.
+        # No route accepts a mapping ID supplied by a client.
         mapping = self._db.get(SubscriptionMapping, mapping_id)
         if mapping is None or _expired(mapping.expiring_at):
             raise CatalogDenied("Subscription unavailable")
@@ -139,7 +159,66 @@ class CatalogService:
         if status.code != "SUCCESS" or _expired(status.account_expires_at):
             raise CatalogDenied("Subscription unavailable")
 
+        if required_live_format is not None:
+            # This is a format precondition, not proof that a media request is
+            # authorized. Unknown metadata never authorizes a new format.
+            formats = status.allowed_output_formats
+            if formats is None:
+                _LOG.warning("private_live_format_metadata_unavailable")
+                raise CatalogUnavailable("Authorized live format unconfirmed")
+            if required_live_format not in formats:
+                _LOG.warning("private_live_format_not_advertised")
+                raise CatalogDenied("Required live format not advertised")
+
         return origin, mapping.username, password
+
+    def authorize_media_origin(
+        self, *, token: str, asset: MediaAsset, platform: ClientPlatform,
+        live_format: str = "m3u8",
+    ) -> AuthorizedMediaOrigin:
+        """Internal-only: authorize a specific asset, never accept a caller URL."""
+        if live_format not in {"m3u8", "ts"}:
+            raise CatalogDenied("Unsupported live input contract")
+        required_live_format = live_format if asset.kind is CatalogKind.LIVE else None
+        origin, username, password = self._authorize(
+            token=token, platform=platform, required_live_format=required_live_format,
+        )
+        entries = self._authorized_category_items(
+            origin=origin, username=username, password=password,
+            kind=asset.kind, category_id=asset.category_id,
+        )
+        if asset.kind is CatalogKind.SERIES:
+            if not any(entry["id"] == asset.series_id for entry in entries):
+                raise CatalogDenied("Series not authorized")
+            detail = SeriesDetailResponse.model_validate(
+                self._catalog_client_factory().series_detail(
+                    dns_link=origin, username=username, password=password,
+                    series_id=asset.series_id,
+                )
+            )
+            if detail.series_id != asset.series_id:
+                raise CatalogDenied("Series identity does not match")
+            matches = [e.container_extension for e in detail.episodes if e.id == asset.asset_id]
+        else:
+            matches = [e["container_extension"] for e in entries if e["id"] == asset.asset_id]
+        if len(matches) != 1:
+            raise CatalogDenied("Media not authorized")
+        extension = required_live_format if asset.kind is CatalogKind.LIVE else matches[0]
+        try:
+            source = AuthorizedMediaOrigin(
+                asset=asset, origin=origin, username=username, password=SecretStr(password),
+                extension=extension,
+            )
+            if (asset.kind is CatalogKind.LIVE
+                    and self._settings.private_live_use_provider_playlist):
+                return lookup_provider_ts_source(
+                    source, allow_authorized_http=self._settings.private_media_allow_authorized_http,
+                    **({"locator_cache": self._provider_locator_cache}
+                       if self._provider_locator_cache is not None else {}),
+                )
+            return source
+        except ValueError:
+            raise CatalogUnavailable("Authorized media format unavailable") from None
 
     def list(self, *, token: str, kind: CatalogKind, platform: ClientPlatform) -> CatalogListResponse:
         origin, username, password = self._authorize(token=token, platform=platform)
@@ -212,6 +291,40 @@ class CatalogService:
         )
         return SeriesDetailResponse.model_validate(payload)
 
+    def details(self, *, token: str, kind: CatalogKind, platform: ClientPlatform,
+                category_id: str, asset_id: str) -> CatalogDetailsResponse:
+        origin, username, password = self._authorize(token=token, platform=platform)
+        if kind not in (CatalogKind.VOD, CatalogKind.SERIES):
+            raise CatalogDenied("Metadata kind unavailable")
+        entries = self._authorized_category_items(
+            origin=origin, username=username, password=password, kind=kind, category_id=category_id,
+        )
+        if not any(entry["id"] == asset_id for entry in entries):
+            raise CatalogDenied("Metadata not available for this subscription")
+        payload = self._catalog_client_factory().details(
+            dns_link=origin, username=username, password=password, kind=kind, asset_id=asset_id,
+        )
+        return CatalogDetailsResponse.model_validate(payload)
+
+    def artwork(
+        self, *, token: str, kind: CatalogKind, platform: ClientPlatform,
+        category_id: str, asset_id: str, episode_id: str | None = None,
+    ) -> tuple[bytes, str] | None:
+        if episode_id is not None and kind is not CatalogKind.SERIES:
+            raise CatalogDenied("Episode artwork requires a series")
+        origin, username, password = self._authorize(token=token, platform=platform)
+        entries = self._authorized_category_items(
+            origin=origin, username=username, password=password,
+            kind=kind, category_id=category_id,
+        )
+        if not any(entry["id"] == asset_id for entry in entries):
+            raise CatalogDenied("Artwork not available for this subscription")
+        return self._catalog_client_factory().artwork(
+            dns_link=origin, username=username, password=password, kind=kind,
+            category_id=category_id, asset_id=asset_id,
+            **({"episode_id": episode_id} if episode_id is not None else {}),
+        )
+
     def short_epg(
         self, *, token: str, platform: ClientPlatform,
         category_id: str, stream_id: str, limit: int
@@ -228,4 +341,5 @@ class CatalogService:
             stream_id=stream_id, limit=limit
         )
         return EpgResponse.model_validate(payload)
+
 
