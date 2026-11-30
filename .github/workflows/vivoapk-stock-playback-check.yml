@@ -15,7 +15,7 @@ jobs:
   # Transfer only the already reviewed, hash-pinned ordinary plugin archive.
   # This is not a deployment; no subscriber data or VPS credentials are used.
   stage_reviewed_plugin:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/vivoapk/authorized-http-media-20261126' && github.event.head_commit.message == 'Stage reviewed stock VivoAPK rolling-window plugin for real acceptance' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/vivoapk/authorized-http-media-20261126' && github.event.head_commit.message == 'Stage reviewed stock VivoAPK DirectPlay and native Stop candidate' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     permissions:
@@ -23,26 +23,26 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      SOURCE_SHA: 210754f2468dfb42bed55d06200fd21c55cdf34e
-      ZIP_SHA256: 17f577a6870a190df147d160f5049804e0264ad096efdf70e6184c66a64f2911
-      PLUGIN_SHA256: 9b975ef1febd5f322844569c6f8beaffbdf6399b12f9f8df925675181a30f43d
+      SOURCE_SHA: 1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4
+      ZIP_SHA256: 19f7feb0cab03c53951aab350215791c5f17f116dd24a1d94d63b14bc4a1c3b7
+      PLUGIN_SHA256: 18eb541225688f4a910507d638c44ebae983300b70d4d9ae27186f9693ee0f24
       META_SHA256: 253dd2f2e9b2516a4b754874d03ae86d7d27d84e008f93f3a3bd3bfaf8ad4873
-      EXPECTED_BLOB: ee925321fc488d4adb2971d4e045f11e67863e23
+      EXPECTED_BLOB: 9924f3b031d489136d4822b15299bcd1ba673e87
     steps:
       - name: Verify the exact successful build and stock compatibility runs
         shell: bash
         run: |
           set -euo pipefail
-          for run in 46489606002 46489605913 46489605935; do
+          for run in 46518805690 46518805646 46518805819; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success"' >/dev/null
           done
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15410168761" | jq -e --arg digest "sha256:$ZIP_SHA256" '.expired == false and .name == "vivoapk-jellyfin-auth-12.4" and .digest == $digest and .workflow_run.id == 46489606002' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15427130176" | jq -e --arg digest "sha256:$ZIP_SHA256" '.expired == false and .name == "vivoapk-jellyfin-auth-12.4" and .digest == $digest and .workflow_run.id == 46518805690' >/dev/null
       - name: Publish only the hash-verified build ZIP as an immutable Git blob
         shell: bash
         run: |
           set -euo pipefail
           zip="$RUNNER_TEMP/reviewed-plugin.zip"
-          curl -fsSL --retry 2 --max-time 90 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15410168761/zip" -o "$zip"
+          curl -fsSL --retry 2 --max-time 90 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15427130176/zip" -o "$zip"
           echo "$ZIP_SHA256  $zip" | sha256sum -c -
           python3 - "$zip" "$RUNNER_TEMP/blob-request.json" <<'PY'
           import base64, hashlib, json, os, sys, zipfile
@@ -67,7 +67,7 @@ jobs:
           echo "REVIEWED_STOCK_PLUGIN_SHA256=$PLUGIN_SHA256"
           echo REVIEWED_STOCK_PLUGIN_TRANSFER=PASS
   smoke:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/vivoapk/authorized-http-media-20261126' && github.event.head_commit.message == 'Stage reviewed stock VivoAPK rolling-window plugin for real acceptance') }}
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/vivoapk/authorized-http-media-20261126' && github.event.head_commit.message == 'Stage reviewed stock VivoAPK DirectPlay and native Stop candidate') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
