@@ -11,6 +11,9 @@ internal static class FiniteFixture
     {
         var a = await bridge.OpenFileAsync(ownerA, get("a"), "vod", "10", "501", null, "ios", ct);
         var b = await bridge.OpenFileAsync(ownerB, get("b"), "series", "20", "90", "401", "webos", ct);
+        if (bridge.InspectFileReaders(ownerA, a).PlaybackMinimumBytes != 512 * 1024
+            || bridge.InspectFileReaders(ownerB, b).PlaybackMinimumBytes != 512 * 1024)
+            throw new InvalidOperationException("Unprobed finite lease changed initial read window");
         using var http = new HttpClient(new SocketsHttpHandler
         {
             UseProxy = false, AllowAutoRedirect = false,
@@ -52,6 +55,12 @@ internal static class FiniteFixture
             if (i == 0 && (info.AncillaryStreams?.Count != 1
                 || info.AncillaryStreams[0].Codec != "subrip"))
                 throw new InvalidOperationException("Embedded Matroska text track was not validated");
+            var actualMinimum = bridge.InspectFileReaders(i == 0 ? ownerA : ownerB,
+                i == 0 ? a : b).PlaybackMinimumBytes;
+            var expectedMinimum = (int)Math.Clamp((long)Math.Max(0, info.Bitrate ?? 0) / 4,
+                512 * 1024, PrivateHlsSocketClient.FileWindowBytes);
+            if (actualMinimum != expectedMinimum)
+                throw new InvalidOperationException("Probed finite lease did not use its measured original bitrate");
         }
         await Task.WhenAll(DrainReaders(ownerA, a, "movie_after_probe"),
             DrainReaders(ownerB, b, "episode_after_probe"));

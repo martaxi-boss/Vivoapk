@@ -59,6 +59,7 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
         internal int FileReaderCancelled;
         internal int FileReaderFailures;
         internal int FileDeliveryWindowBytes = 512 * 1024;
+        internal int FilePlaybackMinimumBytes = 512 * 1024;
         internal readonly CancellationTokenSource Retired = new();
         internal long LastUse = Environment.TickCount64;
     }
@@ -233,6 +234,14 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
         lifetime.Token.ThrowIfCancellationRequested();
         if (!_entries.TryGetValue(lease.Id, out var current) || !ReferenceEquals(current, entry))
             throw new InvalidOperationException("Private media session unavailable");
+        // Keep probing and each range's first bytes on the original small
+        // window. Once this exact lease has measured metadata, amortize the
+        // fixed network/entitlement cost over up to two seconds of ORIGINAL
+        // media. No bytes or authorization decisions are cached; the existing
+        // 4 MiB bound and both fresh checks still apply to every window.
+        if (finite)
+            Volatile.Write(ref entry.FilePlaybackMinimumBytes,
+                PlaybackWindowMinimumBytes(metadata.Bitrate));
         return metadata;
     }
 
@@ -416,7 +425,7 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
     // Internal counters only. No credentials, capability URL, request headers,
     // byte contents or provider details are exposed by this diagnostic.
     internal readonly record struct FileReaderStats(int Active, int Peak,
-        int Waits, int Timeouts, int Cancelled, int Failures);
+        int Waits, int Timeouts, int Cancelled, int Failures, int PlaybackMinimumBytes);
 
     internal FileReaderStats InspectFileReaders(Guid owner, Lease lease)
     {
@@ -426,8 +435,12 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
         return new FileReaderStats(Volatile.Read(ref entry.ActiveFileReaders),
             Volatile.Read(ref entry.PeakFileReaders), Volatile.Read(ref entry.FileReaderWaits),
             Volatile.Read(ref entry.FileReaderTimeouts), Volatile.Read(ref entry.FileReaderCancelled),
-            Volatile.Read(ref entry.FileReaderFailures));
+            Volatile.Read(ref entry.FileReaderFailures), Volatile.Read(ref entry.FilePlaybackMinimumBytes));
     }
+
+    internal static int PlaybackWindowMinimumBytes(int? bitrate)
+        => (int)Math.Clamp((long)Math.Max(0, bitrate ?? 0) / 4,
+            512 * 1024, PrivateHlsSocketClient.FileWindowBytes);
 
     internal static int NextFileWindowBytes(int bytes, long elapsedMilliseconds)
         => (int)Math.Clamp((long)bytes * 1000 / Math.Max(1, elapsedMilliseconds),
@@ -472,7 +485,8 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
                 // the existing ceiling. A fixed small window needlessly
                 // multiplies entitlement checks on a fast finite source.
                 int limit = offset == start ? 512 * 1024
-                    : Volatile.Read(ref entry.FileDeliveryWindowBytes);
+                    : Math.Max(Volatile.Read(ref entry.FileDeliveryWindowBytes),
+                        Volatile.Read(ref entry.FilePlaybackMinimumBytes));
                 int length = (int)Math.Min(limit, end - offset + 1);
                 long readStarted = Environment.TickCount64;
                 var body = await ReadFileWindowAsync(id, entry, file, offset, length, ct)

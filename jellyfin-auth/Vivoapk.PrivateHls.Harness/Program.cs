@@ -203,6 +203,11 @@ try
             || PrivateHlsLoopback.NextFileWindowBytes(512 * 1024, 10) != 4 * 1024 * 1024
             || PrivateHlsLoopback.NextFileWindowBytes(4 * 1024 * 1024, 0) != 4 * 1024 * 1024)
             throw new InvalidOperationException("Finite delivery pacing outside bounds");
+        if (PrivateHlsLoopback.PlaybackWindowMinimumBytes(null) != 512 * 1024
+            || PrivateHlsLoopback.PlaybackWindowMinimumBytes(-1) != 512 * 1024
+            || PrivateHlsLoopback.PlaybackWindowMinimumBytes(8 * 1024 * 1024) != 2 * 1024 * 1024
+            || PrivateHlsLoopback.PlaybackWindowMinimumBytes(int.MaxValue) != 4 * 1024 * 1024)
+            throw new InvalidOperationException("Measured playback window units or bounds failed");
         checkpoint = "finite movie and episode sessions";
         return await FiniteFixture.RunAsync(bridge, Get, ownerA, ownerB, ct);
     }
