@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 
 class ClientPlatform(StrEnum):
@@ -98,6 +98,13 @@ class CatalogArtworkRequest(BaseModel):
     category_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     asset_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     platform: ClientPlatform = ClientPlatform.ANDROID
+    episode_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[0-9]+$")
+
+    @model_validator(mode="after")
+    def require_episode_parent(self):
+        if self.episode_id is not None and self.kind is not CatalogKind.SERIES:
+            raise ValueError("Episode artwork requires an authorized series")
+        return self
 
 
 class CatalogDetailsResponse(BaseModel):

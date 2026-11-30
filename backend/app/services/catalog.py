@@ -308,8 +308,10 @@ class CatalogService:
 
     def artwork(
         self, *, token: str, kind: CatalogKind, platform: ClientPlatform,
-        category_id: str, asset_id: str,
+        category_id: str, asset_id: str, episode_id: str | None = None,
     ) -> tuple[bytes, str] | None:
+        if episode_id is not None and kind is not CatalogKind.SERIES:
+            raise CatalogDenied("Episode artwork requires a series")
         origin, username, password = self._authorize(token=token, platform=platform)
         entries = self._authorized_category_items(
             origin=origin, username=username, password=password,
@@ -320,6 +322,7 @@ class CatalogService:
         return self._catalog_client_factory().artwork(
             dns_link=origin, username=username, password=password, kind=kind,
             category_id=category_id, asset_id=asset_id,
+            **({"episode_id": episode_id} if episode_id is not None else {}),
         )
 
     def short_epg(

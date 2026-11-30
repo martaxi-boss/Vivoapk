@@ -317,7 +317,7 @@ class XtreamCatalogClient:
 
     def artwork(
         self, *, dns_link: str, username: str, password: str,
-        kind: CatalogKind, category_id: str, asset_id: str,
+        kind: CatalogKind, category_id: str, asset_id: str, episode_id: str | None = None,
     ) -> tuple[bytes, str] | None:
         """Resolve an owner's provider item internally; never accept a caller URL.
 
@@ -328,6 +328,9 @@ class XtreamCatalogClient:
         if not isinstance(kind, CatalogKind) or not _ID.fullmatch(category_id) \
                 or not _ID.fullmatch(asset_id):
             raise CatalogUnavailable("Invalid artwork identity")
+        if episode_id is not None and (kind is not CatalogKind.SERIES
+                or not isinstance(episode_id, str) or not _ID.fullmatch(episode_id)):
+            raise CatalogUnavailable("Invalid episode artwork identity")
         _, action, id_field = _ACTIONS[kind]
         raw = self._read_one_action(
             dns_link=dns_link, username=username, password=password,
@@ -342,6 +345,39 @@ class XtreamCatalogClient:
             return None
         row = rows[0]
         url = row.get("stream_icon") if kind is CatalogKind.LIVE else row.get("cover") or row.get("stream_icon")
+        if episode_id is not None:
+            # The parent must belong to this account/category before requesting
+            # its detail. Never search another show or accept an image URL.
+            detail = self._detail_request(
+                dns_link=dns_link, username=username, password=password,
+                action="get_series_info", extra={"series_id": asset_id},
+            )
+            if not isinstance(detail, dict):
+                raise CatalogUnavailable("Invalid episode artwork detail")
+            groups = detail.get("episodes") or {}
+            if not isinstance(groups, dict | list) or len(groups) > _MAX_ITEMS:
+                raise CatalogUnavailable("Invalid episode artwork entries")
+            batches = groups.values() if isinstance(groups, dict) else [groups]
+            matching = []
+            count = 0
+            for batch in batches:
+                if not isinstance(batch, list):
+                    raise CatalogUnavailable("Invalid episode artwork entries")
+                count += len(batch)
+                if count > _MAX_ITEMS:
+                    raise CatalogUnavailable("Too many episode artwork entries")
+                matching.extend(item for item in batch if isinstance(item, dict)
+                    and (_clean_id(item.get("id")) or _clean_id(item.get("episode_id"))) == episode_id)
+            if len(matching) != 1:
+                return None
+            episode = matching[0]
+            info = episode.get("info") if isinstance(episode.get("info"), dict) else {}
+            url = (info.get("movie_image") or info.get("cover_big") or info.get("cover")
+                   or episode.get("movie_image") or episode.get("thumbnail"))
+        return self._fetch_artwork(url)
+
+    def _fetch_artwork(self, url: Any) -> tuple[bytes, str] | None:
+        # Only provider metadata resolved above can supply this private value.
         if not isinstance(url, str) or not url or len(url) > 4096:
             return None
         try:

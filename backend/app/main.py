@@ -323,7 +323,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 xtream_client_factory=request.app.state.xtream_client_factory,
                 catalog_client_factory=request.app.state.catalog_client_factory,
             ).artwork(token=authorization[7:], kind=payload.kind, platform=payload.platform,
-                      category_id=payload.category_id, asset_id=payload.asset_id)
+                      category_id=payload.category_id, asset_id=payload.asset_id,
+                      episode_id=payload.episode_id)
         except CatalogDenied:
             raise HTTPException(status_code=401, detail="Unauthorized", headers=headers) from None
         except CatalogUnavailable:

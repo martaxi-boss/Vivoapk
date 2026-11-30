@@ -56,8 +56,9 @@ public sealed class MegaResolverClient
     }
 
     internal Task<byte[]?> ArtworkAsync(string? token, string platform, string kind,
-        string category, string asset, CancellationToken ct) => ReadNativeMetadataAsync(
-            token, "v1/catalog/artwork", new { platform, kind, category_id = category, asset_id = asset },
+        string category, string asset, CancellationToken ct, string? episode = null) => ReadNativeMetadataAsync(
+            token, "v1/catalog/artwork", new { platform, kind, category_id = category,
+                asset_id = asset, episode_id = episode },
             2 * 1024 * 1024, ct);
 
     internal async Task<MegaNativeDetails?> DetailsAsync(string? token, string platform, string kind,

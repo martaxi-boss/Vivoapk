@@ -63,6 +63,19 @@ public sealed class VivoapkNativePresentation : BackgroundService
         public Queue<Work> Work = new();
         public Queue<Guid> Enrichment = new();
         public Queue<Guid> PriorityEnrichment = new();
+        public Queue<Guid> EpisodeEnrichment = new();
+        private int _enrichmentTurn;
+        public Queue<Guid> NextEnrichmentQueue()
+        {
+            var turn = _enrichmentTurn;
+            _enrichmentTurn = (_enrichmentTurn + 1) % 4;
+            if (PriorityEnrichment.Count > 0 && (turn < 2 ||
+                (Enrichment.Count == 0 && EpisodeEnrichment.Count == 0)))
+                return PriorityEnrichment;
+            if (Enrichment.Count > 0 && (EpisodeEnrichment.Count == 0 || turn % 2 == 0))
+                return Enrichment;
+            return EpisodeEnrichment.Count > 0 ? EpisodeEnrichment : PriorityEnrichment;
+        }
         public HashSet<Guid> Seen = new();
         public Queue<Guid>? Stale;
         public DateTime CompletedAt;
@@ -309,6 +322,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                         if (item is LiveTvChannel) cursor.LiveNumber++;
                         if (item is Series or LiveTvChannel) cursor.PriorityEnrichment.Enqueue(item.Id);
                         else if (item is Movie) cursor.Enrichment.Enqueue(item.Id);
+                        else if (item is Episode) cursor.EpisodeEnrichment.Enqueue(item.Id);
                         if (item is Series) cursor.Work.Enqueue(new Work("seasons", entry.Id, item.Id));
                         if (item is Season) cursor.Work.Enqueue(new Work("episodes", entry.Id, item.Id));
                     }
@@ -333,14 +347,15 @@ public sealed class VivoapkNativePresentation : BackgroundService
         var requests = 0;
         // Slow supplier artwork must not consume the whole two-minute pass
         // before the next catalogue page can be materialized. Give channel/
-        // show metadata priority, then finish bulk movie artwork after indexing.
+        // show metadata priority, while reserving progress for movie and episode
+        // artwork so a large queue cannot starve another native item type.
         var enrichmentLimit = cursor.Work.Count > 0 ? 4 : 64;
-        while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0)
+        while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0 || cursor.EpisodeEnrichment.Count > 0)
             && requests++ < enrichmentLimit)
         {
             ct.ThrowIfCancellationRequested();
             if (!channel.OwnsActiveSnapshot(owner)) break;
-            var queue = cursor.PriorityEnrichment.Count > 0 ? cursor.PriorityEnrichment : cursor.Enrichment;
+            var queue = cursor.NextEnrichmentQueue();
             var item = _library.GetItemById(queue.Peek());
             if (item is null) { queue.Dequeue(); continue; }
             var detailVersion = DateTime.UtcNow.ToString("yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture);
@@ -387,7 +402,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
             await _library.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.ImageUpdate, ct);
             queue.Dequeue();
         }
-        if (cursor.Work.Count == 0 && cursor.Enrichment.Count == 0 && cursor.PriorityEnrichment.Count == 0)
+        if (cursor.Work.Count == 0 && cursor.Enrichment.Count == 0 && cursor.PriorityEnrichment.Count == 0
+            && cursor.EpisodeEnrichment.Count == 0)
         {
             if (!channel.OwnsActiveSnapshot(owner) || channel.GetCacheKey(owner.ToString("N")) != key)
                 throw new IOException("Native catalogue session changed before reconciliation.");

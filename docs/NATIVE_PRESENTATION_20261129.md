@@ -7,6 +7,30 @@ defaults to false and has NOT been activated in production.
 
 ## Latest verified state — real startup remains a release blocker
 
+Current delta: implement actual episode thumbnails via the existing authenticated
+artwork endpoint with optional numeric episode_id and owned series as asset_id.
+The provider parent/category must match, then exactly one episode in that show's
+bounded detail must match. Only its internally resolved image is fetched, with
+the same DNS pinning/no redirects/image signatures/2MiB bounds. Client URLs are
+still forbidden. Native episodes enter a separate bounded enrichment queue;
+priority channel/show metadata, movies and episodes all progress within a
+four-request pass.39 focused backend source-tree tests passed; new plugin and
+actual-source image validation remain pending.
+
+r431/run46335210265 confirmed the actual selected episode HAS info.movie_image;
+it was not previously imported. Corrected bfee612 desktop/mobile Channels and
+Guide captures were decrypted, integrity-checked and visually inspected:
+programme text is now readable. Visual correction verified only in isolation.
+
+r433/run46335631532/evidence
+`b3c2a0590918b73c103ea8ec63ebddc5f3853eb78408dcf5673acaa2249507f5`
+rejects the64KiB candidate450ba75: first TS Moviecopy27.157s/H26427.368s,
+Episode31.219s; quality/decode/Stop/cleanup passed, speed did not. Restore512KiB
+initial/minimum windows and original pacing in this delta. No speculative cache,
+redirect reuse, smaller probe or64KiB tuning is promoted. Finite startup remains
+a release blocker; current production and PINK/backups are preserved.
+
+
 Next finite-window candidate (not yet built/measured): initial and minimum
 validated windows64KiB rather than512KiB. The measured one-second adaptive
 target and4MiB maximum remain; both fresh entitlement checks, framing, owner

@@ -7,6 +7,34 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Jellyfin.Plugin.VivoapkMegaAuth;
 
+// A backlog of series/channel metadata must leave progress for both movie
+// posters and episode thumbnails during each bounded enrichment pass.
+{
+    var nativeType = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.VivoapkNativePresentation", true)!;
+    var cursorType = nativeType.GetNestedType("SyncCursor", BindingFlags.NonPublic)!;
+    var cursor = Activator.CreateInstance(cursorType,
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+        new object[] { "synthetic-snapshot", Guid.NewGuid(), Guid.NewGuid() }, null)!;
+    var queues = new[] { "PriorityEnrichment", "Enrichment", "EpisodeEnrichment" }
+        .Select(name => (Queue<Guid>)cursorType.GetField(name)!.GetValue(cursor)!).ToArray();
+    foreach (var queue in queues)
+        for (var i = 0; i < 100; i++) queue.Enqueue(Guid.NewGuid());
+    var next = cursorType.GetMethod("NextEnrichmentQueue")!;
+    for (var pass = 0; pass < 8; pass++)
+    {
+        var before = queues.Select(q => q.Count).ToArray();
+        for (var i = 0; i < 4; i++)
+            ((Queue<Guid>)next.Invoke(cursor, null)!).Dequeue();
+        if (queues.Where((q, i) => q.Count >= before[i]).Any())
+            throw new InvalidOperationException("Native enrichment starved a pending item type");
+    }
+    queues[0].Clear(); queues[1].Clear();
+    for (var i = 0; i < 4; i++)
+        if (!ReferenceEquals(next.Invoke(cursor, null), queues[2]))
+            throw new InvalidOperationException("Native episode-only enrichment selected an empty queue");
+}
+
 // Regression: a live TS probe may report only the audio bit_rate. Its actual
 // video packets must determine the channel rate rather than selecting 234p.
 {

@@ -18,7 +18,6 @@ namespace Jellyfin.Plugin.VivoapkMegaAuth;
 /// Future integration must keep it inside the isolated Jellyfin namespace.</summary>
 internal sealed class PrivateHlsLoopback : IAsyncDisposable
 {
-    private const int InitialFileWindowBytes = 64 * 1024;
     private static readonly Regex FileRange = new(@"\Abytes=([0-9]{1,18})-([0-9]{0,18})\z", RegexOptions.CultureInvariant);
     private static readonly Regex Segment = new(@"^segment/([A-Za-z0-9_-]{32})\.ts\z", RegexOptions.CultureInvariant);
     private static readonly Regex SafeTag = new(
@@ -59,7 +58,7 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
         internal int FileReaderTimeouts;
         internal int FileReaderCancelled;
         internal int FileReaderFailures;
-        internal int FileDeliveryWindowBytes = InitialFileWindowBytes;
+        internal int FileDeliveryWindowBytes = 512 * 1024;
         internal readonly CancellationTokenSource Retired = new();
         internal long LastUse = Environment.TickCount64;
     }
@@ -432,7 +431,7 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
 
     internal static int NextFileWindowBytes(int bytes, long elapsedMilliseconds)
         => (int)Math.Clamp((long)bytes * 1000 / Math.Max(1, elapsedMilliseconds),
-            InitialFileWindowBytes, PrivateHlsSocketClient.FileWindowBytes);
+            512 * 1024, PrivateHlsSocketClient.FileWindowBytes);
 
     private async Task ServeFileAsync(HttpContext http, string id, Entry entry,
         PrivateHlsSocketClient.FileInfo file, long start, long end, bool partial)
@@ -468,13 +467,11 @@ internal sealed class PrivateHlsLoopback : IAsyncDisposable
             }
             for (long offset = start; offset <= end;)
             {
-                // A demuxer may need only a short header before seeking or
-                // closing. Start with 64 KiB to limit discarded read-ahead.
-                // Subsequent validated
+                // Start every HTTP range promptly. Subsequent validated
                 // windows target one second of measured backend work, within
                 // the existing ceiling. A fixed small window needlessly
                 // multiplies entitlement checks on a fast finite source.
-                int limit = offset == start ? InitialFileWindowBytes
+                int limit = offset == start ? 512 * 1024
                     : Volatile.Read(ref entry.FileDeliveryWindowBytes);
                 int length = (int)Math.Min(limit, end - offset + 1);
                 long readStarted = Environment.TickCount64;
