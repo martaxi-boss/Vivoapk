@@ -7,32 +7,46 @@ defaults to false and has NOT been activated in production.
 
 ## Latest verified state — real startup remains a release blocker
 
-Repository application candidate: `125b0b0296b2aff2575851c592fd3a53a3c68f3d`;
-ordinary DLL `bfd70e1f2674d390c32b6205279b9e634626fd803cc89afdb1e634a282a918a2`.
-Later commits only pin the host/workflow or correct the regression fixture.
-Production is still backend38e/pluginb24, NativePresentation disabled.
+Repository application candidate: `f1c53800f284f3f48d0f93234cf7f3ccdcdead01`;
+ordinary DLL `ccc49fd1f2bad406f67036e72917454c9b8320681013b73748829f7d09ef420e`.
+Repository HEAD32a31aa pins the same application in host tooling/workflows.
+Production remains backend38e/pluginb24; NativePresentation is disabled.
 
-Passed: build46302566619, backend46302566588, native UI46302566589,
-exact-DLL live/finite46302716802, corrected private-loopback46302995905,
-read-only real host preflight, eight real A/V decode/quality/Stop/cleanup cases,
-same native IDs across general/Tizen families,611 real movies in33.908s with
-stable pagination, and four exact-payload rollback rounds preserving new slots.
-Full integrated125b run46302566587 was still running at this update; verify it.
+Passed: build46305053499, backend46305053519, native UI46305053571,
+private loopback46305053470, exact-DLL live/finite46305263080,
+full integrated46305053480, read-only real host preflight, eight real A/V
+quality/decode/Stop/cleanup cases, same native IDs across general/Tizen,
+611 real movies in33.921s with stable pagination beyond256, and four exact
+three-payload rollback rounds preserving newly reserved slots.
 
-r406 / run46302842415 evidence SHA256:
-`b6395ab735fa35ad112ea866f2086b2fb70cd4e1a241631e3a23736ab04376fa`.
-First TS arrived26.035–27.571s for movies,28.586s for the episode,28.870s cold
-TV/29.881s TV-family cold and5.827s warm TV. The larger finite windows did NOT
-improve startup and are not a validated performance solution. No installation.
-The cold locator change also has not established a consistently fast cold path.
+r410/run46305430319 evidence SHA256:
+`aa70e0483f801329e6524f3408df435e3620e549a599b3b7711a860473fb0ba3`.
+First TS arrived23.656–28.776s for finite media; prepared TV5.431–5.858s,
+including Tizen5.589s. Both source families prepared metadata without opening
+media streams. These are isolated first-byte measurements, not physical display
+latencies. Actual4K HEVC10bit SDR source was copied when compatible; H264-only
+requests required conversion without reducing3840x2160 dimensions.
 
-r407 left validation pending at revision36. r408 measures only first-segment
-bytes/declared and actual duration/keyframes, native numeric input/HLS limits,
-and validated origin header/body versus authorization times. No provider URL,
-credential, raw command or payload is a diagnostic. Need measured correction
-before release; preserve both window entitlement checks and source quality.
-Full-provider catalogue completeness, real-source visual screenshots and
-physical official clients remain uncertified. Earlier sections are chronological.
+The old larger-window/early-locator-tail experiment125b did not accelerate
+finite playback and was reverted. Native analysis1000ms is now actually applied
+but does not alone fix startup. r417/run46307909373 additionally tested the
+trusted isolated FFmpeg probesize2097152: Movie34.987s and Episode24.014s,
+so this host configuration is rejected and must not alter the production
+server drop-in or the three-payload transaction.
+
+r417 evidence SHA256:
+`ae1fc3b5579c6c186711ca5110023a5d2b011a327b612595625d80af3a8d2736`.
+Existing private Playwright/Chromium launched successfully; no browser was
+installed. r419 runs real-source official Web desktop/mobile visual validation
+with private credentials via stdin and encrypted screenshot readback. Programmatic checks passed all eight views, real season/episode navigation,
+loaded artwork and20 provider programmes, without page errors or horizontal
+overflow. Run46309184620/evidence
+`af16e9f6d698764401ee907f90a9c1827277fe8d164a180b56a89e16193c8677`.
+Encrypted captures223808bytes/SHA256
+`b4a62862cfaf7da43d49448e63952cf35afc2318b1c4fa5785f2c525819a1bd6`
+await private readback and visual inspection. Real finite startup, full-provider catalogue completeness and
+physical official clients remain release blockers. Earlier sections below are
+chronological; do not interpret older successful synthetic checks as deployment.
 
 ## Implementation
 

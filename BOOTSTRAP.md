@@ -4,41 +4,37 @@
 
 O utilizador autorizou avançar com TV/Filmes/Séries nativos e ferramentas REA/Ferrari.
 Ver [estado técnico e portas de aceitação](docs/NATIVE_PRESENTATION_20261129.md).
-Delta seguinte por compilar/medir: r408 confirmou FFmpeg finito com200M de
-análise redundante; o primeiro segmento4K copiado tinha18.508.412 bytes/6,48s de
-vídeo. A origem da lista TV demorou22,537s só para enviar os cabeçalhos.
-Foi reposto pacing/cache integral anteriores (as experiências125b não aceleram),
-limitada a segunda análise nativa a1000ms após probe tipado e acrescentada
-preparação opcional de metadados TV em background no guia nativo. Não abre
-streams:2 jobs máximos, contas/famílias coalescidas, DB própria e reautorização
-completa, descritores assinados existentes. A autorização de reprodução não é
-cache. Carece de nova compilação e ensaio real. Produção continua intacta.
-O integrado completo125b46302566587 entretanto passou, mas não resolve arranque.
+Candidato de aplicação: `f1c53800f284f3f48d0f93234cf7f3ccdcdead01`,
+DLL SHA256 `ccc49fd1f2bad406f67036e72917454c9b8320681013b73748829f7d09ef420e`.
+HEAD32a31aa fixa este mesmo código no adaptador e workflow. Passaram build,
+backend, interface, ponte privada, lifecycle com DLL exata e integrado completo
+46305053480. Não repetir o integrado sem uma alteração ou preocupação nova.
 
-Candidato de aplicação atual: `125b0b0296b2aff2575851c592fd3a53a3c68f3d`,
-DLL SHA256 `bfd70e1f2674d390c32b6205279b9e634626fd803cc89afdb1e634a282a918a2`.
-O HEAD posterior18428c8 altera só a fixture;6b4fbf8 fixa host/workflow.
-Passaram build46302566619, backend46302566588, interface46302566589,
-lifecycle com DLL exata46302716802 e ponte privada46302995905 (asserção da
-segunda janela antiga corrigida sem alterar a implementação).
-Integrado completo125b46302566587 estava em execução: confirmar conclusão.
+r410/run46305430319 passou8 reproduções REAIS com qualidade, descodificação,
+Stop e limpeza; preflight real só de leitura;611 filmes em33.921s com paginação
+estável além256; mesmas IDs general/Tizen;4 reversões offline dos3 payloads
+preservando reservas novas. O adaptador usa data/data/jellyfin.db,3 referências
+no drop-in backend e preserva o drop-in Jellyfin. Ativação continua bloqueada.
 
-r406/run46302842415 passou8 casos REAIS de qualidade/descodificação/Stop/limpeza,
-mesmas IDs general/Tizen, preflight real somente de leitura,611 filmes em33.908s
-e4 reversões de3 payloads com novas reservas. Contudo ARRANQUE NÃO RESOLVIDO:
-filme26.035–27.571s, episódio28.586s, TVfria28.870s/TV-family29.881s,
-TVpreparada5.827s até primeiros bytes TS. A janela maior NÃO melhorou os filmes;
-não é solução validada, não instalar com base apenas nos gates funcionais.
+A preparação de metadados TV em background foi medida: primeiros bytes TS em
+5.431–5.858s, Tizen5.589s; não são tempos de imagem física. Não abre streams nem
+cacheia autorização:2 jobs máximos, famílias coalescidas, DB própria, autorização
+completa e descritores existentes. Foi reposto pacing/cache integral anterior.
+A origem REAL4K HEVC10bit SDR mantém3840x2160 e copy/copy quando compatível;
+pedido só H264 converte vídeo, preservando dimensões e áudio compatível.
 
-REA r407 confirmou revisão36/validação pendente. r408 diagnostica duração real/
-bytes/keyframes do primeiro segmento, limites numéricos FFmpeg/HLS e tempos
-cabeçalhos/corpo da origem versus operação autorizada. Não imprimir URLs,
-credenciais, comandos ou corpos. Preservar qualidade e verificações antes/depois
-de cada janela. O adaptador de3 ficheiros passou o preflight após corrigir o
-caminho estabelecido data/data/jellyfin.db; ativação continua bloqueada até
-revisão dos gates. Produção mantém backend38e/pluginb24 e NativePresentation
-não ativado. PINK/backups preservados. Catálogo integral do fornecedor e
-experiência física nas aplicações oficiais continuam por certificar.
+ARRANQUE FINITO CONTINUA BLOQUEADOR:23.656–28.776s. Análise nativa1000ms foi
+confirmada mas não basta. r417/run46307909373 testou probesize2097152 isolado:
+filme34.987s/episódio24.014s. Experiência rejeitada, não mudar configuração de
+produção. Investigar transporte privado por janelas com autorização antes/depois,
+sem reduzir qualidade. Playwright/Chromium privado existente funciona; r419 faz
+validação visual real Web computador/telemóvel com capturas cifradas e sem abrir
+media. As8 vistas Web reais e navegação passaram no run46309184620; capturas
+cifradas aguardam inspeção visual. Catálogo integral e aparelhos físicos por certificar.
+
+Produção permanece backend38e8cd6/pluginb24fbfe; NativePresentation não ativado.
+PINK, backups, cofre, logins, DNS e isolamento preservados. Distinguir sempre
+código criado, ensaio sintético, ensaio real isolado e versão instalada.
 
 A versão266 anterior passou integrado completo e reprodução REAL de filme,
 episódio e TV (r394), com recusa anónima e limpeza total. A falha inicial do

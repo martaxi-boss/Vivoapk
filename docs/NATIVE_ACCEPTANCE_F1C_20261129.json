@@ -1,0 +1,252 @@
+{
+  "application_commit": "f1c53800f284f3f48d0f93234cf7f3ccdcdead01",
+  "ordinary_plugin_sha256": "ccc49fd1f2bad406f67036e72917454c9b8320681013b73748829f7d09ef420e",
+  "production_activation": false,
+  "release_approved": false,
+  "physical_devices_certified": 0,
+  "full_provider_catalogue_certified": false,
+  "real_source_visual_status": "r419_eight_views_assertions_passed_encrypted_capture_review_pending",
+  "full_integrated_run": 46305053480,
+  "full_integrated_conclusion": "success",
+  "real_evidence_run": 46305430319,
+  "real_evidence_sha256": "aa70e0483f801329e6524f3408df435e3620e549a599b3b7711a860473fb0ba3",
+  "host_preflight": {
+    "preflight_pass": true,
+    "production_activation": false,
+    "source": "f1c53800f284f3f48d0f93234cf7f3ccdcdead01",
+    "exact_payload_count": 3,
+    "administrator_and_private_transport_preserved": true
+  },
+  "real_media": [
+    {
+      "kind": "Movie",
+      "video_frames": 74,
+      "audio_frames": 141,
+      "stop_seconds": 3.445,
+      "cache_after_stop": 0,
+      "active_private_sessions_after_stop": 0,
+      "first_mpegts_bytes_after_play_request_seconds": 28.776,
+      "client_family": "general",
+      "decoded_output_dimensions": [
+        3840,
+        2160
+      ],
+      "attempt": 1,
+      "native_job_codecs": [
+        {
+          "video": "copy",
+          "audio": "copy"
+        }
+      ]
+    },
+    {
+      "kind": "Movie",
+      "video_frames": 74,
+      "audio_frames": 141,
+      "stop_seconds": 1.981,
+      "cache_after_stop": 0,
+      "active_private_sessions_after_stop": 0,
+      "first_mpegts_bytes_after_play_request_seconds": 25.117,
+      "client_family": "general",
+      "decoded_output_dimensions": [
+        3840,
+        2160
+      ],
+      "attempt": 2,
+      "native_job_codecs": [
+        {
+          "video": "copy",
+          "audio": "copy"
+        }
+      ]
+    },
+    {
+      "kind": "Movie",
+      "video_frames": 74,
+      "audio_frames": 139,
+      "stop_seconds": 5.401,
+      "cache_after_stop": 0,
+      "active_private_sessions_after_stop": 0,
+      "first_mpegts_bytes_after_play_request_seconds": 25.249,
+      "client_family": "general",
+      "decoded_output_dimensions": [
+        3840,
+        2160
+      ],
+      "attempt": 3,
+      "native_job_codecs": [
+        {
+          "video": "libx264",
+          "audio": "copy"
+        }
+      ]
+    },
+    {
+      "kind": "Episode",
+      "video_frames": 88,
+      "audio_frames": 130,
+      "stop_seconds": 3.161,
+      "cache_after_stop": 0,
+      "active_private_sessions_after_stop": 0,
+      "first_mpegts_bytes_after_play_request_seconds": 23.656,
+      "client_family": "general",
+      "decoded_output_dimensions": [
+        1280,
+        720
+      ],
+      "attempt": 1,
+      "native_job_codecs": [
+        {
+          "video": "copy",
+          "audio": "copy"
+        }
+      ]
+    },
+    {
+      "kind": "TvChannel",
+      "video_frames": 100,
+      "audio_frames": 94,
+      "stop_seconds": 2.026,
+      "cache_after_stop": 0,
+      "active_private_sessions_after_stop": 0,
+      "first_mpegts_bytes_after_play_request_seconds": 5.858,
+      "prepared_dns_families": 2,
+      "pending_dns_families": 0,
+      "client_family": "general",
+      "decoded_output_dimensions": [
+        1280,
+        720
+      ],
+      "attempt": 1,
+      "native_job_codecs": [
+        {
+          "video": "copy",
+          "audio": "copy"
+        }
+      ]
+    },
+    {
+      "kind": "TvChannel",
+      "video_frames": 100,
+      "audio_frames": 94,
+      "stop_seconds": 1.883,
+      "cache_after_stop": 0,
+      "active_private_sessions_after_stop": 0,
+      "first_mpegts_bytes_after_play_request_seconds": 5.431,
+      "prepared_dns_families": 2,
+      "pending_dns_families": 0,
+      "client_family": "general",
+      "decoded_output_dimensions": [
+        1280,
+        720
+      ],
+      "attempt": 2,
+      "native_job_codecs": [
+        {
+          "video": "copy",
+          "audio": "copy"
+        }
+      ]
+    },
+    {
+      "kind": "Movie",
+      "video_frames": 74,
+      "audio_frames": 141,
+      "stop_seconds": 2.938,
+      "cache_after_stop": 0,
+      "active_private_sessions_after_stop": 0,
+      "first_mpegts_bytes_after_play_request_seconds": 25.652,
+      "client_family": "tv",
+      "decoded_output_dimensions": [
+        3840,
+        2160
+      ],
+      "attempt": 4,
+      "native_job_codecs": [
+        {
+          "video": "copy",
+          "audio": "copy"
+        }
+      ]
+    },
+    {
+      "kind": "TvChannel",
+      "video_frames": 100,
+      "audio_frames": 93,
+      "stop_seconds": 1.728,
+      "cache_after_stop": 0,
+      "active_private_sessions_after_stop": 0,
+      "first_mpegts_bytes_after_play_request_seconds": 5.589,
+      "prepared_dns_families": 2,
+      "pending_dns_families": 0,
+      "client_family": "tv",
+      "decoded_output_dimensions": [
+        1280,
+        720
+      ],
+      "attempt": 3,
+      "native_job_codecs": [
+        {
+          "video": "copy",
+          "audio": "copy"
+        }
+      ]
+    }
+  ],
+  "real_catalogue": {
+    "actual_native_movies": 611,
+    "continuation_beyond256_real_items": true,
+    "pagination_ids_stable": true,
+    "checked_distinct_ids": 192,
+    "anonymous_metadata_denied": true,
+    "private_media_requests": 0,
+    "completed": true
+  },
+  "rollback": {
+    "rehearsal_pass": true,
+    "exact_payload_count": 3,
+    "rounds": [
+      {
+        "injected_failure": true,
+        "new_reservation": false,
+        "payload_fields_restored": true,
+        "metadata_policies_favorites_restored": true,
+        "permanent_reservations_preserved": true,
+        "backup_manifest_present": true
+      },
+      {
+        "injected_failure": false,
+        "new_reservation": false,
+        "payload_fields_restored": true,
+        "metadata_policies_favorites_restored": true,
+        "permanent_reservations_preserved": true,
+        "backup_manifest_present": true
+      },
+      {
+        "injected_failure": true,
+        "new_reservation": true,
+        "payload_fields_restored": true,
+        "metadata_policies_favorites_restored": true,
+        "permanent_reservations_preserved": true,
+        "backup_manifest_present": true
+      },
+      {
+        "injected_failure": false,
+        "new_reservation": true,
+        "payload_fields_restored": true,
+        "metadata_policies_favorites_restored": true,
+        "permanent_reservations_preserved": true,
+        "backup_manifest_present": true
+      }
+    ],
+    "production_services_preserved": true
+  },
+  "release_blockers": [
+    "finite_startup_23_to_29_seconds",
+    "encrypted_real_visual_capture_review_pending",
+    "full_provider_catalogue_completeness",
+    "physical_official_clients"
+  ],
+  "real_source_visual_run": 46309184620,
+  "real_source_visual_evidence_sha256": "af16e9f6d698764401ee907f90a9c1827277fe8d164a180b56a89e16193c8677"
+}
