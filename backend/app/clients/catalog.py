@@ -147,7 +147,10 @@ def _parse_categories(raw: Any) -> list[dict[str, str]]:
     return result
 
 
-def _parse_items(raw: Any, kind: CatalogKind, id_field: str) -> list[dict[str, str | None]]:
+def _parse_items(
+    raw: Any, kind: CatalogKind, id_field: str,
+    *, artwork_reference: Callable[[str, object], str | None] | None = None,
+) -> list[dict[str, str | None]]:
     if not isinstance(raw, list) or len(raw) > _MAX_ITEMS:
         raise CatalogUnavailable("Invalid provider items")
     result: list[dict[str, str | None]] = []
@@ -165,12 +168,19 @@ def _parse_items(raw: Any, kind: CatalogKind, id_field: str) -> list[dict[str, s
             not isinstance(extension, str) or not _EXTENSION.fullmatch(extension)
         ):
             extension = None
-        result.append({
+        row = {
             "id": item_id,
             "title": title,
             "category_id": category_id,
             "container_extension": extension,
-        })
+        }
+        if artwork_reference is not None:
+            image = (entry.get("stream_icon") if kind is CatalogKind.LIVE
+                     else entry.get("cover") or entry.get("stream_icon"))
+            reference = artwork_reference(item_id, image)
+            if reference is not None:
+                row["artwork_ref"] = reference
+        result.append(row)
         seen.add(item_id)
     return result
 
@@ -300,7 +310,8 @@ class XtreamCatalogClient:
 
     def list_category_items(
         self, *, dns_link: str, username: str, password: str,
-        kind: CatalogKind, category_id: str
+        kind: CatalogKind, category_id: str,
+        artwork_reference: Callable[[str, object], str | None] | None = None,
     ) -> list[dict[str, str | None]]:
         """Get only this category's items; strip any rows outside the category."""
         if not isinstance(kind, CatalogKind) or not isinstance(category_id, str) \
@@ -311,9 +322,11 @@ class XtreamCatalogClient:
             dns_link=dns_link, username=username, password=password,
             action=action, extra={"category_id": category_id},
         )
-        items = _parse_items(raw, kind, id_field)
-        return [entry for entry in items
-                if entry["category_id"] == category_id]
+        if not isinstance(raw, list) or len(raw) > _MAX_ITEMS:
+            raise CatalogUnavailable("Invalid provider items")
+        scoped = [row for row in raw if isinstance(row, dict)
+                  and _clean_id(row.get("category_id")) == category_id]
+        return _parse_items(scoped, kind, id_field, artwork_reference=artwork_reference)
 
     def artwork(
         self, *, dns_link: str, username: str, password: str,
@@ -374,6 +387,10 @@ class XtreamCatalogClient:
             info = episode.get("info") if isinstance(episode.get("info"), dict) else {}
             url = (info.get("movie_image") or info.get("cover_big") or info.get("cover")
                    or episode.get("movie_image") or episode.get("thumbnail"))
+        return self._fetch_artwork(url)
+
+    def artwork_from_reference(self, url: str) -> tuple[bytes, str] | None:
+        """Fetch a URL decrypted and authenticated by the private catalogue service."""
         return self._fetch_artwork(url)
 
     def _fetch_artwork(self, url: Any) -> tuple[bytes, str] | None:
@@ -547,7 +564,8 @@ class XtreamCatalogClient:
         return {"overview": overview, "production_year": year, "runtime_ticks": ticks}
 
     def series_detail(
-        self, *, dns_link: str, username: str, password: str, series_id: str
+        self, *, dns_link: str, username: str, password: str, series_id: str,
+        artwork_reference: Callable[[str, object], str | None] | None = None,
     ) -> dict[str, Any]:
         """A series is authorized by the caller's upstream list before this method."""
         if _clean_id(series_id) != series_id:
@@ -606,11 +624,20 @@ class XtreamCatalogClient:
             extension = item.get("container_extension")
             if not isinstance(extension, str) or not _EXTENSION.fullmatch(extension):
                 extension = None
-            episodes.append({
+            row = {
                 "id": episode_id, "season_id": season_id,
                 "episode_number": number, "title": title,
                 "container_extension": extension,
-            })
+            }
+            if artwork_reference is not None:
+                ep_info = item.get("info") if isinstance(item.get("info"), dict) else {}
+                image = (ep_info.get("movie_image") or ep_info.get("cover_big")
+                         or ep_info.get("cover") or item.get("movie_image")
+                         or item.get("thumbnail"))
+                reference = artwork_reference(episode_id, image)
+                if reference is not None:
+                    row["artwork_ref"] = reference
+            episodes.append(row)
             seen.add(episode_id)
             if season_id not in known:
                 seasons.append({"id": season_id, "title": "Temporada " + season_id})

@@ -74,6 +74,7 @@ class CatalogListRequest(BaseModel):
 class CatalogCategoryItemsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    include_artwork: bool = False
     kind: CatalogKind
     category_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     platform: ClientPlatform = ClientPlatform.ANDROID
@@ -89,6 +90,7 @@ class CatalogItem(BaseModel):
     title: str
     category_id: str | None = None
     container_extension: str | None = None
+    artwork_ref: str | None = Field(default=None, max_length=5600)
 
 
 class CatalogArtworkRequest(BaseModel):
@@ -99,6 +101,7 @@ class CatalogArtworkRequest(BaseModel):
     asset_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     platform: ClientPlatform = ClientPlatform.ANDROID
     episode_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[0-9]+$")
+    artwork_ref: str | None = Field(default=None, min_length=1, max_length=5600)
 
     @model_validator(mode="after")
     def require_episode_parent(self):
@@ -122,6 +125,8 @@ class CatalogListResponse(BaseModel):
 class SeriesDetailRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    include_artwork: bool = False
+
     # Required to authorize a bounded single-category lookup, not a giant
     # provider-global list (which exceeds limits on real Mega subscriptions).
     category_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
@@ -135,6 +140,7 @@ class EpisodeInfo(BaseModel):
     title: str
     episode_number: str | None = None
     container_extension: str | None = None
+    artwork_ref: str | None = Field(default=None, max_length=5600)
 
 
 class SeasonInfo(BaseModel):
