@@ -431,19 +431,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 cancellationToken).ConfigureAwait(false);
             if (detail is null)
                 throw new IOException("Channel series refresh unavailable");
-            list = detail.Seasons.Select(season => new ChannelItemInfo
-            {
-                Id = folderPrefix + "season:" + parts[1] + ":" + parts[2] + ":" + season.Id,
-                Name = season.Title,
-                Type = ChannelItemType.Folder,
-                FolderType = ChannelFolderType.Season,
-                MediaType = ChannelMediaType.Video,
-                // Match the same season identifier used for episode ParentIndexNumber.
-                // Otherwise Jellyfin can synthesize a second season during metadata refresh.
-                IndexNumber = int.TryParse(season.Id, NumberStyles.None, CultureInfo.InvariantCulture,
-                    out var seasonNumber) ? seasonNumber : null,
-                SeriesName = detail.Title
-            }).ToList();
+            list = SeriesSeasons(detail, folderPrefix, parts[1], parts[2]);
         }
         else if (folderId.StartsWith("season:", StringComparison.Ordinal))
         {
@@ -458,24 +446,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             if (!detail.Seasons.Any(x =>
                     string.Equals(x.Id, parts[3], StringComparison.Ordinal)))
                 throw new ResourceNotFoundException("Channel folder unavailable");
-            list = detail.Episodes
-                .Where(episode => string.Equals(
-                    episode.SeasonId, parts[3], StringComparison.Ordinal))
-                .Select(episode => new ChannelItemInfo
-                {
-                    Id = MediaIdPrefix + "ep:" + parts[1] + ":" + parts[2] + ":" + episode.Id
-                        + ":" + (ValidExtension(episode.Extension) ?? "unknown"),
-                    Name = episode.Title,
-                    Type = ChannelItemType.Media,
-                    MediaType = ChannelMediaType.Video,
-                    ContentType = ChannelMediaContentType.Episode,
-                    IsLiveStream = false,
-                    SeriesName = detail.Title,
-                    IndexNumber = int.TryParse(episode.EpisodeNumber, out var epnum)
-                        ? epnum : null,
-                    ParentIndexNumber = int.TryParse(parts[3], out var season)
-                        ? season : null
-                }).ToList();
+            list = SeriesEpisodes(detail, parts[1], parts[2], parts[3]);
         }
         else
         {
@@ -490,6 +461,70 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             list = list.Take(query.Limit.Value).ToList();
         return new ChannelItemResult { Items = list, TotalRecordCount = total };
     }
+
+    // A single authorized get_series_info response already includes every
+    // season and episode. Reuse those rows rather than repeating the same
+    // provider request for each season.
+    internal async Task<IReadOnlyList<(ChannelItemInfo Season, List<ChannelItemInfo> Episodes)>>
+        NativeSeriesHierarchyAsync(Guid owner, string external, CancellationToken ct)
+    {
+        var snapshot = ForUser(owner);
+        var prefix = MediaIdPrefix + "folder:show:";
+        var source = VivoapkNativePresentation.ForFamily(external, _smartTv);
+        if (snapshot is null || !source.StartsWith(prefix, StringComparison.Ordinal))
+            throw new ResourceNotFoundException("Channel series unavailable");
+        var parts = source[prefix.Length..].Split(':');
+        if (parts.Length != 2 || !Digits(parts[0]) || !Digits(parts[1])
+            || !HasCategory(snapshot, "series", parts[0]))
+            throw new ResourceNotFoundException("Channel series unavailable");
+        var detail = await FetchSeriesAsync(snapshot, parts[0], parts[1], ct).ConfigureAwait(false);
+        if (detail is null || !ReferenceEquals(ForUser(owner), snapshot))
+            throw new IOException("Channel series refresh unavailable");
+        var result = new List<(ChannelItemInfo, List<ChannelItemInfo>)>();
+        foreach (var season in SeriesSeasons(detail, MediaIdPrefix + "folder:", parts[0], parts[1]))
+        {
+            var seasonId = season.Id[(season.Id.LastIndexOf(':') + 1)..];
+            result.Add((season, SeriesEpisodes(detail, parts[0], parts[1], seasonId)));
+        }
+        return result;
+    }
+
+    private static List<ChannelItemInfo> SeriesSeasons(MegaSeriesInfo detail, string folderPrefix,
+        string categoryId, string seriesId)
+        => detail.Seasons.Select(season => new ChannelItemInfo
+        {
+            Id = folderPrefix + "season:" + categoryId + ":" + seriesId + ":" + season.Id,
+            Name = season.Title,
+            Type = ChannelItemType.Folder,
+            FolderType = ChannelFolderType.Season,
+            MediaType = ChannelMediaType.Video,
+            // Match the same season identifier used for episode ParentIndexNumber.
+            // Otherwise Jellyfin can synthesize a second season during metadata refresh.
+            IndexNumber = int.TryParse(season.Id, NumberStyles.None, CultureInfo.InvariantCulture,
+                out var seasonNumber) ? seasonNumber : null,
+            SeriesName = detail.Title
+        }).ToList();
+
+    private List<ChannelItemInfo> SeriesEpisodes(MegaSeriesInfo detail, string categoryId,
+        string seriesId, string seasonId)
+        => detail.Episodes
+            .Where(episode => string.Equals(
+                episode.SeasonId, seasonId, StringComparison.Ordinal))
+            .Select(episode => new ChannelItemInfo
+            {
+                Id = MediaIdPrefix + "ep:" + categoryId + ":" + seriesId + ":" + episode.Id
+                    + ":" + (ValidExtension(episode.Extension) ?? "unknown"),
+                Name = episode.Title,
+                Type = ChannelItemType.Media,
+                MediaType = ChannelMediaType.Video,
+                ContentType = ChannelMediaContentType.Episode,
+                IsLiveStream = false,
+                SeriesName = detail.Title,
+                IndexNumber = int.TryParse(episode.EpisodeNumber, out var epnum)
+                    ? epnum : null,
+                ParentIndexNumber = int.TryParse(seasonId, out var season)
+                    ? season : null
+            }).ToList();
 
     private static bool Digits(string? value)
         => !string.IsNullOrEmpty(value) && value.Length <= 64 &&
