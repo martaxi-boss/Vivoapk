@@ -1,31 +1,39 @@
 # Estado de produção — VivoAPK / Jellyfin original
 
-Instalação confirmada em 30/11/2026, relatório interno r513: completed=true, production_activation=true, journal_phase=committed, four_services_active=true, metadata_snapshot_retained=true, rolled_back=false, plugin_only=true, REA exit0.
+## Instalação confirmada em 30/11/2026
+
+Instalação conjunta confirmada pelo resultado interno do REA em [46539743777](https://github.com/martaxi-boss/VPS/actions/runs/46539743777): `exit.code=0`, `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, `four_services_active=true`. ZIP exterior e interior íntegros; SHA256 do artefacto exterior `1194d9622117f529f1c74655822d122c7a2b6ebfd7cbad7680afa4e79afd00be`. O estado verde do transporte não foi usado como prova isolada.
 
 | Componente | Referência instalada |
 |---|---|
-| Jellyfin 12.4 servidor | 2820 ficheiros oficiais; r508 |
-| Jellyfin Web | 2348 ficheiros oficiais |
-| Plugin | `ef3ec44bb375c2f2e8eaf15cebcbb7bc21a01e34` |
-| SHA256 DLL plugin | `8be9da78a2f08d2b27a7ca423c0022562310e4218f9b7c895da05c374207df81` |
-| Backend | `68f6496116c3ebcc24b222ea716b14bfdd1efd0a` |
-| Digest backend, 73 ficheiros | `0ef24d225ce66dbc3afbce796b4b03ec9235c2fefbbb1eab86c2aaaf31bb7506` |
-| FFmpeg, qualidade e serviços | Preservados no r513 |
-| Última instalação | [r513](https://github.com/martaxi-boss/VPS/actions/runs/46526947629) |
-| Reposição oficial do núcleo | [r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674) |
-| Snapshot/rollback | Preservado; journal committed |
+| Jellyfin servidor e Web originais 12.4 | 2820/2348 ficheiros oficiais, preservados |
+| Plugin e backend de catálogo/imagens | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
+| SHA256 DLL do plugin | `7a71a0a432638993d6f7f31df14c81cf52073c052d08e724a487260fc5a56e01` |
+| Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
+| Adaptador de instalação corrigido | `1bed4288daddc860908e0fe2d84980af770ebe83`, [CI aprovada](https://github.com/martaxi-boss/Vivoapk/actions/runs/46538964314) |
+| Hook de segurança, blob Git | `2e5a59ce8ffa15032ca30928aab6c3528093467e` |
+| Transação | `2f8a35b8b0cf474854d21418f19e56dacb8b4845`, committed |
+| Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
+| SHA256 recibo | `9d65258d306b33c17a6553d75f47fc731b133b7dd0470fca543f9bbe03875260` |
 
-Relatório r513 SHA256 `5c5abcdf186aa0eab03f777dea5e264e0d5042c61a47f5b10c0de858470f6087`. A candidata foi compilada e verificada em [46524972914](https://github.com/martaxi-boss/Vivoapk/actions/runs/46524972914); as verificações anteriores de apresentação e compatibilidade são histórico, não instruções para repetir ensaios. Não reinstalar ficheiros históricos.
+A correção de permissões distingue o helper antigo, usado apenas para comparar bytes, do novo helper root-owned sem escrita. Nenhuma proteção do candidato foi removida. A pré-verificação, identidade do hook e três payloads passaram antes da ativação; o snapshot de metadados e o journal da recuperação anterior foram preservados. O recibo anterior foi guardado na transação. Não repetir a instalação.
 
-A referência operacional é [BOOTSTRAP.md](../BOOTSTRAP.md). Documentos novos não alteram a DLL ou o backend instalado. Comparar a fonte compilável do plugin e os ficheiros executáveis/backend com as revisões imutáveis acima, excluindo README e arquivos retirados. O manifesto anterior e a auditoria anterior estão na [revisão arquivada](https://github.com/martaxi-boss/Vivoapk/blob/3675ae0c3bda2c87e0f3355854bc48a5927b2ec7/docs/ESTADO_PRODUCAO.md).
+A versão instalada preserva as referências de imagens recebidas do fornecedor, cifradas e vinculadas à subscrição/plataforma/credencial/item, e usa `ItemImageInfo` nativo, sem filas de cartazes. Não houve testes de player. Não houve amostra local elegível para a verificação de imagem nativa anónima (`anonymous_image_sample_available=false`); não declarar essa verificação aprovada. A validação de saúde/autorização prevista no adaptador passou. Contrato vigente em [BOOTSTRAP.md](../BOOTSTRAP.md).
 
-**Aceitação visual rejeitada após r513.** A app oficial mostra 163.256 filmes e numerosos cartazes ausentes; alguns cartazes existem. Não declarar importação completa. O player original não deve voltar a ser objeto de experimentação. A tarefa pendente é exclusivamente a ligação de catálogo/metadados e imagens conforme a origem.
+## Aceitação pendente
 
-## Higienização pela regra única — confirmada em 30/11/2026
+**Instalação concluída; aceitação visual e funcional pendente.** A rejeição anterior dizia respeito à apresentação da versão r513. Ainda não existe observação do proprietário que aprove a nova versão.
 
-- GitHub: revisão operacional limpa `8706040a9a148d4b069ab81598f4b6e3228edb64`, main espelho `e8bc35267c61f9d3b14207873b912969b160b67c`, árvore comum `8c305265e231319ce2c2f21eed48a7c7ef07c4c7`. Retirados 59 ficheiros históricos do VivoAPK (incluindo três workflows de player), 74 pedidos antigos no repositório VPS. Histórico preservado sem force-push/merge. Ficheiros compiláveis do plugin e todos os ficheiros backend exceto README idênticos às revisões instaladas. Verificações de compilação/autorização, backend e segurança de instalação passaram (46530762646, 46530762499, 46530762590). Nenhum ensaio integrado do player executado.
-- [r514](https://github.com/martaxi-boss/VPS/actions/runs/46531039382): alinhamento, hashes e saúde passaram; arquivo bloqueado por permissão do destino (completed=false, exit1), nenhum diretório movido. [r515](https://github.com/martaxi-boss/VPS/actions/runs/46531221686): relatório interno completed=true, exit0, CRC ZIP exterior/interior válidos, SHA256 `7d579335aa25d88d65861609300adaa29981ba50c57270f9139c31ba8fbf9cdd`. Servidor 2820/Web 2348 stock, plugin e DLL carregadas, backend 73 ficheiros, encoding e health confirmados; uma instância Jellyfin, quatro serviços ativos e PID inalterados. Dois snapshots/journals r508/r513 preservados. Sem reinício, instalação ou teste de player.
-- 369 ficheiros do diretório de compilação desligado `/srv/projects/Vivoapk/jellyfin-auth` (37.773.550 bytes) movidos para arquivo privado de recuperação, com mapa de origem e destino. Arquivo, não eliminação nem espaço libertado. O checkout histórico `/srv/projects/Vivoapk/source` (2.341.714 bytes) permanece devido à referência em `/etc/systemd/system/vivoapk-backend.service`; backend ativo continua na revisão imutável 68f64961, não nesse checkout. Não modificar o serviço só para apagar uma pasta. Cofre, snapshots e releases protegidos; espaço livre observado 28.974.530.560 bytes.
-- Recibo de alinhamento na VPS `/srv/projects/Vivoapk/ACTIVE_RELEASE.json`, SHA256 `89895f37ea4b18055115b570b0b45f58cbb178d2fa6623e7162d68fc9fbaa0a5`, fixa o snapshot limpo e os pins reais. Atualizações documentais posteriores não alteram a produção.
+Na aplicação oficial Jellyfin, usar `https://serveriptv.duckdns.org` e as credenciais Mega OTT. Observar o catálogo real: filmes e cartazes, séries/temporadas/episódios, TV/logótipos/guia quando disponíveis na origem, e reprodução exclusivamente no player original. Não declarar imagens completas nem reprodução aprovada com base no CI ou na instalação.
 
-**Estado:** higiene e alinhamento confirmados; apresentação de catálogo rejeitada nas capturas reais, ligação de imagens/metadados pendente conforme a regra única. Não repetir higiene nem ensaios do player como etapa seguinte.
+Se a aplicação mostrar uma falha concreta, investigar apenas essa falha a partir da versão instalada e do contrato atual. Não reinstalar a mesma candidata, repetir higiene, recuperar código antigo ou iniciar ensaios sintéticos do player. A origem pode não fornecer imagens para todos os conteúdos; não inventar dados.
+
+
+
+## Recuperação e histórico
+
+A instalação confirmada substitui os pins r513; estes ficam apenas como recuperação, nunca como fonte de novo desenvolvimento. Snapshot de metadados, journal anterior e recibo anterior preservados; não executar limpeza. Higienização r515 já concluída, sem motivo para repetir.
+
+A árvore de trabalho da branch operacional é a fonte de implantação. A main é apenas referência de leitura. Atualizações de documentação não alteram os hashes instalados acima. Histórico detalhado da higiene e da instalação r513 na [revisão anterior](https://github.com/martaxi-boss/Vivoapk/blob/1bed4288daddc860908e0fe2d84980af770ebe83/docs/ESTADO_PRODUCAO.md).
+
+Pedido de transporte: [8ff0592c](https://github.com/martaxi-boss/VPS/commit/8ff0592ce9d468913afbf9bfe98bb7b459f35520). Execução técnica: Ferrari → REA privado → transação existente. Atualização documental: conector GitHub.
