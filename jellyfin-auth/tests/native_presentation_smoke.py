@@ -455,7 +455,9 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
             time.sleep(0.2)
         check(not fixture.transcode_cache_files(base) and private_backend.count() == 0, "Native presentation cache/grant cleanup")
         print("NATIVE_PRESENTATION_MEDIA=" + json.dumps({"kind": kind, "video_frames": video, "audio_frames": audio,
-              "through_first_sample_seconds": first_segment, "stop_seconds": round(time.monotonic() - began_stop, 3)}), flush=True)
+              "through_first_sample_seconds": first_segment, "stop_seconds": round(time.monotonic() - began_stop, 3),
+              "closed_pipe_recoveries_observed": (base / "logs/launch.log").read_text(errors="replace").count(
+                  "VIVOAPK_NATIVE_STOP_CLOSED_PIPE_HANDLED=PASS")}), flush=True)
     print("NATIVE_PRESENTATION_" + MEDIA_MODE.upper() + "_PLAYBACK_AND_CLEANUP=PASS", flush=True)
 
 
