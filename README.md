@@ -1,35 +1,17 @@
-# VivoAPK — entrada Mega OTT na aplicação Jellyfin
+# VivoAPK — índice de produção
 
-**O [BOOTSTRAP.md](BOOTSTRAP.md) é o contrato obrigatório deste projeto.** O cliente utiliza a aplicação oficial Jellyfin (Android, iOS, Windows e Smart TV compatível) sem APK nosso nem outro painel.
+**Atenção: esta branch main conserva desenvolvimento histórico e não corresponde à versão atualmente instalada. Não implantar a main.**
 
-## Três campos — e mais nada
+A produção foi migrada para Jellyfin 12.4 original em 30/11/2026, [r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674).
 
-1. **Servidor:** `https://serveriptv.duckdns.org`
-2. **Utilizador:** o da sua subscrição Mega OTT
-3. **Password:** a da mesma subscrição Mega OTT
+- [Branch operacional e código ativo](https://github.com/martaxi-boss/Vivoapk/tree/vivoapk/authorized-http-media-20261126)
+- [Manifesto atualizado da instalação](https://github.com/martaxi-boss/Vivoapk/blob/vivoapk/authorized-http-media-20261126/docs/ESTADO_PRODUCAO.md)
+- [Contrato de arquitetura](https://github.com/martaxi-boss/Vivoapk/blob/vivoapk/authorized-http-media-20261126/BOOTSTRAP.md)
+- [Plugin efetivamente instalado — fonte imutável](https://github.com/martaxi-boss/Vivoapk/tree/1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4/jellyfin-auth)
+- [Backend efetivamente instalado — fonte imutável](https://github.com/martaxi-boss/Vivoapk/tree/68f6496116c3ebcc24b222ea716b14bfdd1efd0a/backend)
 
-O servidor Jellyfin recebe o login; o plugin VivoAPK valida a subscrição com o backend privado e a API Mega OTT, seleciona o DNS oficial que pertence à subscrição e deve apresentar só os canais, filmes, séries, episódios e EPG dessa conta. **A gestão de clientes e subscrições é exclusivamente no painel Mega OTT.** Nunca exigir acesso administrativo Jellyfin, M3U, MAC, Device Key ou outro DNS ao cliente.
+O cliente utiliza apenas a aplicação oficial Jellyfin, servidor `https://serveriptv.duckdns.org`, utilizador e palavra-passe Mega OTT. Sem APK ou leitor adicional. A VPS preserva o Jellyfin e o backend autorizado, com qualidade original sempre que a app suporta DirectPlay.
 
-A arquitetura atual autoriza o Jellyfin + FFmpeg na VPS a processar media autorizada em tempo real, sem armazenamento permanente, com isolamento por subscrição e transcodificação só quando necessária. A instalação atual ainda não implementa essa reprodução mediada. Ver [BOOTSTRAP](BOOTSTRAP.md) e [arquitetura](docs/ARQUITETURA_VIVOAPK.md).
+A main tinha 128 commits exclusivos e a branch operacional 256 exclusivos na comparação anterior à higienização. O histórico é preservado, sem reset, force-push ou merge automático. A documentação antiga nesta branch descreve fases de desenvolvimento, não a situação de produção. O catálogo integral e as aplicações físicas ainda necessitam de confirmação.
 
-## Estado atual
-
-| Componente | Estado |
-|---|---|
-| Backend, login, DNS, catálogo privado | Instalados; preservar |
-| Jellyfin 12.4 | Ativo; serviço herdado `jellyfin-pink.service` |
-| FFmpeg | Existente; ensaio sintético H.264/AAC passou também na identidade do serviço |
-| Reprodução mediada | Desenvolvimento isolado; falha de controlo de acesso no laboratório, sem deploy |
-| Apps oficiais | Imagem e som físicos ainda não certificados em nenhuma das seis famílias |
-| EPG nativo | Por validar |
-| Pink IPTV | Serviços antigos backend/VPN ausentes; não reinstalar |
-
-## Código e referências
-
-- `backend/`: sessão, autorização, DNS e catálogo privado.
-- `jellyfin-auth/`: integração nativa Jellyfin; ver [README](jellyfin-auth/README.md).
-- `infra/`: instalação, atualização e rollback; ver [README](infra/README.md).
-- `BOOTSTRAP.md`: contrato atual, estado e aceitação.
-- `docs/HISTORICO_BOOTSTRAP_20261125.md`: provas históricas, sem força normativa.
-
-A main é estável; o desenvolvimento de reprodução nativa decorre em `vivoapk/native-ffmpeg-20261125`. Não instalar a branch experimental. Usar o Ferrari/REA pela ponte existente; não expor credenciais, origens privadas ou conteúdo de clientes. Não alterar autenticação, catálogo ou DNS para resolver a reprodução.
+README anterior: [revisão histórica](https://github.com/martaxi-boss/Vivoapk/blob/3e8abda2b922e24541ee5449c257757b2e9f9385/README.md).
