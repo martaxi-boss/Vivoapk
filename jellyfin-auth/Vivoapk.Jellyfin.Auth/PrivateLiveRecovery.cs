@@ -44,12 +44,17 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         lock (_bindGate)
             return _states.TryRemove(new KeyValuePair<string, State>(session, state));
     }
-    private sealed class State(Guid owner, Guid item, string device, bool finite, string sourcePath)
+    private sealed class State(Guid owner, Guid item, string device, bool finite, string sourcePath,
+        bool progressive, string container)
     {
         internal readonly Guid Owner = owner;
         internal readonly Guid Item = item;
         internal readonly string Device = device;
         internal readonly bool Finite = finite;
+        internal readonly bool Progressive = progressive;
+        internal readonly string Container = container;
+        internal readonly CancellationTokenSource ProgressiveStop = new();
+        internal bool ProgressiveStopping;
         internal readonly string SourcePath = sourcePath;
         internal readonly SemaphoreSlim FiniteRequests = new(1, 1);
         internal readonly object Gate = new();
@@ -59,7 +64,8 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         internal TranscodingJob? Job;
     }
 
-    internal async Task<bool> BindAsync(JsonNode node, Guid owner, Guid item, HttpContext http)
+    internal async Task<bool> BindAsync(JsonNode node, Guid owner, Guid item, HttpContext http,
+        bool progressive = false)
     {
         var device = http.User.FindFirst("Jellyfin-DeviceId")?.Value;
         if (string.IsNullOrEmpty(device) || node is not JsonObject response
@@ -69,16 +75,21 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             || sources[0] is not JsonObject media || media["IsInfiniteStream"] is not JsonValue flag
             || !flag.TryGetValue<bool>(out var infinite))
             return false;
+        if (progressive && (!PrivateNativeProgressive.Enabled || !PrivateNativeProgressive.IsDirect(node, item)))
+            return false;
         var services = http.RequestServices;
         var lab = services.GetRequiredService<PrivateNativeHls>();
         var source = await lab.GetBoundPathAsync(owner, http.RequestAborted).ConfigureAwait(false);
         if (string.IsNullOrEmpty(source))
             return false;
         var manager = services.GetRequiredService<ITranscodeManager>();
+        if (progressive && manager.GetTranscodingJob(session) is not null)
+            return false;
         var sessions = services.GetRequiredService<ISessionManager>();
         var stopping = services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         var logger = services.GetRequiredService<ILogger<PrivateLiveRecovery>>();
-        var state = new State(owner, item, device, !infinite, source);
+        var container = progressive ? PrivateNativeProgressive.Container(media["Container"]!.GetValue<string>())! : "";
+        var state = new State(owner, item, device, !infinite, source, progressive, container);
         lock (_bindGate)
         {
             if (!_negotiating.Contains(owner) || _states.Count >= 2
@@ -136,6 +147,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         bool master = video && parts.Length == 3 && parts[2].Equals("master.m3u8", StringComparison.OrdinalIgnoreCase);
         bool livePlaylist = video && parts.Length == 3 && parts[2].Equals("live.m3u8", StringComparison.OrdinalIgnoreCase);
         bool finitePlaylist = video && parts.Length == 3 && parts[2].Equals("main.m3u8", StringComparison.OrdinalIgnoreCase);
+        bool progressive = PrivateNativeProgressive.IsRoute(parts);
         // Exact dynamic MPEG-TS route emitted by Jellyfin v12.4's
         // CreateMainPlaylistRequest ("hls1/main/"). Unlike the legacy
         // controller, it derives the path from item and streaming state.
@@ -145,8 +157,8 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             && parts[4].EndsWith(".ts", StringComparison.Ordinal)
             && int.TryParse(parts[4].AsSpan(0, parts[4].Length - 3), NumberStyles.None,
                 CultureInfo.InvariantCulture, out var index) && index is >= 0 and <= 1000000;
-        if (string.IsNullOrEmpty(device) || (!master && !livePlaylist && !finitePlaylist && !dynamicSegment && !legacy)
-            || (!HttpMethods.IsGet(http.Request.Method) && !(master && HttpMethods.IsHead(http.Request.Method))))
+        if (string.IsNullOrEmpty(device) || (!master && !livePlaylist && !finitePlaylist && !dynamicSegment && !legacy && !progressive)
+            || (!HttpMethods.IsGet(http.Request.Method) && !((master || progressive) && HttpMethods.IsHead(http.Request.Method))))
         {
             Deny(http);
             return;
@@ -210,6 +222,15 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         var services = http.RequestServices;
         var manager = services.GetRequiredService<ITranscodeManager>();
         var lab = services.GetRequiredService<PrivateNativeHls>();
+        if (progressive || state.Progressive)
+        {
+            if (!progressive || !state.Progressive)
+                Deny(http);
+            else
+                await HandleProgressiveAsync(http, downstream, owner, item, device, session, parts, state, manager, lab)
+                    .ConfigureAwait(false);
+            return;
+        }
         // Finite segments can legitimately replace the native FFmpeg job
         // during a seek. Serialize these requests for that one play session
         // so an old response cannot publish a different job concurrently.
@@ -301,6 +322,54 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         }
     }
 
+    private async Task HandleProgressiveAsync(HttpContext http, RequestDelegate downstream,
+        Guid owner, Guid item, string device, string session, string[] parts, State state,
+        ITranscodeManager manager, PrivateNativeHls lab)
+    {
+        if (!PrivateNativeProgressive.Enabled || !state.Finite
+            || !PrivateNativeProgressive.SelectorsMatch(http.Request, parts, owner, item, device, session, state.Container)
+            || await lab.GetBoundPathAsync(owner, http.RequestAborted).ConfigureAwait(false) != state.SourcePath
+            || manager.GetTranscodingJob(session) is not null)
+        {
+            Deny(http);
+            return;
+        }
+        lock (state.Gate)
+        {
+            if (state.Recovering || state.ProgressiveStopping || state.InFlight >= 2
+                || !_states.TryGetValue(session, out var active) || !ReferenceEquals(active, state))
+            {
+                Deny(http);
+                return;
+            }
+            state.InFlight++;
+            state.LastMedia = Environment.TickCount64;
+        }
+        var original = http.RequestAborted;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(original, state.ProgressiveStop.Token);
+        http.RequestAborted = cancellation.Token;
+        try
+        {
+            http.Response.Headers["X-Accel-Buffering"] = "no";
+            // MVC's native static remote action forwards Range to the private
+            // loopback source. Original bytes and ordinary Jellyfin auth stay
+            // on the official endpoint; no encoder or alternate player.
+            await downstream(http).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { http.Abort(); }
+        catch (IOException) when (cancellation.IsCancellationRequested) { http.Abort(); }
+        finally
+        {
+            http.RequestAborted = original;
+            lock (state.Gate)
+            {
+                state.InFlight--;
+                if (http.Response.StatusCode is 200 or 206)
+                    state.LastMedia = Environment.TickCount64;
+            }
+        }
+    }
+
     private async Task ForwardLivePlaylistAsync(HttpContext http, RequestDelegate downstream,
         ITranscodeManager manager, PrivateNativeHls lab, Guid owner, Guid item,
         string device, string session)
@@ -367,7 +436,8 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         }
         lock (state.Gate)
         {
-            if (state.Recovering || !_states.TryGetValue(session, out var active)
+            if (state.Recovering || (state.Progressive && state.ProgressiveStopping)
+                || !_states.TryGetValue(session, out var active)
                 || !ReferenceEquals(active, state)
                 || !ReferenceEquals(manager.GetTranscodingJob(session), job))
             {
@@ -408,6 +478,23 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         var manager = services.GetRequiredService<ITranscodeManager>();
         var lab = services.GetRequiredService<PrivateNativeHls>();
         var job = manager.GetTranscodingJob(session);
+        if (state.Progressive)
+        {
+            // Original-byte playback has no encoder to restart. Retain its
+            // exact negotiated lease; do not interrupt a seek's new request.
+            lock (state.Gate)
+            {
+                if (state.Recovering || state.ProgressiveStopping || job is not null
+                    || !_states.TryGetValue(session, out var active) || !ReferenceEquals(active, state))
+                    Deny(http);
+                else
+                {
+                    http.Response.StatusCode = 204;
+                    http.Response.ContentLength = 0;
+                }
+            }
+            return;
+        }
         if (job is not null && (job.Type != TranscodingJobType.Hls
             || string.IsNullOrEmpty(job.Path) || job.MediaSource?.Path != state.SourcePath
             || !await lab.MatchesJobAsync(owner, job, device, session, http.RequestAborted)
@@ -479,6 +566,31 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         var manager = services.GetRequiredService<ITranscodeManager>();
         var lab = services.GetRequiredService<PrivateNativeHls>();
         var job = manager.GetTranscodingJob(session);
+        if (state.Progressive)
+        {
+            lock (state.Gate)
+            {
+                if (state.Recovering || !_states.TryGetValue(session, out var active)
+                    || !ReferenceEquals(active, state) || job is not null)
+                {
+                    Deny(http);
+                    return;
+                }
+                state.ProgressiveStopping = true;
+            }
+            state.ProgressiveStop.Cancel();
+            var deadline = Environment.TickCount64 + 8000;
+            while (true)
+            {
+                lock (state.Gate) { if (state.InFlight == 0) break; }
+                if (Environment.TickCount64 >= deadline)
+                {
+                    Deny(http);
+                    return;
+                }
+                await Task.Delay(25, http.RequestAborted).ConfigureAwait(false);
+            }
+        }
         if (job is not null && (job.Type != TranscodingJobType.Hls
             || job.MediaSource?.Path != state.SourcePath
             || !await lab.MatchesJobAsync(owner, job, device, session, http.RequestAborted)

@@ -1,0 +1,291 @@
+{
+  "application_commit": "627f0f3fd815be797bae2168c468127d5e9c24b6",
+  "ordinary_plugin_sha256": "d0bec835c49076196ddd6622d05b7b02c7419d616ab40038a8c9f9eb01d1bccf",
+  "production_activation": false,
+  "release_approved": false,
+  "physical_devices_certified": 0,
+  "full_provider_catalogue_certified": false,
+  "ci": {
+    "build": 46336701355,
+    "backend": 46336701420,
+    "native_ui": 46336701453,
+    "private_loopback": 46336701462,
+    "full_integrated": 46336701390
+  },
+  "ci_conclusion": "success",
+  "real_visual": {
+    "run": 46337044576,
+    "evidence_sha256": "e6725b248006df77fb4c2e116586611ff2b52abfccf1344f185762952e4ec1c8",
+    "eight_view_assertions_passed": true,
+    "episode_primary_imported_and_loaded": true,
+    "real_epg_titles_decoded": 20,
+    "private_capture_review_run": 46338565973,
+    "private_capture_review_evidence_sha256": "006cb25776f7ba8073dc62558638ff02653b8f371729935e0ebd820dbfeb02f5",
+    "desktop_and_mobile_episode_thumbnail_and_guide_inspected": true
+  },
+  "real_media": {
+    "run": 46337745584,
+    "evidence_sha256": "efa34d7a4e35873fc6895c0b3f9d4823e190a043c5dfb7e64ee52b3ba7e89f85",
+    "cases": [
+      {
+        "kind": "Movie",
+        "through_first_sample_seconds": 26.905,
+        "video_frames": 74,
+        "audio_frames": 141,
+        "stop_seconds": 3.457,
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "source_tracks": [
+          {
+            "Type": "Video",
+            "Codec": "hevc",
+            "Width": 3840,
+            "Height": 2160,
+            "BitRate": 6388811,
+            "Profile": "Main 10",
+            "BitDepth": 10,
+            "VideoRangeType": "SDR"
+          },
+          {
+            "Type": "Audio",
+            "Codec": "aac",
+            "Profile": "LC",
+            "VideoRangeType": "Unknown"
+          }
+        ],
+        "first_mpegts_bytes_after_play_request_seconds": 26.813,
+        "advertised_analyze_duration_ms": 1000,
+        "native_negotiation_segment_limits": {
+          "MinSegments": "1",
+          "SegmentLength": "3",
+          "SegmentContainer": "ts"
+        },
+        "segment_bytes": 18508412,
+        "declared_first_segment_seconds": 3.0,
+        "actual_segment_seconds": null,
+        "video_packet_span_seconds": 6.48,
+        "keyframe_offsets_seconds": [
+          0.0
+        ],
+        "client_family": "general",
+        "decoded_output_dimensions": [
+          3840,
+          2160
+        ],
+        "client_fixture": "HEVC10/HDR-capable",
+        "attempt": 1,
+        "native_input_and_hls_limits": [
+          {
+            "-analyzeduration": "1000000",
+            "-probesize": "1G",
+            "-hls_time": "3",
+            "-max_delay": "5000000"
+          }
+        ],
+        "native_job_codecs": [
+          {
+            "video": "copy",
+            "audio": "copy"
+          }
+        ]
+      },
+      {
+        "kind": "Movie",
+        "through_first_sample_seconds": 26.649,
+        "video_frames": 74,
+        "audio_frames": 139,
+        "stop_seconds": 5.03,
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "source_tracks": [
+          {
+            "Type": "Video",
+            "Codec": "hevc",
+            "Width": 3840,
+            "Height": 2160,
+            "BitRate": 6388811,
+            "Profile": "Main 10",
+            "BitDepth": 10,
+            "VideoRangeType": "SDR"
+          },
+          {
+            "Type": "Audio",
+            "Codec": "aac",
+            "Profile": "LC",
+            "VideoRangeType": "Unknown"
+          }
+        ],
+        "first_mpegts_bytes_after_play_request_seconds": 26.596,
+        "advertised_analyze_duration_ms": 1000,
+        "native_negotiation_segment_limits": {
+          "MinSegments": "1",
+          "SegmentLength": "3",
+          "SegmentContainer": "ts"
+        },
+        "segment_bytes": 4176044,
+        "declared_first_segment_seconds": 3.0,
+        "actual_segment_seconds": null,
+        "video_packet_span_seconds": 2.96,
+        "keyframe_offsets_seconds": [
+          0.0
+        ],
+        "client_family": "general",
+        "decoded_output_dimensions": [
+          3840,
+          2160
+        ],
+        "client_fixture": "H264-only",
+        "attempt": 2,
+        "native_input_and_hls_limits": [
+          {
+            "-analyzeduration": "1000000",
+            "-probesize": "1G",
+            "-hls_time": "3",
+            "-max_delay": "5000000"
+          }
+        ],
+        "native_job_codecs": [
+          {
+            "video": "libx264",
+            "audio": "copy"
+          }
+        ]
+      },
+      {
+        "kind": "Episode",
+        "through_first_sample_seconds": 23.971,
+        "video_frames": 88,
+        "audio_frames": 130,
+        "stop_seconds": 2.899,
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "source_tracks": [
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Width": 1280,
+            "Height": 720,
+            "BitRate": 1204464,
+            "Profile": "High",
+            "BitDepth": 8,
+            "VideoRangeType": "SDR"
+          },
+          {
+            "Type": "Audio",
+            "Codec": "aac",
+            "BitRate": 191850,
+            "Profile": "LC",
+            "VideoRangeType": "Unknown"
+          }
+        ],
+        "first_mpegts_bytes_after_play_request_seconds": 23.971,
+        "advertised_analyze_duration_ms": 1000,
+        "native_negotiation_segment_limits": {
+          "MinSegments": "1",
+          "SegmentLength": "3",
+          "SegmentContainer": "ts"
+        },
+        "segment_bytes": 193452,
+        "declared_first_segment_seconds": 3.0,
+        "actual_segment_seconds": null,
+        "video_packet_span_seconds": 6.0,
+        "keyframe_offsets_seconds": [
+          0.0
+        ],
+        "client_family": "general",
+        "decoded_output_dimensions": [
+          1280,
+          720
+        ],
+        "client_fixture": "H264-only",
+        "attempt": 1,
+        "native_input_and_hls_limits": [
+          {
+            "-analyzeduration": "1000000",
+            "-probesize": "1G",
+            "-hls_time": "3",
+            "-max_delay": "5000000"
+          }
+        ],
+        "native_job_codecs": [
+          {
+            "video": "copy",
+            "audio": "copy"
+          }
+        ]
+      },
+      {
+        "kind": "TvChannel",
+        "through_first_sample_seconds": 5.943,
+        "video_frames": 100,
+        "audio_frames": 94,
+        "stop_seconds": 2.028,
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "source_tracks": [
+          {
+            "Type": "Video",
+            "Codec": "h264",
+            "Width": 1280,
+            "Height": 720,
+            "BitRate": 2667314,
+            "Profile": "High",
+            "BitDepth": 8,
+            "VideoRangeType": "SDR"
+          },
+          {
+            "Type": "Audio",
+            "Codec": "aac",
+            "BitRate": 96066,
+            "Profile": "LC",
+            "VideoRangeType": "Unknown"
+          }
+        ],
+        "first_mpegts_bytes_after_play_request_seconds": 5.939,
+        "advertised_analyze_duration_ms": 1000,
+        "native_negotiation_segment_limits": {
+          "MinSegments": "1",
+          "SegmentLength": "1",
+          "SegmentContainer": "ts"
+        },
+        "segment_bytes": 671348,
+        "declared_first_segment_seconds": 2.0,
+        "actual_segment_seconds": null,
+        "video_packet_span_seconds": 1.98,
+        "keyframe_offsets_seconds": [
+          0.0
+        ],
+        "client_family": "general",
+        "decoded_output_dimensions": [
+          1280,
+          720
+        ],
+        "client_fixture": "H264-only",
+        "attempt": 1,
+        "native_input_and_hls_limits": [
+          {
+            "-analyzeduration": "1000000",
+            "-probesize": "1G",
+            "-hls_time": "1",
+            "-hls_flags": "delete_segments+temp_file",
+            "-max_delay": "5000000"
+          }
+        ],
+        "native_job_codecs": [
+          {
+            "video": "copy",
+            "audio": "copy"
+          }
+        ]
+      }
+    ],
+    "production_preserved": true,
+    "cleanup_passed": true
+  },
+  "remaining_gates": [
+    "finite_startup_24_to_27_seconds",
+    "full_provider_catalogue_completeness",
+    "physical_official_clients",
+    "update_exact_host_rollback_preflight_pins_before_release"
+  ]
+}

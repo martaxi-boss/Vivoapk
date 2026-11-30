@@ -31,6 +31,10 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     // activate private server playback just by registering the guard.
     public bool NativePrivatePlayback { get; set; } = false;
 
+    // Isolated progressive trials require this flag AND the established
+    // trusted private-playback host opt-in. Default releases leave it off.
+    public bool NativeProgressivePlayback { get; set; } = false;
+
     // Disposable test build only; normal releases ignore this field.
     public bool NativeServerPlaybackLab { get; set; } = false;
 

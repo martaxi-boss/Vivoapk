@@ -121,10 +121,12 @@ internal static class NativePrivatePlaybackMode
             platform, executable, ct, kind, series).ConfigureAwait(false);
         if (source is not null)
         {
-            // Remuxing remains possible via the native HLS encoder. Never
-            // advertise an unguarded direct-stream/progressive route.
+            // Native profile negotiation may select original finite bytes in
+            // the isolated, doubly opted-in progressive trial. Other requests
+            // retain the existing guarded HLS path.
             source.SupportsDirectStream = false;
-            source.SupportsDirectPlay = false;
+            source.SupportsDirectPlay = PrivateNativeProgressive.Enabled && kind != "live"
+                && PrivateNativeProgressive.Container(source.Container) is not null;
         }
         return source;
     }

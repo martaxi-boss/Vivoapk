@@ -7,6 +7,58 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Jellyfin.Plugin.VivoapkMegaAuth;
 
+// The experimental native original-byte route is off by default and can
+// advertise only a profile-approved finite source with exact selectors.
+{
+    if (new PluginConfiguration().NativeProgressivePlayback)
+        throw new InvalidOperationException("Progressive trial enabled by default");
+    var type = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.PrivateNativeProgressive", true)!;
+    var direct = type.GetMethod("IsDirect", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var constrain = type.GetMethod("Constrain", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var selectors = type.GetMethod("SelectorsMatch", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var item = Guid.NewGuid(); var owner = Guid.NewGuid(); var session = Guid.NewGuid().ToString("N");
+    JsonNode Make(bool playable = true, bool live = false, string format = "mkv") => JsonNode.Parse(
+        JsonSerializer.Serialize(new { PlaySessionId = session, MediaSources = new[] {
+            new { Id = item.ToString("N"), SupportsDirectPlay = playable,
+                IsInfiniteStream = live, Container = format } } }))!;
+    foreach (var refused in new[] { Make(false), Make(live: true), Make(format: "mpegts"), Make(format: "file:///private") })
+        if ((bool)direct.Invoke(null, new object[] { refused, item })!)
+            throw new InvalidOperationException("Unsafe progressive source accepted");
+    var node = Make();
+    if ((bool)direct.Invoke(null, new object[] { node, Guid.NewGuid() })!)
+        throw new InvalidOperationException("Progressive source selected another item");
+    constrain.Invoke(null, new object[] { node, item, "synthetic-client-token", "device-a" });
+    var route = node["MediaSources"]![0]!["DirectStreamUrl"]!.GetValue<string>();
+    var split = route.Split('?', 2);
+    var context = new DefaultHttpContext(); context.Request.Method = "GET";
+    context.Request.Path = split[0]; context.Request.QueryString = new QueryString("?" + split[1]);
+    var parts = split[0].Split('/', StringSplitOptions.RemoveEmptyEntries);
+    bool Allowed() => (bool)selectors.Invoke(null, new object[] {
+        context.Request, parts, owner, item, "device-a", session, "mkv" })!;
+    if (!Allowed() || !route.StartsWith("/Videos/", StringComparison.Ordinal)
+        || route.Contains("127.0.0.1", StringComparison.Ordinal) || route.Contains("/vivoapk/", StringComparison.Ordinal))
+        throw new InvalidOperationException("Progressive source location leaked or route mismatched");
+    var original = context.Request.QueryString;
+    foreach (var extra in new[] { "&Static=false", "&MediaSourceId=" + Guid.NewGuid(),
+        "&DeviceId=device-b", "&PlaySessionId=" + Guid.NewGuid(),
+        "&UserId=" + Guid.NewGuid(), "&Params=encoded", "&LiveStreamId=other" })
+    {
+        context.Request.QueryString = new QueryString(original.Value + extra);
+        if (Allowed()) throw new InvalidOperationException("Progressive selector substitution accepted");
+    }
+    context.Request.QueryString = original;
+    context.Request.Method = "POST";
+    if (Allowed()) throw new InvalidOperationException("Progressive media POST accepted");
+    var leaked = Make(); leaked["MediaSources"]![0]!["Path"] = "https://provider.example/private";
+    try
+    {
+        constrain.Invoke(null, new object[] { leaked, item, "synthetic-client-token", "device-a" });
+        throw new InvalidOperationException("Unexpected progressive source path accepted");
+    }
+    catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException) { }
+}
+
 // A backlog of series/channel metadata must leave progress for both movie
 // posters and episode thumbnails during each bounded enrichment pass.
 {

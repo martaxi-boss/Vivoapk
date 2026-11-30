@@ -1,5 +1,37 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
+## Atualização verificada — 30/11/2026
+
+Última candidata com CI completo e provas reais:627f0f3fd815be797bae2168c468127d5e9c24b6,
+DLL d0bec835c49076196ddd6622d05b7b02c7419d616ab40038a8c9f9eb01d1bccf.
+Build46336701355, backend46336701420, vistas46336701453, ponte46336701462 e
+integrado completo46336701390 passaram. r435/run46337044576 importou miniatura
+REAL do episódio e descodificou20 títulos EPG;8 capturas Web computador/telemóvel
+passaram. r439/run46338565973: capturas cifradas recuperadas e verificadas,
+miniatura do episódio e guia legível confirmados visualmente em ambos os tamanhos.
+
+r437/run46337745584 passou reprodução real, qualidade original quando compatível,
+conversão H264 só quando exigida, dimensões4K/720p, áudio/vídeo, Stop/cache0/grants0
+para filme/episódio/TV. Mas o arranque finito permanece23.971–26.813s; TV5.939s.
+MinSegments finito JÁ é1. Nenhuma experiência de sondagem, pools/redirecionamentos
+ou janelas64KiB resolveu a rapidez; foram rejeitadas, pacing512KiB reposto.
+
+Delta seguinte: protótipo NativeProgressivePlayback DESLIGADO por defeito,
+mais opt-in privado do host existente. Usa apenas a rota oficial Jellyfin
+Videos/{item}/stream?Static=true para origem finita que o próprio Jellyfin
+negociou como DirectPlay compatível. Liga proprietário/item/dispositivo/sessão/
+origem; preserva autorizações antes/depois das janelas, corta pedidos no Stop,
+limita sobreposição e conserva watchdog. Sem novo leitor/APK/STRM, URL do fornecedor,
+cache de bytes ou mudança do core/serviço/nginx. Código e testes por compilar e
+validar isoladamente; não tratar como solução comprovada ou instalada.
+
+Produção INALTERADA: backend38e8cd6/pluginb24fbfe; NativePresentation não ativado.
+Adaptador de ativação ainda fixa f1c/ccc49 e REVIEWED_GATE_DIGEST=None. Atualizar
+pins/rollback/preflight para a versão concreta apenas depois dos gates. PINK e
+backups preservados. Catálogo integral e aparelhos físicos continuam por certificar.
+As secções abaixo são histórico: prevalece esta atualização e o documento nativo.
+
+
 ## Migração visual nativa autorizada e em implementação — 29/11/2026
 
 O utilizador autorizou avançar com TV/Filmes/Séries nativos e ferramentas REA/Ferrari.

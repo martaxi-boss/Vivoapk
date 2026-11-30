@@ -412,15 +412,24 @@ public sealed class NativePlaybackFilter : IStartupFilter
                 var node = await JsonNode.ParseAsync(buffer, cancellationToken: http.RequestAborted)
                     .ConfigureAwait(false) ?? throw new InvalidOperationException("Missing playback response");
                 PrivatePlaybackResponse.SanitizePlaybackInfo(node);
-                PrivatePlaybackResponse.ConstrainHlsSegments(node, item);
+                bool progressive = PrivateNativeProgressive.Enabled && PrivateNativeProgressive.IsDirect(node, item);
+                if (progressive)
+                {
+                    if (!NativePlaybackAuthorization.TryGetExplicitToken(http.Request, out var token)
+                        || http.User.FindFirst("Jellyfin-DeviceId")?.Value is not string device)
+                        throw new InvalidOperationException("Missing private progressive identity");
+                    PrivateNativeProgressive.Constrain(node, item, token, device);
+                }
+                else
+                    PrivatePlaybackResponse.ConstrainHlsSegments(node, item);
                 if (reserved)
                 {
                     if (node is not JsonObject response || response["MediaSources"] is not JsonArray sources
                         || sources.Count != 1 || sources[0] is not JsonObject media
-                        || media["TranscodingUrl"] is not JsonValue url || !url.TryGetValue<string>(out var route)
-                        || string.IsNullOrEmpty(route)
-                        || (NativePrivatePlaybackMode.Required && !IsNativeHlsRoute(route, item))
-                        || !await _privateLive.BindAsync(node, owner, item, http)
+                        || (!progressive && (media["TranscodingUrl"] is not JsonValue url
+                            || !url.TryGetValue<string>(out var route) || string.IsNullOrEmpty(route)
+                            || (NativePrivatePlaybackMode.Required && !IsNativeHlsRoute(route, item))))
+                        || !await _privateLive.BindAsync(node, owner, item, http, progressive)
                             .ConfigureAwait(false))
                         throw new InvalidOperationException("Private fixture play session not bound");
                     bound = true;

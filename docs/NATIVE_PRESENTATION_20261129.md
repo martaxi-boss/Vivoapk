@@ -7,6 +7,42 @@ defaults to false and has NOT been activated in production.
 
 ## Latest verified state — real startup remains a release blocker
 
+Verified candidate627f0f3/d0bec835: build46336701355, backend46336701420,
+native views46336701453, private bridge46336701462 and full integrated
+46336701390 passed. Actual-source r435/run46337044576 imported the selected
+provider episode's own image; r439/run46338565973 private decryption and visual
+inspection confirmed its thumbnail on desktop AND mobile, and readable guide.
+Eight captures, no client errors/overflow,20/20 provider programme titles decoded.
+
+Current actual media r437/run46337745584/evidence
+`efa34d7a4e35873fc6895c0b3f9d4823e190a043c5dfb7e64ee52b3ba7e89f85`
+passed Movie4Kcopy, required-H2644K conversion, Episode720pcopy and TV720pcopy,
+real A/V decode, Stop/cache0/grants0 and production preservation. First TS
+26.813/26.596/23.971/5.939s respectively. Finite MinSegments is ALREADY1,
+SegmentLength3, native max_delay5000000; changing a missing minimum is not a fix.
+
+New unmeasured prototype: NativeProgressivePlayback defaults FALSE and also
+requires established trusted private-playback host opt-in. For a finite source
+that Jellyfin itself marks DirectPlay after client-profile negotiation, expose
+only its normal authenticated `/Videos/{item}/stream?Static=true` endpoint.
+The provider URL stays in the private loopback lease. Bind exact owner/item/
+device/session/source/container; refuse selector substitution and HLS requests
+for a progressive binding. Retain fresh before/after backend window checks.
+Limit overlapping requests to2, cancel this binding's requests on exact Stop,
+and retain the existing unused/abandoned watchdog. Send X-Accel-Buffering:no.
+Unsupported clients and disabled trials retain the existing HLS path. No new
+player, APK, public provider URL, byte cache or changed server/core/drop-in.
+This prototype still needs compilation, negative tests and isolated actual A/V,
+Range, Stop, revocation and abandonment measurements; NEVER claim it installed.
+
+Pinned official source review: jellyfin/jellyfin83d0d0e7f76e23e2e085c8ff67d28b772d35967d
+VideosController.cs blob29a92cdb906792a095217728f783e016efc5739e,
+MediaInfoHelper.cs and FileStreamResponseHelpers.cs. Native static remote proxy
+forwards Range and original response type/status; native device-profile builder
+sets SupportsDirectPlay only for its selected compatible method. Existing
+HLS default, DNS/customer isolation, PINK/backups and production remain intact.
+
+
 Current delta: implement actual episode thumbnails via the existing authenticated
 artwork endpoint with optional numeric episode_id and owned series as asset_id.
 The provider parent/category must match, then exactly one episode in that show's
