@@ -1,5 +1,12 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
+## Retoma mais recente — 30/11/2026, ativação submetida
+
+Integrado [46471719442](https://github.com/martaxi-boss/Vivoapk/actions/runs/46471719442) PASSOU às 17:43:01 UTC, 13/13 gates. Artefacto final 15404868037 descarregado e SHA256 cab2c1cdc3cb8ec8fd90189010529fbca0078506fda92a9326bcf97c32aeb49c verificado; quatro DLLs e manifesto correspondem aos pins testados. Revisão independente e autorização exata em commit 92fea28623bea16a3c77431ec3a039c64b24f4f9, gate digest 77dd68df74677388aeaa9624a04b30d908a08134a67e87a5c0bc795ddacb0647; [CI 46477219140](https://github.com/martaxi-boss/Vivoapk/actions/runs/46477219140) aprovado. Relatório: docs/acceptance/native-review-20261130.md.
+
+Ativação autorizada e submetida via Ferrari/REA r496 (VPS commit 232f1abb0b5ef7a31ee4639b2bc319e4b0714801), [run 46477353492](https://github.com/martaxi-boss/VPS/actions/runs/46477353492). Executa testes e preflight novamente, verifica gate root-owned e faz migração transacional com snapshot offline e rollback; não repetir a ativação. **Ainda não confirmar produção nova** sem ler resultado estruturado, journal committed, hashes, flags e serviços saudáveis. Se falhar, verificar rollback/journal antes de qualquer ação. Sem apagar PINK, backups ou cofre; sem fundir main. Secções seguintes históricas. Dispositivos físicos ainda não certificados.
+
+
 ## Retoma mais recente — 30/11/2026, pós-higienização e preparação da ativação
 
 Produção verificada por Ferrari/REA r494, run [46474007494](https://github.com/martaxi-boss/VPS/actions/runs/46474007494):
