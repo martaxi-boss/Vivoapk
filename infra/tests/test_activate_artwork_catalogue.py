@@ -36,6 +36,14 @@ class ArtworkDropinTests(unittest.TestCase):
         with self.assertRaises((MigrationBlocked,RuntimeError)):
             self.rewrite(direct.replace(b" --uds ",b" --port "))
 
+    def test_socket_hook_contract(self):
+        line = f"ExecStartPost={self.python} {self.old}/infra/secure_runtime_socket.py\n".encode()
+        self.assertEqual(adapter.validate_hook_line(line,self.old,self.python),str(self.python))
+        for bad in (line + line, line.replace(b"secure_runtime_socket.py", b"other.py"),
+                    line.replace(b"\n", b" --extra\n")):
+            with self.subTest(bad=bad), self.assertRaises((MigrationBlocked,RuntimeError)):
+                adapter.validate_hook_line(bad,self.old,self.python)
+
     def test_unknown_exec_or_repeated_path_fails_closed(self):
         for bad in (self.data.replace(b"-m uvicorn",b"-m unknown"),
                     self.data+b"# "+str(self.old).encode(),

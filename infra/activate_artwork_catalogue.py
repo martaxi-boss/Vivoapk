@@ -11,7 +11,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import stat
+import subprocess
 import tempfile
 import urllib.request
 import zipfile
@@ -32,7 +34,12 @@ ROOT, JELLY, STATE = stock.ROOT, stock.JELLY, stock.STATE
 STAGE = ROOT / "native-presentation-stage" / SOURCE
 CANDIDATE = STAGE / "source/backend"
 PYTHON = STAGE / "backend-venv/bin/python"
-BASELINE = STATE / (SOURCE + ".artwork-baseline.json")
+# A distinct journal identity preserves the first rolled-back attempt and its snapshot.
+ATTEMPT = hashlib.sha1((SOURCE + ":secure-socket-hook-r2").encode()).hexdigest()
+BASELINE = STATE / (ATTEMPT + ".artwork-baseline.json")
+HOOK_REL = Path("infra/secure_runtime_socket.py")
+HOOK_BLOB = "2e5a59ce8ffa15032ca30928aab6c3528093467e"
+HOOK = STAGE / "source" / HOOK_REL
 TARGETS = {
     "plugin": stock.TARGETS["plugin"],
     "plugin-config": stock.TARGETS["plugin-config"],
@@ -57,8 +64,77 @@ def immutable(path, maximum=64*1024**2):
     return raw
 
 
+def hook_pin(raw):
+    return hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\x00" + raw).hexdigest()
+
+
+def validate_hook_line(raw, source, interpreter):
+    lines = [line for line in raw.splitlines() if line.startswith(b"ExecStartPost=")
+             and line != b"ExecStartPost="]
+    need(len(lines) == 1, "socket_hook_not_unique")
+    args = shlex.split(lines[0].decode().partition("=")[2])
+    expected = str(Path(source) / HOOK_REL)
+    allowed = {str(Path(interpreter).parent / n) for n in ("python", "python3")}
+    need(len(args) == 2 and args[0] in allowed and args[1] == expected,
+         "socket_hook_contract_changed")
+    return args[0]
+
+
+def verify_socket_hook():
+    checked_directory(HOOK.parent)
+    info = HOOK.parent.stat()
+    need(info.st_uid == 0 and not stat.S_IMODE(info.st_mode) & 0o222,
+         "socket_hook_directory_writable")
+    need(hook_pin(immutable(HOOK, 65536)) == HOOK_BLOB, "socket_hook_pin_changed")
+
+
+def stage_socket_hook(raw, interpreter):
+    # Evidence from the completed rollback, not a blind retry.
+    previous = STATE / SOURCE
+    journal = private_json(previous / "journal.json")
+    need(journal.get("source") == SOURCE and journal.get("phase") == "rolled_back"
+         and journal.get("snapshot"), "previous_artwork_rollback_not_confirmed")
+    old_dropin = read_regular(previous / "backend-dropin.old", 65536)[0]
+    new_dropin = read_regular(previous / "backend-dropin.new", 65536)[0]
+    need(raw == old_dropin and digest(old_dropin) == journal["files"]["backend-dropin"]["old"]
+         and digest(new_dropin) == journal["files"]["backend-dropin"]["new"],
+         "rollback_dropin_changed")
+    validate_hook_line(raw, stock.BACKEND.parent, interpreter)
+    validate_hook_line(new_dropin, CANDIDATE.parent, interpreter)
+    # Confirm the exact missing file from the original failure journal.
+    begin = int((previous / "plugin.old").stat().st_mtime) - 2
+    end = int((previous / "journal.json").stat().st_mtime) + 2
+    need(0 < end - begin < 1000, "rollback_event_window")
+    logs = subprocess.check_output(["journalctl", "--no-pager", "-o", "cat",
+        "-u", BACKEND_UNIT, "--since", "@" + str(begin), "--until", "@" + str(end),
+        "-n", "2500"], timeout=25, text=True)
+    need(any(str(HOOK) in line and "No such file or directory" in line
+             for line in logs.splitlines()), "missing_socket_hook_not_proven")
+    # Same current Git blob as the reviewed, installed socket helper.
+    previous_hook = immutable(stock.BACKEND.parent / HOOK_REL, 65536)
+    need(hook_pin(previous_hook) == HOOK_BLOB, "installed_socket_hook_changed")
+    if not os.path.lexists(HOOK.parent):
+        url = ("https://raw.githubusercontent.com/martaxi-boss/Vivoapk/" + SOURCE
+               + "/" + HOOK_REL.as_posix())
+        with urllib.request.urlopen(urllib.request.Request(url, headers={
+                "User-Agent": "VivoAPK-verified-artwork-release"}), timeout=15) as response:
+            data = response.read(65536 + 1)
+        need(0 < len(data) <= 65536 and hook_pin(data) == HOOK_BLOB
+             and data == previous_hook, "socket_hook_source_pin_changed")
+        compile(data, HOOK_REL.as_posix(), "exec")
+        with tempfile.TemporaryDirectory(prefix=".socket-hook-", dir=CANDIDATE.parent) as tmp:
+            directory = Path(tmp) / "infra"
+            directory.mkdir(mode=0o755)
+            atomic_write(directory / HOOK.name, data, 0o444, 0, 0)
+            directory.chmod(0o555)
+            need(not os.path.lexists(HOOK.parent), "socket_hook_stage_collision")
+            directory.rename(HOOK.parent)
+    verify_socket_hook()
+
+
 def verify_backend():
     checked_directory(STAGE)
+    verify_socket_hook()
     receipt = immutable(STAGE / "artwork-backend-stage.json", 65536)
     need(digest(receipt) == RECEIPT, "backend_receipt_changed")
     data = json.loads(receipt)
@@ -246,6 +322,10 @@ def prepare():
     need(prior.get("source")==OLD_SOURCE and prior.get("phase")=="committed"
          and prior.get("snapshot"),"previous_catalogue_not_committed")
     original = private_json(stock.BASELINE)
+    interpreter,cwd = backend_process()
+    need(cwd==stock.BACKEND,"old_backend_changed")
+    raw = read_regular(TARGETS["backend-dropin"],65536)[0]
+    stage_socket_hook(raw, interpreter)
     verify_backend()
     files = stage_plugin()
     need(stock.file_hash(TARGETS["plugin"])==OLD_PLUGIN,"installed_plugin_changed")
@@ -253,10 +333,17 @@ def prepare():
     candidate = json.loads(files["meta.json"])
     need(all(installed.get(k)==candidate.get(k) and candidate.get(k) is not None
              for k in ("guid","name","version","targetAbi")),"plugin_identity_changed")
-    interpreter,cwd = backend_process()
-    need(cwd==stock.BACKEND,"old_backend_changed")
-    raw = read_regular(TARGETS["backend-dropin"],65536)[0]
     updated = rewrite_dropin(raw,stock.BACKEND.parent,CANDIDATE.parent,interpreter,PYTHON)
+    # Preserve the reviewed socket helper arguments; bind its interpreter to
+    # the candidate private environment as well, with an exact one-line change.
+    old_hook_python = validate_hook_line(updated, CANDIDATE.parent, interpreter)
+    post = next(line for line in updated.splitlines()
+                if line.startswith(b"ExecStartPost=") and line != b"ExecStartPost=")
+    fixed_post = post.replace(old_hook_python.encode(), str(PYTHON).encode(), 1)
+    need(post != fixed_post and updated.count(post) == 1, "socket_hook_launcher_change")
+    updated = updated.replace(post, fixed_post, 1)
+    validate_hook_line(updated, CANDIDATE.parent, PYTHON)
+    verify_socket_hook()
     config = read_regular(TARGETS["plugin-config"],65536)[0]
     total = sum(p.stat().st_size for tree in ("data","config")
                 for p in (JELLY/tree).rglob("*") if p.is_file())
@@ -279,11 +366,12 @@ def execute(action):
     need(os.geteuid()==0 and action in ("preflight","activate","recover","rollback"),"invalid_action")
     checked_directory(STATE)
     if action in ("preflight","activate"):
-        need(not BASELINE.exists() and not (STATE/SOURCE).exists(),"previous_activation_requires_review")
+        need(not BASELINE.exists() and not (STATE/ATTEMPT).exists(),"previous_activation_requires_review")
         baseline,changes=prepare()
         if action=="preflight":
             return {"completed":True,"production_activation":False,"source":SOURCE,
                     "payloads_verified":len(changes),"stock_core":True,
+                    "socket_hook_verified":True,"transaction_id":ATTEMPT,
                     "anonymous_image_sample_available":baseline["image_sample"] is not None}
         atomic_write(BASELINE,json.dumps(baseline,sort_keys=True).encode(),0o600,0,0)
     else:
@@ -296,9 +384,31 @@ def execute(action):
         nonlocal first_stop
         first_stop=False
         old.stop()
-    tx=NativePresentationTransaction(JELLY,TARGETS,STATE,SOURCE,stop,old.reload,old.start,verified,old.quiesced)
+    # Retain exact failure phase/code if this attempt must roll back, without
+    # logging exceptions that could include credentials or request payloads.
+    failure = {}
+    def guarded_start(side):
+        try:
+            old.start(side)
+        except Exception as error:
+            failure["failure_phase"] = "start_" + side
+            failure["failure_type"] = type(error).__name__
+            if isinstance(error, subprocess.CalledProcessError):
+                failure["exit_status"] = error.returncode
+            raise
+    def guarded_health(side):
+        try:
+            verified(side)
+        except Exception as error:
+            failure["failure_phase"] = "health_" + side
+            failure["failure_type"] = type(error).__name__
+            reason = str(error)
+            if len(reason) < 100 and reason.replace("_","").isalnum():
+                failure["reason"] = reason
+            raise
+    tx=NativePresentationTransaction(JELLY,TARGETS,STATE,ATTEMPT,stop,old.reload,guarded_start,guarded_health,old.quiesced)
     result=tx.activate(changes) if action=="activate" else tx.recover() if action=="recover" else tx.rollback()
-    return {"source":SOURCE,"production_activation":bool(result.get("committed")),
+    return {"source":SOURCE,"transaction_id":ATTEMPT,**failure,"production_activation":bool(result.get("committed")),
             "rolled_back":bool(result.get("rolled_back")),
             "metadata_snapshot_retained":bool(result.get("metadata_snapshot") or result.get("metadata_restored")),
             "anonymous_native_artwork_denied":bool(result.get("committed") and baseline["image_sample"]),
