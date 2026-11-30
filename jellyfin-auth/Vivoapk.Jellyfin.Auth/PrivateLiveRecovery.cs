@@ -668,8 +668,14 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         try
         {
             var started = System.Diagnostics.Stopwatch.StartNew();
-            var interrupted = !state.Finite && await lab.InterruptLiveAsync(owner,
-                state.SourcePath, http.RequestAborted).ConfigureAwait(false);
+            // Let the stock manager stop its own HLS encoder before
+            // closing its input. Aborting that input first can make FFmpeg
+            // exit while the native TranscodingJob.Stop writes q to stdin.
+            // DirectPlay has no encoder; its admitted reader can be retired
+            // immediately after the media requests have drained.
+            var interrupted = state.Progressive && !state.Finite
+                && await lab.InterruptLiveAsync(owner, state.SourcePath, http.RequestAborted)
+                    .ConfigureAwait(false);
             await downstream(http).ConfigureAwait(false);
             var nativeMs = started.ElapsedMilliseconds;
             if (http.Response.StatusCode is not (200 or 204))
