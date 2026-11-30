@@ -7,6 +7,24 @@ defaults to false and has NOT been activated in production.
 
 ## Latest verified state — real startup remains a release blocker
 
+Next finite-window candidate (not yet built/measured): initial and minimum
+validated windows64KiB rather than512KiB. The measured one-second adaptive
+target and4MiB maximum remain; both fresh entitlement checks, framing, owner
+grants, reader bounds and backpressure are unchanged. The finite harness now
+checks slow reads can shrink below512KiB and never below64KiB. No speed claim.
+
+Backend correction bfee612 passed full backend CI46333758261 and actual-source
+run46334205844:20/20 provider EPG titles decoded, eight desktop/mobile official
+Web assertions passed. Corrected encrypted captures await host visual inspection.
+The episode's generic thumbnail is observed; supplier image presence has not yet
+been verified, so do not attribute it to absent upstream data.
+
+r429/run46334632936 continuation/pool experiment was rejected: Movie27.473s,
+Episode28.372s despite reducing connections to3/2. Actual Episode7.34MB fetched,
+4.19MB unique requested bytes and3.15MB overlap; zero strong ETags in either
+source. No unverifiable byte cache or ineffective transport was promoted.
+
+
 30 November visual correction: all eight private captures were decrypted and
 inspected. The native layout, posters, real series/season navigation and channel
 logos render, but programme names in Channels and Guide were Base64. Therefore
@@ -15,7 +33,7 @@ r419 is NOT final visual acceptance despite passing automatic assertions.
 EPG titles once, preserves plain text, strips markup and rejects control/oversize
 values.31 focused source-tree tests passed. This correction still requires CI
 and an actual-source guide rerun; it is not installed. The episode thumbnail is
-a generic native placeholder when the selected provider episode has no image.
+a generic native placeholder; actual upstream image presence is not yet known.
 
 r421/run46332627300 tested per-file pinned keepalive in isolation:26.019s Movie,
 22.697s Episode, original dimensions/decoding/Stop and all cleanup preserved.
