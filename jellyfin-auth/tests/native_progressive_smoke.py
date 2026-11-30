@@ -59,6 +59,15 @@ def exercise(base, accounts, collected, backend, owner_only=None):
         other = accounts[1-index][0]["AccessToken"]
         kind = "Movie" if index == 0 else "Episode"
         item = next(row for row in collected[index] if row["Type"] == kind)
+        episode = next(row for row in collected[index] if row["Type"] == "Episode")
+        series = next(row for row in collected[index] if row["Type"] == "Series")
+        season = next(row for row in collected[index] if row["Type"] == "Season")
+        queue_route = "/Shows/" + series["Id"] + "/Episodes?" + urlencode({
+            "UserId": account["User"]["Id"], "SeasonId": season["Id"],
+            "IsVirtualUnaired": "false", "IsMissing": "false", "Fields": "Chapters,MediaSources,Trickplay"})
+        queue_code, queue = fixture.request("GET", queue_route, token=token)
+        check(queue_code == 200 and any(row["Id"] == episode["Id"] for row in (queue or {}).get("Items", [])),
+              "Official native episode play queue omitted authorized episode HTTP " + str(queue_code))
         initial_calls = len(backend.file_upstream.calls)
         info, source, route = _negotiate(account, item)
         path = urlsplit(route)
@@ -108,6 +117,10 @@ def recovery(base, accounts, collected, backend):
     item = next(row for row in collected[0] if row["Type"] == "Movie")
     for case in ("revoked", "unused", "abandoned"):
         backend.begin_independent_case("native-progressive-" + case)
+        marker = "VIVOAPK_PRIVATE_NATIVE_RECOVERY_LEASE=PASS"
+        log = base / "logs/launch.log"
+        marker_before = log.read_text(errors="replace").count(marker)
+        started = time.monotonic()
         info, source, route = _negotiate(account, item)
         check(backend.count() == 1, "Progressive recovery case did not reserve lease")
         report = {"ItemId": item["Id"], "MediaSourceId": source["Id"],
@@ -129,11 +142,15 @@ def recovery(base, accounts, collected, backend):
                   "Revoked progressive lease could not be retired")
         else:
             deadline = time.monotonic() + 105
-            while backend.count() and time.monotonic() < deadline:
+            while time.monotonic() < deadline:
+                if backend.count() == 0 and log.read_text(errors="replace").count(marker) > marker_before:
+                    break
                 time.sleep(.25)
+            else:
+                raise RuntimeError("Native progressive watchdog did not retire its exact binding")
             check(_read(route, token)[0] in (401,403,404), "Retired watchdog URL replay accepted")
         check(backend.count() == 0 and not fixture.transcode_cache_files(base),
               "Progressive recovery left lease or cache: " + case)
         check(fixture.request("GET", "/Users/Me", token=accounts[1][0]["AccessToken"])[0] == 200,
               "Progressive recovery affected other owner")
-        print("NATIVE_PROGRESSIVE_RECOVERY=" + json.dumps({"case":case,"passed":True}), flush=True)
+        print("NATIVE_PROGRESSIVE_RECOVERY=" + json.dumps({"case":case,"passed":True,"elapsed_seconds":round(time.monotonic()-started,3)}), flush=True)
