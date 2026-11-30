@@ -32,26 +32,37 @@
         "provider revocation during admitted source",
         "unused watchdog about80s",
         "abandoned watchdog about81s"
-      ]
+      ],
+      "latest_run": 46344831030,
+      "latest_test_source": "06a1daeac8d55dc3f4445e6c686d56ee468bfc7e",
+      "official_filtered_queue_passed": true,
+      "native_watchdog_marker_assertions_passed": true,
+      "unused_seconds": 80.175,
+      "abandoned_seconds": 81.234
     },
     "actual_official_web": {
       "accepted": false,
-      "latest_run": 46344167147,
-      "evidence_sha256": "44a828d1bb7cd834f8af3c676ccd15e6ec39d1c3248947ef80f530a27ef39930",
+      "latest_run": 46344773709,
+      "evidence_sha256": "22dbf4a00d746f9efa58a62dd367fb40cd3055a5c14bf36364cb13fc459de9a6",
       "phase": "desktop-await-video-frame",
       "native_play_click_completed": true,
-      "playback_info_observed": false,
+      "playback_info_observed": true,
       "html_video_observed": false,
       "safe_queue_diagnostic_request": "r451",
       "isolated_cleanup_passed": true,
-      "production_preservation_passed": true
+      "production_preservation_passed": true,
+      "playback_info_status": 404,
+      "queue_contains_selected_episode": true,
+      "safe_request_shape_diagnostic_request": "r453"
+    },
+    "full_integrated": {
+      "original_application_run": 46342201267,
+      "latest_test_run": 46344831045,
+      "passed": true
     }
   },
   "pending": [
-    "official queue filtered Episodes API exact fields contract",
-    "explicit per-case native watchdog log marker assertions",
     "official Web real HTML A/V frames and UI Stop on desktop/mobile",
-    "full current integrated regression",
     "remaining finite startup performance",
     "full-provider catalogue and physical official apps",
     "repin rollback/host preflight to exact accepted release"

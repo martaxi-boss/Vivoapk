@@ -5,6 +5,31 @@ Jellyfin movie/show libraries and Live TV experience. No new APK/player/theme.
 The installed runtime remains backend 38e8cd6 and plugin b24fbfe; the new feature
 defaults to false and has NOT been activated in production.
 
+## Verificação concreta mais recente — 30/11/2026
+
+Código de aplicação6734f5f/DLL11688c9bb4254314f4798cd89bcc41de1935fb9c9d01413158397b370a78c3ca.
+HEAD06a1dae acrescenta testes/documentação; fontes de plugin/backend iguais.
+O integrado completo46342201267 e o integrado com os testes novos46344831045
+passaram. Ciclo da DLL exata46344831030 passou TV, HLS finito e DirectPlay:
+Range original, duas contas, seletores adulterados, Stop/replay, DNS geral/TV,
+revogação e recuperação real de negociação sem uso80.175s/abandono81.234s.
+O último teste exige marcadores do watchdog nativo, não apenas contagem da cache.
+A consulta de episódios usada pelo cliente oficial (IsMissing=false, campos
+Chapters/MediaSources/Trickplay) também passou. Isto é prova sintética.
+
+No ensaio REAL oficial Web r451/run46344773709, o episódio aparece na fila e
+o botão Reproduzir está ativo/desimpedido; o pedido PlaybackInfo recebe404.
+Não houve HTML video nem imagem confirmada. Portanto a reprodução na aplicação
+oficial ainda está REPROVADA, apesar do integrado verde. r453 recolhe apenas
+forma/consistência do pedido e enum do guard, sem imprimir valores privados,
+para corrigir a incompatibilidade exata. Não enfraquecer isolamento para passar.
+
+Produção continua backend38e8cd6/pluginb24fbfe, NativePresentation não ativado,
+NativeProgressivePlayback=false por defeito; PINK/backups/cofre preservados.
+Arranque finito lento, catálogo integral, aparelhos físicos e repin/rollback da
+versão final continuam pendentes. Não instalar esta candidata sem estes gates.
+Ver docs/NATIVE_PROGRESSIVE_ACCEPTANCE_20261130.json para provas e limites.
+
 ## Latest verified state — real startup remains a release blocker
 
 6734f5f/11688c real official Web r443/run46342873300/evidence
