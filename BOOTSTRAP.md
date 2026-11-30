@@ -1,5 +1,12 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
+## Retoma mais recente — 30/11/2026, PRODUÇÃO ATIVADA
+
+Ferrari/REA r496 [46477353492](https://github.com/martaxi-boss/VPS/actions/runs/46477353492) terminou SUCCESS às 17:49:10 UTC. Artefacto 15406895823 descarregado e SHA256 624d96137dc42b8aec3d44400b4fb16203e8165338cfa33e741cf91ea2bd7afa conferido. Resultado REA interno exit 0: completed=true, production_activation=true, journal_phase=committed, rolled_back=false, snapshot_manifest_retained=true, post_install_health_pass=true, preflight_pass=true, backend_source_verified=true, exact_adapter_source_verified=true, unit_tests=64 e unit_tests_pass=true. Backend source 68f6496116c3ebcc24b222ea716b14bfdd1efd0a, DLL plugin 63e315e53edb1dce960a80387a13918cee4228159edcf041f0c612dec930fdc1, Controller 485fcc9f41dc30072dbd2f7a023e652fd70afb97a715b56b5339fc6594411944. NativePresentation e NativeProgressivePlayback TRUE. Quatro serviços ativos; nginx/postgresql preservados, temporários removidos. Snapshot e journal de reversão preservados. **Não repetir a ativação.**
+
+Próximos passos: verificação pós-instalação independente sem alterações, confirmar acesso via HTTPS, apresentação e catálogo após autenticação legítima nas aplicações oficiais, reprodução e Stop nos dispositivos reais. Não confundir os 13 gates integrados e os ensaios reais Web isolados com certificação em aparelhos físicos ou importação de todo o catálogo. Não apagar PINK, backups ou cofre. Não fundir main divergente automaticamente; seguir commits exatos. Secções seguintes históricas.
+
+
 ## Retoma mais recente — 30/11/2026, ativação submetida
 
 Integrado [46471719442](https://github.com/martaxi-boss/Vivoapk/actions/runs/46471719442) PASSOU às 17:43:01 UTC, 13/13 gates. Artefacto final 15404868037 descarregado e SHA256 cab2c1cdc3cb8ec8fd90189010529fbca0078506fda92a9326bcf97c32aeb49c verificado; quatro DLLs e manifesto correspondem aos pins testados. Revisão independente e autorização exata em commit 92fea28623bea16a3c77431ec3a039c64b24f4f9, gate digest 77dd68df74677388aeaa9624a04b30d908a08134a67e87a5c0bc795ddacb0647; [CI 46477219140](https://github.com/martaxi-boss/Vivoapk/actions/runs/46477219140) aprovado. Relatório: docs/acceptance/native-review-20261130.md.
