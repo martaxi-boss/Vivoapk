@@ -1,4 +1,4 @@
-"""Bootstrap invariants after retiring the independent PINK Android client."""
+"""Verify the sole operational contract and retirement of obsolete workflows."""
 from pathlib import Path
 import unittest
 
@@ -6,23 +6,31 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class BootstrapHygieneTests(unittest.TestCase):
-    def test_only_jellyfin_login_fields(self):
-        doc = (ROOT / "BOOTSTRAP.md").read_text()
-        for phrase in ("serveriptv.duckdns.org", "username", "password", "painel Mega OTT"):
+    def test_direct_contract(self):
+        doc = (ROOT / "BOOTSTRAP.md").read_text(encoding="utf-8")
+        for phrase in ("serveriptv.duckdns.org", "Mega OTT", "Jellyfin original",
+                       "Não voltar ao ciclo de testes sintéticos do player",
+                       "Não recuperar nem reativar DLL antigas"):
             self.assertIn(phrase, doc)
-        self.assertIn("NÃO DESVIAR", doc)
 
-    def test_old_pink_android_and_migration_code_retired(self):
-        self.assertFalse((ROOT / "reference/pink-android-core").exists())
-        self.assertFalse((ROOT / "infra/sync_pink_api_token.py").exists())
+    def test_retired_entrypoints_absent(self):
+        for path in ("reference/pink-android-core", "infra/sync_pink_api_token.py",
+                     "infra/deploy.py", "infra/deploy_jellyfin_auth.py",
+                     "infra/upgrade_live_preview.py", "infra/upgrade_jellyfin_multimedia.py",
+                     ".github/workflows/vivoapk-native-presentation-ci.yml",
+                     ".github/workflows/vivoapk-private-loopback-ci.yml",
+                     ".github/workflows/vivoapk-stock-playback-check.yml",
+                     "jellyfin-auth/Vivoapk.PrivateHls.Harness"):
+            self.assertFalse((ROOT / path).exists(), path)
 
-    def test_no_pink_services_required_to_deploy(self):
-        live = (ROOT / "infra/deploy_jellyfin_auth.py").read_text()
-        backend = (ROOT / "infra/deploy.py").read_text()
-        self.assertIn('OTHERS = ("vivoapk-backend.service", "nginx.service", "postgresql.service")', live)
-        self.assertIn("retired_pink_service_unexpected", live)
-        self.assertIn("retired_pink_service_unexpected", backend)
-        self.assertNotIn('("jellyfin-pink.service", "pink-iptv-backend.service"', backend)
+    def test_recovery_helpers_retained(self):
+        for path in ("infra/activate_catalogue_plugin.py",
+                     "infra/activate_stock_jellyfin.py",
+                     "infra/activate_native_presentation.py",
+                     "infra/native_metadata_snapshot.py",
+                     "infra/native_presentation_transaction.py",
+                     "infra/native_release_transaction.py"):
+            self.assertTrue((ROOT / path).is_file(), path)
 
 
 if __name__ == "__main__":

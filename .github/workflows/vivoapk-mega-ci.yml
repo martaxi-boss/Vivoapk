@@ -1,12 +1,22 @@
-name: Vivoapk Mega OTT - synthetic backend tests
+name: VivoAPK - Mega OTT connector unit checks
 on:
   push:
+    branches:
+      - "vivoapk/authorized-http-media-20261126"
     paths:
-      - "backend/**"
+      - "backend/app/**"
+      - "backend/tests/**"
+      - "backend/alembic/**"
+      - "backend/pyproject.toml"
       - ".github/workflows/vivoapk-mega-ci.yml"
   pull_request:
+    branches:
+      - "vivoapk/authorized-http-media-20261126"
     paths:
-      - "backend/**"
+      - "backend/app/**"
+      - "backend/tests/**"
+      - "backend/alembic/**"
+      - "backend/pyproject.toml"
       - ".github/workflows/vivoapk-mega-ci.yml"
   workflow_dispatch:
 permissions:
@@ -35,7 +45,7 @@ jobs:
         run: |
           python -m compileall -q app tests
           python -m pytest -q
-      - name: Ruff check P3 catalogue integration
+      - name: Verify connector code quality
         run: |
           python -m ruff check app/clients/catalog.py app/services/catalog.py \
             app/main.py app/schemas.py app/outbound_transport.py \
