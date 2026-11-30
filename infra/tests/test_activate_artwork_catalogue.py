@@ -27,6 +27,15 @@ class ArtworkDropinTests(unittest.TestCase):
                          .replace(str(self.python).encode(),str(self.replacement).encode()))
         self.assertIn(b"--uds /tmp/backend.sock",value)
 
+    def test_actual_direct_uvicorn_launcher_preserves_arguments_and_postflight(self):
+        launcher=self.python.parent/"uvicorn"
+        new_launcher=self.replacement.parent/"uvicorn"
+        direct=self.data.replace((str(self.python)+" -m uvicorn").encode(),str(launcher).encode())
+        self.assertEqual(self.rewrite(direct),direct.replace(str(self.old).encode(),str(self.new).encode())
+                         .replace(str(launcher).encode(),str(new_launcher).encode()))
+        with self.assertRaises((MigrationBlocked,RuntimeError)):
+            self.rewrite(direct.replace(b" --uds ",b" --port "))
+
     def test_unknown_exec_or_repeated_path_fails_closed(self):
         for bad in (self.data.replace(b"-m uvicorn",b"-m unknown"),
                     self.data+b"# "+str(self.old).encode(),

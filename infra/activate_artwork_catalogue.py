@@ -87,7 +87,11 @@ def verify_backend():
         else:
             need(not stat.S_IMODE(info.st_mode) & 0o222
                  and (p.is_dir() or stat.S_ISREG(info.st_mode)), "candidate_environment_writable")
-    need(PYTHON.is_file() and os.access(PYTHON, os.X_OK), "candidate_python_unavailable")
+    launcher = PYTHON.parent / "uvicorn"
+    need(PYTHON.is_file() and os.access(PYTHON, os.X_OK)
+         and os.access(launcher, os.X_OK)
+         and immutable(launcher,65536).splitlines()[0] == b"#!"+str(PYTHON).encode(),
+         "candidate_python_or_uvicorn_unavailable")
 
 
 def stage_plugin():
@@ -135,14 +139,24 @@ def rewrite_dropin(raw, source_before, source_after, python_before, python_after
     need(old_source != new_source and old_python != new_python
          and all(p.startswith(b"/srv/projects/") and b"\n" not in p and b" " not in p
                  for p in (old_source,new_source,old_python,new_python)), "backend_path_contract")
-    need(raw.count(old_source) == 3 and raw.count(old_python) == 1
-         and new_source not in raw and new_python not in raw, "backend_dropin_source_contract")
+    need(raw.count(old_source) == 3 and new_source not in raw and new_python not in raw,
+         "backend_dropin_source_contract")
     exec_lines = [line for line in raw.splitlines() if line.startswith(b"ExecStart=") and line != b"ExecStart="]
-    need(len(exec_lines) == 1 and exec_lines[0].startswith(b"ExecStart="+old_python+b" ")
-         and b" -m uvicorn " in exec_lines[0] and b"app.main:app" in exec_lines[0],
+    need(len(exec_lines) == 1 and b"app.main:app" in exec_lines[0] and b" --uds " in exec_lines[0],
          "backend_exec_contract")
-    candidate = raw.replace(old_python,new_python).replace(old_source,new_source)
-    need(candidate.replace(new_source,old_source).replace(new_python,old_python) == raw,
+    # r515's running process is .venv/bin/python3, but the reviewed systemd
+    # entry point is .venv/bin/uvicorn. Preserve that exact launcher form.
+    direct_old = str(Path(python_before).parent/"uvicorn").encode()
+    direct_new = str(Path(python_after).parent/"uvicorn").encode()
+    if exec_lines[0].startswith(b"ExecStart="+direct_old+b" "):
+        before,after = direct_old,direct_new
+    else:
+        need(exec_lines[0].startswith(b"ExecStart="+old_python+b" ")
+             and b" -m uvicorn " in exec_lines[0],"backend_exec_contract")
+        before,after = old_python,new_python
+    need(raw.count(before)==1 and after not in raw,"backend_launcher_not_unique")
+    candidate = raw.replace(before,after).replace(old_source,new_source)
+    need(candidate.replace(new_source,old_source).replace(after,before) == raw,
          "backend_dropin_nonminimal_change")
     return candidate
 
@@ -216,8 +230,9 @@ def find_image_sample():
     # Use an existing local poster from the current approved catalogue.
     # No account identifiers, image bytes, URLs or provider login are emitted.
     import re
+    from itertools import islice
     root = JELLY/"data/vivoapk-native-artwork"
-    for path in root.glob("*/*"):
+    for path in islice(root.glob("*/*"),12):
         if path.is_file() and re.fullmatch("[a-f0-9]{32}",path.stem):
             status,_=old.request(JELLY/"run/jellyfin.sock","GET",
                 "/Items/"+path.stem+"/Images/Primary?maxWidth=64")
@@ -279,7 +294,6 @@ def execute(action):
         if side=="old" and first_stop:stock.quiet()
     def stop():
         nonlocal first_stop
-        if first_stop:stock.quiet()
         first_stop=False
         old.stop()
     tx=NativePresentationTransaction(JELLY,TARGETS,STATE,SOURCE,stop,old.reload,old.start,verified,old.quiesced)
