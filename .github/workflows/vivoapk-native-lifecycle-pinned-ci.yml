@@ -112,7 +112,7 @@ jobs:
           VIVOAPK_CI_CATEGORY_MODE: '1'
           VIVOAPK_CI_SERVER_PLAYBACK: '1'
           VIVOAPK_CI_PRIVATE_HLS: '1'
-          VIVOAPK_NATIVE_STOP_REPETITIONS: ${{ matrix.mode == 'live' && '6' || '1' }}
+          VIVOAPK_NATIVE_STOP_REPETITIONS: ${{ matrix.mode == 'live' && '3' || '1' }}
         run: |
           set -euo pipefail
           export JELLYFIN_AUTH_PLUGIN="$JELLYFIN_TEST_PLUGIN"
@@ -122,4 +122,15 @@ jobs:
           else
             export VIVOAPK_CI_PRIVATE_FILE=1
           fi
-          python -u jellyfin-auth/tests/native_presentation_smoke.py
+          # Repeat fresh live runtimes as well as repeated Stop on the same runtime.
+          # Each fixture retains both account denials and requires exact cleanup.
+          if [ "$VIVOAPK_NATIVE_PRESENTATION_MEDIA" = live ]; then
+            live_root="$RUNNER_TEMP/native-live-fresh"
+            for trial in 1 2 3 4; do
+              mkdir -p "$live_root/$trial"
+              RUNNER_TEMP="$live_root/$trial" python -u jellyfin-auth/tests/native_presentation_smoke.py
+              echo "NATIVE_FRESH_LIVE_RUNTIME=$trial:PASS"
+            done
+          else
+            python -u jellyfin-auth/tests/native_presentation_smoke.py
+          fi
