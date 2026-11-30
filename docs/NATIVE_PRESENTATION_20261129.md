@@ -1,5 +1,40 @@
 # Native Jellyfin presentation — work in progress, 29 November 2026
 
+## Estado atual da retoma — 30/11/2026
+
+Candidata de aplicação `28a54142d183c82d8f208bfd5323805afa945bf0`, DLL
+`4e6d8e88eb352cef964dfe80dd0e1a908b34f5279cf5fc5b2e71bee6527b19f9`.
+Passaram build46413519533, ponte privada46413519540, vistas46413519719,
+integrado completo46413519551 e ciclo da DLL exata46455392881 (live/finite/
+progressive, incluindo Stop e watchdogs). Pin9e90568 inclui verificação de
+igualdade das fontes da aplicação/backend para impedir testes com DLL antiga.
+
+A candidata mantém512KiB na primeira leitura e na sondagem inicial. Só depois
+da sondagem válida, o mínimo das leituras seguintes depende de dois segundos
+do bitrate ORIGINAL medido, limitado512KiB..4MiB; não altera bytes/codecs/
+resolução, não cacheia decisões e conserva as duas verificações por leitura.
+
+Paragem/limpeza funcional foi confirmada em filme4K e TV desktop/mobile r465,
+e em episódio DirectPlay720p r467, na aplicação oficial Web. Porém r473 /
+run46455523299 REPROVOU desempenho sustentado da candidata28a: filme3840×2160,
+primeiro fotograma37.657s, só4.385s de vídeo em20.029s reais; conversão H264
+veryfast0.244–0.281×. Stop204, erros0, cache/sessões0, órfãos0 e produção
+preservada. Os novos blocos chegaram a1,597,202B:25 leituras/36,734,865B em
+48.264s,50 verificações atuais; transporte melhor não certifica reprodução.
+
+A sondagem64KiB/100ms foi rejeitada: metadados coincidiram mas ficou mais lenta
+que2MiB/5s. O presetultrafast sozinho também foi rejeitado (r469:9.939s vídeo/
+20.032s reais). r475 está a concluir a comparação combinada: mesma candidata28a
+com blocos medidos e configuraçãoultrafast/CRF23 SOMENTE no ambiente isolado.
+Não promover até ler a evidência real e verificar avanço/velocidade/qualidade.
+
+Produção continua backend38e8cd6/pluginb24fbfe; NativePresentation desligado.
+Não houve instalação nem alteração da configuração de produção. Catálogo
+integral, aparelhos físicos e ensaio final de ativação/rollback continuam
+pendentes. PINK/backups/cofre preservados. Ver também a evidência estruturada
+em docs/NATIVE_ACCEPTANCE_28A_20261130.json. Secções abaixo são históricas.
+
+
 ## Retoma verificada — 30/11/2026, após fecho do chat Work
 
 Aplicação exata `59d28172e5639ac6f58bf4aa4894d313ad29aec3`; DLL SHA256
