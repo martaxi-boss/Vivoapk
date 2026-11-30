@@ -117,8 +117,18 @@ def execute(action):
         files=stage()
         dll=files["Jellyfin.Plugin.VivoapkMegaAuth.dll"]
         need(stock.file_hash(TARGETS["plugin"])==OLD,"installed_plugin_changed")
-        need(stock.file_hash(TARGETS["plugin"].parent/"meta.json")==META,
-             "installed_plugin_metadata_changed")
+        # Jellyfin owns the installed manifest and may serialize it differently
+        # from the build ZIP. Use the same identity contract as the confirmed
+        # r508 stock migration, and preserve the actual installed manifest.
+        # The staged candidate itself is still pinned by its complete hash.
+        current_meta=json.loads(read_regular(TARGETS["plugin"].parent/"meta.json",65536)[0])
+        candidate_meta=json.loads(files["meta.json"])
+        for key in ("guid","name","version","targetAbi"):
+            need(current_meta.get(key)==candidate_meta.get(key)
+                 and candidate_meta.get(key) is not None,"plugin_identity_changed")
+        # Never change runtime plugin metadata as part of this DLL upgrade.
+        # The existing preserved() fingerprint verifies the on-disk manifest
+        # is unchanged before and after the service restart.
         total=sum(p.stat().st_size for tree in ("data","config")
                   for p in (JELLY/tree).rglob("*") if p.is_file())
         need(0<total<=2*1024**3 and shutil.disk_usage(JELLY).free>=
