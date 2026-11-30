@@ -23,6 +23,9 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
             ?.ImplementationInstance as MediaBrowser.Common.Configuration.IApplicationPaths;
         if (paths is not null && VivoapkNativePresentation.ConfigureFromHost(paths))
         {
+            // Optional compatibility experiment on the original v12.4
+            // runtime. Preserve the sole native manager and encoder.
+            StockLiveWindowTranscodeManager.RegisterIfRequested(services);
             services.AddScoped<VivoapkNativeMetadataFilter>();
             services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options =>
                 options.Filters.AddService<VivoapkNativeMetadataFilter>());

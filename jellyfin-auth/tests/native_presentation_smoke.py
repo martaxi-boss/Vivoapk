@@ -378,6 +378,9 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
             "NowPlayingQueue": [{"Id": item["Id"], "PlaylistItemId": "native-hls-owned-entry"}]}, token=token)
         check(code in (200, 204), "Native presentation playback-start report rejected")
         started = time.monotonic()
+        stock_window = MEDIA_MODE == "live" and os.environ.get("VIVOAPK_STOCK_LIVE_WINDOW") == "1"
+        window_marker = "VIVOAPK_STOCK_LIVE_NATIVE_WINDOW_OPTIONS=PASS"
+        before_window = (base / "logs/launch.log").read_text(errors="replace").count(window_marker) if stock_window else 0
         outage = MEDIA_MODE == "live" and os.environ.get("VIVOAPK_STOCK_LIVE_CATALOG_OUTAGE") == "1"
         marker = "VIVOAPK_NATIVE_LIVE_BOUND_SOURCE_REUSED=PASS"
         before_reuse = (base / "logs/launch.log").read_text(errors="replace").count(marker) if outage else 0
@@ -419,6 +422,54 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
         check(observed and all(urlsplit(url).hostname == expected_host for url in observed),
               "Native media selected the wrong authorized DNS family")
         first_segment = round(time.monotonic() - started, 3)
+        if stock_window:
+            check((base / "logs/launch.log").read_text(errors="replace").count(window_marker) > before_window,
+                  "Native FFmpeg rolling arguments were not exercised")
+            print("NATIVE_STOCK_LIVE_WINDOW_OPTIONS=PASS", flush=True)
+            # One longer bounded fixture, using only existing native HLS routes.
+            # Observe deletion by the original FFmpeg while it is still running.
+            if index == 0 and owner_only is None:
+                initial = {p for p in fixture.transcode_cache_files(base) if p.suffix.lower() == ".ts"}
+                check(bool(initial), "No native live cache observed")
+                deadline = time.monotonic() + 85
+                latest_sequence = -1
+                peak_count = len(initial)
+                rolling = False
+                while time.monotonic() < deadline:
+                    current = fixture.require_native_owner(route, token, "stock_live_window_playlist")
+                    seq = re.search(rb"(?m)^#EXT-X-MEDIA-SEQUENCE:(\d+)\r?$", current)
+                    window = fixture.parse_timed_segments(current)
+                    check(seq is not None and 0 < len(window) <= 12, "Unbounded native live playlist")
+                    check(b"#EXT-X-PLAYLIST-TYPE:EVENT" not in current and b"#EXT-X-ENDLIST" not in current,
+                          "Native live window is not rolling")
+                    sequence = int(seq.group(1))
+                    check(sequence >= latest_sequence, "Native live sequence regressed")
+                    if sequence != latest_sequence:
+                        latest_sequence = sequence
+                        newest = fixture.native_route(route, window[-1][1], item["Id"])
+                        latest_media = fixture.require_native_owner(newest, token, "stock_live_window_segment")
+                        check(len(latest_media) >= 188, "Native rolling segment is empty")
+                    code, _ = fixture.request("POST", "/Sessions/Playing/Progress", {
+                        "ItemId": item["Id"], "MediaSourceId": source["Id"], "PlaySessionId": info["PlaySessionId"],
+                        "PositionTicks": int((time.monotonic() - started) * 10000000),
+                        "CanSeek": False, "PlayMethod": "Transcode", "IsPaused": False}, token=token)
+                    check(code in (200, 204), "Native live window progress rejected")
+                    current_files = {p for p in fixture.transcode_cache_files(base) if p.suffix.lower() == ".ts"}
+                    peak_count = max(peak_count, len(current_files))
+                    check(len(current_files) <= 26, "Native live cache exceeded segment window")
+                    if sequence >= 16 and initial.isdisjoint(current_files):
+                        late = subprocess.run([shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-f", "mpegts",
+                            "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-f", "framemd5", "pipe:1"],
+                            input=latest_media, capture_output=True, timeout=30)
+                        lines = late.stdout.decode().splitlines()
+                        check(late.returncode == 0 and sum(x.startswith("0,") for x in lines) >= 10
+                              and sum(x.startswith("1,") for x in lines) >= 10, "Native rolling late sample decode")
+                        rolling = True
+                        break
+                    time.sleep(1)
+                check(rolling, "Native FFmpeg did not remove initial live cache while playing")
+                print("NATIVE_STOCK_LIVE_ROLLING_CACHE=" + json.dumps({"sequence":latest_sequence,
+                      "peak_segments":peak_count,"initial_segments_removed":True,"late_sample_decoded":True}), flush=True)
         slow_reader = None
         if MEDIA_MODE == "finite":
             # Keep a >4MiB generated source's cached segment response under

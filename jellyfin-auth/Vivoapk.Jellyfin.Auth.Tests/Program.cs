@@ -481,6 +481,29 @@ foreach (var path in new[] {
 }
 Console.WriteLine("VIVOAPK_REGULAR_DLL_PRIVATE_RESPONSE_SANITATION=PASS");
 
+// The optional rolling policy is a pure, exact output-suffix transform.
+// Do not use any provider path or alter codec/input parameters.
+var windowRewrite = assembly.GetType("Jellyfin.Plugin.VivoapkMegaAuth.StockLiveWindowArguments", true)!
+    .GetMethod("Rewrite", BindingFlags.Static | BindingFlags.NonPublic)!;
+const string stockLiveArgs = "-i fixture -codec:v:0 copy -codec:a:0 copy -f hls -hls_segment_type mpegts -hls_playlist_type event -hls_list_size 0 -y output.m3u8";
+const string expectedWindowArgs = "-i fixture -codec:v:0 copy -codec:a:0 copy -f hls -hls_segment_type mpegts -hls_list_size 12 -hls_delete_threshold 12 -hls_flags delete_segments+temp_file -y output.m3u8";
+if ((string?)windowRewrite.Invoke(null, [stockLiveArgs]) != expectedWindowArgs)
+    throw new InvalidOperationException("Native live output policy changed unexpected arguments.");
+foreach (var incompatible in new[] {
+    stockLiveArgs.Replace("event", "vod", StringComparison.Ordinal),
+    stockLiveArgs.Replace("mpegts", "fmp4", StringComparison.Ordinal),
+    stockLiveArgs + " -hls_list_size 99",
+    stockLiveArgs.Replace(" -y ", " -hls_flags append_list -y ", StringComparison.Ordinal),
+    stockLiveArgs + " " + stockLiveArgs,
+})
+{
+    bool refused = false;
+    try { windowRewrite.Invoke(null, [incompatible]); }
+    catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { refused = true; }
+    if (!refused) throw new InvalidOperationException("Unexpected stock output arguments accepted.");
+}
+Console.WriteLine("VIVOAPK_STOCK_LIVE_WINDOW_EXACT_SUFFIX_AND_DENIAL=PASS");
+
 
 internal sealed class SyntheticHandler(string body, HttpStatusCode status, string expectedPlatform = "android") : HttpMessageHandler
 {

@@ -283,7 +283,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             {
                 if (!state.Finite && NativePrivatePlaybackMode.Required
                     && NativePrivatePlaybackMode.IsNativeProjection(http)
-                    && !NativePrivatePlaybackMode.EnterBoundLiveSourceScope(http, owner, item, state.SourcePath))
+                    && !NativePrivatePlaybackMode.EnterBoundLiveSourceScope(http, owner, item, state.SourcePath, device, session))
                 {
                     Deny(http);
                     return;

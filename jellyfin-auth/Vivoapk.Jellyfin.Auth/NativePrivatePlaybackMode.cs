@@ -10,7 +10,7 @@ internal static class NativePrivatePlaybackMode
 {
     private const string RunDirectory = "/srv/projects/Vivoapk/run";
     private static readonly object SourceScopeKey = new();
-    private sealed record BoundLiveSource(Guid Item, string SourcePath);
+    private sealed record BoundLiveSource(Guid Item, string SourcePath, string Device, string Session);
     private sealed record SourceScope(Guid Owner, string ExternalId, bool NativeProjection,
         BoundLiveSource? BoundLive = null);
 
@@ -24,6 +24,7 @@ internal static class NativePrivatePlaybackMode
         Plugin.Instance?.Configuration.NativePrivatePlayback == true;
 
     internal static bool Active => HostOptIn
+        && StockLiveWindowTranscodeManager.Ready
         && Plugin.Instance?.Configuration is { Enabled: true, PilotLiveChannels: true,
             CategoryNavigation: true, NativePrivatePlayback: true }
         && TryHostPaths(out _, out _, out _);
@@ -112,13 +113,14 @@ internal static class NativePrivatePlaybackMode
     // owner/item/device/session binding and admission have been checked.
     // The path comes from the server's own negotiated lease, never the request.
     internal static bool EnterBoundLiveSourceScope(HttpContext http, Guid owner,
-        Guid item, string sourcePath)
+        Guid item, string sourcePath, string device, string session)
     {
         if (item == Guid.Empty || string.IsNullOrEmpty(sourcePath)
+            || string.IsNullOrEmpty(device) || !Guid.TryParse(session, out _)
             || http.Items[SourceScopeKey] is not SourceScope { NativeProjection: true } scope
             || !CanBind(http, owner, scope.ExternalId))
             return false;
-        http.Items[SourceScopeKey] = scope with { BoundLive = new BoundLiveSource(item, sourcePath) };
+        http.Items[SourceScopeKey] = scope with { BoundLive = new BoundLiveSource(item, sourcePath, device, session) };
         return true;
     }
 
@@ -130,6 +132,14 @@ internal static class NativePrivatePlaybackMode
         => http?.Items[SourceScopeKey] is SourceScope { BoundLive: { } bound }
             && bound.Item == item && externalId is not null && CanBind(http, owner, externalId)
             ? bound.SourcePath : null;
+
+    internal static bool MatchesBoundLiveEncoder(HttpContext? http, Guid owner, Guid item,
+        string? sourcePath, string? device, string? session)
+        => http?.Items[SourceScopeKey] is SourceScope { BoundLive: { } bound } scope
+            && bound.Item == item && string.Equals(bound.SourcePath, sourcePath, StringComparison.Ordinal)
+            && string.Equals(bound.Device, device, StringComparison.Ordinal)
+            && string.Equals(bound.Session, session, StringComparison.OrdinalIgnoreCase)
+            && CanBind(http, owner, scope.ExternalId);
 
     internal static bool CanBind(HttpContext? http, Guid owner, string externalId) =>
         Active && http is not null && NativePlaybackAuthorization.AuthenticatedOwner(http.User) == owner
