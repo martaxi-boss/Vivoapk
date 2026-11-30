@@ -8,15 +8,15 @@ permissions:
   contents: read
   actions: read
 env:
-  APPLICATION_SOURCE: f1c53800f284f3f48d0f93234cf7f3ccdcdead01
-  ORDINARY_BUILD_RUN: '46305053499'
-  ORDINARY_PLUGIN_SHA256: ccc49fd1f2bad406f67036e72917454c9b8320681013b73748829f7d09ef420e
+  APPLICATION_SOURCE: 7b571bf656f74829d751b600b150b6b34f1580e5
+  ORDINARY_BUILD_RUN: '46342201271'
+  ORDINARY_PLUGIN_SHA256: 11688c9bb4254314f4798cd89bcc41de1935fb9c9d01413158397b370a78c3ca
 jobs:
   lifecycle:
     strategy:
       fail-fast: false
       matrix:
-        mode: [live, finite]
+        mode: [live, finite, progressive]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
@@ -45,6 +45,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$APPLICATION_SOURCE"
+          # 7b571bf adds tests/docs only; plugin sources match this ordinary build.
+          git fetch --depth=1 origin 6734f5f975ee294ea490ce02f6c8cdc1df1639bf
+          test -z "$(git diff 6734f5f975ee294ea490ce02f6c8cdc1df1639bf HEAD -- jellyfin-auth/Vivoapk.Jellyfin.Auth backend/app)"
           mkdir -p "$RUNNER_TEMP/pinned-plugin" "$RUNNER_TEMP/pinned-core"
           gh run download "$ORDINARY_BUILD_RUN" --repo martaxi-boss/Vivoapk --name vivoapk-jellyfin-auth-12.4 --dir "$RUNNER_TEMP/pinned-plugin"
           gh run download 46267082902 --repo martaxi-boss/Vivoapk --name vivoapk-native-regular-candidate-266af0673cb03325369c2cbf4fda89cff758ab08 --dir "$RUNNER_TEMP/pinned-core"
@@ -90,7 +93,8 @@ jobs:
           echo "$(dirname "$executable")" >> "$GITHUB_PATH"
       - name: Exercise original native routes and official start-stop reports
         env:
-          VIVOAPK_NATIVE_PRESENTATION_MEDIA: ${{ matrix.mode }}
+          VIVOAPK_NATIVE_PRESENTATION_MEDIA: ${{ matrix.mode == 'progressive' && 'finite' || matrix.mode }}
+          VIVOAPK_NATIVE_PROGRESSIVE: ${{ matrix.mode == 'progressive' && '1' || '0' }}
           VIVOAPK_NATIVE_PRIVATE_DATABASE_URL: postgresql+psycopg://vivoapk_fixture:disposable-native-lifecycle-only@127.0.0.1:5432/vivoapk_native_private_ci
           VIVOAPK_CI_REGULAR_PRIVATE: '1'
           VIVOAPK_CI_CATEGORY_MODE: '1'
