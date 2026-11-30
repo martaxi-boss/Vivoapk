@@ -115,6 +115,16 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
     if (!(bool)valid.Invoke(null, new object[] { "v1.12345.ABCdef_123-xyz" })!
         || (bool)valid.Invoke(null, new object[] { "https://upstream.example/private" })!)
         throw new InvalidOperationException("Artwork reference validation mismatch");
+    var access = locator.GetMethod("AccessTag", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var matches = locator.GetMethod("MatchesTag", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var owner = Guid.NewGuid(); var item = Guid.NewGuid(); const string snapshot = "fixture-login";
+    var tag = (string)access.Invoke(null, new object[] { owner, item, snapshot })!;
+    bool Admit(string value, Guid o, Guid i, string s) =>
+        (bool)matches.Invoke(null, new object[] { value, o, i, s })!;
+    if (tag.Length != 32 || !Admit(tag, owner, item, snapshot)
+        || Admit(tag, Guid.NewGuid(), item, snapshot) || Admit(tag, owner, Guid.NewGuid(), snapshot)
+        || Admit(tag, owner, item, "different-login") || Admit(new string('0', 32), owner, item, snapshot))
+        throw new InvalidOperationException("Artwork tags are not isolated by login, owner and item");
 }
 
 // Regression: a live TS probe may report only the audio bit_rate. Its actual

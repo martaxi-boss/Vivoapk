@@ -31,24 +31,51 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users, ILibraryMana
                 && context.ActionArguments.TryGetValue("itemId", out var imageItem)
                 && imageItem is Guid imageId
                 && context.ActionArguments.TryGetValue("imageType", out var imageType)
-                && imageType is ImageType.Primary
-                && library.GetItemById(imageId) is { } entity && presentation.IsPendingArtwork(entity))
+                && imageType is ImageType type
+                && (Microsoft.AspNetCore.Http.HttpMethods.IsGet(http.Request.Method)
+                    || Microsoft.AspNetCore.Http.HttpMethods.IsHead(http.Request.Method))
+                && library.GetItemById(imageId) is { } entity && VivoapkNativePresentation.IsManaged(entity))
             {
-                if (owner == Guid.Empty && NativePlaybackAuthorization.TryGetExplicitToken(http.Request, out _))
+                // An invalid or foreign explicit credential must never fall
+                // back to a tag. Tags support clients whose image GET has no
+                // Authorization header, not clients presenting another identity.
+                bool explicitCredentials = http.Request.Headers.Keys.Any(key =>
+                    key.Equals("Authorization", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("X-Emby-Authorization", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("X-Emby-Token", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("X-MediaBrowser-Token", StringComparison.OrdinalIgnoreCase))
+                    || http.Request.Query.Keys.Any(key =>
+                    new string(key.Where(char.IsAsciiLetterOrDigit).ToArray()).ToLowerInvariant()
+                        is "apikey" or "accesstoken" or "token" or "xembytoken" or "xmediabrowsertoken");
+                if (explicitCredentials)
                 {
+                    if (!NativePlaybackAuthorization.TryGetExplicitToken(http.Request, out var token))
+                    { context.Result = new NotFoundResult(); return; }
                     var auth = await http.AuthenticateAsync().ConfigureAwait(false);
-                    if (auth.Succeeded && auth.Principal is not null)
-                    {
-                        http.User = auth.Principal;
-                        owner = NativePlaybackAuthorization.AuthenticatedOwner(http.User);
-                    }
-                    else { context.Result = new NotFoundResult(); return; }
+                    if (!auth.Succeeded || auth.Principal is null
+                        || !string.Equals(auth.Principal.FindFirst("Jellyfin-Token")?.Value, token, StringComparison.Ordinal))
+                    { context.Result = new NotFoundResult(); return; }
+                    http.User = auth.Principal;
+                    owner = NativePlaybackAuthorization.AuthenticatedOwner(http.User);
+                    if (owner == Guid.Empty) { context.Result = new NotFoundResult(); return; }
                 }
                 var tag = context.ActionArguments.TryGetValue("tag", out var valueTag) ? valueTag as string : null;
-                var admitted = presentation.AdmitArtwork(owner, imageId, tag,
-                    http.User.Identity?.IsAuthenticated != true);
+                bool primary = type == ImageType.Primary &&
+                    (!context.ActionArguments.TryGetValue("imageIndex", out var imageIndex)
+                        || imageIndex is null || imageIndex is int index && index == 0);
+                var admitted = presentation.AdmitArtwork(owner, imageId, primary ? tag : null,
+                    !explicitCredentials && http.User.Identity?.IsAuthenticated != true);
                 if (admitted == Guid.Empty) { context.Result = new NotFoundResult(); return; }
-                http.Items[VivoapkArtworkHttpFilter.ScopeKey] = new VivoapkArtworkScope(admitted, imageId);
+                // A native cache hit must not turn a private image into a
+                // publicly cacheable asset. Apply even to already local art.
+                http.Response.OnStarting(() =>
+                {
+                    http.Response.Headers.CacheControl = "private, no-store";
+                    http.Response.Headers.Remove("Expires");
+                    return Task.CompletedTask;
+                });
+                if (primary && presentation.IsPendingArtwork(entity))
+                    http.Items[VivoapkArtworkHttpFilter.ScopeKey] = new VivoapkArtworkScope(admitted, imageId);
                 try { await next(); }
                 finally { http.Items.Remove(VivoapkArtworkHttpFilter.ScopeKey); }
                 return;
@@ -84,6 +111,18 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users, ILibraryMana
                 void Prepare(BaseItemDto item)
                 {
                     Clean(item);
+                    if (item.ImageTags is { } tags && tags.ContainsKey(ImageType.Primary)
+                        && presentation.ArtworkTag(owner, item.Id) is { } tag)
+                        tags[ImageType.Primary] = tag;
+                    if (item.SeriesId is Guid seriesId && item.SeriesPrimaryImageTag is not null
+                        && presentation.ArtworkTag(owner, seriesId) is { } seriesTag)
+                        item.SeriesPrimaryImageTag = seriesTag;
+                    if (item.ParentPrimaryImageItemId is Guid parentId && item.ParentPrimaryImageTag is not null
+                        && presentation.ArtworkTag(owner, parentId) is { } parentTag)
+                        item.ParentPrimaryImageTag = parentTag;
+                    if (item.ChannelId is Guid channelId && item.ChannelPrimaryImageTag is not null
+                        && presentation.ArtworkTag(owner, channelId) is { } channelTag)
+                        item.ChannelPrimaryImageTag = channelTag;
                 }
                 if (result.Value is BaseItemDto item) Prepare(item);
                 else if (result.Value is QueryResult<BaseItemDto> query)
@@ -97,8 +136,10 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users, ILibraryMana
 
     private static void Clean(BaseItemDto item)
     {
-        item.ProviderIds?.Remove(VivoapkArtworkReference.ReferenceKey);
-        item.ProviderIds?.Remove(VivoapkArtworkReference.PlatformKey);
+        if (item.ProviderIds is { } ids && (ids.ContainsKey(VivoapkArtworkReference.ReferenceKey)
+            || ids.ContainsKey(VivoapkArtworkReference.PlatformKey)))
+            item.ProviderIds = ids.Where(entry => entry.Key != VivoapkArtworkReference.ReferenceKey
+                && entry.Key != VivoapkArtworkReference.PlatformKey).ToDictionary();
         if (item.Tags is not { } tags || !tags.Contains(VivoapkNativePresentation.Marker, StringComparer.Ordinal)) return;
         item.Tags = tags.Where(tag => tag != VivoapkNativePresentation.Marker
             && !tag.StartsWith(VivoapkNativePresentation.SlotTagPrefix, StringComparison.Ordinal)).ToArray();

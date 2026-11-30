@@ -24,9 +24,21 @@ internal static class VivoapkArtworkReference
     {
         reference = values.GetValueOrDefault(ReferenceKey) ?? string.Empty;
         platform = values.GetValueOrDefault(PlatformKey) ?? string.Empty;
-        return Valid(reference) && platform is "android" or "androidtv" or "ios" or "windows" or
-            "web" or "tizen" or "webos" or "linux" or "macos";
+        return Valid(reference) && platform is "android" or "android_tv" or "ios" or "windows" or "tizen" or "webos";
     }
+
+    // Official image clients may carry the native tag instead of the API
+    // token. Issue an unguessable tag only in an authorized item response.
+    // It is valid only for this process, owner, item and current login snapshot.
+    private static readonly byte[] TagKey = RandomNumberGenerator.GetBytes(32);
+    internal static string AccessTag(Guid owner, Guid item, string snapshot)
+        => Convert.ToHexString(HMACSHA256.HashData(TagKey,
+            Encoding.UTF8.GetBytes(owner.ToString("N") + ":" + item.ToString("N") + ":" + snapshot))
+            .AsSpan(0, 16)).ToLowerInvariant();
+
+    internal static bool MatchesTag(string? supplied, Guid owner, Guid item, string snapshot)
+        => supplied is { Length: 32 } && CryptographicOperations.FixedTimeEquals(
+            Encoding.ASCII.GetBytes(supplied), Encoding.ASCII.GetBytes(AccessTag(owner, item, snapshot)));
 
     internal static string Locator(Guid item) => "https://" + Host + "/" + item.ToString("N");
     internal static bool IsLocator(string? value, Guid item)

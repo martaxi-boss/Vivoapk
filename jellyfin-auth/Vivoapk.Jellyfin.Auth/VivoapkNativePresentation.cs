@@ -11,7 +11,6 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Persistence;
-using MediaBrowser.Controller.Drawing;
 using MediaBrowser.Controller.LiveTv;
 using MediaBrowser.Model.Channels;
 using MediaBrowser.Model.Configuration;
@@ -36,7 +35,6 @@ public sealed class VivoapkNativePresentation : BackgroundService
     internal const string TvServiceName = "VivoAPK Mega OTT";
     private readonly ILibraryManager _library;
     private readonly IItemPersistenceService _persistence;
-    private readonly IImageProcessor _imageProcessor;
     private readonly IUserManager _users;
     private readonly IApplicationPaths _paths;
     private readonly ILiveTvManager _liveTv;
@@ -93,12 +91,10 @@ public sealed class VivoapkNativePresentation : BackgroundService
 
     public VivoapkNativePresentation(ILibraryManager library, IUserManager users,
         IApplicationPaths paths, ILiveTvManager liveTv, IChannelManager channelManager, IEnumerable<IChannel> channels,
-        ILogger<VivoapkNativePresentation> logger, IItemPersistenceService persistence,
-        IImageProcessor imageProcessor)
+        ILogger<VivoapkNativePresentation> logger, IItemPersistenceService persistence)
     {
         _library = library;
         _persistence = persistence;
-        _imageProcessor = imageProcessor;
         _users = users;
         _paths = paths;
         _liveTv = liveTv;
@@ -477,30 +473,49 @@ public sealed class VivoapkNativePresentation : BackgroundService
         => IsManaged(item) && item.GetImageInfo(ImageType.Primary, 0) is { } image
             && VivoapkArtworkReference.IsLocator(image.Path, item.Id);
 
+    private (Guid Owner, string Snapshot)? ArtworkOwner(Guid itemId)
+    {
+        if (!Enabled || _library.GetItemById(itemId) is not { } item || !IsManaged(item))
+            return null;
+        var reservations = Plugin.Instance?.Configuration.ChannelSlotOwners;
+        if (reservations is null || reservations.Length != VivoapkLivePreviewChannel.MaxChannels)
+            return null;
+        var slots = Enumerable.Range(0, reservations.Length)
+            .Where(slot => item.Tags.Contains(SlotTag(slot), StringComparer.Ordinal)).Take(2).ToArray();
+        if (slots.Length != 1 || !Guid.TryParse(reservations[slots[0]], out var owner)
+            || owner == Guid.Empty) return null;
+        var user = _users.GetUserById(owner);
+        if (user is null || user.AuthenticationProviderId != typeof(MegaAuthenticationProvider).FullName
+            || user.HasPermission(PermissionKind.IsDisabled) || user.HasPermission(PermissionKind.IsAdministrator)
+            || _library.GetItemById<BaseItem>(itemId, user) is not { } visible
+            || !visible.IsVisible(user)) return null;
+        // Pending remote locators require the exact provider DNS family.
+        // Existing local images remain subject to the same owner check.
+        bool pending = IsPendingArtwork(item);
+        bool hasRef = VivoapkArtworkReference.TryRead(item.ProviderIds, out _, out var platform);
+        if (pending && !hasRef) return null;
+        var channel = _channels.FirstOrDefault(c => c.NativeSlot == slots[0]
+            && c.OwnsActiveSnapshot(owner)
+            && (!pending || c.NativeSmartTv == VivoapkLivePreviewChannel.IsSmartTv(platform)));
+        if (channel is null) return null;
+        return (owner, channel.GetCacheKey(owner.ToString("N")));
+    }
+
+    internal string? ArtworkTag(Guid owner, Guid itemId)
+    {
+        var scope = ArtworkOwner(itemId);
+        return scope is { } current && owner == current.Owner
+            ? VivoapkArtworkReference.AccessTag(owner, itemId, current.Snapshot) : null;
+    }
+
     internal Guid AdmitArtwork(Guid authenticatedOwner, Guid itemId, string? tag, bool anonymous)
     {
-        if (!Enabled || _library.GetItemById(itemId) is not { } item || !IsPendingArtwork(item)
-            || !VivoapkArtworkReference.TryRead(item.ProviderIds, out _, out var platform))
-            return Guid.Empty;
-        var channel = _channels.FirstOrDefault(c => c.NativeSmartTv == VivoapkLivePreviewChannel.IsSmartTv(platform)
-            && item.Tags.Contains(SlotTag(c.NativeSlot), StringComparer.Ordinal));
-        var reservations = Plugin.Instance?.Configuration.ChannelSlotOwners;
-        if (channel is null || reservations is null || reservations.Length != VivoapkLivePreviewChannel.MaxChannels
-            || !Guid.TryParse(reservations[channel.NativeSlot], out var owner) || owner == Guid.Empty
-            || !channel.OwnsActiveSnapshot(owner))
-            return Guid.Empty;
-        // Native clients may request tagged images without an API token.
-        // The native tag for a private pending image is derived from its
-        // authenticated encrypted reference, not a predictable import time.
-        if (authenticatedOwner != owner && !(anonymous && authenticatedOwner == Guid.Empty
-            && tag is not null && item.GetImageInfo(ImageType.Primary, 0) is { } image
-            && string.Equals(tag, _imageProcessor.GetImageCacheTag(item, image), StringComparison.OrdinalIgnoreCase)))
-            return Guid.Empty;
-        var user = _users.GetUserById(owner);
-        return user is not null && user.AuthenticationProviderId == typeof(MegaAuthenticationProvider).FullName
-            && !user.HasPermission(PermissionKind.IsDisabled) && !user.HasPermission(PermissionKind.IsAdministrator)
-            && _library.GetItemById<BaseItem>(itemId, user) is { } visible
-            && visible.IsVisible(user) ? owner : Guid.Empty;
+        var scope = ArtworkOwner(itemId);
+        if (scope is not { } current) return Guid.Empty;
+        if (authenticatedOwner == current.Owner) return current.Owner;
+        return anonymous && authenticatedOwner == Guid.Empty
+            && VivoapkArtworkReference.MatchesTag(tag, current.Owner, itemId, current.Snapshot)
+            ? current.Owner : Guid.Empty;
     }
 
     internal async Task<byte[]?> ResolveArtworkAsync(Guid owner, Guid itemId, CancellationToken ct)
