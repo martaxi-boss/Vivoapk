@@ -496,7 +496,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
         if (pending && !hasRef) return null;
         var channel = _channels.FirstOrDefault(c => c.NativeSlot == slots[0]
             && c.OwnsActiveSnapshot(owner)
-            && (!pending || c.NativeSmartTv == VivoapkLivePreviewChannel.IsSmartTv(platform)));
+            && (!hasRef || c.NativeSmartTv == VivoapkLivePreviewChannel.IsSmartTv(platform)));
         if (channel is null) return null;
         return (owner, channel.GetCacheKey(owner.ToString("N")));
     }

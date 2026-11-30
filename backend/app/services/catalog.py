@@ -239,10 +239,12 @@ class CatalogService:
         return CatalogListResponse(kind=kind, categories=categories, items=[])
 
     def _artwork_reference(self, token: str, platform: ClientPlatform, origin: str,
-                           username: str, kind: CatalogKind, category_id: str):
+                           username: str, password: str, kind: CatalogKind, category_id: str):
         mapping = mapping_id_for_token(token, self._settings)
         cipher = ArtworkReference(self._settings.session_signing_key.get_secret_value())
-        scope = (mapping, platform.value, origin, username, kind.value, category_id)
+        # Credentials enter only the authenticated associated data in memory.
+        # A rotated provider password invalidates previously issued references.
+        scope = (mapping, platform.value, origin, username, password, kind.value, category_id)
         return cipher, scope
 
     def category_items(
@@ -253,7 +255,7 @@ class CatalogService:
         reference = None
         if include_artwork:
             cipher, scope = self._artwork_reference(
-                token, platform, origin, username, kind, category_id,
+                token, platform, origin, username, password, kind, category_id,
             )
             def reference(asset: str, image: object) -> str | None:
                 return cipher.seal(image, (*scope, asset, None))
@@ -306,7 +308,7 @@ class CatalogService:
         reference = None
         if include_artwork:
             cipher, scope = self._artwork_reference(
-                token, platform, origin, username, CatalogKind.SERIES, category_id,
+                token, platform, origin, username, password, CatalogKind.SERIES, category_id,
             )
             def reference(episode: str, image: object) -> str | None:
                 return cipher.seal(image, (*scope, series_id, episode))
@@ -343,7 +345,7 @@ class CatalogService:
             # Fresh entitlement + exact account, platform, origin and item.
             # Only a previously authorized snapshot can mint a reference.
             cipher, scope = self._artwork_reference(
-                token, platform, origin, username, kind, category_id,
+                token, platform, origin, username, password, kind, category_id,
             )
             url = cipher.open(artwork_ref, (*scope, asset_id, episode_id))
             if url is None:
