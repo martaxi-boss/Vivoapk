@@ -1,6 +1,6 @@
 # VivoAPK — ligação Mega OTT ao Jellyfin original
 
-**Estado instalado confirmado em 30/11/2026, r508.** O contrato funcional é o [BOOTSTRAP.md](BOOTSTRAP.md); o [manifesto da versão instalada](docs/ESTADO_PRODUCAO.md) identifica os commits e os ficheiros efetivamente usados.
+**Estado instalado confirmado em 30/11/2026, r513 (atualização de catálogo sobre Jellyfin original r508).** O contrato funcional é o [BOOTSTRAP.md](BOOTSTRAP.md); o [manifesto da versão instalada](docs/ESTADO_PRODUCAO.md) identifica os commits e os ficheiros efetivamente usados.
 
 O cliente abre a aplicação oficial Jellyfin e introduz apenas:
 1. Servidor: `https://serveriptv.duckdns.org`
@@ -16,12 +16,12 @@ O vídeo passa pela ligação privada da VPS, que não revela a origem do fornec
 ## Estado e limites
 
 - **Servidor e Web originais restaurados:** 2.820 + 2.348 ficheiros verificados; três DLL modificadas substituídas pelas oficiais; r508 confirmado.
-- **Plugin instalado:** fonte `1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4`.
+- **Plugin instalado:** fonte `ef3ec44bb375c2f2e8eaf15cebcbb7bc21a01e34`. A atualização r513 integra a consulta conjunta de temporadas/episódios e prioridade aos conteúdos consultados; exige confirmação com novo login na app oficial.
 - **Backend instalado:** fonte `68f6496116c3ebcc24b222ea716b14bfdd1efd0a`, conteúdo de 73 ficheiros verificado. Não é necessário recompilá-lo só porque a revisão documental muda.
 - **Pendente:** confirmar catálogo integral e reprodução DirectPlay nas aplicações físicas oficiais. Não declarar todos os clientes certificados.
 - `jellyfin-pink.service` é o nome herdado do Jellyfin ativo, não o antigo PINK IPTV. Preservar cópias de recuperação e cofre.
 
-[Arquitetura atual](docs/ARQUITETURA_VIVOAPK.md) · [Manifesto de produção](docs/ESTADO_PRODUCAO.md) · [Instalação r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674)
+[Arquitetura atual](docs/ARQUITETURA_VIVOAPK.md) · [Manifesto de produção](docs/ESTADO_PRODUCAO.md) · [Instalação r513](https://github.com/martaxi-boss/VPS/actions/runs/46526947629)
 
 ## Organização do código
 

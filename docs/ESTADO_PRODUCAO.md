@@ -1,26 +1,34 @@
 # Manifesto da produção — VivoAPK / Jellyfin original
 
-Atualizado em 30/11/2026 após confirmação do relatório interno r508 (exit 0, completed=true, production_activation=true, journal_phase=committed, four_services_active=true, rolled_back=false).
+Atualizado em 30/11/2026 após confirmação do relatório interno r513 (exit 0, completed=true, production_activation=true, journal_phase=committed, four_services_active=true, rolled_back=false).
 
 | Componente | Revisão / estado |
 |---|---|
 | Jellyfin | 12.4 original; 2820 ficheiros |
 | Jellyfin Web | 2348 ficheiros originais |
-| Plugin | `1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4` |
-| DLL plugin SHA256 | `18eb541225688f4a910507d638c44ebae983300b70d4d9ae27186f9693ee0f24` |
+| Plugin | `ef3ec44bb375c2f2e8eaf15cebcbb7bc21a01e34` |
+| DLL plugin SHA256 | `8be9da78a2f08d2b27a7ca423c0022562310e4218f9b7c895da05c374207df81` |
 | Backend | `68f6496116c3ebcc24b222ea716b14bfdd1efd0a`, 73 ficheiros |
 | Digest backend | `0ef24d225ce66dbc3afbce796b4b03ec9235c2fefbbb1eab86c2aaaf31bb7506` |
 | Reposição oficial | Jellyfin.Api.dll, Jellyfin.LiveTv.dll, MediaBrowser.Controller.dll |
 | FFmpeg e configuração | Existentes, sem mudança de preset ou qualidade |
-| Instalação | [r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674) |
+| Instalação | [r513](https://github.com/martaxi-boss/VPS/actions/runs/46526947629), plugin apenas sobre [r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674) |
 | Snapshot/rollback | Preservado, journal committed |
-| CI candidata | [build](https://github.com/martaxi-boss/Vivoapk/actions/runs/46518805690), [stock](https://github.com/martaxi-boss/Vivoapk/actions/runs/46518805646), [apresentação](https://github.com/martaxi-boss/Vivoapk/actions/runs/46518805819) |
+| CI candidata | [build](https://github.com/martaxi-boss/Vivoapk/actions/runs/46524972914), [stock](https://github.com/martaxi-boss/Vivoapk/actions/runs/46524972908), [apresentação](https://github.com/martaxi-boss/Vivoapk/actions/runs/46524973056) |
 
-Artefacto da instalação: SHA256 `a758e9e055e06167d68b4af9228cd47d427a9d3e716b6da0e1078f8049f9aa72`. ZIP e relatório REA verificados. A branch operacional contém os mesmos fontes de produto; revisões de documentação ou ferramentas de instalação não alteram a DLL em produção.
+Artefacto da instalação: SHA256 `5c5abcdf186aa0eab03f777dea5e264e0d5042c61a47f5b10c0de858470f6087`. ZIP e relatório REA verificados. A branch operacional contém os mesmos fontes de produto; revisões de documentação ou ferramentas de instalação não alteram a DLL em produção.
 
 A branch main anterior (`3e8abda2b922e24541ee5449c257757b2e9f9385`) estava divergente da operacional (256 commits de avanço e 128 do outro lado, sem fast-forward). Preservar os dois históricos; não implantar main nem misturar automaticamente código antigo. Os workflows históricos de núcleo modificado são retirados da árvore operacional e continuam recuperáveis pelo commit `3c7f3b429a02e0c2ead43d4f820039663c386a53`.
 
 A auditoria r509/r510/r511 confirmou alinhamento e realizou higiene seletiva. Não confundir instalação e validações de CI com reprodução em dispositivo físico, nem afirmar catálogo completo. PINK/cofre/backups protegidos. Não há novo player ou serviço de vídeo.
+
+
+## Estado de produção confirmado — atualização de catálogo r513 (30/11/2026)
+
+[r513 / 46526947629](https://github.com/martaxi-boss/VPS/actions/runs/46526947629) SUCCESS e relatório interno completed=true, production_activation=true, journal_phase=committed, four_services_active=true, metadata_snapshot_retained=true, rolled_back=false, plugin_only=true, REA exit0. Artefacto 15430316713, SHA256 5c5abcdf186aa0eab03f777dea5e264e0d5042c61a47f5b10c0de858470f6087, ZIP exterior/interior CRC válidos. Plugin efetivamente instalado: ef3ec44bb375c2f2e8eaf15cebcbb7bc21a01e34, DLL SHA256 8be9da78a2f08d2b27a7ca423c0022562310e4218f9b7c895da05c374207df81, adapter e36d606d937f4cae2bfe0827ce832a2fdf897c0b. Preservados servidor oficial 2820 ficheiros, Web 2348, backend 68f64961, FFmpeg e configuração qualidade, snapshot e mecanismo de recuperação. r512 tinha sido bloqueado antes de alterações; r513 concluiu com sucesso.
+
+A próxima aceitação é na aplicação oficial, com novo login da conta Mega OTT (sessão de catálogo anterior em RAM não sobrevive ao restart). Abrir Filmes, Séries e uma série concreta, verificar temporadas/episódios; abrir TV em direto e reproduzir. A contagem de r510 é anterior à atualização, não certificar a importação completa com ela. Cartazes continuam sujeitos ao orçamento e disponibilidade do fornecedor. Não iniciar outro ciclo de testes sintéticos ou alterar motor de reprodução sem um problema real identificado. Manifesto atualizado. Preservar todos os backups e credenciais; não eliminar PINK até aceitação do proprietário.
+
 
 
 ## Auditoria de produção e higienização — r509 / r510 / r511 (30/11/2026)

@@ -2,7 +2,7 @@
 
 ## Contrato de arquitetura obrigatório — decisão do proprietário de 30/11/2026
 
-**Este requisito substitui as decisões anteriores que admitiam modificar o núcleo Jellyfin.** O objetivo é eliminar o PINK IPTV e utilizar exclusivamente Jellyfin original (servidor e aplicações oficiais Android/Android TV, iOS, Windows, Samsung/LG quando suportados). Não construir uma nova APK, leitor, interface, servidor compatível por imitação da API Jellyfin, nem aplicar patches/substituir DLL do núcleo Jellyfin para contornar incompatibilidades. O estado atual com três DLL adaptadas é uma referência operacional a migrar, não a arquitetura final.
+**Este requisito substitui as decisões anteriores que admitiam modificar o núcleo Jellyfin.** O objetivo é eliminar o PINK IPTV e utilizar exclusivamente Jellyfin original (servidor e aplicações oficiais Android/Android TV, iOS, Windows, Samsung/LG quando suportados). Não construir uma nova APK, leitor, interface, servidor compatível por imitação da API Jellyfin, nem aplicar patches/substituir DLL do núcleo Jellyfin para contornar incompatibilidades. As três DLL anteriormente adaptadas foram repostas pelas oficiais no r508; o r513 atualizou apenas o plugin de catálogo.
 
 - Entrada pública única: https://serveriptv.duckdns.org. DuckDNS é DNS público, não tradução de protocolo nem anonimização por si só. Não devolver ao cliente origens, URLs, credenciais ou redirecionamentos para o fornecedor Mega OTT.
 - Login normal na aplicação oficial Jellyfin com utilizador/password da subscrição Mega OTT. VivoAPK valida internamente por Xtream Codes (não exigir M3U, portal, URL adicional ou nova conta ao cliente), resolve o DNS exato e autorizado da subscrição e respeita os campos específicos Samsung/LG. As apps oficiais falam a API Jellyfin; não presumir que falam Xtream nativamente.
@@ -16,6 +16,12 @@ A confirmação documental de plugins oficiais de autenticação, canais e TV co
 
 **Estado desta alteração: requisitos fixados; implementação stock ainda não certificada.** Nenhuma alteração operacional à VPS ou aos binários nesta atualização do contrato.
 
+
+## Estado de produção confirmado — atualização de catálogo r513 (30/11/2026)
+
+[r513 / 46526947629](https://github.com/martaxi-boss/VPS/actions/runs/46526947629) SUCCESS e relatório interno completed=true, production_activation=true, journal_phase=committed, four_services_active=true, metadata_snapshot_retained=true, rolled_back=false, plugin_only=true, REA exit0. Artefacto 15430316713, SHA256 5c5abcdf186aa0eab03f777dea5e264e0d5042c61a47f5b10c0de858470f6087, ZIP exterior/interior CRC válidos. Plugin efetivamente instalado: ef3ec44bb375c2f2e8eaf15cebcbb7bc21a01e34, DLL SHA256 8be9da78a2f08d2b27a7ca423c0022562310e4218f9b7c895da05c374207df81, adapter e36d606d937f4cae2bfe0827ce832a2fdf897c0b. Preservados servidor oficial 2820 ficheiros, Web 2348, backend 68f64961, FFmpeg e configuração qualidade, snapshot e mecanismo de recuperação. r512 tinha sido bloqueado antes de alterações; r513 concluiu com sucesso.
+
+A próxima aceitação é na aplicação oficial, com novo login da conta Mega OTT (sessão de catálogo anterior em RAM não sobrevive ao restart). Abrir Filmes, Séries e uma série concreta, verificar temporadas/episódios; abrir TV em direto e reproduzir. A contagem de r510 é anterior à atualização, não certificar a importação completa com ela. Cartazes continuam sujeitos ao orçamento e disponibilidade do fornecedor. Não iniciar outro ciclo de testes sintéticos ou alterar motor de reprodução sem um problema real identificado. Manifesto atualizado. Preservar todos os backups e credenciais; não eliminar PINK até aceitação do proprietário.
 
 ## Retoma — r512 bloqueado antes de alterar produção; corrigida pré-verificação r513
 
