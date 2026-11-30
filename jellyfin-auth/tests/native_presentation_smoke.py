@@ -437,6 +437,12 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
                 "cache_file_count": len(fixture.transcode_cache_files(base)),
                 "refusal_stages": reasons[-8:],
                 "job_states": job_states[-4:],
+                "exception_types": sorted(set(re.findall(
+                    r"\b(?:System|Microsoft|Jellyfin|MediaBrowser|Emby)\.[A-Za-z0-9_.]*Exception\b",
+                    log_text[-16000:]))),
+                "exception_methods": re.findall(
+                    r"\bat ((?:System|Microsoft|Jellyfin|MediaBrowser|Emby)\.[A-Za-z0-9_.+`<>]+)\(",
+                    log_text[-16000:])[-40:],
             }, sort_keys=True), flush=True)
         check(code in (200, 204), "Native presentation Stop rejected")
         for _ in range(30):
@@ -621,7 +627,13 @@ def main():
                 check(code in (401, 403, 404), "Foreign direct native entity exposed: " + foreign["Type"])
         print("NATIVE_REAL_VIEWS_TWO_OWNERS_DIRECT_IDS=PASS", flush=True)
         if MEDIA_MODE:
-            exercise_native_media(base, accounts, collected, private_backend)
+            repetitions = int(os.environ.get("VIVOAPK_NATIVE_STOP_REPETITIONS", "1"))
+            check(1 <= repetitions <= 6, "Invalid bounded native Stop repetitions")
+            for repetition in range(repetitions):
+                if repetition:
+                    private_backend.begin_independent_case("native-stop-repeat-" + str(repetition))
+                exercise_native_media(base, accounts, collected, private_backend)
+                print("NATIVE_TWO_OWNER_STOP_REPETITION=" + str(repetition + 1) + ":PASS", flush=True)
             original_owner = accounts[0][0]["User"]["Id"]
             for client in ("Jellyfin Android TV", "Jellyfin iOS", "Jellyfin Windows", "Jellyfin Tizen", "Jellyfin webOS"):
                 private_backend.begin_independent_case("native-family-" + client)

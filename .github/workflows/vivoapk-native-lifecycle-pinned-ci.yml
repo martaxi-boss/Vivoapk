@@ -112,6 +112,7 @@ jobs:
           VIVOAPK_CI_CATEGORY_MODE: '1'
           VIVOAPK_CI_SERVER_PLAYBACK: '1'
           VIVOAPK_CI_PRIVATE_HLS: '1'
+          VIVOAPK_NATIVE_STOP_REPETITIONS: ${{ matrix.mode == 'live' && '6' || '1' }}
         run: |
           set -euo pipefail
           export JELLYFIN_AUTH_PLUGIN="$JELLYFIN_TEST_PLUGIN"

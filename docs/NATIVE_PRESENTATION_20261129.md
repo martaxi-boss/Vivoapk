@@ -1,5 +1,21 @@
 # Native Jellyfin presentation — work in progress, 29 November 2026
 
+## Bloqueio atual — Stop nativo Live TV, 30/11/2026
+
+Integrado46463665264 terminou REPROVADO: nove gates passaram (incluindo
+finite/progressive com as seis famílias), mas native-presentation-live recebeu
+500/native_response no Stop do segundo titular. Não instalar5bf/acf ainda.
+Não atribuir a falha ao cursor finito sem prova: o ramo live não o usa.
+O teste agora recolhe apenas classes/métodos de exceção, sem mensagens/URLs,
+e repete Stop nas duas contas seis vezes com a MESMA DLL ordinária pinada.
+Os gates reais de reprodução/catálogo/preflight/rollback continuam válidos,
+mas não substituem o integrado completo. r485 confirmou611 filmes/32.074s,
+611 IDs/10 páginas estáveis, quatro rollback rounds e preflight real aprovado.
+r487 inventariou128 categorias/7859 canais,180 categorias VOD e116 séries;
+listagens globais VOD/séries excedem os limites existentes ou são indisponíveis:
+a produção deve percorrer categorias, como já faz; não aumentar8MiB/20000.
+Produção preservada, apresentação nativa continua desligada.
+
 ## Estado atual da retoma — 30/11/2026: transporte original normal validado
 
 Aplicação exata `5bf51b0ef1491d76053804ad4f691b17947d85de`, DLL ordinária
