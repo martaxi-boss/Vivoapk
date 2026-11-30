@@ -31,12 +31,13 @@ from app.schemas import CatalogKind, ClientPlatform, EntitlementState
 from app.services.catalog import CatalogDenied, CatalogService, mapping_id_for_token
 from app.services.media_body import MediaReadError, open_media_body
 from app.services.media_origin import AuthorizedMediaOrigin, MediaAsset
-from app.services.private_hls import PrivateHlsSession
-from app.services.private_ts import PrivateTsSession
 from app.services.private_file import MAX_FILE_BYTES, MAX_WINDOW_BYTES, PrivateFileSession
+from app.services.private_file_cursor import FiniteResponseCursor
+from app.services.private_hls import PrivateHlsSession
 from app.services.private_subscription_cache import private_mega_client
-from app.services.provider_live import ProviderLiveLocatorCache
+from app.services.private_ts import PrivateTsSession
 from app.services.provider_descriptors import ProviderDescriptors
+from app.services.provider_live import ProviderLiveLocatorCache
 
 _NO_STORE = {"Cache-Control": "no-store"}
 _MAX_SESSIONS = 2
@@ -228,12 +229,21 @@ def install_private_hls_routes(app: FastAPI, settings: Settings) -> None:
         allow_authorized_http=settings.private_media_allow_authorized_http,
         allow_provider_redirects=settings.private_media_follow_provider_redirects,
     )
-    app.state.private_file_factory = lambda source: PrivateFileSession(
-        source, body_reader=partial(
-            open_media_body, allow_authorized_http=settings.private_media_allow_authorized_http,
-            allow_provider_redirects=settings.private_media_follow_provider_redirects,
-        ),
-    )
+    def private_file_factory(source: AuthorizedMediaOrigin) -> PrivateFileSession:
+            reader = partial(
+                open_media_body,
+                allow_authorized_http=settings.private_media_allow_authorized_http,
+                allow_provider_redirects=settings.private_media_follow_provider_redirects,
+            )
+            cursor = FiniteResponseCursor(
+                source,
+                body_reader=reader,
+                allow_authorized_http=settings.private_media_allow_authorized_http,
+                allow_provider_redirects=settings.private_media_follow_provider_redirects,
+            )
+            return PrivateFileSession(source, body_reader=cursor)
+
+    app.state.private_file_factory = private_file_factory
 
     def credential(request: Request) -> str:
         key = settings.private_media_key

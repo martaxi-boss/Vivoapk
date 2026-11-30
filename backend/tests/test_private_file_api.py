@@ -5,6 +5,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from test_catalog_privacy import FakeMega, FakeXtream
+from test_media_origin import FakeResponse, MediaCatalogue, public_dns
+from test_private_hls import ORIGIN, TS, Origin, media, response
 
 from app.config import Settings
 from app.main import create_app
@@ -15,9 +18,6 @@ from app.services.media_body import MediaReadError, open_media_body
 from app.services.media_origin import AuthorizedMediaOrigin, MediaAsset
 from app.services.private_file import MAX_WINDOW_BYTES, PrivateFileSession
 from app.services.private_hls import PrivateHlsSession
-from test_catalog_privacy import FakeMega, FakeXtream
-from test_media_origin import FakeResponse, MediaCatalogue, public_dns
-from test_private_hls import ORIGIN, TS, Origin, media, response
 
 KEY = "fixture-private-media-key-for-file-contract-only"
 FILE = "/_internal/media/file/"
@@ -61,6 +61,7 @@ class RangePool:
                 self.origin.calls.append((url, start, end, headers.get(b"If-Match")))
                 data = self.origin.files[url]
                 total = len(data)
+                end = min(end, total - 1)
                 body = data[start:end + 1]
                 mime = self.origin.mimes.get(url, "video/mp4").encode()
                 tag = b'"fixture-v1"'
@@ -111,6 +112,7 @@ def finite(settings, session_factory):
         db.commit()
     xtream = FakeXtream(rows)
     app = create_app(configured)
+    app.state.fixture_normal_file_factory = app.state.private_file_factory
     app.state.session_factory = session_factory
     app.state.mega_client_factory = lambda: FakeMega(rows)
     app.state.xtream_client_factory = lambda: xtream
@@ -280,7 +282,8 @@ def test_optional_validator_and_post_read_revocation():
     origin.bad = "missing_tag"
     player = PrivateFileSession(source, body_reader=lambda src, **kwargs:
         open_media_body(src, resolver=public_dns, pool_factory=origin.factory, **kwargs))
-    active = lambda: EntitlementState.ACTIVE
+    def active():
+        return EntitlementState.ACTIVE
     assert player.probe(entitlement=active).length == len(MOVIE)
     assert player.read(3, 4, entitlement=active).data == MOVIE[3:7]
     assert all(call[3] is None for call in origin.calls)
@@ -291,4 +294,69 @@ def test_optional_validator_and_post_read_revocation():
     player.close()
     with pytest.raises(MediaReadError):
         player.read(0, 1, entitlement=active)
+
+
+@pytest.fixture
+def cursor_api(finite, monkeypatch):
+    client, _, origin, _, _ = finite
+
+    def reader(source, **kwargs):
+        return open_media_body(source, resolver=public_dns, pool_factory=origin.factory, **kwargs)
+
+    # Exercise the actual production factory; replace only its outbound transport.
+    monkeypatch.setattr("app.private_media_api.open_media_body", reader)
+    client.app.state.private_file_factory = client.app.state.fixture_normal_file_factory
+    return finite
+
+
+def test_cursor_factory_reuses_response_and_rechecks_each_window(cursor_api):
+    client, post, origin, xtream, _ = cursor_api
+    a = open_movie(post)
+    calls = len(xtream.calls)
+    assert read(post, a, 1, 4).content == MOVIE[1:5]
+    assert read(post, a, 5, 4).content == MOVIE[5:9]
+    assert len(xtream.calls) - calls == 4
+    assert len(origin.calls) == 1
+    assert not origin.pools[0].closed
+    assert close(post, a).status_code == 204
+    assert all(pool.closed and pool.response.closed for pool in origin.pools)
+    assert not client.app.state.private_hls_registry._entries
+
+
+def test_cursor_revocation_discards_already_buffered_bytes(cursor_api):
+    client, post, origin, xtream, _ = cursor_api
+    a = open_movie(post)
+    before = len(origin.calls)
+    xtream.status = "DISABLED"
+    denied = read(post, a, 1, 4)
+    assert denied.status_code == 404 and MOVIE[1:5] not in denied.content
+    assert len(origin.calls) == before
+    assert not client.app.state.private_hls_registry._entries
+    assert all(pool.closed and pool.response.closed for pool in origin.pools)
+
+
+def test_cursor_different_account_grant_cannot_consume_owner_response(cursor_api):
+    _, post, origin, _, _ = cursor_api
+    a = open_movie(post)
+    b = post(FILE + "open", episode_request(), suffix="b").json()
+    before = len(origin.calls)
+    assert read(post, {**a, "media_token": b["media_token"]}, 1, 4).status_code == 404
+    assert len(origin.calls) == before
+    assert read(post, a, 1, 4).content == MOVIE[1:5]
+    assert read(post, b, 1, 4).content == EPISODE[1:5]
+    assert close(post, a).status_code == 204
+    assert close(post, b).status_code == 204
+
+
+@pytest.mark.parametrize("bad", ["wrong_total", "short_range", "changed_tag",
+                                 "ignored_range", "redirect", "missing_tag"])
+def test_cursor_seek_rejects_changed_representation_and_closes(cursor_api, bad):
+    client, post, origin, _, _ = cursor_api
+    a = open_movie(post)
+    origin.bad = bad
+    # Seeking must open a new response and validate it against the admitted one.
+    result = read(post, a, 8, 4)
+    assert result.status_code == 404
+    assert not client.app.state.private_hls_registry._entries
+    assert all(pool.closed and pool.response.closed for pool in origin.pools)
 

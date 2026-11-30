@@ -1,14 +1,14 @@
 """Synthetic-only tests of the explicit authorized upstream HTTP compatibility policy."""
 import pytest
 from pydantic import SecretStr, ValidationError
+from test_media_origin import FakePool, FakeResponse, public_dns
+from test_private_hls import TS, Origin, handles, media, response
 
 from app.config import Settings
 from app.schemas import CatalogKind, EntitlementState
 from app.services.media_body import MediaReadError, open_media_body
 from app.services.media_origin import AuthorizedMediaOrigin, MediaAsset
 from app.services.private_hls import PrivateHlsSession
-from test_media_origin import FakePool, FakeResponse, public_dns
-from test_private_hls import Origin, TS, handles, media, response
 
 HTTP = "http://media.example.com:8080"
 ROOT = HTTP + "/live/fixture-user/fixture-password/101.m3u8"
@@ -133,8 +133,12 @@ def test_http_file_rejects_redirect_and_private_dns():
 
 
 @pytest.mark.parametrize("allowed", [False, True])
-def test_private_route_factories_use_only_server_policy(settings, allowed):
+def test_private_route_factories_use_only_server_policy(settings, allowed, monkeypatch):
+    from contextlib import contextmanager
+    from dataclasses import replace
+
     from fastapi import FastAPI
+
     from app.private_media_api import install_private_hls_routes
 
     configured = Settings(**{
@@ -149,6 +153,33 @@ def test_private_route_factories_use_only_server_policy(settings, allowed):
     else:
         with pytest.raises(MediaReadError):
             app.state.private_hls_factory(_source())
-    file_player = app.state.private_file_factory(_source(CatalogKind.VOD))
-    assert file_player._reader.keywords["allow_authorized_http"] is allowed
+    observed = []
+
+    @contextmanager
+    def response(source, headers, **policy):
+        observed.append(policy["allow_authorized_http"])
+        reply = FakeResponse(206, [
+            (b"content-type", b"video/mp4"), (b"content-length", b"3"),
+            (b"content-range", b"bytes 0-2/3")], [b"abc"])
+        try:
+            yield reply
+        finally:
+            reply.closed = True
+
+    monkeypatch.setattr("app.services.media_body._media_response", response)
+    source = _source(CatalogKind.VOD)
+    if allowed:
+        file_player = app.state.private_file_factory(source)
+        assert file_player.probe(entitlement=lambda: EntitlementState.ACTIVE).length == 3
+        file_player.close()
+        assert observed == [True]
+    else:
+        with pytest.raises(MediaReadError):
+            app.state.private_file_factory(source)
+        assert observed == []
+    # HTTPS remains available with either server policy; the underlying reader
+    # must receive that exact policy, including on a later redirect.
+    file_player = app.state.private_file_factory(replace(source, origin="https://media.example.com"))
+    assert file_player.probe(entitlement=lambda: EntitlementState.ACTIVE).length == 3
     file_player.close()
+    assert observed[-1] is allowed

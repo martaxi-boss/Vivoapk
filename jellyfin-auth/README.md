@@ -1,5 +1,29 @@
 # Integração nativa Jellyfin 12.4 → VivoAPK Mega OTT
 
+## Leitura privada de ficheiros — candidata de 30/11/2026
+
+O backend passa a consumir leituras consecutivas da mesma resposta HTTP
+validada, sem abrir outra ligação por cada bloco. Uma resposta tem no máximo
+32 MiB e é lida incrementalmente: cada operação privada continua limitada a
+4 MiB, com verificação atual de autorização antes e depois. O leitor mantém no
+máximo64 KiB de enquadramento pendente; não guarda o ficheiro nem reutiliza
+bytes entre respostas. Saltos,20s, limites da resposta e EOF fecham/substituem a
+ligação; Stop ou recusa antes/depois da leitura fecham-na imediatamente.
+TLS, DNS/IP públicos pinados, redirecionamentos e enquadramento continuam a
+usar o leitor existente. Não há outro endpoint, leitor de vídeo ou serviço.
+
+Protótipo real r481/run46460997519: episódio Web oficial desktop/mobile em
+9.088s/9.038s contra28.015s no ensaio anterior; filme4K HEVC/AAC em cópia
+chegou à amostra em16.996s contra31.540s. Imagem/áudio/Stop/limpeza passaram,
+10 testes sintéticos e todas as ligações fechadas. Estes valores são ensaios
+isolados; a implementação normal ainda precisa dos seus próprios gates.
+
+Limite separado comprovado: neste filme HEVC10bit4K, mesmo a conversão sem
+rede foi0.284× (veryfast) /0.549× (ultrafast). Não prometer4K H264 contínuo
+nesta VPS nem forçar DirectPlay em perfis incompatíveis. Preservar a origem
+nos clientes que o próprio Jellyfin considere compatíveis. Produção inalterada.
+
+
 **Etapa 1 — conector de autenticação, sem exposição de media na VPS.**
 
 Esta pasta contém um plugin C# original que usa o contrato oficial de plugins
