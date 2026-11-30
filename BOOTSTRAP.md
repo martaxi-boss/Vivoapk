@@ -1,5 +1,15 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
+## Retoma mais recente — 30/11/2026, aceitação visual em produção ainda PENDENTE
+
+O utilizador enviou captura das 17:54 UTC: ecrã oficial Android continua a mostrar Live TV e mosaico antigo VivoAPK — Conteúdos. NÃO dar a apresentação como aceite. Instalação r496 confirmada; r497 (run46477819894) teve transporte SUCCESS mas resultado interno completed=false/production_service_inactive: o check exigia MainPID>0 também a postgresql.service, que está active mas é unidade agregadora sem PID. Não reiniciar por esse falso alarme.
+
+Diagnósticos sem alterações/reinícios:
+- r498 [46478754993](https://github.com/martaxi-boss/VPS/actions/runs/46478754993), resposta interna completed=true: login Mega real 17:53:11 UTC; flags nativas true, uma conta Mega, pastas Filmes/Séries criadas, 3749 canais nativos indexados. Sem marcadores de falha/timeout no journal consultado.
+- r499 [46479011578](https://github.com/martaxi-boss/VPS/actions/runs/46479011578), resposta interna completed=true às17:58:06: HTTPS200/Jellyfin12.4.0, quatro unidades active (postgresql agregadora MainPID0); duas CollectionFolder reais e correspondentes à conta, preferência Kind5 referencia ambas, Kind4/8 referenciam os dois canais legados. 5427 canais nativos e 1060 programas indexados; último item17:57:56. Contagens globais de BaseItems: 6500 Movie,58 Series,1 Season,10 Episode; não atribuir automaticamente todos estes itens às bibliotecas nativas (podem incluir índice antigo). Sem marcador de conclusão da travessia ou erros no journal consultado.
+- A captura é anterior à prova mais recente de publicação; recomendar atualizar/reabrir início do cliente sem logout nem limpar dados. Se continuar igual, validar /Views da conta legítima com consentimento e o contrato de visibilidade, em vez de reinstalar ou repetir ativação. Não presumir cache como causa única. Não certificar importação completa ou aparelhos físicos. Não expor credenciais ou IDs, não remover PINK/backups. Secções seguintes históricas.
+
+
 ## Retoma mais recente — 30/11/2026, PRODUÇÃO ATIVADA
 
 Ferrari/REA r496 [46477353492](https://github.com/martaxi-boss/VPS/actions/runs/46477353492) terminou SUCCESS às 17:49:10 UTC. Artefacto 15406895823 descarregado e SHA256 624d96137dc42b8aec3d44400b4fb16203e8165338cfa33e741cf91ea2bd7afa conferido. Resultado REA interno exit 0: completed=true, production_activation=true, journal_phase=committed, rolled_back=false, snapshot_manifest_retained=true, post_install_health_pass=true, preflight_pass=true, backend_source_verified=true, exact_adapter_source_verified=true, unit_tests=64 e unit_tests_pass=true. Backend source 68f6496116c3ebcc24b222ea716b14bfdd1efd0a, DLL plugin 63e315e53edb1dce960a80387a13918cee4228159edcf041f0c612dec930fdc1, Controller 485fcc9f41dc30072dbd2f7a023e652fd70afb97a715b56b5339fc6594411944. NativePresentation e NativeProgressivePlayback TRUE. Quatro serviços ativos; nginx/postgresql preservados, temporários removidos. Snapshot e journal de reversão preservados. **Não repetir a ativação.**
