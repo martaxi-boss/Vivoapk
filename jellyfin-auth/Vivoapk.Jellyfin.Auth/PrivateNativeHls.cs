@@ -146,6 +146,32 @@ internal sealed class PrivateNativeHls(string socketPath, string keyPath) : IAsy
         };
     }
 
+    // A native Live TV controller can ask for its source again after
+    // PlaybackInfo. Return fresh metadata for that exact, already authorized
+    // lease instead of re-enumerating the supplier catalogue or opening a
+    // second stream. The private byte transport still checks entitlement.
+    internal async Task<MediaSourceInfo?> GetBoundLiveSourceAsync(Guid owner,
+        string expectedPath, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (owner == Guid.Empty || _bridge is null
+                || !_leases.TryGetValue(owner, out var bound) || bound.Kind != "live"
+                || bound.Metadata is not { } metadata
+                || !string.Equals(bound.Lease.Playlist.AbsoluteUri, expectedPath, StringComparison.Ordinal))
+                return null;
+            var source = FromObservation(metadata, bound.Kind);
+            if (!source.IsInfiniteStream)
+                return null;
+            source.Path = bound.Lease.Playlist.AbsoluteUri;
+            source.SupportsDirectPlay = false;
+            source.SupportsDirectStream = false;
+            return source;
+        }
+        finally { _gate.Release(); }
+    }
+
     // Only the reserved server-side negotiation can capture its lease.
     // This path stays in memory and is never returned to the HTTP caller.
     internal async Task<string?> GetBoundPathAsync(Guid owner, CancellationToken ct)

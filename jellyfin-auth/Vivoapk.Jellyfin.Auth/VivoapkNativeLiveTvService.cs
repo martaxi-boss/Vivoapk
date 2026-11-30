@@ -5,6 +5,9 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.LiveTv;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.VivoapkMegaAuth;
 
@@ -71,16 +74,40 @@ public sealed class VivoapkNativeTvSourceProvider : IMediaSourceProvider
 {
     private readonly ILibraryManager _library;
     private readonly VivoapkLivePreviewChannel[] _channels;
-    public VivoapkNativeTvSourceProvider(ILibraryManager library, IEnumerable<IChannel> channels)
+    private readonly IHttpContextAccessor _context;
+    private readonly ILogger<VivoapkNativeTvSourceProvider> _logger;
+    public VivoapkNativeTvSourceProvider(ILibraryManager library, IEnumerable<IChannel> channels,
+        IHttpContextAccessor context, ILogger<VivoapkNativeTvSourceProvider> logger)
     {
         _library = library;
         _channels = channels.OfType<VivoapkLivePreviewChannel>().ToArray();
+        _context = context;
+        _logger = logger;
     }
     public async Task<IEnumerable<MediaSourceInfo>> GetMediaSources(BaseItem item, CancellationToken cancellationToken)
     {
         if (!VivoapkNativePresentation.Enabled || item is not LiveTvChannel ||
             !VivoapkNativePresentation.IsManaged(item))
             return Array.Empty<MediaSourceInfo>();
+        // The native media handler already admitted this exact owner, item,
+        // device and play session. A transient catalogue outage must not
+        // invalidate its metadata on the next native HLS request. Never fall
+        // through to a fresh negotiation if this established binding fails.
+        var http = _context.HttpContext;
+        if (NativePrivatePlaybackMode.IsBoundLiveSourceScope(http))
+        {
+            var owner = NativePlaybackAuthorization.AuthenticatedOwner(http?.User);
+            var expectedPath = NativePrivatePlaybackMode.BoundLiveSourcePath(http, owner, item.Id, item.ExternalId);
+            if (expectedPath is null || http is null)
+                return Array.Empty<MediaSourceInfo>();
+            var source = await http.RequestServices.GetRequiredService<PrivateNativeHls>()
+                .GetBoundLiveSourceAsync(owner, expectedPath, cancellationToken).ConfigureAwait(false);
+            if (source is null)
+                return Array.Empty<MediaSourceInfo>();
+            source.Id = item.Id.ToString("N");
+            _logger.LogInformation("VIVOAPK_NATIVE_LIVE_BOUND_SOURCE_REUSED=PASS");
+            return new[] { source };
+        }
         var channel = _channels.FirstOrDefault(c => _library.GetNewItemId(
             "Channel " + c.Name, typeof(MediaBrowser.Controller.Channels.Channel)) == item.ChannelId);
         if (channel is null) return Array.Empty<MediaSourceInfo>();

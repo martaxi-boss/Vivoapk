@@ -45,6 +45,10 @@ class NativeBackendHandler(fixture.BackendHandler):
             return
         body = original.read(length)
         route = line.split(b" ")[1]
+        if (route == b"/v1/catalog/category-items"
+                and self.server.fail_native_live and json.loads(body).get("kind") == "live"):
+            self.wfile.write(b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+            return
         if route not in (b"/v1/catalog/artwork", b"/v1/catalog/epg", b"/v1/catalog/details"):
             self.rfile = io.BytesIO(line + b"".join(headers) + body)
             destination = self.wfile
@@ -338,7 +342,7 @@ def exercise_native_catalog_refresh(accounts, collected, query, mock):
     print("NATIVE_CATALOGUE_FAILURE_PRESERVATION_ADD_RENAME_REMOVE_ISOLATION=PASS", flush=True)
 
 
-def exercise_native_media(base, accounts, collected, private_backend, owner_only=None):
+def exercise_native_media(base, accounts, collected, private_backend, owner_only=None, catalogue_mock=None):
     """Consume original native PlaybackInfo/HLS routes and decode their bytes."""
     if PROGRESSIVE:
         from native_progressive_smoke import exercise
@@ -374,19 +378,33 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
             "NowPlayingQueue": [{"Id": item["Id"], "PlaylistItemId": "native-hls-owned-entry"}]}, token=token)
         check(code in (200, 204), "Native presentation playback-start report rejected")
         started = time.monotonic()
-        fixture.require_native_denial(route, token, other, "native_presentation_master")
-        body = fixture.require_native_owner(route, token, "native_presentation_master")
-        if b"#EXT-X-STREAM-INF" in body:
-            relative = next(line for line in body.decode().splitlines() if line and not line.startswith("#"))
-            route = fixture.native_route(route, relative, item["Id"])
-            body = fixture.require_native_owner(route, token, "native_presentation_playlist")
-        segments = fixture.parse_timed_segments(body)
-        check(bool(segments), "Native presentation playlist has no segments")
-        media = bytearray()
-        for _, relative in segments[:2]:
-            part = fixture.native_route(route, relative, item["Id"])
-            fixture.require_native_denial(part, token, other, "native_presentation_segment")
-            media.extend(fixture.require_native_owner(part, token, "native_presentation_segment"))
+        outage = MEDIA_MODE == "live" and os.environ.get("VIVOAPK_STOCK_LIVE_CATALOG_OUTAGE") == "1"
+        marker = "VIVOAPK_NATIVE_LIVE_BOUND_SOURCE_REUSED=PASS"
+        before_reuse = (base / "logs/launch.log").read_text(errors="replace").count(marker) if outage else 0
+        if outage:
+            check(catalogue_mock is not None, "Missing catalogue outage control")
+            catalogue_mock.fail_native_live = True
+        try:
+            fixture.require_native_denial(route, token, other, "native_presentation_master")
+            body = fixture.require_native_owner(route, token, "native_presentation_master")
+            if b"#EXT-X-STREAM-INF" in body:
+                relative = next(line for line in body.decode().splitlines() if line and not line.startswith("#"))
+                route = fixture.native_route(route, relative, item["Id"])
+                body = fixture.require_native_owner(route, token, "native_presentation_playlist")
+            segments = fixture.parse_timed_segments(body)
+            check(bool(segments), "Native presentation playlist has no segments")
+            media = bytearray()
+            for _, relative in segments[:2]:
+                part = fixture.native_route(route, relative, item["Id"])
+                fixture.require_native_denial(part, token, other, "native_presentation_segment")
+                media.extend(fixture.require_native_owner(part, token, "native_presentation_segment"))
+            if outage:
+                check((base / "logs/launch.log").read_text(errors="replace").count(marker) > before_reuse,
+                      "Bound live source continuation was not exercised")
+                print("NATIVE_LIVE_CATALOGUE_OUTAGE_DURING_BOUND_PLAYBACK=PASS", flush=True)
+        finally:
+            if outage:
+                catalogue_mock.fail_native_live = False
         decoded = subprocess.run([shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-f", "mpegts",
                                   "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-f", "framemd5", "pipe:1"],
                                  input=bytes(media), capture_output=True, timeout=30)
@@ -491,6 +509,7 @@ def main():
     mock.movie_start = 501
     mock.movie_revision = ""
     mock.fail_native_vod = False
+    mock.fail_native_live = False
     mock.failed_native_vod_requests = 0
     check(1 <= mock.movie_count <= 1000, "Invalid native catalogue fixture size")
     mock.tokens = {"a": "ci-session-a", "b": "ci-session-b"}
@@ -638,7 +657,7 @@ def main():
             for repetition in range(repetitions):
                 if repetition:
                     private_backend.begin_independent_case("native-stop-repeat-" + str(repetition))
-                exercise_native_media(base, accounts, collected, private_backend)
+                exercise_native_media(base, accounts, collected, private_backend, catalogue_mock=mock)
                 print("NATIVE_TWO_OWNER_STOP_REPETITION=" + str(repetition + 1) + ":PASS", flush=True)
             original_owner = accounts[0][0]["User"]["Id"]
             for client in ("Jellyfin Android TV", "Jellyfin iOS", "Jellyfin Windows", "Jellyfin Tizen", "Jellyfin webOS"):
@@ -646,7 +665,7 @@ def main():
                 code, account = request("POST", "/Users/AuthenticateByName", {
                     "Username": "synthetic-mega-user", "Pw": "synthetic-mega-password"}, client_name=client)
                 check(code == 200 and account["User"]["Id"] == original_owner, "Native platform login changed owner")
-                exercise_native_media(base, [(account, "Azul"), accounts[1]], collected, private_backend, owner_only=0)
+                exercise_native_media(base, [(account, "Azul"), accounts[1]], collected, private_backend, owner_only=0, catalogue_mock=mock)
                 print("NATIVE_MEDIA_DEVICE_FAMILY=" + client + ":PASS", flush=True)
             print("NATIVE_SIX_CLIENT_FAMILIES_AUTHORITATIVE_ORIGINS=PASS", flush=True)
             if PROGRESSIVE:

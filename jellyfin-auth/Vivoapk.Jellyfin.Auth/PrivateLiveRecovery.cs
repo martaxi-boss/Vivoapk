@@ -281,6 +281,13 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             }
             try
             {
+                if (!state.Finite && NativePrivatePlaybackMode.Required
+                    && NativePrivatePlaybackMode.IsNativeProjection(http)
+                    && !NativePrivatePlaybackMode.EnterBoundLiveSourceScope(http, owner, item, state.SourcePath))
+                {
+                    Deny(http);
+                    return;
+                }
                 if (livePlaylist)
                     await ForwardLivePlaylistAsync(http, downstream, manager, lab, owner,
                         item, device, session).ConfigureAwait(false);

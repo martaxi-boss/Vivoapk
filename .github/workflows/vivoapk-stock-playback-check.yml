@@ -3,6 +3,11 @@ on:
   push:
     paths:
       - ".github/workflows/vivoapk-stock-playback-check.yml"
+      - "jellyfin-auth/**"
+  pull_request:
+    paths:
+      - ".github/workflows/vivoapk-stock-playback-check.yml"
+      - "jellyfin-auth/**"
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,6 +47,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/jellyfin-test-bin" "$RUNNER_TEMP/jellyfin-test-web"
           curl -fsSL --retry 2 --max-time 300             'https://repo.jellyfin.org/files/server/linux/latest-stable/amd64/jellyfin_12.4-amd64.tar.gz'             -o "$RUNNER_TEMP/jellyfin-server.tar.gz"
           curl -fsSL --retry 2 --max-time 300             'https://repo.jellyfin.org/files/server/ubuntu/latest-stable/amd64/jellyfin-web_12.4+ubu2404_all.deb'             -o "$RUNNER_TEMP/jellyfin-web.deb"
+          echo "e835e224571ac9186eed1d2239eeb0e972ab31eb61ade44594289afc94c15875  $RUNNER_TEMP/jellyfin-server.tar.gz" | sha256sum -c -
+          echo "0da66acfc2da32490df576ed5fd9e95634dddfd5f1fd14dd735b31d1dcb7fcf7  $RUNNER_TEMP/jellyfin-web.deb" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/jellyfin-server.tar.gz" -C "$RUNNER_TEMP/jellyfin-test-bin"
           dpkg-deb -x "$RUNNER_TEMP/jellyfin-web.deb" "$RUNNER_TEMP/jellyfin-test-web"
           file="$(find "$RUNNER_TEMP/jellyfin-test-bin" -maxdepth 5 -type f -name jellyfin -perm /111 -print -quit)"
@@ -107,7 +114,7 @@ jobs:
             fi
           }
           check_mode finite env RUNNER_TEMP="$RUNNER_TEMP/stock-finite" VIVOAPK_NATIVE_PROGRESSIVE=1 VIVOAPK_NATIVE_PRESENTATION_MEDIA=finite VIVOAPK_CI_REGULAR_PRIVATE=1 VIVOAPK_CI_CATEGORY_MODE=1 VIVOAPK_CI_SERVER_PLAYBACK=1 VIVOAPK_CI_PRIVATE_HLS=1 VIVOAPK_CI_PRIVATE_FILE=1 python3 -u jellyfin-auth/tests/native_presentation_smoke.py
-          check_mode live env RUNNER_TEMP="$RUNNER_TEMP/stock-live" VIVOAPK_NATIVE_PRESENTATION_MEDIA=live VIVOAPK_CI_PRIVATE_TS=1 VIVOAPK_CI_REGULAR_PRIVATE=1 VIVOAPK_CI_CATEGORY_MODE=1 VIVOAPK_CI_SERVER_PLAYBACK=1 VIVOAPK_CI_PRIVATE_HLS=1 VIVOAPK_CI_PRIVATE_LIVE=1 python3 -u jellyfin-auth/tests/native_presentation_smoke.py
+          check_mode live env RUNNER_TEMP="$RUNNER_TEMP/stock-live" VIVOAPK_STOCK_LIVE_CATALOG_OUTAGE=1 VIVOAPK_NATIVE_PRESENTATION_MEDIA=live VIVOAPK_CI_PRIVATE_TS=1 VIVOAPK_CI_REGULAR_PRIVATE=1 VIVOAPK_CI_CATEGORY_MODE=1 VIVOAPK_CI_SERVER_PLAYBACK=1 VIVOAPK_CI_PRIVATE_HLS=1 VIVOAPK_CI_PRIVATE_LIVE=1 python3 -u jellyfin-auth/tests/native_presentation_smoke.py
           exit "$failed"
       - name: Verify every original server file remains unchanged
         if: always()

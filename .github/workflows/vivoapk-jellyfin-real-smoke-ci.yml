@@ -1,41 +1,7 @@
 name: VivoAPK Jellyfin 12.4 disposable server integration
+# Historical patched-core regression only. Not a release or acceptance gate
+# for the original Jellyfin architecture; retain previous evidence.
 on:
-  push:
-    paths:
-      - "jellyfin-auth/**"
-      - "backend/app/private_media_api.py"
-      - "backend/app/main.py"
-      - "backend/app/clients/mega.py"
-      - "backend/app/services/private_subscription_cache.py"
-      - "backend/tests/test_private_subscription_cache.py"
-      - "backend/app/services/private_ts.py"
-      - "backend/app/services/media_body.py"
-      - "backend/tests/test_finite_redirects.py"
-      - "backend/app/services/provider_live.py"
-      - "backend/app/services/media_origin.py"
-      - "backend/app/services/catalog.py"
-      - "backend/app/config.py"
-      - "backend/tests/synthetic_ts_origin.py"
-      - "infra/native_release_manifest.py"
-      - ".github/workflows/vivoapk-jellyfin-real-smoke-ci.yml"
-  pull_request:
-    paths:
-      - "jellyfin-auth/**"
-      - "backend/app/private_media_api.py"
-      - "backend/app/main.py"
-      - "backend/app/clients/mega.py"
-      - "backend/app/services/private_subscription_cache.py"
-      - "backend/tests/test_private_subscription_cache.py"
-      - "backend/app/services/private_ts.py"
-      - "backend/app/services/media_body.py"
-      - "backend/tests/test_finite_redirects.py"
-      - "backend/app/services/provider_live.py"
-      - "backend/app/services/media_origin.py"
-      - "backend/app/services/catalog.py"
-      - "backend/app/config.py"
-      - "backend/tests/synthetic_ts_origin.py"
-      - "infra/native_release_manifest.py"
-      - ".github/workflows/vivoapk-jellyfin-real-smoke-ci.yml"
   workflow_dispatch:
 permissions:
   contents: read

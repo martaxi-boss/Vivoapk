@@ -10,7 +10,9 @@ internal static class NativePrivatePlaybackMode
 {
     private const string RunDirectory = "/srv/projects/Vivoapk/run";
     private static readonly object SourceScopeKey = new();
-    private sealed record SourceScope(Guid Owner, string ExternalId, bool NativeProjection);
+    private sealed record BoundLiveSource(Guid Item, string SourcePath);
+    private sealed record SourceScope(Guid Owner, string ExternalId, bool NativeProjection,
+        BoundLiveSource? BoundLive = null);
 
     private static bool HostOptIn =>
         Environment.GetEnvironmentVariable("VIVOAPK_NATIVE_PRIVATE_PLAYBACK") == "1";
@@ -105,6 +107,29 @@ internal static class NativePrivatePlaybackMode
         http.Items[SourceScopeKey] = new SourceScope(owner, externalId, nativeProjection);
 
     internal static void ExitSourceScope(HttpContext http) => http.Items.Remove(SourceScopeKey);
+
+    // Called only inside the authenticated media handler, after exact
+    // owner/item/device/session binding and admission have been checked.
+    // The path comes from the server's own negotiated lease, never the request.
+    internal static bool EnterBoundLiveSourceScope(HttpContext http, Guid owner,
+        Guid item, string sourcePath)
+    {
+        if (item == Guid.Empty || string.IsNullOrEmpty(sourcePath)
+            || http.Items[SourceScopeKey] is not SourceScope { NativeProjection: true } scope
+            || !CanBind(http, owner, scope.ExternalId))
+            return false;
+        http.Items[SourceScopeKey] = scope with { BoundLive = new BoundLiveSource(item, sourcePath) };
+        return true;
+    }
+
+    internal static bool IsBoundLiveSourceScope(HttpContext? http) =>
+        http?.Items[SourceScopeKey] is SourceScope { BoundLive: not null };
+
+    internal static string? BoundLiveSourcePath(HttpContext? http, Guid owner, Guid item,
+        string? externalId)
+        => http?.Items[SourceScopeKey] is SourceScope { BoundLive: { } bound }
+            && bound.Item == item && externalId is not null && CanBind(http, owner, externalId)
+            ? bound.SourcePath : null;
 
     internal static bool CanBind(HttpContext? http, Guid owner, string externalId) =>
         Active && http is not null && NativePlaybackAuthorization.AuthenticatedOwner(http.User) == owner
