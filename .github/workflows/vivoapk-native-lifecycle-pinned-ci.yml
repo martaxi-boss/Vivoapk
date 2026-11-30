@@ -11,9 +11,11 @@ permissions:
   actions: read
 env:
   TEST_SOURCE: ${{ github.sha }}
-  APPLICATION_SOURCE: 5bf51b0ef1491d76053804ad4f691b17947d85de
-  ORDINARY_BUILD_RUN: '46463665979'
-  ORDINARY_PLUGIN_SHA256: acf45f951baba747f3f26fbddcabe7f48097cbf8e6898a1ee315b607f126cfbb
+  APPLICATION_SOURCE: 68f6496116c3ebcc24b222ea716b14bfdd1efd0a
+  ORDINARY_BUILD_RUN: '46471719043'
+  ORDINARY_PLUGIN_SHA256: 63e315e53edb1dce960a80387a13918cee4228159edcf041f0c612dec930fdc1
+  CORE_BUILD_RUN: '46471719442'
+  CORRECTED_CONTROLLER_SHA256: 485fcc9f41dc30072dbd2f7a023e652fd70afb97a715b56b5339fc6594411944
 jobs:
   lifecycle:
     strategy:
@@ -63,6 +65,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pinned-plugin" "$RUNNER_TEMP/pinned-core"
           gh run download "$ORDINARY_BUILD_RUN" --repo martaxi-boss/Vivoapk --name vivoapk-jellyfin-auth-12.4 --dir "$RUNNER_TEMP/pinned-plugin"
           gh run download 46267082902 --repo martaxi-boss/Vivoapk --name vivoapk-native-regular-candidate-266af0673cb03325369c2cbf4fda89cff758ab08 --dir "$RUNNER_TEMP/pinned-core"
+          test "$(gh api "repos/martaxi-boss/Vivoapk/actions/runs/$CORE_BUILD_RUN" --jq .head_sha)" = "$APPLICATION_SOURCE"
+          gh run download "$CORE_BUILD_RUN" --repo martaxi-boss/Vivoapk --name "vivoapk-native-stop-core-lab-$APPLICATION_SOURCE" --dir "$RUNNER_TEMP/pinned-stop-core"
+          python - "$RUNNER_TEMP/pinned-stop-core/stop-core-manifest.json" <<'PY'
+          import json, os, sys
+          m = json.load(open(sys.argv[1]))
+          assert m['source'] == os.environ['APPLICATION_SOURCE']
+          assert m['baseline_closed_pipe_failures'] == 2 and m['corrected_controller_tests_passed']
+          assert m['sha256'] == os.environ['CORRECTED_CONTROLLER_SHA256']
+          assert m['ordinary_plugin_sha256'] == os.environ['ORDINARY_PLUGIN_SHA256']
+          assert m['production_activation'] is False
+          PY
           plugin="$(find "$RUNNER_TEMP/pinned-plugin" -name Jellyfin.Plugin.VivoapkMegaAuth.dll -print -quit)"
           echo "$ORDINARY_PLUGIN_SHA256  $plugin" | sha256sum -c -
           install -d jellyfin-auth/Vivoapk.Jellyfin.Auth/bin/Release/net10.0
@@ -84,7 +97,7 @@ jobs:
             case "$name" in
               Jellyfin.Api.dll) pin=1d6e8bd140b2e52a479299da859f4c6e3e1cf73320f1880f00c6291b21fdf620 ;;
               Jellyfin.LiveTv.dll) pin=29ec1b3ccbe5b87a390218a56520de80999571e2ce11c1c3546bcf0df499d3d7 ;;
-              MediaBrowser.Controller.dll) pin=9a91fcb5e0a34a819760f0ec8809f3f24209e6ac77acfbb3cb29ed6ef67a98be ;;
+              MediaBrowser.Controller.dll) pin="$CORRECTED_CONTROLLER_SHA256"; original="$(find "$RUNNER_TEMP/pinned-stop-core" -name "$name" -print -quit)" ;;
             esac
             echo "$pin  $original" | sha256sum -c -
             install -m 0644 "$original" "$(dirname "$binary")/$name"
