@@ -10,6 +10,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Persistence;
 using MediaBrowser.Controller.LiveTv;
 using MediaBrowser.Model.Channels;
 using MediaBrowser.Model.Configuration;
@@ -33,6 +34,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
     internal const string SlotTagPrefix = "vivoapk-subscriber-slot-";
     internal const string TvServiceName = "VivoAPK Mega OTT";
     private readonly ILibraryManager _library;
+    private readonly IItemPersistenceService _persistence;
     private readonly IUserManager _users;
     private readonly IApplicationPaths _paths;
     private readonly ILiveTvManager _liveTv;
@@ -52,10 +54,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
     private readonly SemaphoreSlim[] _seriesLocks =
         Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
     private const string HierarchyMarker = "VivoapkNativeHierarchyUtc";
-    private const long BackgroundArtworkLimit = 128L * 1024 * 1024;
-    private const long ArtworkLimit = 512L * 1024 * 1024;
     private const long FreeSpaceReserve = 8L * 1024 * 1024 * 1024;
-    private readonly ConcurrentDictionary<(Guid Owner, Guid Item), byte> _visibleArtwork = new();
     private sealed class Work(string mode, string? folder, Guid parent, string genre = "")
     {
         public string Mode = mode;
@@ -73,22 +72,16 @@ public sealed class VivoapkNativePresentation : BackgroundService
         public Queue<Work> Work = new();
         public Queue<Guid> SeriesWork = new();
         public DateTime StartedAt = DateTime.UtcNow;
-        public Queue<Guid> VisibleEnrichment = new();
+        // Only actual guide/details work remains; artwork is requested by
+        // Jellyfin's original image pipeline, never by a catalogue queue.
         public Queue<Guid> Enrichment = new();
         public Queue<Guid> PriorityEnrichment = new();
-        public Queue<Guid> EpisodeEnrichment = new();
-        private int _enrichmentTurn;
+        private bool _preferPriority = true;
         public Queue<Guid> NextEnrichmentQueue()
         {
-            if (VisibleEnrichment.Count > 0) return VisibleEnrichment;
-            var turn = _enrichmentTurn;
-            _enrichmentTurn = (_enrichmentTurn + 1) % 4;
-            if (PriorityEnrichment.Count > 0 && (turn < 2 ||
-                (Enrichment.Count == 0 && EpisodeEnrichment.Count == 0)))
-                return PriorityEnrichment;
-            if (Enrichment.Count > 0 && (EpisodeEnrichment.Count == 0 || turn % 2 == 0))
-                return Enrichment;
-            return EpisodeEnrichment.Count > 0 ? EpisodeEnrichment : PriorityEnrichment;
+            _preferPriority = !_preferPriority;
+            return PriorityEnrichment.Count > 0 && (_preferPriority || Enrichment.Count == 0)
+                ? PriorityEnrichment : Enrichment;
         }
         public HashSet<Guid> Seen = new();
         public Queue<Guid>? Stale;
@@ -98,9 +91,10 @@ public sealed class VivoapkNativePresentation : BackgroundService
 
     public VivoapkNativePresentation(ILibraryManager library, IUserManager users,
         IApplicationPaths paths, ILiveTvManager liveTv, IChannelManager channelManager, IEnumerable<IChannel> channels,
-        ILogger<VivoapkNativePresentation> logger)
+        ILogger<VivoapkNativePresentation> logger, IItemPersistenceService persistence)
     {
         _library = library;
+        _persistence = persistence;
         _users = users;
         _paths = paths;
         _liveTv = liveTv;
@@ -225,8 +219,6 @@ public sealed class VivoapkNativePresentation : BackgroundService
         {
             _cursors.Remove(owner);
             _owners.TryRemove(owner, out _);
-            foreach (var request in _visibleArtwork.Keys.Where(x => x.Owner == owner))
-                _visibleArtwork.TryRemove(request, out _);
             return;
         }
         var slot = channel.NativeSlot;
@@ -244,8 +236,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
             cursor.Work.Enqueue(new Work("roots", null, Guid.Empty));
             _cursors[owner] = cursor;
         }
-        if (cursor.CompletedAt != default && cursor.VisibleEnrichment.Count == 0
-            && !_visibleArtwork.Keys.Any(x => x.Owner == owner)) return;
+        if (cursor.CompletedAt != default) return;
         var count = 0;
         // Folder/page cursors advance only after a successful item write. A
         // deadline or failed provider request retries that exact item/page.
@@ -282,6 +273,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                             Path = "vivoapk-native:" + id.ToString("N"),
                             Number = (cursor.LiveNumber + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
                             Tags = new[] { Marker, SlotTag(slot) }, Genres = new[] { work.Genre },
+                            ProviderIds = entry.ProviderIds,
                         };
                     }
                     else if (entry.ContentType == ChannelMediaContentType.Movie)
@@ -313,7 +305,6 @@ public sealed class VivoapkNativePresentation : BackgroundService
                         if (item is LiveTvChannel) cursor.LiveNumber++;
                         if (item is Series or LiveTvChannel) cursor.PriorityEnrichment.Enqueue(item.Id);
                         else if (item is Movie) cursor.Enrichment.Enqueue(item.Id);
-                        else if (item is Episode) cursor.EpisodeEnrichment.Enqueue(item.Id);
                         if (item is Series) cursor.SeriesWork.Enqueue(item.Id);
                     }
                 }
@@ -345,7 +336,6 @@ public sealed class VivoapkNativePresentation : BackgroundService
             foreach (var child in children)
             {
                 cursor.Seen.Add(child.Id);
-                if (child is Episode) cursor.EpisodeEnrichment.Enqueue(child.Id);
             }
         }
 
@@ -356,34 +346,11 @@ public sealed class VivoapkNativePresentation : BackgroundService
         user.SetPreference(PreferenceKind.MyMediaExcludes, excluded);
         await _users.UpdateUserAsync(user).ConfigureAwait(false);
         _logger.LogDebug("Native catalogue pass indexed {Count} entries.", count);
-        // Enrichment never delays first native catalogue visibility. Missing
-        // provider artwork/EPG is not replaced with fabricated station metadata.
-        var artRoot = Path.Combine(_paths.DataPath, "vivoapk-native-artwork", owner.ToString("N"));
-        EnsureManagedDirectory(artRoot);
-        long bytesUsed = Directory.EnumerateFiles(artRoot).Sum(p => new FileInfo(p).Length);
+        // Existing guide and descriptive metadata enrichment is unchanged.
+        // No image downloads or subscriber navigation queue run here.
         var requests = 0;
-        // Prefer the actual page/series requested by the subscriber over
-        // unseen items in the full background index. Check owner tags again
-        // before any remote metadata access.
-        foreach (var request in _visibleArtwork.Keys.Where(x => x.Owner == owner)
-            .Take(Math.Min(12, Math.Max(0, 32 - cursor.VisibleEnrichment.Count))))
-        {
-            if (!_visibleArtwork.TryRemove(request, out _)) continue;
-            var visible = _library.GetItemById(request.Item);
-            if (visible is not null && IsManaged(visible)
-                && visible.Tags.Contains(SlotTag(slot), StringComparer.Ordinal)
-                && (visible is Movie or Series or Episode or LiveTvChannel)
-                && !visible.HasImage(ImageType.Primary)
-                && !cursor.VisibleEnrichment.Contains(visible.Id))
-                cursor.VisibleEnrichment.Enqueue(visible.Id);
-        }
-        // Slow supplier artwork must not consume the whole two-minute pass
-        // before the next catalogue page can be materialized. Give channel/
-        // show metadata priority, while reserving progress for movie and episode
-        // artwork so a large queue cannot starve another native item type.
         var enrichmentLimit = cursor.Work.Count > 0 || cursor.SeriesWork.Count > 0 ? 4 : 64;
-        while ((cursor.VisibleEnrichment.Count > 0 || cursor.PriorityEnrichment.Count > 0
-            || cursor.Enrichment.Count > 0 || cursor.EpisodeEnrichment.Count > 0)
+        while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0)
             && requests++ < enrichmentLimit)
         {
             ct.ThrowIfCancellationRequested();
@@ -410,7 +377,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                         item.ProductionYear = details.ProductionYear ?? item.ProductionYear;
                         item.RunTimeTicks = details.RuntimeTicks ?? item.RunTimeTicks;
                         item.ProviderIds["VivoapkNativeDetails"] = detailVersion;
-                        await _library.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataImport, ct);
+                        await UpdateMetadataAsync(item, item.GetParent(), ct);
                     }
                 }
                 if (item is LiveTvChannel live)
@@ -428,33 +395,13 @@ public sealed class VivoapkNativePresentation : BackgroundService
                         }, live, ct);
                     }
                 }
-                // Preserve the established background storage cap. The extra
-                // bounded capacity is reserved for actual subscriber navigation.
-                var budget = ReferenceEquals(queue, cursor.VisibleEnrichment) ? ArtworkLimit : BackgroundArtworkLimit;
-                if (item.HasImage(ImageType.Primary) || bytesUsed >= budget
-                    || new DriveInfo(Path.GetPathRoot(artRoot)!).AvailableFreeSpace < FreeSpaceReserve + 2 * 1024 * 1024)
-                { queue.Dequeue(); continue; }
-                var image = await channel.NativeArtworkAsync(owner, item.ExternalId, ct);
-                var extension = image is null ? null : ImageExtension(image);
-                if (image is null || extension is null || image.Length > 2 * 1024 * 1024 ||
-                    bytesUsed + image.Length > budget
-                    || new DriveInfo(Path.GetPathRoot(artRoot)!).AvailableFreeSpace < FreeSpaceReserve + image.Length)
-                { queue.Dequeue(); continue; }
-                var path = Path.Combine(artRoot, item.Id.ToString("N") + extension);
-                if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException("Linked artwork file refused.");
-                await File.WriteAllBytesAsync(path, image, ct);
-                bytesUsed += image.Length;
-                item.SetImagePath(ImageType.Primary, path);
-                await _library.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.ImageUpdate, ct);
                 queue.Dequeue();
             }
             finally { gate?.Release(); }
         }
         if (cursor.CompletedAt != default) return;
         if (cursor.Work.Count == 0 && cursor.SeriesWork.Count == 0
-            && cursor.VisibleEnrichment.Count == 0 && cursor.Enrichment.Count == 0
-            && cursor.PriorityEnrichment.Count == 0 && cursor.EpisodeEnrichment.Count == 0)
+            && cursor.Enrichment.Count == 0 && cursor.PriorityEnrichment.Count == 0)
         {
             if (!channel.OwnsActiveSnapshot(owner) || channel.GetCacheKey(owner.ToString("N")) != key)
                 throw new IOException("Native catalogue session changed before reconciliation.");
@@ -520,14 +467,78 @@ public sealed class VivoapkNativePresentation : BackgroundService
         }
     }
 
-    internal void PrioritizeArtwork(Guid owner, Guid item)
+    // The reserved locator is not a routable provider address. The only
+    // admitted use is the original ImageController retrieving this item.
+    internal bool IsPendingArtwork(BaseItem item)
+        => IsManaged(item) && item.GetImageInfo(ImageType.Primary, 0) is { } image
+            && VivoapkArtworkReference.IsLocator(image.Path, item.Id);
+
+    private (Guid Owner, string Snapshot)? ArtworkOwner(Guid itemId)
     {
-        if (!Enabled || owner == Guid.Empty || item == Guid.Empty || _visibleArtwork.Count >= 512)
-            return;
-        // Only active subscriber snapshots can request artwork, and actual
-        // item/slot ownership is checked again by the existing queue consumer.
-        if (_channels.Any(c => c.OwnsActiveSnapshot(owner))
-            && _visibleArtwork.TryAdd((owner, item), 0)) Enqueue(owner);
+        if (!Enabled || _library.GetItemById(itemId) is not { } item || !IsManaged(item))
+            return null;
+        var reservations = Plugin.Instance?.Configuration.ChannelSlotOwners;
+        if (reservations is null || reservations.Length != VivoapkLivePreviewChannel.MaxChannels)
+            return null;
+        var slots = Enumerable.Range(0, reservations.Length)
+            .Where(slot => item.Tags.Contains(SlotTag(slot), StringComparer.Ordinal)).Take(2).ToArray();
+        if (slots.Length != 1 || !Guid.TryParse(reservations[slots[0]], out var owner)
+            || owner == Guid.Empty) return null;
+        var user = _users.GetUserById(owner);
+        if (user is null || user.AuthenticationProviderId != typeof(MegaAuthenticationProvider).FullName
+            || user.HasPermission(PermissionKind.IsDisabled) || user.HasPermission(PermissionKind.IsAdministrator)
+            || _library.GetItemById<BaseItem>(itemId, user) is not { } visible
+            || !visible.IsVisible(user)) return null;
+        // Pending remote locators require the exact provider DNS family.
+        // Existing local images remain subject to the same owner check.
+        bool pending = IsPendingArtwork(item);
+        bool hasRef = VivoapkArtworkReference.TryRead(item.ProviderIds, out _, out var platform);
+        if (pending && !hasRef) return null;
+        var channel = _channels.FirstOrDefault(c => c.NativeSlot == slots[0]
+            && c.OwnsActiveSnapshot(owner)
+            && (!hasRef || c.NativeSmartTv == VivoapkLivePreviewChannel.IsSmartTv(platform)));
+        if (channel is null) return null;
+        return (owner, channel.GetCacheKey(owner.ToString("N")));
+    }
+
+    internal string? ArtworkTag(Guid owner, Guid itemId)
+    {
+        var scope = ArtworkOwner(itemId);
+        return scope is { } current && owner == current.Owner
+            ? VivoapkArtworkReference.AccessTag(owner, itemId, current.Snapshot) : null;
+    }
+
+    internal Guid AdmitArtwork(Guid authenticatedOwner, Guid itemId, string? tag, bool anonymous)
+    {
+        var scope = ArtworkOwner(itemId);
+        if (scope is not { } current) return Guid.Empty;
+        if (authenticatedOwner == current.Owner) return current.Owner;
+        return anonymous && authenticatedOwner == Guid.Empty
+            && VivoapkArtworkReference.MatchesTag(tag, current.Owner, itemId, current.Snapshot)
+            ? current.Owner : Guid.Empty;
+    }
+
+    internal async Task<byte[]?> ResolveArtworkAsync(Guid owner, Guid itemId, CancellationToken ct)
+    {
+        if (!Enabled || _library.GetItemById(itemId) is not { } item || !IsPendingArtwork(item)
+            || !VivoapkArtworkReference.TryRead(item.ProviderIds, out var reference, out var platform))
+            return null;
+        var channel = _channels.FirstOrDefault(c => c.NativeSmartTv == VivoapkLivePreviewChannel.IsSmartTv(platform)
+            && c.OwnsActiveSnapshot(owner) && item.Tags.Contains(SlotTag(c.NativeSlot), StringComparer.Ordinal));
+        if (channel is null || AdmitArtwork(owner, itemId, null, false) != owner
+            || new DriveInfo(Path.GetPathRoot(_paths.DataPath)!).AvailableFreeSpace < FreeSpaceReserve + 2 * 1024 * 1024)
+            return null;
+        // Resolve only the saved, account-bound image through the already
+        // authorized private Unix socket. Never fetch a caller-supplied URL.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        var bytes = await channel.NativeArtworkAsync(owner, item.ExternalId, reference, platform,
+            deadline.Token).ConfigureAwait(false);
+        if (_library.GetItemById(itemId) is not { } current || !IsPendingArtwork(current)
+            || !VivoapkArtworkReference.TryRead(current.ProviderIds, out var active, out var family)
+            || active != reference || family != platform || AdmitArtwork(owner, itemId, null, false) != owner)
+            return null;
+        return bytes;
     }
 
     // Triggered by the original Jellyfin Shows/Items actions. Hydrate only
@@ -555,7 +566,6 @@ public sealed class VivoapkNativePresentation : BackgroundService
         try
         {
             await PopulateSeriesAsync(owner, channel, series.Id, true, deadline.Token).ConfigureAwait(false);
-            PrioritizeArtwork(owner, series.Id);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -636,17 +646,11 @@ public sealed class VivoapkNativePresentation : BackgroundService
             }
             CheckSnapshot();
             series.ProviderIds[HierarchyMarker] = DateTime.UtcNow.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            await _library.UpdateItemAsync(series, series.GetParent(), ItemUpdateType.MetadataImport, ct)
-                .ConfigureAwait(false);
+            await UpdateMetadataAsync(series, series.GetParent(), ct).ConfigureAwait(false);
             return children;
         }
         finally { gate.Release(); }
     }
-
-    private static string? ImageExtension(byte[] image) => image.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
-        ? ".png" : image.AsSpan().StartsWith(new byte[] { 255, 216, 255 }) ? ".jpg"
-        : image.Length >= 12 && System.Text.Encoding.ASCII.GetString(image, 0, 4) == "RIFF" &&
-            System.Text.Encoding.ASCII.GetString(image, 8, 4) == "WEBP" ? ".webp" : null;
 
     private T NativeItem<T>(ChannelItemInfo info, int slot, Guid sourceId) where T : BaseItem, new()
     {
@@ -658,6 +662,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
             IndexNumber = info.IndexNumber, ParentIndexNumber = info.ParentIndexNumber,
             Overview = info.Overview, ProductionYear = info.ProductionYear,
             RunTimeTicks = info.RunTimeTicks, Tags = new[] { Marker, SlotTag(slot) },
+            ProviderIds = info.ProviderIds,
             IsLocked = true,
         };
         // Native Series/Season navigation must use the indexed hierarchy.
@@ -679,16 +684,59 @@ public sealed class VivoapkNativePresentation : BackgroundService
         if (existing is not null && ((!IsManaged(existing) && !existingGuide) || existing.GetType() != item.GetType()))
             throw new IOException("Native catalogue identity collision.");
         item.DateCreated = existing?.DateCreated ?? DateTime.UtcNow;
-        item.ImageInfos = existing?.ImageInfos ?? item.ImageInfos;
+        var hasReference = VivoapkArtworkReference.TryRead(item.ProviderIds, out var reference, out var platform);
+        item.ImageInfos = (existing?.ImageInfos ?? item.ImageInfos)
+            .Where(image => !VivoapkArtworkReference.IsLocator(image.Path, item.Id)).ToArray();
         item.Overview ??= existing?.Overview;
         item.ProductionYear ??= existing?.ProductionYear;
         item.RunTimeTicks ??= existing?.RunTimeTicks;
-        if (existing is not null) item.ProviderIds = existing.ProviderIds;
+        if (existing is not null) item.ProviderIds = new Dictionary<string, string>(existing.ProviderIds, StringComparer.OrdinalIgnoreCase);
+        item.ProviderIds.Remove(VivoapkArtworkReference.ReferenceKey);
+        item.ProviderIds.Remove(VivoapkArtworkReference.PlatformKey);
+        if (hasReference)
+        {
+            item.ProviderIds[VivoapkArtworkReference.ReferenceKey] = reference;
+            item.ProviderIds[VivoapkArtworkReference.PlatformKey] = platform;
+        }
         item.DateModified = DateTime.UtcNow;
+        // Save ordinary metadata without a remote image: Jellyfin's bulk
+        // metadata update eagerly converts remote images to local files.
         if (existing is null)
             _library.CreateItem(item, parent);
         else
             await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false);
+        if (hasReference && !item.HasImage(ImageType.Primary))
+        {
+            item.AddImage(VivoapkArtworkReference.Image(item.Id, reference));
+            await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
+            _library.RegisterItem(item);
+        }
+        else if (existing is not null && existing.ImageInfos.Any(image =>
+            VivoapkArtworkReference.IsLocator(image.Path, item.Id)))
+        {
+            await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
+            _library.RegisterItem(item);
+        }
+    }
+
+    private async Task UpdateMetadataAsync(BaseItem item, BaseItem parent, CancellationToken ct)
+    {
+        // Preserve the native image row without invoking eager conversion for
+        // unrelated guide/detail updates. Existing local art is untouched.
+        var pending = item.ImageInfos.Where(image => VivoapkArtworkReference.IsLocator(image.Path, item.Id)).ToArray();
+        if (pending.Length == 0)
+        {
+            await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false);
+            return;
+        }
+        item.RemoveImages(pending);
+        try { await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false); }
+        finally
+        {
+            foreach (var image in pending) item.AddImage(image);
+        }
+        await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
+        _library.RegisterItem(item);
     }
 
     private async Task<(CollectionFolder Collection, Folder Physical)> CollectionAsync(

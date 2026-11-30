@@ -31,6 +31,7 @@ from app.schemas import (
     EpgResponse,
     SeriesDetailResponse,
 )
+from app.services.artwork_reference import ArtworkReference
 from app.services.media_origin import AuthorizedMediaOrigin, MediaAsset
 from app.services.provider_dns import ProviderDNSUnavailable, select_provider_dns
 from app.services.provider_live import ProviderLiveLocatorCache, lookup_provider_ts_source
@@ -237,20 +238,37 @@ class CatalogService:
         )
         return CatalogListResponse(kind=kind, categories=categories, items=[])
 
+    def _artwork_reference(self, token: str, platform: ClientPlatform, origin: str,
+                           username: str, password: str, kind: CatalogKind, category_id: str):
+        mapping = mapping_id_for_token(token, self._settings)
+        cipher = ArtworkReference(self._settings.session_signing_key.get_secret_value())
+        # Credentials enter only the authenticated associated data in memory.
+        # A rotated provider password invalidates previously issued references.
+        scope = (mapping, platform.value, origin, username, password, kind.value, category_id)
+        return cipher, scope
+
     def category_items(
         self, *, token: str, kind: CatalogKind,
-        category_id: str, platform: ClientPlatform
+        category_id: str, platform: ClientPlatform, include_artwork: bool = False,
     ) -> CatalogListResponse:
         origin, username, password = self._authorize(token=token, platform=platform)
+        reference = None
+        if include_artwork:
+            cipher, scope = self._artwork_reference(
+                token, platform, origin, username, password, kind, category_id,
+            )
+            def reference(asset: str, image: object) -> str | None:
+                return cipher.seal(image, (*scope, asset, None))
         items = self._authorized_category_items(
             origin=origin, username=username, password=password,
-            kind=kind, category_id=category_id,
+            kind=kind, category_id=category_id, artwork_reference=reference,
         )
         return CatalogListResponse(kind=kind, categories=[], items=items)
 
     def _authorized_category_items(
         self, *, origin: str, username: str, password: str,
-        kind: CatalogKind, category_id: str
+        kind: CatalogKind, category_id: str,
+        artwork_reference: Callable[[str, object], str | None] | None = None,
     ) -> list[dict[str, str | None]]:
         catalogue = self._catalog_client_factory()
         categories = catalogue.list_categories(
@@ -262,6 +280,7 @@ class CatalogService:
         items = catalogue.list_category_items(
             dns_link=origin, username=username, password=password,
             kind=kind, category_id=category_id,
+            **({"artwork_reference": artwork_reference} if artwork_reference is not None else {}),
         )
         return [entry for entry in items if entry["category_id"] == category_id]
 
@@ -277,7 +296,7 @@ class CatalogService:
 
     def series_detail(
         self, *, token: str, platform: ClientPlatform,
-        category_id: str, series_id: str
+        category_id: str, series_id: str, include_artwork: bool = False,
     ) -> SeriesDetailResponse:
         origin, username, password = self._authorize(token=token, platform=platform)
         entries = self._authorized_category_items(
@@ -286,8 +305,16 @@ class CatalogService:
         )
         if not any(entry["id"] == series_id for entry in entries):
             raise CatalogDenied("Series not available for this subscription")
+        reference = None
+        if include_artwork:
+            cipher, scope = self._artwork_reference(
+                token, platform, origin, username, password, CatalogKind.SERIES, category_id,
+            )
+            def reference(episode: str, image: object) -> str | None:
+                return cipher.seal(image, (*scope, series_id, episode))
         payload = self._catalog_client_factory().series_detail(
-            dns_link=origin, username=username, password=password, series_id=series_id
+            dns_link=origin, username=username, password=password, series_id=series_id,
+            **({"artwork_reference": reference} if reference is not None else {}),
         )
         return SeriesDetailResponse.model_validate(payload)
 
@@ -309,10 +336,21 @@ class CatalogService:
     def artwork(
         self, *, token: str, kind: CatalogKind, platform: ClientPlatform,
         category_id: str, asset_id: str, episode_id: str | None = None,
+        artwork_ref: str | None = None,
     ) -> tuple[bytes, str] | None:
         if episode_id is not None and kind is not CatalogKind.SERIES:
             raise CatalogDenied("Episode artwork requires a series")
         origin, username, password = self._authorize(token=token, platform=platform)
+        if artwork_ref is not None:
+            # Fresh entitlement + exact account, platform, origin and item.
+            # Only a previously authorized snapshot can mint a reference.
+            cipher, scope = self._artwork_reference(
+                token, platform, origin, username, password, kind, category_id,
+            )
+            url = cipher.open(artwork_ref, (*scope, asset_id, episode_id))
+            if url is None:
+                raise CatalogDenied("Artwork reference unavailable")
+            return self._catalog_client_factory().artwork_from_reference(url)
         entries = self._authorized_category_items(
             origin=origin, username=username, password=password,
             kind=kind, category_id=category_id,

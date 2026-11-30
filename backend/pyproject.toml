@@ -9,6 +9,7 @@ description = "Vivoapk Mega OTT authentication and multi-platform DNS resolver"
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "alembic==1.16.5",
+  "cryptography==50.0.2",
   "fastapi==0.116.1",
   "httpcore==1.0.9",
   "httpx==0.28.1",

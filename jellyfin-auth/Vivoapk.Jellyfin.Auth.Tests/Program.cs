@@ -91,32 +91,40 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
     catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException) { }
 }
 
-// A backlog of series/channel metadata must leave progress for both movie
-// posters and episode thumbnails during each bounded enrichment pass.
+// Native artwork references do not require a separate image download queue.
 {
-    var nativeType = typeof(MegaResolverClient).Assembly.GetType(
+    var type = typeof(MegaResolverClient).Assembly.GetType(
         "Jellyfin.Plugin.VivoapkMegaAuth.VivoapkNativePresentation", true)!;
-    var cursorType = nativeType.GetNestedType("SyncCursor", BindingFlags.NonPublic)!;
-    var cursor = Activator.CreateInstance(cursorType,
+    var cursor = type.GetNestedType("SyncCursor", BindingFlags.NonPublic)!;
+    if (cursor.GetField("VisibleEnrichment") is not null || cursor.GetField("EpisodeEnrichment") is not null)
+        throw new InvalidOperationException("Obsolete eager artwork queues remain");
+    var instance = Activator.CreateInstance(cursor,
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
         new object[] { "synthetic-snapshot", Guid.NewGuid(), Guid.NewGuid() }, null)!;
-    var queues = new[] { "PriorityEnrichment", "Enrichment", "EpisodeEnrichment" }
-        .Select(name => (Queue<Guid>)cursorType.GetField(name)!.GetValue(cursor)!).ToArray();
-    foreach (var queue in queues)
-        for (var i = 0; i < 100; i++) queue.Enqueue(Guid.NewGuid());
-    var next = cursorType.GetMethod("NextEnrichmentQueue")!;
-    for (var pass = 0; pass < 8; pass++)
-    {
-        var before = queues.Select(q => q.Count).ToArray();
-        for (var i = 0; i < 4; i++)
-            ((Queue<Guid>)next.Invoke(cursor, null)!).Dequeue();
-        if (queues.Where((q, i) => q.Count >= before[i]).Any())
-            throw new InvalidOperationException("Native enrichment starved a pending item type");
-    }
-    queues[0].Clear(); queues[1].Clear();
-    for (var i = 0; i < 4; i++)
-        if (!ReferenceEquals(next.Invoke(cursor, null), queues[2]))
-            throw new InvalidOperationException("Native episode-only enrichment selected an empty queue");
+    var priority = (Queue<Guid>)cursor.GetField("PriorityEnrichment")!.GetValue(instance)!;
+    var details = (Queue<Guid>)cursor.GetField("Enrichment")!.GetValue(instance)!;
+    priority.Enqueue(Guid.NewGuid()); details.Enqueue(Guid.NewGuid());
+    var next = cursor.GetMethod("NextEnrichmentQueue")!;
+    var first = (Queue<Guid>)next.Invoke(instance, null)!;
+    first.Dequeue();
+    if (((Queue<Guid>)next.Invoke(instance, null)!).Count != 1)
+        throw new InvalidOperationException("Native guide/details queue lost remaining work");
+    var locator = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.VivoapkArtworkReference", true)!;
+    var valid = locator.GetMethod("Valid", BindingFlags.Static | BindingFlags.NonPublic)!;
+    if (!(bool)valid.Invoke(null, new object[] { "v1.12345.ABCdef_123-xyz" })!
+        || (bool)valid.Invoke(null, new object[] { "https://upstream.example/private" })!)
+        throw new InvalidOperationException("Artwork reference validation mismatch");
+    var access = locator.GetMethod("AccessTag", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var matches = locator.GetMethod("MatchesTag", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var owner = Guid.NewGuid(); var item = Guid.NewGuid(); const string snapshot = "fixture-login";
+    var tag = (string)access.Invoke(null, new object[] { owner, item, snapshot })!;
+    bool Admit(string value, Guid o, Guid i, string s) =>
+        (bool)matches.Invoke(null, new object[] { value, o, i, s })!;
+    if (tag.Length != 32 || !Admit(tag, owner, item, snapshot)
+        || Admit(tag, Guid.NewGuid(), item, snapshot) || Admit(tag, owner, Guid.NewGuid(), snapshot)
+        || Admit(tag, owner, item, "different-login") || Admit(new string('0', 32), owner, item, snapshot))
+        throw new InvalidOperationException("Artwork tags are not isolated by login, owner and item");
 }
 
 // Regression: a live TS probe may report only the audio bit_rate. Its actual

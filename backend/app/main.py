@@ -218,6 +218,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ).category_items(
                 token=authorization[7:], kind=payload.kind,
                 category_id=payload.category_id, platform=payload.platform,
+                include_artwork=payload.include_artwork,
             )
         except CatalogDenied:
             raise HTTPException(status_code=401, detail="Unauthorized",
@@ -271,7 +272,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 catalog_client_factory=request.app.state.catalog_client_factory,
             ).series_detail(
                 token=authorization[7:], platform=payload.platform,
-                category_id=payload.category_id, series_id=payload.series_id
+                category_id=payload.category_id, series_id=payload.series_id,
+                include_artwork=payload.include_artwork,
             )
         except CatalogDenied:
             raise HTTPException(
@@ -324,7 +326,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 catalog_client_factory=request.app.state.catalog_client_factory,
             ).artwork(token=authorization[7:], kind=payload.kind, platform=payload.platform,
                       category_id=payload.category_id, asset_id=payload.asset_id,
-                      episode_id=payload.episode_id)
+                      episode_id=payload.episode_id, artwork_ref=payload.artwork_ref)
         except CatalogDenied:
             raise HTTPException(status_code=401, detail="Unauthorized", headers=headers) from None
         except CatalogUnavailable:

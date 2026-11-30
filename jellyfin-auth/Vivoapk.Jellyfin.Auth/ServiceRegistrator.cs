@@ -27,6 +27,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
             // runtime. Preserve the sole native manager and encoder.
             StockLiveWindowTranscodeManager.RegisterIfRequested(services);
             services.AddScoped<VivoapkNativeMetadataFilter>();
+            services.AddSingleton<Microsoft.Extensions.Http.IHttpMessageHandlerBuilderFilter, VivoapkArtworkHttpFilter>();
             services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options =>
                 options.Filters.AddService<VivoapkNativeMetadataFilter>());
             services.AddSingleton<ILiveTvService, VivoapkNativeLiveTvService>();

@@ -50,32 +50,33 @@ Privilegiar DirectPlay e passagem dos bytes originais quando suportados pelo equ
 
 Não confundir a DLL do conector indispensável com as DLL do núcleo Jellyfin. Qualquer alteração futura ao conector deve limitar-se à compatibilidade de ligação e importação, e não reintroduzir os mecanismos antigos. A remoção de código redundante deve respeitar as dependências e o isolamento atuais; não desativar proteções de segurança para simplificar.
 
-## 4. Estado real de partida — versão instalada
+## 4. Estado instalado — confirmado em 30/11/2026
 
-| Componente | Referência |
+Instalação conjunta confirmada pelo resultado interno do REA em [46539743777](https://github.com/martaxi-boss/VPS/actions/runs/46539743777): `exit.code=0`, `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, `four_services_active=true`. ZIP exterior e interior íntegros; SHA256 do artefacto exterior `1194d9622117f529f1c74655822d122c7a2b6ebfd7cbad7680afa4e79afd00be`. O estado verde do transporte não foi usado como prova isolada.
+
+| Componente | Referência instalada |
 |---|---|
-| Jellyfin servidor e Web originais 12.4 | [r508 confirmado](https://github.com/martaxi-boss/VPS/actions/runs/46521593674) |
-| Plugin de catálogo ativo | `ef3ec44bb375c2f2e8eaf15cebcbb7bc21a01e34` |
-| SHA256 DLL do plugin ativo | `8be9da78a2f08d2b27a7ca423c0022562310e4218f9b7c895da05c374207df81` |
-| Backend ativo | `68f6496116c3ebcc24b222ea716b14bfdd1efd0a` |
-| Última instalação confirmada | [r513](https://github.com/martaxi-boss/VPS/actions/runs/46526947629) |
-| Estado detalhado e recuperação | [docs/ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md) |
+| Jellyfin servidor e Web originais 12.4 | 2820/2348 ficheiros oficiais, preservados |
+| Plugin e backend de catálogo/imagens | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
+| SHA256 DLL do plugin | `7a71a0a432638993d6f7f31df14c81cf52073c052d08e724a487260fc5a56e01` |
+| Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
+| Adaptador de instalação corrigido | `1bed4288daddc860908e0fe2d84980af770ebe83`, [CI aprovada](https://github.com/martaxi-boss/Vivoapk/actions/runs/46538964314) |
+| Hook de segurança, blob Git | `2e5a59ce8ffa15032ca30928aab6c3528093467e` |
+| Transação | `2f8a35b8b0cf474854d21418f19e56dacb8b4845`, committed |
+| Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
+| SHA256 recibo | `9d65258d306b33c17a6553d75f47fc731b133b7dd0470fca543f9bbe03875260` |
 
-O r508 restaurou as três DLL oficiais do Jellyfin. O r513 atualizou apenas o plugin de catálogo, com confirmação interna e snapshot de recuperação; não alterou Jellyfin, Web, backend ou FFmpeg. Isto confirma a instalação, não o cumprimento integral da experiência pretendida.
+A correção de permissões distingue o helper antigo, usado apenas para comparar bytes, do novo helper root-owned sem escrita. Nenhuma proteção do candidato foi removida. A pré-verificação, identidade do hook e três payloads passaram antes da ativação; o snapshot de metadados e o journal da recuperação anterior foram preservados. O recibo anterior foi guardado na transação. Não repetir a instalação.
 
-**Aceitação visual rejeitada pelo proprietário em 30/11/2026, após r513.** As capturas reais da aplicação oficial mostram 163.256 filmes, mas a maioria dos cartazes visíveis está ausente. Alguns cartazes existem. Não declarar catálogo completo nem apresentação aprovada.
+A versão instalada preserva as referências de imagens recebidas do fornecedor, cifradas e vinculadas à subscrição/plataforma/credencial/item, e usa `ItemImageInfo` nativo, sem filas de cartazes. Não houve testes de player. Não houve amostra local elegível para a verificação de imagem nativa anónima (`anonymous_image_sample_available=false`); não declarar essa verificação aprovada. A validação de saúde/autorização prevista no adaptador passou. Detalhes em [docs/ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md).
 
-A inspeção do código ativo mostrou que `backend/app/clients/catalog.py::_parse_items` elimina as referências a imagens da listagem Xtream. O caminho atual de artwork volta a obter a categoria para localizar a imagem de cada item, repetindo pedidos. Esta é uma causa estrutural confirmada de ineficiência, não uma prova de que a origem possui imagens para todos os conteúdos.
+## 5. Única tarefa funcional pendente — aceitação na aplicação oficial
 
-## 5. Única tarefa funcional pendente
+**Instalação concluída; aceitação visual e funcional pendente.** A rejeição anterior dizia respeito à apresentação da versão r513. Ainda não existe observação do proprietário que aprove a nova versão.
 
-Simplificar a ligação **a partir do código ativo**, utilizando as informações que a origem já entrega e os mecanismos de imagem/metadados e catálogo nativos suportados pelo Jellyfin.
+Na aplicação oficial Jellyfin, usar `https://serveriptv.duckdns.org` e as credenciais Mega OTT. Observar o catálogo real: filmes e cartazes, séries/temporadas/episódios, TV/logótipos/guia quando disponíveis na origem, e reprodução exclusivamente no player original. Não declarar imagens completas nem reprodução aprovada com base no CI ou na instalação.
 
-Preservar as referências de cartazes/logótipos e demais metadados já recebidos do Mega OTT; disponibilizá-las através da integração nativa, sem divulgar URLs privadas, credenciais ou origens ao cliente. Evitar consultas repetitivas por conteúdo quando a informação já consta da resposta autorizada. Utilizar armazenamento/cache apenas na medida necessária e compatível com os recursos da VPS.
-
-Antes de mudar algo, identificar o contrato suportado pelo Jellyfin original e a resposta efetivamente disponível no Mega OTT. Não reconstruir o sistema de reprodução. Não importar protótipos ou DLL históricas como solução. Se uma capacidade não for suportada de origem, explicar essa limitação e utilizar a menor adaptação compatível; não inventar mais um sistema.
-
-A aceitação funcional deve ser observada diretamente na aplicação oficial Jellyfin, pelo proprietário, com login Mega OTT, navegação e conteúdos reais. Não iniciar outro ciclo de testes de player. Verificações estritamente necessárias de compilação, identidade dos ficheiros, autorização e segurança de instalação não são ensaios do player. Não declarar concluído antes da aceitação real.
+Se a aplicação mostrar uma falha concreta, investigar apenas essa falha a partir da versão instalada e do contrato atual. Não reinstalar a mesma candidata, repetir higiene, recuperar código antigo ou iniciar ensaios sintéticos do player. A origem pode não fornecer imagens para todos os conteúdos; não inventar dados.
 
 ## 6. Segurança, manutenção e fonte de verdade
 
@@ -91,4 +92,5 @@ O Bootstrap anterior, com todo o histórico e provas de recuperação, permanece
 
 **Higienização do GitHub:** [arquivo do material retirado](docs/ARQUIVO.md). Os três workflows de ensaios integrados de reprodução foram retirados da árvore de trabalho; mantêm-se compilação, verificações de autorização e segurança de instalação. A fonte compilável do conector ativo e o código backend permanecem intactos. Não recuperar antigos instaladores nem ativar modos de laboratório. A limpeza não constitui uma nova instalação nem resolve, por si só, a importação das imagens.
 
-**Higienização e alinhamento confirmados — [r515](https://github.com/martaxi-boss/VPS/actions/runs/46531221686).** A VPS tem um único Jellyfin oficial e o plugin/backend correspondem às revisões da secção 4. Foram arquivados 369 ficheiros de compilação desligados (37.773.550 bytes), sem apagar backups ou reiniciar serviços. O checkout histórico `source` foi preservado devido à referência no ficheiro base do serviço backend; não é a fonte do backend em execução. O inventário privado `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` fixa as revisões e hashes da produção. As duas branches foram alinhadas por snapshot, sem merge de código antigo. Não retomar tarefas de higiene/ensaios já concluídas sem evidência de nova falha. A única tarefa funcional continua a secção 5.
+**Higienização e alinhamento confirmados — [r515](https://github.com/martaxi-boss/VPS/actions/runs/46531221686).** Naquele momento, a VPS tinha um único Jellyfin oficial e o plugin/backend correspondiam às revisões r513. O estado atual é o da secção 4. Foram arquivados 369 ficheiros de compilação desligados (37.773.550 bytes), sem apagar backups ou reiniciar serviços. O checkout histórico `source` foi preservado devido à referência no ficheiro base do serviço backend; não é a fonte do backend em execução. O inventário privado `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` fixa as revisões e hashes da produção. As duas branches foram alinhadas por snapshot, sem merge de código antigo. Não retomar tarefas de higiene/ensaios já concluídas sem evidência de nova falha. A higiene mantém-se concluída; a instalação posterior da secção 4 substitui os pins r513. A única tarefa funcional continua a secção 5.
+
