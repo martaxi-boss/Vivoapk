@@ -119,7 +119,11 @@ def fixed_files():
     }
 
 def current_fingerprints():
-    return {k:existing.fingerprint(p,512*1024**2) for k,p in fixed_files().items()}
+    result={k:existing.fingerprint(p,512*1024**2) for k,p in fixed_files().items()}
+    # A restored metadata snapshot has new inodes. Encoding content and
+    # permissions must remain identical, not the inode of the copied XML.
+    result["encoding"]=result["encoding"][:1]+result["encoding"][2:]
+    return result
 
 def core_manifest(old):
     new=dict(old)
@@ -129,7 +133,7 @@ def core_manifest(old):
 
 class Host:
     def __init__(self,baseline=None):
-        self.initial=baseline is None
+        self.pre_activation=baseline is None
         if baseline is None:
             need(os.geteuid()==0,"root_required")
             need((JELLY/"current").resolve()==RUNTIME,"runtime_path_changed")
@@ -179,6 +183,10 @@ class Host:
         need(existing.request(JELLY/"run/jellyfin.sock","POST","/Items/00000000000000000000000000000001/PlaybackInfo",{})[0] in (401,403,404),"anonymous_media_allowed")
         _,schema=existing.request(ROOT/"run/backend.sock","GET","/openapi.json")
         need(not any(p.startswith("/_internal/media/") for p in json.loads(schema)["paths"]),"private_schema_exposed")
+        # This check is outside the transaction's stop/restore block.
+        # A busy preflight must not trigger rollback's service shutdown.
+        if side=="old" and self.pre_activation:
+            quiet()
 
     def changes(self):
         payloads=staged()
@@ -220,14 +228,10 @@ def execute(action):
         raw,info=read_regular(BASELINE,2*1024**2)
         need(info.st_uid==0 and not stat.S_IMODE(info.st_mode)&0o077,"baseline_not_private")
         host=Host(json.loads(raw))
-    # Refuse new playback before first shutdown if currently busy. Once
-    # transaction starts, rollback is allowed to stop its own failed release.
-    first_stop=action=="activate"
+    # The existing transaction rechecks old health under its own lock
+    # before preparing backups. Only actual activation/recovery stops JF.
     def scoped_stop():
-        nonlocal first_stop
-        if first_stop:
-            first_stop=False
-            quiet()
+        host.pre_activation=False
         stop()
     tx=NativePresentationTransaction(JELLY,TARGETS,STATE,SOURCE,scoped_stop,existing.reload,start,host.health,quiesced)
     result=tx.activate(changes) if action=="activate" else tx.recover() if action=="recover" else tx.rollback()
