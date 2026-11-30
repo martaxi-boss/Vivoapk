@@ -17,6 +17,10 @@ A confirmação documental de plugins oficiais de autenticação, canais e TV co
 **Estado desta alteração: requisitos fixados; implementação stock ainda não certificada.** Nenhuma alteração operacional à VPS ou aos binários nesta atualização do contrato.
 
 
+## Estado de produção confirmado — r508 (30/11/2026)
+
+O relatório interno do [r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674) tem completed=true, production_activation=true, journal_phase=committed, four_services_active=true, rollback=false. ZIP SHA256 a758e9e055e06167d68b4af9228cd47d427a9d3e716b6da0e1078f8049f9aa72, CRC exterior e interior válidos, REA exit0. Instalados 2820 ficheiros de servidor Jellyfin 12.4 original e 2348 Web originais; restauradas as três DLL stock. Plugin fonte 1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4, hash 18eb541225688f4a910507d638c44ebae983300b70d4d9ae27186f9693ee0f24. Backend 68f64961 preservado; configurações de qualidade intactas. Snapshot/rollback preservado. A auditoria de produção e higiene r509 está [aqui](https://github.com/martaxi-boss/VPS/actions/runs/46522788591). Não afirmar DirectPlay live físico ou catálogo completo até confirmar. Fonte de verdade de versões: [docs/ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md). As secções anteriores são histórico, não instruções para instalar versões antigas. A main antiga está divergente e não deve ser utilizada para implantação.
+
 ## Retoma — r507 aprovado; instalação original r508 submetida
 
 [r507 / 46520361752](https://github.com/martaxi-boss/VPS/actions/runs/46520361752) SUCCESS transporte e relatório interno completed=true, exit 0; artefacto 15428025516 descarregado, SHA256 64393890f2e30ee91067dce5faee0d4587758a7fcf64da9efd69037cd1465a10, CRC exterior/interior válidos. 2820 ficheiros stock e instalados: exatamente as três DLL anteriormente modificadas diferem, zero diferenças inesperadas; 2348 ficheiros Web integralmente stock. Backend 73 ficheiros/digest preservado. Seis ficheiros preparados no stage root-owned 1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4, receipt SHA256 6a958811b6b47680264d848db6e9a9c1315196f71fcd31a09dca730acc6db824. Produção intocada no r507.

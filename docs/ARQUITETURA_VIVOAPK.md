@@ -1,35 +1,29 @@
-# Arquitetura vinculativa do VivoAPK — Jellyfin como único cliente
+# Arquitetura operacional — Jellyfin original e Mega OTT
 
-Fonte de verdade funcional: [BOOTSTRAP](../BOOTSTRAP.md). **Este documento substitui a antiga arquitetura direta Backend → app IPTV**, que era da fase Pink e não corresponde ao produto atual.
+Atualizada em 30/11/2026 após a instalação r508. Ver o [manifesto de produção](ESTADO_PRODUCAO.md) e o [contrato](../BOOTSTRAP.md).
 
 ```text
-Jellyfin oficial (Android / Android TV / iOS / Windows / Tizen / webOS)
-  URL único: https://serveriptv.duckdns.org
-  Login: utilizador e palavra-passe da Mega OTT
-      │  protocolo oficial Jellyfin
-      ▼
-Jellyfin 12.4 na VPS — plugin nativo VivoAPK
-      │  API interna via socket Unix; nunca porta pública Xtream
-      ▼
-Backend VivoAPK / Meta da subscrição Mega OTT
-      │  valida entitlement, user/pass e DNS oficial por plataforma
-      └─ seleciona dns_link ou dns_link_for_samsung_lg da mesma subscrição
-      │
-      └─ apresenta metadados próprios no Jellyfin:
-         Live TV / Filmes / Séries / Episódios / EPG
-      │
-      └─ MediaSource direto à origem Mega OTT quando o cliente reproduz sem relay
-         (método ainda por provar em cada cliente).
+Apps oficiais Jellyfin
+  serveriptv.duckdns.org + utilizador/password Mega OTT
+       | HTTPS / API oficial Jellyfin
+       v
+Nginx -> Jellyfin 12.4 original (jellyfin-pink.service)
+       | plugin VivoAPK: autenticação, fonte e catálogo por subscrição
+       | socket Unix privado; sem endereço Xtream público
+       v
+Backend VivoAPK (vivoapk-backend.service) -> Mega OTT / Xtream
+       | DNS geral ou Samsung/LG, conforme a origem autorizada
+       | catálogo, metadados, EPG e bytes do conteúdo autorizado
+       v
+Jellyfin: Filmes / Séries / Live TV; player original
 ```
 
-O painel Mega OTT é o único painel de gestão de clientes. A infraestrutura Jellyfin pode ter uma identidade administrativa própria para operação do serviço, mas **essa identidade nunca é um passo de cliente**.
+O nome de domínio público não substitui a API Xtream, nem traduz protocolos. A ponte faz a autenticação e obtém catálogo e referências de conteúdos; não descarrega filmes ou séries completos para disco. O Jellyfin guarda metadados, imagens e dados normais de biblioteca. O fluxo de vídeo passa pela VPS sem revelar o endereço do fornecedor. Para DirectPlay compatível, o endpoint original de streaming remoto do Jellyfin entrega os bytes autorizados; para clientes que não o suportam, o Jellyfin escolhe reprodução HLS/remux/transcodificação nativa. Não forçar H.264, HEVC, resolução ou fps.
 
-Não confundir `serveriptv.duckdns.org` (ponto de entrada Jellyfin HTTPS) com os DNS Xtream completos da Mega OTT. Não pedir esses URLs ao cliente, não construir subdomínios por adivinhação e não publicar credenciais.
+O plugin utiliza os contratos nativos de autenticação, canais, Live TV e fontes; inclui proteção de URLs, identidade e sessões. A política experimental já aprovada de janela HLS está ativa para impedir acumulação de segmentos (decoração da interface ITranscodeManager, sem patch do núcleo). É uma adaptação nossa, não uma opção normal do Jellyfin; não intervém no DirectPlay. A lógica de catálogo continua a utilizar classes com nomes herdados de piloto, com reservas de até 64 subscrições e famílias de origem distintas, e uma sincronização de bibliotecas nativas. Esses nomes não representam uma APK ou outro servidor, mas o código histórico partilhado não deve ser eliminado sem verificar dependências.
 
-**Limite da funcionalidade nativa Jellyfin:** a secção Live TV do Jellyfin aceita tuners M3U ou HDHomeRun e o Jellyfin pode servir/transcodificar media. **Essa funcionalidade, por si só, não cria catálogos por username Mega OTT nem garante streaming sem passar pela VPS.** Exige adaptação nativa segura por subscrição, e os clientes oficiais têm capacidades diferentes. Não adicionar um tuner M3U global com palavras-passe partilhadas só para apresentar mais canais.
+O painel Mega OTT continua a gerir subscrições. Não presumir revogação imediata de todos os logins: a proteção da media valida autorização, mas o monitor periódico de entitlements tem configuração independente. Verificar a configuração real no relatório da auditoria.
 
-O canal piloto `VivoapkLivePreviewChannel` mantém apenas um assinante de cada vez e até cinco itens; não habilitar simultaneidade multiutilizador através de um dicionário estático sem primeiro verificar o isolamento de `ChannelManager` e o `PlaybackInfo` de IDs cruzados. O ramo experimental multiutilizador anterior **não é prova de isolamento**.
+O produto não necessita de Chromium headless, Playwright, dotnet SDK nem ferramentas de teste durante a reprodução. As ferramentas Ferrari/REA apenas entregam instruções administrativas; não participam no fluxo do cliente. Manter as dependências comuns de outros projetos, não instalar nem desinstalar motores globais por inferência.
 
-O código atualmente acrescenta deteção conservadora de plataforma no login (tizen, webos, android_tv, ios, windows, fallback android) para selecionar o DNS oficial do utilizador, mas só os testes de aparelhos reais permitem certificar a identificação e reprodução em cada aplicação.
-
-Para o histórico de Vivo Player/Pink e testes de interoperabilidade, ver [documento antigo](ESTUDO-APP-DIRETA-2026-11-22.md) e [migração](MIGRACAO_PINK_PARA_VIVOAPK.md).
+**Limites atuais:** os cinco formatos confirmados (H.264, H.265, AAC, MPEG-TS, MP4) não exigem uma conversão universal. A compatibilidade efetiva depende da app/dispositivo. O catálogo integral e DirectPlay Live TV em aparelhos físicos permanecem por confirmar. Não usar registos antigos de core adaptado como prova de stock.

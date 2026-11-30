@@ -1,50 +1,30 @@
-# VivoAPK — entrada Mega OTT na aplicação Jellyfin
+# VivoAPK — ligação Mega OTT ao Jellyfin original
 
-**O [BOOTSTRAP.md](BOOTSTRAP.md) é o contrato obrigatório deste projeto.** O cliente utiliza a aplicação oficial Jellyfin (Android, iOS, Windows e Smart TV compatível) sem APK nosso nem outro painel.
+**Estado instalado confirmado em 30/11/2026, r508.** O contrato funcional é o [BOOTSTRAP.md](BOOTSTRAP.md); o [manifesto da versão instalada](docs/ESTADO_PRODUCAO.md) identifica os commits e os ficheiros efetivamente usados.
 
-## Três campos — e mais nada
+O cliente abre a aplicação oficial Jellyfin e introduz apenas:
+1. Servidor: `https://serveriptv.duckdns.org`
+2. Utilizador da subscrição Mega OTT
+3. Palavra-passe da subscrição Mega OTT
 
-1. **Servidor:** `https://serveriptv.duckdns.org`
-2. **Utilizador:** o da sua subscrição Mega OTT
-3. **Password:** a da mesma subscrição Mega OTT
+## Funcionamento atual
 
-O servidor Jellyfin recebe o login; o plugin VivoAPK valida a subscrição com o backend privado e a API Mega OTT, seleciona o DNS oficial que pertence à subscrição e deve apresentar só os canais, filmes, séries, episódios e EPG dessa conta. **A gestão de clientes e subscrições é exclusivamente no painel Mega OTT.** Nunca exigir acesso administrativo Jellyfin, M3U, MAC, Device Key ou outro DNS ao cliente.
+O Jellyfin 12.4 original recebe o login. O plugin VivoAPK valida a subscrição através do backend privado, que comunica com o Mega OTT e seleciona a origem oficial apropriada à plataforma. Importa o catálogo autorizado para as entidades nativas Filmes, Séries e Live TV; o Jellyfin apresenta-as e negoceia a reprodução segundo o perfil real do equipamento.
 
-A VPS não deve fazer proxy, remux nem transcodificação de vídeos. O Jellyfin pode usar o leitor interno para uma fonte compatível, mas **Direct Play anunciado pelo servidor não certifica transmissão direta em todas as apps**. Ver [arquitetura](docs/ARQUITETURA_VIVOAPK.md).
+O vídeo passa pela ligação privada da VPS, que não revela a origem do fornecedor. DirectPlay preserva os bytes originais quando o cliente é compatível; quando necessário, o motor nativo Jellyfin/FFmpeg trata da adaptação. Não se cria outro leitor, APK, painel ou armazenamento permanente de filmes e séries.
 
-## Estado técnico instalado — 24/11/2026
+## Estado e limites
 
-| Componente | Estado confirmado |
-|---|---|
-| Backend Mega OTT | **Instalado**; APIs privadas de categorias, episódios e EPG; autenticação sem token recusada (HTTP 401) |
-| Plugin Jellyfin 12.4 | **Instalado**; `CategoryNavigation=true`; backup seguro e rollback disponíveis |
-| TV, filmes, séries e episódios | Pastas nativas por conta e carregamento por categoria, testados com duas contas fictícias num Jellyfin descartável |
-| Login real Mega OTT → Jellyfin | **HTTP 200**, com um canal de subscrição privado reservado no plugin real |
-| Isolamento de clientes | PASS em servidor descartável para duas contas; limite de 64 canais internos reservados, não escalável sem mais desenvolvimento |
-| Guia EPG | API privada existente; **integração visual com guia nativo Jellyfin por certificar** |
-| Android físico | Último teste anterior reportou `Source error`; **não revalidado após esta instalação** |
-| iOS, Windows, Samsung/LG | Reprodução direta e funcionamento completo por verificar em aparelhos reais |
-| PINK IPTV antigo | Backend e VPN ausentes; não reinstalar |
-| `jellyfin-pink.service` | É o Jellyfin ativo (nome herdado), não o programa antigo Pink IPTV |
+- **Servidor e Web originais restaurados:** 2.820 + 2.348 ficheiros verificados; três DLL modificadas substituídas pelas oficiais; r508 confirmado.
+- **Plugin instalado:** fonte `1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4`.
+- **Backend instalado:** fonte `68f6496116c3ebcc24b222ea716b14bfdd1efd0a`, conteúdo de 73 ficheiros verificado. Não é necessário recompilá-lo só porque a revisão documental muda.
+- **Pendente:** confirmar catálogo integral e reprodução DirectPlay nas aplicações físicas oficiais. Não declarar todos os clientes certificados.
+- `jellyfin-pink.service` é o nome herdado do Jellyfin ativo, não o antigo PINK IPTV. Preservar cópias de recuperação e cofre.
 
-**Provas:** [CI Jellyfin 12.4 #45294305825](https://github.com/martaxi-boss/Vivoapk/actions/runs/45294305825) · [Ferrari/REA ativação #45295919917](https://github.com/martaxi-boss/VPS/actions/runs/45295919917) · [auditoria da VPS #45296130037](https://github.com/martaxi-boss/VPS/actions/runs/45296130037) · [login real #45296571291](https://github.com/martaxi-boss/VPS/actions/runs/45296571291).
+[Arquitetura atual](docs/ARQUITETURA_VIVOAPK.md) · [Manifesto de produção](docs/ESTADO_PRODUCAO.md) · [Instalação r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674)
 
-**A navegação está implementada num provedor `IChannel` (secção Canais do Jellyfin), não num tuner global da secção Live TV.** Isto evita uma playlist partilhada entre clientes, mas a apresentação nas diferentes aplicações precisa de verificação física.
+## Organização do código
 
-**Não declarar o sistema 100% concluído até haver imagem, som e isolamento verificados nas aplicações físicas, e até resolver o guia EPG e o limite de clientes.** A ativação do plugin é real, mas o Direct Play sintético da CI não equivale a reprodução nos dispositivos.
+`backend/` e `jellyfin-auth/` são os dois componentes do conector ativo. `infra/` contém instalação e recuperação, não um terceiro servidor de vídeo. `docs/` e a história Git retêm provas antigas. Os README internos de backend/plugin/infra e os relatórios datados documentam etapas históricas; não utilizar afirmações antigas como configuração de produção. O manifesto e o contrato atual têm precedência.
 
-## Código ativo
-
-- `backend/`: validador Mega OTT, DNS por plataforma, catálogo de metadados e sessão privada;
-- `jellyfin-auth/`: plugin nativo de autenticação e pastas privadas de TV, filmes, séries e episódios no Jellyfin;
-- `infra/`: scripts de instalação/rollback com salvaguardas e testes de serviços;
-- `BOOTSTRAP.md`: requisitos finais de clientes;
-- `docs/`: relatórios históricos e provas das alterações.
-
-**Código antigo de cliente Android Pink e script de migração única:** removidos do HEAD após confirmação de que não são executáveis do produto Jellyfin e de que a instalação Pink já não existe; permanecem no histórico Git do repositório.
-
-## Evidências e diagnóstico
-
-[Auditoria de higiene Ferrari/REA de 23/11/2026](docs/AUDITORIA_HIGIENE_BOOTSTRAP_20261123.md) · [Falha de reprodução RTP1](docs/RTP1_ANDROID_PLAYBACK_FIX_20261123.md) · [Migração técnica da API PINK](docs/PINK_MEGA_INTEROPERABILIDADE.md) · [Catálogo por cliente](docs/PONTO_3_CATALOGO_PRIVADO_DESENVOLVIMENTO_20261123.md).
-
-O trabalho usa **apenas o motor Ferrari/REA/Ruflo**, pela ponte GitHub Actions → SSH → VPS. Não publicar passwords, tokens, URLs privados de subscrições, listas de clientes nem conteúdos. Não modificar o serviço Jellyfin herdado para remover a palavra “pink” do seu nome.
+A branch operacional é `vivoapk/authorized-http-media-20261126`. A antiga `main` tem história divergente e não pode ser instalada nem fundida automaticamente. Não usar os antigos procedimentos de patch de DLL. CI de compilação/isolamento e compatibilidade stock não equivale a teste físico. Não iniciar experiências de encoder sem necessidade comprovada.
