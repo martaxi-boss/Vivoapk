@@ -3,11 +3,14 @@ on:
   push:
     paths:
       - '.github/workflows/vivoapk-native-lifecycle-pinned-ci.yml'
+      - 'jellyfin-auth/tests/native_progressive_smoke.py'
+      - 'jellyfin-auth/tests/native_presentation_smoke.py'
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 env:
+  TEST_SOURCE: ${{ github.sha }}
   APPLICATION_SOURCE: 7b571bf656f74829d751b600b150b6b34f1580e5
   ORDINARY_BUILD_RUN: '46342201271'
   ORDINARY_PLUGIN_SHA256: 11688c9bb4254314f4798cd89bcc41de1935fb9c9d01413158397b370a78c3ca
@@ -48,6 +51,11 @@ jobs:
           # 7b571bf adds tests/docs only; plugin sources match this ordinary build.
           git fetch --depth=1 origin 6734f5f975ee294ea490ce02f6c8cdc1df1639bf
           test -z "$(git diff 6734f5f975ee294ea490ce02f6c8cdc1df1639bf HEAD -- jellyfin-auth/Vivoapk.Jellyfin.Auth backend/app)"
+          # Test revisions may advance without rebuilding the unchanged app.
+          git fetch --depth=1 origin "$TEST_SOURCE"
+          for test in native_progressive_smoke.py native_presentation_smoke.py; do
+            git show "$TEST_SOURCE:jellyfin-auth/tests/$test" > "jellyfin-auth/tests/$test"
+          done
           mkdir -p "$RUNNER_TEMP/pinned-plugin" "$RUNNER_TEMP/pinned-core"
           gh run download "$ORDINARY_BUILD_RUN" --repo martaxi-boss/Vivoapk --name vivoapk-jellyfin-auth-12.4 --dir "$RUNNER_TEMP/pinned-plugin"
           gh run download 46267082902 --repo martaxi-boss/Vivoapk --name vivoapk-native-regular-candidate-266af0673cb03325369c2cbf4fda89cff758ab08 --dir "$RUNNER_TEMP/pinned-core"

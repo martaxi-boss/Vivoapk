@@ -13,8 +13,8 @@ def exercise(base, accounts, collected, backend, owner_only=None):
         headers = {"Range": f"bytes={start}-{end}"}
         if token:
             headers["X-Emby-Token"] = token
-            headers["Authorization"] = ('MediaBrowser Client="' + fixture._SESSION_TEST_CLIENTS[token]
-                + '", Device="CI", DeviceId="' + fixture._SESSION_TEST_DEVICES[token]
+            headers["Authorization"] = ('MediaBrowser Client="' + fixture._SESSION_TEST_CLIENTS.get(token, "VivoAPK-CI")
+                + '", Device="CI", DeviceId="' + fixture._SESSION_TEST_DEVICES.get(token, "vivoapk-ci-invalid")
                 + '", Version="1.0.0", Token="' + token + '"')
         try:
             connection.request(method, route, headers=headers)
