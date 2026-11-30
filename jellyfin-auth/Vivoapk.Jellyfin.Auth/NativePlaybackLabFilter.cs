@@ -418,7 +418,9 @@ public sealed class NativePlaybackFilter : IStartupFilter
                     if (!NativePlaybackAuthorization.TryGetExplicitToken(http.Request, out var token)
                         || http.User.FindFirst("Jellyfin-DeviceId")?.Value is not string device)
                         throw new InvalidOperationException("Missing private progressive identity");
-                    PrivateNativeProgressive.Constrain(node, item, token, device);
+                    var serverBase = http.Request.Scheme + "://" + http.Request.Host.ToUriComponent()
+                        + http.Request.PathBase.ToUriComponent();
+                    PrivateNativeProgressive.Constrain(node, item, token, device, serverBase);
                 }
                 else
                     PrivatePlaybackResponse.ConstrainHlsSegments(node, item);

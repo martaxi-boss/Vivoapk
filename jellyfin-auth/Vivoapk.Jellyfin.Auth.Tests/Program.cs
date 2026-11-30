@@ -28,8 +28,13 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
     var node = Make();
     if ((bool)direct.Invoke(null, new object[] { node, Guid.NewGuid() })!)
         throw new InvalidOperationException("Progressive source selected another item");
-    constrain.Invoke(null, new object[] { node, item, "synthetic-client-token", "device-a" });
+    constrain.Invoke(null, new object[] { node, item, "synthetic-client-token", "device-a", "https://jellyfin.example/base" });
     var route = node["MediaSources"]![0]!["DirectStreamUrl"]!.GetValue<string>();
+    var delivery = node["MediaSources"]![0]!;
+    if (delivery["Path"]!.GetValue<string>() != "https://jellyfin.example/base" + route
+        || delivery["IsRemote"]!.GetValue<bool>() || delivery["SupportsDirectStream"]!.GetValue<bool>()
+        || delivery["SupportsTranscoding"]!.GetValue<bool>())
+        throw new InvalidOperationException("Native client proxy delivery projection is inconsistent");
     var split = route.Split('?', 2);
     var context = new DefaultHttpContext(); context.Request.Method = "GET";
     context.Request.Path = split[0]; context.Request.QueryString = new QueryString("?" + split[1]);
@@ -53,7 +58,7 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
     var leaked = Make(); leaked["MediaSources"]![0]!["Path"] = "https://provider.example/private";
     try
     {
-        constrain.Invoke(null, new object[] { leaked, item, "synthetic-client-token", "device-a" });
+        constrain.Invoke(null, new object[] { leaked, item, "synthetic-client-token", "device-a", "https://jellyfin.example" });
         throw new InvalidOperationException("Unexpected progressive source path accepted");
     }
     catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException) { }

@@ -32,7 +32,7 @@ internal static class PrivateNativeProgressive
         && media["Container"] is JsonValue format && format.TryGetValue<string>(out var container)
         && Container(container) is not null;
 
-    internal static void Constrain(JsonNode node, Guid item, string token, string device)
+    internal static void Constrain(JsonNode node, Guid item, string token, string device, string serverBase)
     {
         if (!IsDirect(node, item) || string.IsNullOrEmpty(token) || token.Length > 512
             || token.Any(c => char.IsControl(c) || char.IsWhiteSpace(c))
@@ -40,18 +40,30 @@ internal static class PrivateNativeProgressive
             || node["PlaySessionId"] is not JsonValue value || !value.TryGetValue<string>(out var session)
             || !Guid.TryParse(session, out _))
             throw new InvalidOperationException("Invalid private progressive negotiation");
+        if (!Uri.TryCreate(serverBase, UriKind.Absolute, out var origin)
+            || origin.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(origin.UserInfo)
+            || !string.IsNullOrEmpty(origin.Query) || !string.IsNullOrEmpty(origin.Fragment))
+            throw new InvalidOperationException("Invalid progressive server origin");
         var media = (JsonObject)node["MediaSources"]![0]!;
         if (media["Path"] is not null || media["EncoderPath"] is not null)
             throw new InvalidOperationException("Unexpected private progressive source location");
         // The standard URL contains only the normal client's authenticated
         // selectors. Its source is resolved again under the guarded scope.
-        media["DirectStreamUrl"] = QueryHelpers.AddQueryString(
+        var route = QueryHelpers.AddQueryString(
             "/Videos/" + item.ToString("N", CultureInfo.InvariantCulture) + "/stream",
             new Dictionary<string, string?>
             {
                 ["Static"] = "true", ["MediaSourceId"] = item.ToString("N", CultureInfo.InvariantCulture),
                 ["PlaySessionId"] = session, ["DeviceId"] = device, ["ApiKey"] = token
             });
+        media["DirectStreamUrl"] = route;
+        // Official Web/TV clients use Path for a sole HTTP DirectPlay method;
+        // their generic static-URL builder omits PlaySessionId. Project the
+        // server-owned delivery source, never the external provider source.
+        media["Path"] = origin.AbsoluteUri.TrimEnd('/') + route;
+        media["IsRemote"] = false;
+        media["SupportsDirectStream"] = false;
+        media["SupportsTranscoding"] = false;
         media.Remove("TranscodingUrl");
     }
 

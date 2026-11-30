@@ -7,6 +7,27 @@ defaults to false and has NOT been activated in production.
 
 ## Latest verified state — real startup remains a release blocker
 
+2195faf/8bd550 prototype actual-source r441/run46341071937/evidence
+`649fc5f6fa63051fa0e69974319c2818559bf4ad095b67b19813c5d35f1bb033`
+passed original-byte DirectPlay Range/negative selectors/A-V decode/Stop/cleanup.
+Compatible HEVC4K Movie: first client-proxy bytes7.873s and first decoded video
+frame8.534s, original3840x2160, no server encoder. Episode direct decode23.168s
+still slow; incompatible H264-only4K request correctly retained native HLS and
+required conversion26.426s. This is an isolated FFmpeg client measurement, not
+physical display latency or final official-client certification. Feature OFF.
+
+Official Web source inspection found a required compatibility delta before
+client tests: playbackmanager uses Path for sole HTTP DirectPlay; its generic
+static URL lacks PlaySessionId. Expose the server-owned authenticated API URL as
+client Path, IsRemote=false (delivery is through Jellyfin), and only the native
+profile-approved DirectPlay method for this negotiation. The internal provider
+source remains remote and private; codec, resolution and original bytes are
+unchanged. Public URI uses the current server origin/path-base, never provider
+DNS; HLS fallback remains for incompatible profiles/new negotiations. Match
+client's exact owner/item/device/session before serving. Test normal official
+Web/TV selection plus Stop before enabling anything in production.
+
+
 Verified candidate627f0f3/d0bec835: build46336701355, backend46336701420,
 native views46336701453, private bridge46336701462 and full integrated
 46336701390 passed. Actual-source r435/run46337044576 imported the selected
