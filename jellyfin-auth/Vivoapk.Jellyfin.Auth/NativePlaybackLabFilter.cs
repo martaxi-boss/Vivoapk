@@ -364,6 +364,7 @@ public sealed class NativePlaybackFilter : IStartupFilter
         // the exact ExternalId. The old source is a retired private capability.
         // Admit a single new negotiation BEFORE evicting that one entry.
         // Authorization already confirmed the exact visible item and owner.
+        string stage = "admission";
         bool reserved = false;
         bool bound = false;
         string? cacheKey = null;
@@ -403,14 +404,34 @@ public sealed class NativePlaybackFilter : IStartupFilter
                     NativePrivatePlaybackMode.EnterSourceScope(http, owner, cacheKey!,
                         nativeProjection);
             }
+            stage = "native_response";
             await downstream(http).ConfigureAwait(false);
+            logger.LogInformation("VIVOAPK_PRIVATE_NEGOTIATION_STATUS={Status}", http.Response.StatusCode);
             if (buffer.Length > 512 * 1024)
                 throw new InvalidOperationException("Oversized fixture playback response");
             if (http.Response.StatusCode == 200)
             {
+                stage = "parse_response";
                 buffer.Position = 0;
                 var node = await JsonNode.ParseAsync(buffer, cancellationToken: http.RequestAborted)
                     .ConfigureAwait(false) ?? throw new InvalidOperationException("Missing playback response");
+                // Fixed shape diagnostics only: never log source paths, IDs,
+                // credentials, provider response bodies or exception messages.
+                var diagnosticSources = node["MediaSources"] as JsonArray;
+                var diagnosticMedia = diagnosticSources?.FirstOrDefault() as JsonObject;
+                bool? Flag(string name) => diagnosticMedia?[name] is JsonValue flag
+                    && flag.TryGetValue<bool>(out var value) ? value : null;
+                var diagnosticRoute = diagnosticMedia?["TranscodingUrl"] is JsonValue routeValue
+                    && routeValue.TryGetValue<string>(out var routeText) ? routeText : null;
+                var diagnosticPath = diagnosticRoute?.Split('?', 2)[0];
+                var routeKind = diagnosticPath?.EndsWith("/master.m3u8", StringComparison.OrdinalIgnoreCase) == true ? "master_hls"
+                    : diagnosticPath?.EndsWith("/main.m3u8", StringComparison.OrdinalIgnoreCase) == true ? "finite_hls"
+                    : diagnosticPath?.EndsWith("/live.m3u8", StringComparison.OrdinalIgnoreCase) == true ? "live_hls"
+                    : diagnosticRoute is null ? "absent" : "other";
+                logger.LogInformation("VIVOAPK_PRIVATE_NEGOTIATION_SHAPE sources={Count} direct={Direct} stream={Stream} transcode={Transcode} infinite={Infinite} route={Route}",
+                    diagnosticSources?.Count ?? 0, Flag("SupportsDirectPlay"), Flag("SupportsDirectStream"),
+                    Flag("SupportsTranscoding"), Flag("IsInfiniteStream"), routeKind);
+                stage = "sanitize_response";
                 PrivatePlaybackResponse.SanitizePlaybackInfo(node);
                 bool progressive = PrivateNativeProgressive.Enabled && PrivateNativeProgressive.IsDirect(node, item);
                 if (progressive)
@@ -420,12 +441,17 @@ public sealed class NativePlaybackFilter : IStartupFilter
                         throw new InvalidOperationException("Missing private progressive identity");
                     var serverBase = http.Request.Scheme + "://" + http.Request.Host.ToUriComponent()
                         + http.Request.PathBase.ToUriComponent();
+                    stage = "constrain_progressive";
                     PrivateNativeProgressive.Constrain(node, item, token, device, serverBase);
                 }
                 else
+                {
+                    stage = "constrain_hls";
                     PrivatePlaybackResponse.ConstrainHlsSegments(node, item);
+                }
                 if (reserved)
                 {
+                    stage = "bind_session";
                     if (node is not JsonObject response || response["MediaSources"] is not JsonArray sources
                         || sources.Count != 1 || sources[0] is not JsonObject media
                         || (!progressive && (media["TranscodingUrl"] is not JsonValue url
@@ -450,6 +476,7 @@ public sealed class NativePlaybackFilter : IStartupFilter
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException)
         {
+            logger.LogInformation("VIVOAPK_PRIVATE_NEGOTIATION_REFUSED stage={Stage} type={Type}", stage, ex.GetType().Name);
             http.Response.Body = original;
             if (http.Response.HasStarted)
                 http.Abort();
