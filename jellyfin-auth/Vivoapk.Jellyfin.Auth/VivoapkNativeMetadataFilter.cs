@@ -1,5 +1,6 @@
 using Jellyfin.Data;
 using MediaBrowser.Controller.Library;
+using Microsoft.AspNetCore.Authentication;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Querying;
 using Microsoft.AspNetCore.Mvc;
@@ -12,7 +13,8 @@ namespace Jellyfin.Plugin.VivoapkMegaAuth;
 /// <summary>Keep server-only isolation tags out of subscriber detail labels.
 /// Native entities, IDs and permission checks remain unchanged; administrators
 /// retain the real tags in the metadata API for inspection and rollback.</summary>
-public sealed class VivoapkNativeMetadataFilter(IUserManager users, VivoapkNativePresentation presentation)
+public sealed class VivoapkNativeMetadataFilter(IUserManager users, ILibraryManager library,
+    VivoapkNativePresentation presentation)
     : IAsyncResultFilter, IAsyncActionFilter
 {
     // Match original action descriptors rather than creating a parallel
@@ -23,7 +25,34 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users, VivoapkNativ
         if (VivoapkNativePresentation.Enabled
             && context.ActionDescriptor is ControllerActionDescriptor action)
         {
-            var owner = NativePlaybackAuthorization.AuthenticatedOwner(context.HttpContext.User);
+            var http = context.HttpContext;
+            var owner = NativePlaybackAuthorization.AuthenticatedOwner(http.User);
+            if (action.ControllerTypeInfo.FullName == "Jellyfin.Api.Controllers.ImageController"
+                && context.ActionArguments.TryGetValue("itemId", out var imageItem)
+                && imageItem is Guid imageId
+                && context.ActionArguments.TryGetValue("imageType", out var imageType)
+                && imageType is ImageType.Primary
+                && library.GetItemById(imageId) is { } entity && presentation.IsPendingArtwork(entity))
+            {
+                if (owner == Guid.Empty && NativePlaybackAuthorization.TryGetExplicitToken(http.Request, out _))
+                {
+                    var auth = await http.AuthenticateAsync().ConfigureAwait(false);
+                    if (auth.Succeeded && auth.Principal is not null)
+                    {
+                        http.User = auth.Principal;
+                        owner = NativePlaybackAuthorization.AuthenticatedOwner(http.User);
+                    }
+                    else { context.Result = new NotFoundResult(); return; }
+                }
+                var tag = context.ActionArguments.TryGetValue("tag", out var valueTag) ? valueTag as string : null;
+                var admitted = presentation.AdmitArtwork(owner, imageId, tag,
+                    http.User.Identity?.IsAuthenticated != true);
+                if (admitted == Guid.Empty) { context.Result = new NotFoundResult(); return; }
+                http.Items[VivoapkArtworkHttpFilter.ScopeKey] = new VivoapkArtworkScope(admitted, imageId);
+                try { await next(); }
+                finally { http.Items.Remove(VivoapkArtworkHttpFilter.ScopeKey); }
+                return;
+            }
             if (owner != Guid.Empty
                 && (!context.ActionArguments.TryGetValue("userId", out var requested)
                     || requested is null || requested is Guid id && id == owner))
@@ -52,16 +81,8 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users, VivoapkNativ
             if (user is not null && user.AuthenticationProviderId == typeof(MegaAuthenticationProvider).FullName
                 && !user.HasPermission(Jellyfin.Database.Implementations.Enums.PermissionKind.IsAdministrator))
             {
-                var queued = 0;
                 void Prepare(BaseItemDto item)
                 {
-                    if (queued < 12 && (item.ImageTags is null || !item.ImageTags.ContainsKey(ImageType.Primary))
-                        && item.Type is Jellyfin.Data.Enums.BaseItemKind.Movie or Jellyfin.Data.Enums.BaseItemKind.Series
-                            or Jellyfin.Data.Enums.BaseItemKind.Episode or Jellyfin.Data.Enums.BaseItemKind.LiveTvChannel)
-                    {
-                        presentation.PrioritizeArtwork(owner, item.Id);
-                        queued++;
-                    }
                     Clean(item);
                 }
                 if (result.Value is BaseItemDto item) Prepare(item);
@@ -76,6 +97,8 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users, VivoapkNativ
 
     private static void Clean(BaseItemDto item)
     {
+        item.ProviderIds?.Remove(VivoapkArtworkReference.ReferenceKey);
+        item.ProviderIds?.Remove(VivoapkArtworkReference.PlatformKey);
         if (item.Tags is not { } tags || !tags.Contains(VivoapkNativePresentation.Marker, StringComparer.Ordinal)) return;
         item.Tags = tags.Where(tag => tag != VivoapkNativePresentation.Marker
             && !tag.StartsWith(VivoapkNativePresentation.SlotTagPrefix, StringComparison.Ordinal)).ToArray();

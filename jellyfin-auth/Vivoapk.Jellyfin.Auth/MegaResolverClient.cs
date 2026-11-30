@@ -11,10 +11,10 @@ namespace Jellyfin.Plugin.VivoapkMegaAuth;
 public enum EntitlementState { Active, Expired, Disabled, Unavailable }
 
 internal sealed record MegaResolvedSession(string? SessionToken, string? Origin);
-internal sealed record MegaPreviewEntry(string Id, string Title, string? Extension = null);
+internal sealed record MegaPreviewEntry(string Id, string Title, string? Extension = null, string? ArtworkRef = null);
 internal sealed record MegaSeasonEntry(string Id, string Title);
 internal sealed record MegaEpisodeEntry(
-    string Id, string SeasonId, string Title, string? EpisodeNumber, string? Extension);
+    string Id, string SeasonId, string Title, string? EpisodeNumber, string? Extension, string? ArtworkRef = null);
 internal sealed record MegaSeriesInfo(
     string SeriesId, string? Title,
     IReadOnlyList<MegaSeasonEntry> Seasons,
@@ -56,9 +56,10 @@ public sealed class MegaResolverClient
     }
 
     internal Task<byte[]?> ArtworkAsync(string? token, string platform, string kind,
-        string category, string asset, CancellationToken ct, string? episode = null) => ReadNativeMetadataAsync(
+        string category, string asset, CancellationToken ct, string? episode = null,
+        string? artworkRef = null) => ReadNativeMetadataAsync(
             token, "v1/catalog/artwork", new { platform, kind, category_id = category,
-                asset_id = asset, episode_id = episode },
+                asset_id = asset, episode_id = episode, artwork_ref = artworkRef },
             2 * 1024 * 1024, ct);
 
     internal async Task<MegaNativeDetails?> DetailsAsync(string? token, string platform, string kind,
@@ -118,6 +119,9 @@ public sealed class MegaResolverClient
     }
     private const int MaxResponseBytes = 8192;
     private const int MaxCatalogResponseBytes = 8 * 1024 * 1024;
+    // The source is still bounded at 8 MiB. The optional encrypted URL
+    // references add base64 overhead; bound their private response separately.
+    private const int MaxArtworkCatalogResponseBytes = 16 * 1024 * 1024;
     private const int MaxCatalogItems = 20000;
     public const string SocketPath = "/srv/projects/Vivoapk/run/backend.sock";
     private const string MonitorKeyPath = "/srv/projects/Vivoapk/run/entitlement-monitor.key";
@@ -307,16 +311,16 @@ public sealed class MegaResolverClient
     internal Task<IReadOnlyList<MegaPreviewEntry>?> CategoriesAsync(
         string? token, CancellationToken cancellationToken = default,
         string platform = "android", string kind = "live")
-        => FetchCategoryMetadataAsync(token, null, platform, kind, cancellationToken);
+        => FetchCategoryMetadataAsync(token, null, platform, kind, cancellationToken, false);
 
     internal Task<IReadOnlyList<MegaPreviewEntry>?> CategoryItemsAsync(
         string? token, string categoryId, CancellationToken cancellationToken = default,
-        string platform = "android", string kind = "live")
-        => FetchCategoryMetadataAsync(token, categoryId, platform, kind, cancellationToken);
+        string platform = "android", string kind = "live", bool includeArtwork = false)
+        => FetchCategoryMetadataAsync(token, categoryId, platform, kind, cancellationToken, includeArtwork);
 
     private async Task<IReadOnlyList<MegaPreviewEntry>?> FetchCategoryMetadataAsync(
         string? token, string? categoryId, string platform, string kindRequested,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool includeArtwork)
     {
         if (string.IsNullOrEmpty(token) || token.Length > 4096 ||
             !IsSupportedPlatform(platform) ||
@@ -330,7 +334,9 @@ public sealed class MegaResolverClient
                 ? "v1/catalog/categories" : "v1/catalog/category-items";
             object payload = categoryId is null
                 ? new { kind = kindRequested, platform }
-                : new { kind = kindRequested, platform, category_id = categoryId };
+                : includeArtwork
+                    ? new { kind = kindRequested, platform, category_id = categoryId, include_artwork = true }
+                    : new { kind = kindRequested, platform, category_id = categoryId };
             using var request = new HttpRequestMessage(HttpMethod.Post, path)
             {
                 Content = new StringContent(
@@ -352,7 +358,7 @@ public sealed class MegaResolverClient
                 var count = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
                 if (count == 0)
                     break;
-                if (output.Length + count > MaxCatalogResponseBytes)
+                if (output.Length + count > (includeArtwork ? MaxArtworkCatalogResponseBytes : MaxCatalogResponseBytes))
                     return null;
                 output.Write(buffer, 0, count);
             }
@@ -400,7 +406,8 @@ public sealed class MegaResolverClient
                         rawExtension.All(char.IsAsciiLetterOrDigit))
                         extension = rawExtension.ToLowerInvariant();
                 }
-                items.Add(new MegaPreviewEntry(id, title, extension));
+                items.Add(new MegaPreviewEntry(id, title, extension,
+                    includeArtwork ? ReadArtworkReference(row) : null));
             }
             return items;
         }
@@ -412,9 +419,18 @@ public sealed class MegaResolverClient
     }
 
 
+    private static string? ReadArtworkReference(JsonElement row)
+    {
+        if (!row.TryGetProperty("artwork_ref", out var value) || value.ValueKind != JsonValueKind.String)
+            return null;
+        var reference = value.GetString();
+        return VivoapkArtworkReference.Valid(reference) ? reference : null;
+    }
+
     internal async Task<MegaSeriesInfo?> SeriesDetailAsync(
         string? token, string categoryId, string seriesId,
-        string platform = "android", CancellationToken cancellationToken = default)
+        string platform = "android", CancellationToken cancellationToken = default,
+        bool includeArtwork = false)
     {
         if (string.IsNullOrWhiteSpace(token) || token.Length > 4096 ||
             !IsSupportedPlatform(platform) ||
@@ -427,8 +443,9 @@ public sealed class MegaResolverClient
                 HttpMethod.Post, "v1/catalog/series")
             {
                 Content = new StringContent(
-                    JsonSerializer.Serialize(new { category_id = categoryId,
-                        series_id = seriesId, platform }),
+                    JsonSerializer.Serialize<object>(includeArtwork
+                        ? new { category_id = categoryId, series_id = seriesId, platform, include_artwork = true }
+                        : new { category_id = categoryId, series_id = seriesId, platform }),
                     Encoding.UTF8, "application/json")
             };
             request.Headers.Authorization =
@@ -447,7 +464,7 @@ public sealed class MegaResolverClient
                 var n = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
                 if (n == 0)
                     break;
-                if (output.Length + n > MaxCatalogResponseBytes)
+                if (output.Length + n > (includeArtwork ? MaxArtworkCatalogResponseBytes : MaxCatalogResponseBytes))
                     return null;
                 output.Write(buffer, 0, n);
             }
@@ -512,7 +529,8 @@ public sealed class MegaResolverClient
                 var epNum = row.TryGetProperty("episode_number", out var ep)
                     && ep.ValueKind == JsonValueKind.String ? ep.GetString() : null;
                 episodeRows.Add(new MegaEpisodeEntry(
-                    idString, seasonString, episodeTitle, epNum, ext));
+                    idString, seasonString, episodeTitle, epNum, ext,
+                    includeArtwork ? ReadArtworkReference(row) : null));
             }
             var nameValue = root.TryGetProperty("title", out var seriesTitle)
                 && seriesTitle.ValueKind == JsonValueKind.String

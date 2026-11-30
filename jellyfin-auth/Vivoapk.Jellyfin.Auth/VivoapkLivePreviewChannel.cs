@@ -201,10 +201,12 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
 
     internal bool OwnsActiveSnapshot(Guid userId) => ForUser(userId) is not null;
 
-    internal async Task<byte[]?> NativeArtworkAsync(Guid owner, string external, CancellationToken ct)
+    internal async Task<byte[]?> NativeArtworkAsync(Guid owner, string external,
+        string reference, string platform, CancellationToken ct)
     {
         var snapshot = ForUser(owner);
-        if (snapshot is null) return null;
+        if (snapshot is null || IsSmartTv(platform) != _smartTv
+            || !VivoapkArtworkReference.Valid(reference)) return null;
         var value = VivoapkNativePresentation.ForFamily(external, _smartTv);
         if (!value.StartsWith(MediaIdPrefix, StringComparison.Ordinal)) return null;
         var parts = value[MediaIdPrefix.Length..].Split(':');
@@ -224,9 +226,11 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         }
         else return null;
         if (!Digits(category) || !Digits(asset) || !HasCategory(snapshot, kind, category)) return null;
-        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, ct);
-        if (session is null) return null;
-        return await _resolver.ArtworkAsync(session.Value.Token, snapshot.Platform, kind, category, asset, ct, episode);
+        var session = await PlaybackSessionAsync(snapshot, platform, ct);
+        if (session is null || !ReferenceEquals(ForUser(owner), snapshot)) return null;
+        var bytes = await _resolver.ArtworkAsync(session.Value.Token, platform, kind, category,
+            asset, ct, episode, reference).ConfigureAwait(false);
+        return ReferenceEquals(ForUser(owner), snapshot) ? bytes : null;
     }
 
     internal async Task<MegaNativeDetails?> NativeDetailsAsync(Guid owner, string external, CancellationToken ct)
@@ -397,6 +401,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                     {
                         Id = folderPrefix + "show:" + category.ProviderId + ":" + entry.Id,
                         Name = entry.Title,
+                        ProviderIds = VivoapkArtworkReference.Metadata(entry.ArtworkRef, snapshot.Platform),
                         Type = ChannelItemType.Folder,
                         FolderType = ChannelFolderType.Series,
                         MediaType = ChannelMediaType.Video
@@ -412,6 +417,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                             : MediaIdPrefix + "vod:" + category.ProviderId + ":" + entry.Id
                                 + ":" + (ext ?? "unknown"),
                         Name = entry.Title,
+                        ProviderIds = VivoapkArtworkReference.Metadata(entry.ArtworkRef, snapshot.Platform),
                         Type = ChannelItemType.Media,
                         MediaType = ChannelMediaType.Video,
                         ContentType = kind == "live"
@@ -446,7 +452,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             if (!detail.Seasons.Any(x =>
                     string.Equals(x.Id, parts[3], StringComparison.Ordinal)))
                 throw new ResourceNotFoundException("Channel folder unavailable");
-            list = SeriesEpisodes(detail, parts[1], parts[2], parts[3]);
+            list = SeriesEpisodes(detail, parts[1], parts[2], parts[3], snapshot.Platform);
         }
         else
         {
@@ -484,7 +490,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         foreach (var season in SeriesSeasons(detail, MediaIdPrefix + "folder:", parts[0], parts[1]))
         {
             var seasonId = season.Id[(season.Id.LastIndexOf(':') + 1)..];
-            result.Add((season, SeriesEpisodes(detail, parts[0], parts[1], seasonId)));
+            result.Add((season, SeriesEpisodes(detail, parts[0], parts[1], seasonId, snapshot.Platform)));
         }
         return result;
     }
@@ -506,7 +512,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         }).ToList();
 
     private List<ChannelItemInfo> SeriesEpisodes(MegaSeriesInfo detail, string categoryId,
-        string seriesId, string seasonId)
+        string seriesId, string seasonId, string platform)
         => detail.Episodes
             .Where(episode => string.Equals(
                 episode.SeasonId, seasonId, StringComparison.Ordinal))
@@ -515,6 +521,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 Id = MediaIdPrefix + "ep:" + categoryId + ":" + seriesId + ":" + episode.Id
                     + ":" + (ValidExtension(episode.Extension) ?? "unknown"),
                 Name = episode.Title,
+                ProviderIds = VivoapkArtworkReference.Metadata(episode.ArtworkRef, platform),
                 Type = ChannelItemType.Media,
                 MediaType = ChannelMediaType.Video,
                 ContentType = ChannelMediaContentType.Episode,
@@ -554,7 +561,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
     {
         var entries = await _resolver.CategoryItemsAsync(
             snapshot.CurrentToken, categoryId, cancellationToken,
-            snapshot.Platform, kind).ConfigureAwait(false);
+            snapshot.Platform, kind, includeArtwork: true).ConfigureAwait(false);
         if (entries is not null)
             return entries;
         // Short-lived session JWT can expire while the Jellyfin UI is open.
@@ -568,7 +575,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             return null;
         entries = await _resolver.CategoryItemsAsync(
             refreshed.SessionToken, categoryId, cancellationToken,
-            snapshot.Platform, kind).ConfigureAwait(false);
+            snapshot.Platform, kind, includeArtwork: true).ConfigureAwait(false);
         if (entries is null)
             return null;
         lock (Gate)
@@ -586,7 +593,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
     {
         var detail = await _resolver.SeriesDetailAsync(
             snapshot.CurrentToken, categoryId, seriesId,
-            snapshot.Platform, cancellationToken).ConfigureAwait(false);
+            snapshot.Platform, cancellationToken, includeArtwork: true).ConfigureAwait(false);
         if (detail is not null)
             return detail;
         var refreshed = await _resolver.ResolveAsync(
@@ -598,7 +605,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             return null;
         detail = await _resolver.SeriesDetailAsync(
             refreshed.SessionToken, categoryId, seriesId,
-            snapshot.Platform, cancellationToken).ConfigureAwait(false);
+            snapshot.Platform, cancellationToken, includeArtwork: true).ConfigureAwait(false);
         if (detail is not null)
         {
             lock (Gate)
