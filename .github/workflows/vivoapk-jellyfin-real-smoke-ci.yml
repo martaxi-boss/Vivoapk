@@ -156,10 +156,36 @@ jobs:
           test -s "$original"
           identity_tool="$RUNNER_TEMP/jellyfin-assembly-identity/bin/Release/net10.0/AssemblyIdentity.dll"
           python3 "$GITHUB_WORKSPACE/jellyfin-auth/tests/prepare_tail_seek.py" "$source_dir"
+          python3 "$GITHUB_WORKSPACE/jellyfin-auth/tests/prepare_stop_exit.py" "$source_dir" tests
+          # Prove the two closed-pipe failures on the unchanged upstream Stop,
+          # while its normal q-command positive control continues to pass.
+          if (
+            cd "$source_dir"
+            dotnet test tests/Jellyfin.Controller.Tests/Jellyfin.Controller.Tests.csproj -c Release \
+              --filter 'FullyQualifiedName~TranscodingJobTests.Stop_' \
+              --logger 'trx;LogFileName=closed-pipe-baseline.trx' \
+              --results-directory "$RUNNER_TEMP/closed-pipe-baseline"
+          ); then
+            echo 'Unexpected native Stop baseline pass'; exit 1
+          fi
+          python3 - "$RUNNER_TEMP/closed-pipe-baseline/closed-pipe-baseline.trx" <<'PY'
+          import sys
+          from xml.etree import ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          ns = {'t': 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010'}
+          rows = root.findall('.//t:UnitTestResult', ns)
+          failed = {r.attrib['testName'].split('.')[-1] for r in rows if r.attrib['outcome'] == 'Failed'}
+          assert len(rows) == 3 and failed == {
+              'Stop_ExitedProcessBeforeNotification_DoesNotThrow',
+              'Stop_ClosedStandardInputStillRunning_TerminatesOwnedProcess'}
+          assert sum(r.attrib['outcome'] == 'Passed' for r in rows) == 1
+          print('JELLYFIN_NATIVE_STOP_CLOSED_PIPE_BASELINE_TWO_FAILURES=PASS')
+          PY
+          python3 "$GITHUB_WORKSPACE/jellyfin-auth/tests/prepare_stop_exit.py" "$source_dir" fix
           git -C "$source_dir" diff --check
           (
             cd "$source_dir"
-            dotnet test tests/Jellyfin.Controller.Tests/Jellyfin.Controller.Tests.csproj -c Release --filter 'FullyQualifiedName~EncodingHelperTests'
+            dotnet test tests/Jellyfin.Controller.Tests/Jellyfin.Controller.Tests.csproj -c Release --filter 'FullyQualifiedName~EncodingHelperTests|FullyQualifiedName~TranscodingJobTests'
           )
           candidate="$source_dir/MediaBrowser.Controller/bin/Release/net10.0/MediaBrowser.Controller.dll"
           tested="$source_dir/tests/Jellyfin.Controller.Tests/bin/Release/net10.0/MediaBrowser.Controller.dll"
