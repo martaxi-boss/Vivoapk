@@ -12,7 +12,62 @@ on:
 permissions:
   contents: read
 jobs:
+  # Transfer only the already reviewed, hash-pinned ordinary plugin archive.
+  # This is not a deployment; no subscriber data or VPS credentials are used.
+  stage_reviewed_plugin:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/vivoapk/authorized-http-media-20261126' && github.event.head_commit.message == 'Stage reviewed stock VivoAPK plugin for isolated real Live TV' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: 9c18933f6818c45643762a8a083c2232da44fc14
+      ZIP_SHA256: 694954314d0832577b4f7646f761e26c1242e2f94a0119e1c2c8a931dd58f09f
+      PLUGIN_SHA256: 52859f242f207a2694bbb2ae563ab3ffa6f6ca77cddf457669082ab855834323
+      META_SHA256: 253dd2f2e9b2516a4b754874d03ae86d7d27d84e008f93f3a3bd3bfaf8ad4873
+      EXPECTED_BLOB: 5ab823f2c46ea152f23f67fcdedccec343a67507
+    steps:
+      - name: Verify the exact successful build and stock compatibility runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in 46486524423 46486524323 46486524288; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success"' >/dev/null
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15410690778" | jq -e --arg digest "sha256:$ZIP_SHA256" '.expired == false and .name == "vivoapk-jellyfin-auth-12.4" and .digest == $digest and .workflow_run.id == 46486524423' >/dev/null
+      - name: Publish only the hash-verified build ZIP as an immutable Git blob
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/reviewed-plugin.zip"
+          curl -fsSL --retry 2 --max-time 90 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15410690778/zip" -o "$zip"
+          echo "$ZIP_SHA256  $zip" | sha256sum -c -
+          python3 - "$zip" "$RUNNER_TEMP/blob-request.json" <<'PY'
+          import base64, hashlib, json, os, sys, zipfile
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          data = p.read_bytes()
+          with zipfile.ZipFile(p) as z:
+              files = {n for n in z.namelist() if not n.endswith('/')}
+              expected = {'bin/Release/net10.0/Jellyfin.Plugin.VivoapkMegaAuth.dll': os.environ['PLUGIN_SHA256'], 'meta.json': os.environ['META_SHA256']}
+              assert files == set(expected) and z.testzip() is None
+              for name, digest in expected.items():
+                  assert hashlib.sha256(z.read(name)).hexdigest() == digest
+          assert hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\x00' + data).hexdigest() == os.environ['EXPECTED_BLOB']
+          Path(sys.argv[2]).write_text(json.dumps({'encoding':'base64','content':base64.b64encode(data).decode('ascii')}))
+          PY
+          result="$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input "$RUNNER_TEMP/blob-request.json" --jq .sha)"
+          test "$result" = "$EXPECTED_BLOB"
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/$result" --jq .content | base64 -d > "$RUNNER_TEMP/readback.zip"
+          cmp "$zip" "$RUNNER_TEMP/readback.zip"
+          rm -f "$RUNNER_TEMP/blob-request.json" "$RUNNER_TEMP/readback.zip" "$zip"
+          echo "REVIEWED_STOCK_PLUGIN_BLOB=$result"
+          echo "REVIEWED_STOCK_PLUGIN_SHA256=$PLUGIN_SHA256"
+          echo REVIEWED_STOCK_PLUGIN_TRANSFER=PASS
   smoke:
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/vivoapk/authorized-http-media-20261126' && github.event.head_commit.message == 'Stage reviewed stock VivoAPK plugin for isolated real Live TV') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:

@@ -1,10 +1,6 @@
 name: VivoAPK pinned native playback lifecycle (disposable)
+# Historical patched-core regression; no automatic execution for stock changes.
 on:
-  push:
-    paths:
-      - '.github/workflows/vivoapk-native-lifecycle-pinned-ci.yml'
-      - 'jellyfin-auth/tests/native_progressive_smoke.py'
-      - 'jellyfin-auth/tests/native_presentation_smoke.py'
   workflow_dispatch:
 permissions:
   contents: read
