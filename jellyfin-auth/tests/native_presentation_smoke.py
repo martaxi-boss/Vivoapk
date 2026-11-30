@@ -437,6 +437,10 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
                 "cache_file_count": len(fixture.transcode_cache_files(base)),
                 "refusal_stages": reasons[-8:],
                 "job_states": job_states[-4:],
+                # Jellyfin intentionally omits exception types/stacks for I/O.
+                # Classify only these fixed messages; never print arbitrary text.
+                "broken_pipe_logged": "Error processing request: Broken pipe" in log_text,
+                "closed_pipe_logged": "Error processing request: Cannot access a closed pipe" in log_text,
                 "exception_types": sorted(set(re.findall(
                     r"\b(?:System|Microsoft|Jellyfin|MediaBrowser|Emby)\.[A-Za-z0-9_.]*Exception\b",
                     log_text[-16000:]))),
