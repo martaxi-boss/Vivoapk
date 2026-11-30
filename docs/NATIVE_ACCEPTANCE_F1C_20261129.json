@@ -5,7 +5,7 @@
   "release_approved": false,
   "physical_devices_certified": 0,
   "full_provider_catalogue_certified": false,
-  "real_source_visual_status": "r419_eight_views_assertions_passed_encrypted_capture_review_pending",
+  "real_source_visual_status": "eight_captures_inspected_epg_titles_base64_correction_required",
   "full_integrated_run": 46305053480,
   "full_integrated_conclusion": "success",
   "real_evidence_run": 46305430319,
@@ -243,10 +243,17 @@
   },
   "release_blockers": [
     "finite_startup_23_to_29_seconds",
-    "encrypted_real_visual_capture_review_pending",
+    "real_epg_titles_base64_fix_and_revalidation",
     "full_provider_catalogue_completeness",
     "physical_official_clients"
   ],
   "real_source_visual_run": 46309184620,
-  "real_source_visual_evidence_sha256": "af16e9f6d698764401ee907f90a9c1827277fe8d164a180b56a89e16193c8677"
+  "real_source_visual_evidence_sha256": "af16e9f6d698764401ee907f90a9c1827277fe8d164a180b56a89e16193c8677",
+  "visual_inspection_evidence_sha256": "7a3cd144de7d0b0dd9b99bf2ccdf3941abcdfc7445c7cdda117762c25ee2ceaf",
+  "epg_title_correction": {
+    "created": true,
+    "focused_source_tree_tests_passed": 31,
+    "actual_source_revalidated": false,
+    "installed": false
+  }
 }

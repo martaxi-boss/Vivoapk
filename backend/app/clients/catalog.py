@@ -5,6 +5,8 @@ The existing pinned outbound transport prevents private-network and DNS-rebindin
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import html
 import re
 from collections.abc import Callable
@@ -103,6 +105,30 @@ def _clean_title(value: Any) -> str | None:
     if not text or len(text) > 250:
         return None
     return text
+
+
+def _epg_title(value: Any) -> str | None:
+    """Xtream guide titles may be UTF-8 Base64 or ordinary display text."""
+    # 250 Unicode characters occupy at most 1000 UTF-8 bytes. Bound the
+    # encoded input before decoding; do not apply this to catalogue names.
+    if not isinstance(value, str) or len(value) > 1336:
+        return None
+    text = value.strip()
+    try:
+        raw = base64.b64decode(text, validate=True)
+        if base64.b64encode(raw).decode("ascii") == text:
+            decoded = raw.decode("utf-8")
+            # Binary/control data is not a programme name. Decode once only.
+            if any(ord(c) < 32 or ord(c) == 127 for c in decoded):
+                return None
+            text = decoded
+    except (ValueError, binascii.Error, UnicodeError):
+        # Suppliers also return plain text, including accented titles.
+        pass
+    text = html.unescape(re.sub(r"<[^>]*>", " ", text))
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return None
+    return _clean_title(" ".join(text.split()))
 
 
 def _parse_categories(raw: Any) -> list[dict[str, str]]:
@@ -582,7 +608,7 @@ class XtreamCatalogClient:
         for item in raw[:limit]:
             if not isinstance(item, dict):
                 continue
-            title = _clean_title(item.get("title"))
+            title = _epg_title(item.get("title"))
             if title is None:
                 continue
             # Timestamps are numeric seconds; never place arbitrary upstream

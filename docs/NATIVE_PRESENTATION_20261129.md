@@ -7,6 +7,24 @@ defaults to false and has NOT been activated in production.
 
 ## Latest verified state — real startup remains a release blocker
 
+30 November visual correction: all eight private captures were decrypted and
+inspected. The native layout, posters, real series/season navigation and channel
+logos render, but programme names in Channels and Guide were Base64. Therefore
+r419 is NOT final visual acceptance despite passing automatic assertions.
+`backend/app/clients/catalog.py` now decodes bounded canonical UTF-8 Base64
+EPG titles once, preserves plain text, strips markup and rejects control/oversize
+values.31 focused source-tree tests passed. This correction still requires CI
+and an actual-source guide rerun; it is not installed. The episode thumbnail is
+a generic native placeholder when the selected provider episode has no image.
+
+r421/run46332627300 tested per-file pinned keepalive in isolation:26.019s Movie,
+22.697s Episode, original dimensions/decoding/Stop and all cleanup preserved.
+This does not resolve startup; no pool implementation was promoted. r423's
+smaller typed-probe experiment did not reach media because its disposable native
+catalogue stayed empty during the50-second wait; it proves no speed improvement.
+Its encrypted capture readback passed SHA/MAC/decryption/ZIP checks. Production
+services, source, PINK and backups remain unchanged.
+
 Repository application candidate: `f1c53800f284f3f48d0f93234cf7f3ccdcdead01`;
 ordinary DLL `ccc49fd1f2bad406f67036e72917454c9b8320681013b73748829f7d09ef420e`.
 Repository HEAD32a31aa pins the same application in host tooling/workflows.
