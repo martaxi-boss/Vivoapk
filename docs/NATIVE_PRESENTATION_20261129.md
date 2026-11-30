@@ -5,6 +5,30 @@ Jellyfin movie/show libraries and Live TV experience. No new APK/player/theme.
 The installed runtime remains backend 38e8cd6 and plugin b24fbfe; the new feature
 defaults to false and has NOT been activated in production.
 
+## Actual official-client compatibility correction — pending exact validation
+
+r459/run46381048432/evidence
+`aef9f7a8a75b690522b69d253a7696a17d1c906dff889cdaa056e69a7b5c26be`
+is a causal diagnostic, NOT final acceptance. Same bca/f7a app, actual official
+Web and native source; removing Accept-Encoding only at the PRIVATE TEST PROXY's
+PlaybackInfo route changed404 to200 and delivered original MP4 through native206.
+The real HTML video reached readyState4,1280x720,64.272s,1535978 audio decoded bytes
+and8628101 video decoded bytes. Thus browser compression was breaking buffered
+JSON projection. The frame callback observer missed the replaced video element,
+and native Start with the official NowPlayingQueue was refused404. No final UI
+or lifecycle acceptance; cleanup and production preservation passed.
+
+Correction now in source: suppress/restore request Accept-Encoding only while
+the guarded PlaybackInfo JSON is buffered/projected; other routes unchanged.
+Native tests advertise browser gzip/deflate/br. Accept bounded official QueueItem
+reports (Id/PlaylistItemId), validating each distinct ID as a visible playable
+managed item in the authenticated owner's active channel sources. No embedded
+Item, arbitrary field, foreign/unknown/folder ID or source URL is authorized.
+Queue maximum1000, report body262144B; top item/device/play-session binding and
+fresh entitlement checks stay mandatory. Parser and two-owner negative/positive
+report tests added. Needs compilation, exact-DLL regression and real browser
+WITHOUT the diagnostic proxy header change. Both feature defaults stay OFF.
+
 ## Verificação concreta mais recente — 30/11/2026
 
 Código de aplicação6734f5f/DLL11688c9bb4254314f4798cd89bcc41de1935fb9c9d01413158397b370a78c3ca.

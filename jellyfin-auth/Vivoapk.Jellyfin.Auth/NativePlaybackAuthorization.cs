@@ -154,6 +154,30 @@ internal static class NativePlaybackAuthorization
         return owner;
     }
 
+    internal static bool QueueItemsVisible(HttpContext http, Guid owner, IReadOnlyList<Guid> ids)
+    {
+        if (!VivoapkNativePresentation.Enabled || owner == Guid.Empty)
+            return false;
+        var services = http.RequestServices;
+        var users = services.GetRequiredService<IUserManager>();
+        var library = services.GetRequiredService<ILibraryManager>();
+        var user = users.GetUserById(owner);
+        if (user is null) return false;
+        var allowedSources = services.GetServices<IChannel>().OfType<VivoapkLivePreviewChannel>()
+            .Where(channel => channel.OwnsActiveSnapshot(owner))
+            .Select(channel => library.GetNewItemId("Channel " + channel.Name, typeof(Channel))).ToHashSet();
+        foreach (var id in ids)
+        {
+            var item = library.GetItemById<BaseItem>(id, user);
+            if (item is null || item.IsFolder || !VivoapkNativePresentation.IsManaged(item)
+                || !allowedSources.Contains(item.ChannelId)
+                || !NativePrivatePlaybackMode.AllowsCacheKey(item.ExternalId)
+                || item.GetPlayAccess(user) != PlayAccess.Full || !item.IsVisible(user))
+                return false;
+        }
+        return true;
+    }
+
     internal static async Task<Guid> AuthorizeAsync(HttpContext http, Guid itemId,
         Func<string, bool> accountAllowed)
     {

@@ -32,7 +32,7 @@ def _negotiate(account, item):
             "Name": "Native generated DirectPlay", "MaxStreamingBitrate": 80000000,
             "DirectPlayProfiles": [{"Container": "mp4", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac"}],
             "TranscodingProfiles": [{"Container": "ts", "Type": "Video", "VideoCodec": "h264",
-                "AudioCodec": "aac", "Protocol": "hls", "Context": "Streaming"}]}}, token=token)
+                "AudioCodec": "aac", "Protocol": "hls", "Context": "Streaming"}]}}, token=token, accept_encoding="gzip, deflate, br")
     check(code == 200 and len(info.get("MediaSources", [])) == 1, "Progressive negotiation failed")
     source = info["MediaSources"][0]
     check(source.get("SupportsDirectPlay") and not source.get("SupportsTranscoding")
@@ -83,7 +83,13 @@ def exercise(base, accounts, collected, backend, owner_only=None):
         check(read(route + "&Static=true", token)[0] in (401,403,404), "Progressive duplicate accepted")
         check(read(route, token, method="POST")[0] in (401,403,404,405), "Progressive POST accepted")
         report = {"ItemId": item["Id"], "MediaSourceId": source["Id"], "PlaySessionId": info["PlaySessionId"],
-                  "PositionTicks": 0, "CanSeek": True, "PlayMethod": "DirectPlay"}
+                  "PositionTicks": 0, "CanSeek": True, "PlayMethod": "DirectPlay",
+                  "NowPlayingQueue": [{"Id": item["Id"], "PlaylistItemId": "owned-playlist-entry"}]}
+        foreign_item = next(row for row in collected[1-index] if row["Type"] == "Episode")
+        for forged_queue in ([{"Id": foreign_item["Id"]}], [{"Id": item["Id"], "Path": "https://untrusted.invalid/source"}]):
+            forged_report = dict(report, NowPlayingQueue=forged_queue)
+            check(fixture.request("POST", "/Sessions/Playing", forged_report, token=token)[0] in (401,403,404),
+                  "Foreign or embedded native queue accepted")
         check(fixture.request("POST", "/Sessions/Playing", report, token=token)[0] in (200,204),
               "Progressive start report refused")
         expected = (base / ("private-native-a.mp4" if index == 0 else "private-native-b.mp4")).read_bytes()

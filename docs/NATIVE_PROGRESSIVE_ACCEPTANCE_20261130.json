@@ -42,18 +42,30 @@
     },
     "actual_official_web": {
       "accepted": false,
-      "latest_run": 46344773709,
-      "evidence_sha256": "22dbf4a00d746f9efa58a62dd367fb40cd3055a5c14bf36364cb13fc459de9a6",
+      "latest_run": 46381048432,
+      "evidence_sha256": "aef9f7a8a75b690522b69d253a7696a17d1c906dff889cdaa056e69a7b5c26be",
       "phase": "desktop-await-video-frame",
       "native_play_click_completed": true,
       "playback_info_observed": true,
-      "html_video_observed": false,
+      "html_video_observed": true,
       "safe_queue_diagnostic_request": "r451",
       "isolated_cleanup_passed": true,
       "production_preservation_passed": true,
-      "playback_info_status": 404,
+      "playback_info_status": 200,
       "queue_contains_selected_episode": true,
-      "safe_request_shape_diagnostic_request": "r453"
+      "safe_request_shape_diagnostic_request": "r453",
+      "diagnostic_proxy_suppressed_playback_info_accept_encoding": true,
+      "html_video_ready_state": 4,
+      "html_video_dimensions": [
+        1280,
+        720
+      ],
+      "html_video_current_seconds": 64.272,
+      "audio_decoded_bytes": 1535978,
+      "video_decoded_bytes": 8628101,
+      "html_frame_callback_verified": false,
+      "official_start_report_status": 404,
+      "normal_client_playback_accepted": false
     },
     "full_integrated": {
       "original_application_run": 46342201267,
@@ -62,6 +74,7 @@
     }
   },
   "pending": [
+    "compile and verify browser compression plus owned QueueItem report correction",
     "official Web real HTML A/V frames and UI Stop on desktop/mobile",
     "remaining finite startup performance",
     "full-provider catalogue and physical official apps",

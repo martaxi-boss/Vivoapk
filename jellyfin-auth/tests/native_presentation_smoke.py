@@ -359,7 +359,7 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
                     (kind != "TvChannel" or x.get("ChannelNumber", x.get("Number")) == "1"))
         code, info = fixture.request("POST", "/Items/" + item["Id"] + "/PlaybackInfo", {
             "UserId": account["User"]["Id"], "IsPlayback": True, "AutoOpenLiveStream": True,
-            "MaxStreamingBitrate": 80000000, "DeviceProfile": profile}, token=token)
+            "MaxStreamingBitrate": 80000000, "DeviceProfile": profile}, token=token, accept_encoding="gzip, deflate, br")
         sources = (info or {}).get("MediaSources", [])
         check(code == 200 and len(sources) == 1 and sources[0].get("TranscodingUrl"), "Native " + kind + " negotiation HTTP " + str(code))
         source = sources[0]
@@ -370,7 +370,8 @@ def exercise_native_media(base, accounts, collected, private_backend, owner_only
         code, _ = fixture.request("POST", "/Sessions/Playing", {
             "ItemId": item["Id"], "MediaSourceId": source["Id"],
             "PlaySessionId": info["PlaySessionId"], "PositionTicks": 0,
-            "CanSeek": kind != "TvChannel", "PlayMethod": "Transcode"}, token=token)
+            "CanSeek": kind != "TvChannel", "PlayMethod": "Transcode",
+            "NowPlayingQueue": [{"Id": item["Id"], "PlaylistItemId": "native-hls-owned-entry"}]}, token=token)
         check(code in (200, 204), "Native presentation playback-start report rejected")
         started = time.monotonic()
         fixture.require_native_denial(route, token, other, "native_presentation_master")

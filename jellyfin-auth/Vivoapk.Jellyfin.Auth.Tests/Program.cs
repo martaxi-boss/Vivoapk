@@ -7,6 +7,33 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Jellyfin.Plugin.VivoapkMegaAuth;
 
+// Official QueueItem reports contain IDs, never embedded item/source objects.
+{
+    var type = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.PrivateNativeReportQueue", true)!;
+    var read = type.GetMethod("Read", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var id = Guid.NewGuid().ToString("N");
+    IReadOnlyList<Guid> Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return (IReadOnlyList<Guid>)read.Invoke(null, new object[] { document.RootElement })!;
+    }
+    if (Parse("[]").Count != 0 || Parse("[{\"Id\":\"" + id + "\",\"PlaylistItemId\":\"entry-a\"}]").Single() != Guid.Parse(id))
+        throw new InvalidOperationException("Official native queue rejected");
+    foreach (var invalid in new[] {
+        "{}", "[1]", "[{}]", "[{\"Id\":null}]", "[{\"Id\":\"not-a-guid\"}]",
+        "[{\"Id\":\"" + id + "\",\"id\":\"" + id + "\"}]",
+        "[{\"Id\":\"" + id + "\",\"Path\":\"https://untrusted.invalid/source\"}]",
+        "[{\"Id\":\"" + id + "\",\"ServerId\":\"other-server\"}]",
+        "[{\"Id\":\"" + id + "\",\"PlaylistItemId\":7}]",
+        JsonSerializer.Serialize(Enumerable.Repeat(new { Id = id }, 1001)) })
+    {
+        try { Parse(invalid); throw new Exception("Unsafe native queue accepted"); }
+        catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException) { }
+    }
+    Console.WriteLine("VIVOAPK_NATIVE_QUEUE_BOUNDED_IDENTITIES=PASS");
+}
+
 // The experimental native original-byte route is off by default and can
 // advertise only a profile-approved finite source with exact selectors.
 {

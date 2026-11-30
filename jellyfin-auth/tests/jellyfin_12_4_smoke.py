@@ -322,7 +322,7 @@ class Connection(http.client.HTTPConnection):
 _SESSION_TEST_DEVICES = {}
 _SESSION_TEST_CLIENTS = {}
 
-def request(method, uri, data=None, token=None, client_name=None):
+def request(method, uri, data=None, token=None, client_name=None, accept_encoding=None):
     # Preserve the client family associated with the test token.
     client_name = client_name or _SESSION_TEST_CLIENTS.get(token, "VivoAPK-CI")
     def clean(value):
@@ -336,6 +336,8 @@ def request(method, uri, data=None, token=None, client_name=None):
         "Content-Type": "application/json", "Accept": "application/json",
         "Authorization": 'MediaBrowser Client="' + client_name + '", Device="CI", DeviceId="' + device_id + '", Version="1.0.0"'
     }
+    if accept_encoding:
+        headers["Accept-Encoding"] = accept_encoding
     if uri.startswith("/Startup/"):
         headers.pop("Authorization", None)
     if token:

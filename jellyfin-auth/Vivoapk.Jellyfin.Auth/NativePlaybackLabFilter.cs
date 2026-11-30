@@ -391,7 +391,13 @@ public sealed class NativePlaybackFilter : IStartupFilter
             reserved = true;
             cache = services.GetRequiredService<IMemoryCache>();
         }
-        // Only the synthetic PlaybackInfo response is buffered.
+        // This authorized response is parsed and projected as JSON below.
+        // The native response-compression middleware runs inside this guard;
+        // accepting browser Brotli/gzip here would put compressed bytes into
+        // the JSON buffer. Disable encoding for this one negotiation only,
+        // then restore the request header after the final response is written.
+        var hadAcceptEncoding = http.Request.Headers.TryGetValue("Accept-Encoding", out var acceptEncoding);
+        http.Request.Headers.Remove("Accept-Encoding");
         var original = http.Response.Body;
         await using var buffer = new MemoryStream();
         http.Response.Body = buffer;
@@ -488,6 +494,10 @@ public sealed class NativePlaybackFilter : IStartupFilter
         }
         finally
         {
+            if (hadAcceptEncoding)
+                http.Request.Headers["Accept-Encoding"] = acceptEncoding;
+            else
+                http.Request.Headers.Remove("Accept-Encoding");
             NativePrivatePlaybackMode.ExitSourceScope(http);
             http.Response.Body = original;
             if (reserved)
@@ -621,7 +631,7 @@ public sealed class NativePlaybackFilter : IStartupFilter
     private async Task PrivateFixtureReportAsync(HttpContext http, RequestDelegate downstream, bool stopped)
     {
         var logger = http.RequestServices.GetRequiredService<ILogger<NativePlaybackFilter>>();
-        if (http.Request.ContentLength is not long length || length is < 1 or > 16384)
+        if (http.Request.ContentLength is not long length || length is < 1 or > 262144)
         {
             Reject(http, logger);
             return;
@@ -629,6 +639,7 @@ public sealed class NativePlaybackFilter : IStartupFilter
         Guid item = Guid.Empty;
         string? session = null;
         string? source = null;
+        IReadOnlyList<Guid>? queue = null;
         http.Request.EnableBuffering();
         try
         {
@@ -645,10 +656,12 @@ public sealed class NativePlaybackFilter : IStartupFilter
                     session = prop.Value.GetString();
                 if (prop.Name.Equals("MediaSourceId", StringComparison.OrdinalIgnoreCase))
                     source = prop.Value.GetString();
-                if ((prop.Name.Equals("Item", StringComparison.OrdinalIgnoreCase)
-                    || prop.Name.Equals("NowPlayingQueue", StringComparison.OrdinalIgnoreCase))
+                if (prop.Name.Equals("Item", StringComparison.OrdinalIgnoreCase)
                     && prop.Value.ValueKind != JsonValueKind.Null)
                     throw new InvalidOperationException("Uncertified embedded playback identity");
+                if (prop.Name.Equals("NowPlayingQueue", StringComparison.OrdinalIgnoreCase)
+                    && prop.Value.ValueKind != JsonValueKind.Null)
+                    queue = PrivateNativeReportQueue.Read(prop.Value);
                 if (prop.Name.Equals("LiveStreamId", StringComparison.OrdinalIgnoreCase)
                     && !string.IsNullOrEmpty(prop.Value.GetString()))
                     throw new InvalidOperationException("Alternate playback source");
@@ -668,6 +681,12 @@ public sealed class NativePlaybackFilter : IStartupFilter
         }
         var owner = await NativePlaybackAuthorization.AuthorizeAsync(http, item,
             NativePrivatePlaybackMode.IsAccountAllowed).ConfigureAwait(false);
+        if (queue is not null && (owner == Guid.Empty
+            || !NativePlaybackAuthorization.QueueItemsVisible(http, owner, queue)))
+        {
+            Reject(http, logger);
+            return;
+        }
         if (NativePrivatePlaybackMode.PrivateRoutes)
         {
             if (owner == Guid.Empty)

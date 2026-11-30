@@ -53,7 +53,7 @@ jobs:
           test -z "$(git diff 6734f5f975ee294ea490ce02f6c8cdc1df1639bf HEAD -- jellyfin-auth/Vivoapk.Jellyfin.Auth backend/app)"
           # Test revisions may advance without rebuilding the unchanged app.
           git fetch --depth=1 origin "$TEST_SOURCE"
-          for test in native_progressive_smoke.py native_presentation_smoke.py; do
+          for test in native_progressive_smoke.py native_presentation_smoke.py jellyfin_12_4_smoke.py; do
             git show "$TEST_SOURCE:jellyfin-auth/tests/$test" > "jellyfin-auth/tests/$test"
           done
           mkdir -p "$RUNNER_TEMP/pinned-plugin" "$RUNNER_TEMP/pinned-core"
