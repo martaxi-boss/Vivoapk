@@ -31,7 +31,7 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users, VivoapkNativ
                 string? parameter = action.ControllerTypeInfo.FullName switch
                 {
                     "Jellyfin.Api.Controllers.TvShowsController" when action.MethodInfo.Name is "GetSeasons" or "GetEpisodes" => "seriesId",
-                    "Jellyfin.Api.Controllers.ItemsController" when action.MethodInfo.Name is "GetItems" or "GetItemsByUserId" => "parentId",
+                    "Jellyfin.Api.Controllers.ItemsController" when action.MethodInfo.Name is "GetItems" or "GetItemsByUserIdLegacy" => "parentId",
                     _ => null
                 };
                 if (parameter is not null && context.ActionArguments.TryGetValue(parameter, out var value)
