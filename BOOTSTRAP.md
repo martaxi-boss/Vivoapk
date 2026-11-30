@@ -1,38 +1,52 @@
 # BOOTSTRAP — VivoAPK / Jellyfin / Mega OTT
 
-## Estado atual da retoma — 30/11/2026
+## Estado atual da retoma — 30/11/2026: transporte original normal validado
 
-Candidata de aplicação `28a54142d183c82d8f208bfd5323805afa945bf0`, DLL
-`4e6d8e88eb352cef964dfe80dd0e1a908b34f5279cf5fc5b2e71bee6527b19f9`.
-Passaram build46413519533, ponte privada46413519540, vistas46413519719,
-integrado completo46413519551 e ciclo da DLL exata46455392881 (live/finite/
-progressive, incluindo Stop e watchdogs). Pin9e90568 inclui verificação de
-igualdade das fontes da aplicação/backend para impedir testes com DLL antiga.
+Aplicação exata `5bf51b0ef1491d76053804ad4f691b17947d85de`, DLL ordinária
+`acf45f951baba747f3f26fbddcabe7f48097cbf8e6898a1ee315b607f126cfbb`.
+Backend completo (73 ficheiros) SHA256
+`0ef24d225ce66dbc3afbce796b4b03ec9235c2fefbbb1eab86c2aaaf31bb7506`.
+Passaram build46463665979, backend46463665146, ponte46463666063,
+vistas46463665275 e ciclo exato46464303105 (live/finite/progressive,
+Stop pendente, watchdogs, duas contas). Integrado46463665264 ainda em curso
+na escrita deste apontamento; verificar conclusão antes da instalação.
 
-A candidata mantém512KiB na primeira leitura e na sondagem inicial. Só depois
-da sondagem válida, o mínimo das leituras seguintes depende de dois segundos
-do bitrate ORIGINAL medido, limitado512KiB..4MiB; não altera bytes/codecs/
-resolução, não cacheia decisões e conserva as duas verificações por leitura.
+O backend normal mantém uma resposta HTTP finita validada, limitada a32MiB,
+e consome-a nas janelas existentes de até4MiB; não volta a pedir a mesma
+resposta para cada janela sequencial. Mantém as duas verificações atuais de
+acesso por janela, pin DNS/TLS/redirect, validador de representação e limites.
+Fecha resposta em Stop, revogação, erro, EOF, seek ou20s. Nenhuma alteração
+nos bytes, codecs, resolução ou qualidade de origem.383 testes locais passaram.
 
-Paragem/limpeza funcional foi confirmada em filme4K e TV desktop/mobile r465,
-e em episódio DirectPlay720p r467, na aplicação oficial Web. Porém r473 /
-run46455523299 REPROVOU desempenho sustentado da candidata28a: filme3840×2160,
-primeiro fotograma37.657s, só4.385s de vídeo em20.029s reais; conversão H264
-veryfast0.244–0.281×. Stop204, erros0, cache/sessões0, órfãos0 e produção
-preservada. Os novos blocos chegaram a1,597,202B:25 leituras/36,734,865B em
-48.264s,50 verificações atuais; transporte melhor não certifica reprodução.
+Prova REAL com pacote normal, sem substituir a fábrica do cursor no ensaio:
+r483/run46465014366/evidência
+`6566ef7ac007fb0afee203fc3873ec252bff7f9ecd67490cd16f0e4d1c42358a`.
+Episódio oficial Web desktop/mobile1280×720, imagem+áudio, primeiro fotograma
+9.566s/12.852s (antes28.015s); Start/Progress/Stop204, erros de página0.
+Filme original HEVC Main10 SDR3840×2160/AAC: HLS copy/copy com descodificação
+A/V17.759s (antes31.540s). Transferência nativa DirectPlay8MiB206 em2.048s,
+32.766Mb/s, bytes originais/cabeçalho Matroska/seek igual; anónimo e dispositivo
+adulterado recusados. Esta transferência é prova de protocolo, não fotograma
+num aparelho físico. Todos4 cursores fecharam sem bytes pendentes, sessões/
+cache0, encoders órfãos0, DB/processos/ficheiros de ensaio removidos; produção,
+socket e namespace preservados. Cartazes/informações/guia20 programas presentes
+na amostra; não confundir com catálogo integral.
 
-A sondagem64KiB/100ms foi rejeitada: metadados coincidiram mas ficou mais lenta
-que2MiB/5s. O presetultrafast sozinho também foi rejeitado (r469:9.939s vídeo/
-20.032s reais). r475 está a concluir a comparação combinada: mesma candidata28a
-com blocos medidos e configuraçãoultrafast/CRF23 SOMENTE no ambiente isolado.
-Não promover até ler a evidência real e verificar avanço/velocidade/qualidade.
+Limite independente de hardware: r479/run46458995089 isolou uma amostra HEVC4K
+em RAM, sem rede: conversão H264 full4K veryfast0.284×/ultrafast0.549×.
+Não prometer este filme4K em tempo real num cliente sem HEVC, nem reduzir
+qualidade silenciosamente. O cursor melhora transporte e reprodução original;
+não resolve capacidade de CPU para conversão. Os ensaios r475 também reprovaram
+conversão sustentada; r481 foi protótipo, r483 confirma o backend normal.
 
-Produção continua backend38e8cd6/pluginb24fbfe; NativePresentation desligado.
-Não houve instalação nem alteração da configuração de produção. Catálogo
-integral, aparelhos físicos e ensaio final de ativação/rollback continuam
-pendentes. PINK/backups/cofre preservados. Ver também a evidência estruturada
-em docs/NATIVE_ACCEPTANCE_28A_20261130.json. Secções abaixo são históricas.
+Produção permanece backend38e8cd6/pluginb24fbfe; apresentação nativa desligada.
+Ainda sem instalação. Próximos gates: catálogo real/continuação e preparação
+exata da migração, preflight somente leitura e rollback com reservas preservadas.
+Adaptador repinado para5bf/acf e deve ativar também o transporte original
+NativeProgressivePlayback; REVIEWED_GATE_DIGEST continua vazio.10 testes do
+adaptador passaram; a aplicação/DLL testada não mudou. Nenhum aparelho físico
+certificado. PINK/backups/cofre preservados. Prova estruturada em
+`docs/NATIVE_ACCEPTANCE_CURSOR_20261130.json`. Secções seguintes são históricas.
 
 
 ## Retoma verificada — 30/11/2026, após fecho do chat Work

@@ -26,10 +26,10 @@ from xml.etree import ElementTree as ET
 from native_presentation_transaction import Change, MigrationBlocked, NativePresentationTransaction, digest, xml_identity
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
-SOURCE = 'f1c53800f284f3f48d0f93234cf7f3ccdcdead01'
+SOURCE = '5bf51b0ef1491d76053804ad4f691b17947d85de'
 OLD_BACKEND = '38e8cd6df8e05da34cae05b9bbcc67f91a368b04'
 OLD_PLUGIN = 'b058f358cdf727b39c0e5d7e35bed6dbc13df5a37b6db58ceae0541f0639240e'
-NEW_PLUGIN = 'ccc49fd1f2bad406f67036e72917454c9b8320681013b73748829f7d09ef420e'
+NEW_PLUGIN = 'acf45f951baba747f3f26fbddcabe7f48097cbf8e6898a1ee315b607f126cfbb'
 # Set by a subsequent host review of actual complete source/media/rollback gates.
 REVIEWED_GATE_DIGEST = None
 ROOT = Path('/srv/projects/Vivoapk')
@@ -57,6 +57,24 @@ ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8',
 def need(value, reason):
     if not value:
         raise MigrationBlocked(reason)
+
+
+def candidate_configuration(original):
+    before_fields, before_slots = xml_identity(original)
+    config = ET.fromstring(original)
+    flags = ('NativePresentation', 'NativeProgressivePlayback')
+    for name in flags:
+        node = config.find(name)
+        need(node is None or node.text == 'false', 'native_already_enabled')
+        if node is None:
+            node = ET.SubElement(config, name)
+        node.text = 'true'
+    candidate = ET.tostring(config, encoding='utf-8', xml_declaration=True)
+    after_fields, after_slots = xml_identity(candidate)
+    preserved = lambda fields: tuple(row for row in fields if row[0] not in flags)
+    need(preserved(before_fields) == preserved(after_fields) and before_slots == after_slots,
+         'configuration_identity_changed')
+    return candidate
 
 
 def command(argv, timeout=20):
@@ -215,6 +233,7 @@ class Host:
         need(digest(read_regular(TARGETS['plugin'])[0]) == (NEW_PLUGIN if side == 'new' else OLD_PLUGIN), 'loaded_plugin_pin_changed')
         configuration = ET.fromstring(read_regular(TARGETS['plugin-config'])[0])
         need((configuration.findtext('NativePresentation') == 'true') == (side == 'new'), 'native_flag_mismatch')
+        need((configuration.findtext('NativeProgressivePlayback') == 'true') == (side == 'new'), 'progressive_flag_mismatch')
         for name in ('Enabled', 'PilotLiveChannels', 'CategoryNavigation', 'NativePrivatePlayback'):
             need(configuration.findtext(name) == 'true', 'private_transport_flag_changed')
         key, key_info = read_regular(self.fixed_paths['media-key'], 1024)
@@ -243,17 +262,7 @@ class Host:
         need(digest(old['plugin']) == OLD_PLUGIN, 'installed_plugin_changed')
         candidate = read_regular(STAGE / 'plugin/Jellyfin.Plugin.VivoapkMegaAuth.dll')[0]
         need(digest(candidate) == NEW_PLUGIN, 'candidate_plugin_changed')
-        config = ET.fromstring(old['plugin-config'])
-        native = config.find('NativePresentation')
-        need(native is None or native.text == 'false', 'native_already_enabled')
-        if native is None:
-            native = ET.SubElement(config, 'NativePresentation')
-        native.text = 'true'
-        new_xml = ET.tostring(config, encoding='utf-8', xml_declaration=True)
-        before_fields, before_slots = xml_identity(old['plugin-config'])
-        after_fields, after_slots = xml_identity(new_xml)
-        ignore_flag = lambda fields: tuple(row for row in fields if row[0] != 'NativePresentation')
-        need(ignore_flag(before_fields) == ignore_flag(after_fields) and before_slots == after_slots, 'configuration_identity_changed')
+        new_xml = candidate_configuration(old['plugin-config'])
         source_before, source_after = str(OLD_SOURCE).encode(), str(STAGE / 'source').encode()
         need(old['backend-dropin'].count(source_before) == 3, 'backend_source_reference_contract')
         dropin = old['backend-dropin'].replace(source_before, source_after)

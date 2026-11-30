@@ -1,0 +1,382 @@
+{
+  "application_source": "5bf51b0ef1491d76053804ad4f691b17947d85de",
+  "ordinary_dll_sha256": "acf45f951baba747f3f26fbddcabe7f48097cbf8e6898a1ee315b607f126cfbb",
+  "run_id": 46465014366,
+  "artifact_zip_sha256": "6934ceb7dca6355b0d6b914859ff94af1c70354dd7caea82972366ecced846ed",
+  "evidence_sha256": "6566ef7ac007fb0afee203fc3873ec252bff7f9ecd67490cd16f0e4d1c42358a",
+  "normal_package_real_report": {
+    "scope": "isolated_official_web_real_movie_tv_playback",
+    "source": "5bf51b0ef1491d76053804ad4f691b17947d85de",
+    "production_activation": false,
+    "normal_backend_cursor": true,
+    "inline_cursor_replacement": false,
+    "physical_devices_certified": 0,
+    "secrets_emitted": false,
+    "completed": true,
+    "checkpoint": "native_original_movie_direct_transfer",
+    "line_active_and_idle": true,
+    "isolated_database_namespace": true,
+    "temporary_manifest_owner_writable": true,
+    "startup_action": "admin_login",
+    "last_status": 200,
+    "real_login_seconds": 9.094,
+    "actual_native_entities": {
+      "Movie": 1,
+      "Series": 1,
+      "Season": 1,
+      "Episode": 1,
+      "TvChannel": 1
+    },
+    "supplier_artwork_imported": true,
+    "supplier_information_imported": true,
+    "supplier_guide_programmes": 20,
+    "metadata_scope_limited_for_probe": true,
+    "supplier_episode_artwork_imported": true,
+    "real_media": [
+      {
+        "kind": "Movie",
+        "through_first_sample_seconds": 17.759,
+        "video_frames": 74,
+        "audio_frames": 141,
+        "stop_seconds": 2.166,
+        "cache_after_stop": 0,
+        "active_private_sessions_after_stop": 0,
+        "source_tracks": [
+          {
+            "Type": "Video",
+            "Codec": "hevc",
+            "Width": 3840,
+            "Height": 2160,
+            "AverageFrameRate": 25,
+            "BitRate": 6388811,
+            "Profile": "Main 10",
+            "Level": 150,
+            "BitDepth": 10,
+            "PixelFormat": "yuv420p10le",
+            "VideoRangeType": "SDR",
+            "ColorTransfer": "bt709",
+            "ColorPrimaries": "bt709"
+          },
+          {
+            "Type": "Audio",
+            "Codec": "aac",
+            "Width": null,
+            "Height": null,
+            "AverageFrameRate": null,
+            "BitRate": null,
+            "Profile": "LC",
+            "Level": null,
+            "BitDepth": null,
+            "PixelFormat": null,
+            "VideoRangeType": "Unknown",
+            "ColorTransfer": null,
+            "ColorPrimaries": null
+          }
+        ],
+        "first_mpegts_bytes_after_play_request_seconds": 17.676,
+        "advertised_analyze_duration_ms": 1000,
+        "native_negotiation_segment_limits": {
+          "MinSegments": "1",
+          "SegmentLength": "3",
+          "SegmentContainer": "ts"
+        },
+        "segment_bytes": 18508412,
+        "declared_first_segment_seconds": 3.0,
+        "actual_segment_seconds": null,
+        "video_packet_span_seconds": 6.48,
+        "keyframe_offsets_seconds": [
+          0.0
+        ],
+        "client_family": "general",
+        "decoded_output_dimensions": [
+          3840,
+          2160
+        ],
+        "client_fixture": "HEVC10/HDR-capable",
+        "attempt": 1,
+        "native_input_and_hls_limits": [
+          {
+            "-analyzeduration": "1000000",
+            "-probesize": "1G",
+            "-hls_time": "3",
+            "-max_delay": "5000000"
+          }
+        ],
+        "native_job_codecs": [
+          {
+            "video": "copy",
+            "audio": "copy"
+          }
+        ]
+      }
+    ],
+    "request_phase": "Movie_compatibility_assertion",
+    "native_item_status_before_playback": {
+      "Movie": 200
+    },
+    "sample_limit_bytes": 33554432,
+    "bounded_original_sample_discarded": true,
+    "direct_original_transfer": {
+      "native_status": 206,
+      "bytes": 8388608,
+      "header_seconds": 0.805,
+      "body_seconds": 2.048,
+      "megabits_per_second": 32.766,
+      "source_codec": "hevc",
+      "source_dimensions": [
+        3840,
+        2160
+      ],
+      "anonymous_denied": true,
+      "tampered_device_denied": true,
+      "seek_prefix_equal": true,
+      "physical_player_certified": false
+    },
+    "visual": {
+      "official_web": true,
+      "physical_devices_certified": 0,
+      "completed": true,
+      "secrets_emitted": false,
+      "views": [
+        {
+          "kind": "Episode",
+          "viewport": "desktop",
+          "first_frame_seconds": 9.566,
+          "width": 1280,
+          "height": 720,
+          "audio_decoded_bytes": 228016,
+          "ready_state": 4,
+          "presented_frames": 1,
+          "route_timings": [
+            {
+              "kind": "negotiation",
+              "headers_seconds": 6.636,
+              "status": 200
+            },
+            {
+              "kind": "media",
+              "headers_seconds": 0.911,
+              "status": 206
+            }
+          ],
+          "playback_info": [
+            {
+              "native_hls": false,
+              "source_width": 1280,
+              "source_height": 720,
+              "direct": true,
+              "source_path_is_owned": true,
+              "container": "mp4",
+              "source_is_selected_episode": true,
+              "transcoding": false
+            }
+          ],
+          "native_video_statuses": [
+            206
+          ],
+          "stop_statuses": [
+            204
+          ],
+          "media_reports": [
+            {
+              "kind": "started",
+              "status": 204
+            },
+            {
+              "kind": "progress",
+              "status": 204
+            },
+            {
+              "kind": "progress",
+              "status": 204
+            },
+            {
+              "kind": "stopped",
+              "status": 204
+            }
+          ]
+        },
+        {
+          "kind": "Episode",
+          "viewport": "mobile",
+          "first_frame_seconds": 12.852,
+          "width": 1280,
+          "height": 720,
+          "audio_decoded_bytes": 226932,
+          "ready_state": 4,
+          "presented_frames": 1,
+          "route_timings": [
+            {
+              "kind": "negotiation",
+              "headers_seconds": 8.975,
+              "status": 200
+            },
+            {
+              "kind": "media",
+              "headers_seconds": 1.893,
+              "status": 206
+            }
+          ],
+          "playback_info": [
+            {
+              "native_hls": false,
+              "source_width": 1280,
+              "source_height": 720,
+              "direct": true,
+              "source_path_is_owned": true,
+              "container": "mp4",
+              "source_is_selected_episode": true,
+              "transcoding": false
+            }
+          ],
+          "native_video_statuses": [
+            206
+          ],
+          "stop_statuses": [
+            204
+          ],
+          "media_reports": [
+            {
+              "kind": "started",
+              "status": 204
+            },
+            {
+              "kind": "progress",
+              "status": 204
+            },
+            {
+              "kind": "progress",
+              "status": 204
+            },
+            {
+              "kind": "stopped",
+              "status": 204
+            }
+          ]
+        }
+      ],
+      "page_errors": 0,
+      "phase": "Episode-mobile-stop"
+    },
+    "active_private_sessions_after_official_stop": 0,
+    "cache_after_official_stop": 0,
+    "normal_cursor_response_stats": [
+      {
+        "responses_opened": 4,
+        "windows_read": 18,
+        "bytes_consumed": 34777191,
+        "disconnects": 4,
+        "connected": false,
+        "pending_bytes": 0,
+        "closed": true
+      },
+      {
+        "responses_opened": 4,
+        "windows_read": 8,
+        "bytes_consumed": 9440413,
+        "disconnects": 4,
+        "connected": false,
+        "pending_bytes": 0,
+        "closed": true
+      },
+      {
+        "responses_opened": 3,
+        "windows_read": 14,
+        "bytes_consumed": 23157312,
+        "disconnects": 3,
+        "connected": false,
+        "pending_bytes": 0,
+        "closed": true
+      },
+      {
+        "responses_opened": 3,
+        "windows_read": 13,
+        "bytes_consumed": 23714142,
+        "disconnects": 3,
+        "connected": false,
+        "pending_bytes": 0,
+        "closed": true
+      }
+    ],
+    "visible_cpu_count": 4,
+    "native_encoder_codecs": {
+      "video": [
+        "copy"
+      ],
+      "audio": [
+        "copy"
+      ]
+    },
+    "encoder_progress": {
+      "fps": [
+        26.0,
+        25.0,
+        23.0,
+        22.0,
+        26.0,
+        24.0,
+        27.0,
+        26.0,
+        29.0,
+        28.0,
+        33.0,
+        32.0,
+        31.0,
+        30.0,
+        33.0,
+        32.0,
+        36.0,
+        35.0,
+        34.0,
+        33.0
+      ],
+      "speed": [
+        0.889,
+        0.84,
+        0.795,
+        0.756,
+        0.895,
+        0.854,
+        0.959,
+        0.919,
+        1.05,
+        1.01,
+        1.23,
+        1.18,
+        1.14,
+        1.11,
+        1.24,
+        1.2,
+        1.35,
+        1.31,
+        1.27,
+        1.24
+      ]
+    },
+    "orphan_processes_reaped": 0,
+    "isolated_database_removed": true,
+    "temporary_processes_stopped": true,
+    "temporary_files_removed": true,
+    "production_services_preserved": true,
+    "production_backend_socket_preserved": true,
+    "host_mount_namespace_preserved": true
+  },
+  "production_activation": false,
+  "full_integrated_ci": {
+    "id": 46463665264,
+    "status_at_checkpoint": "in_progress"
+  },
+  "remaining": [
+    "real_catalogue_and_pagination",
+    "exact_read_only_host_preflight",
+    "exact_payload_rollback_rehearsal",
+    "physical_official_clients"
+  ],
+  "hardware_limit": {
+    "source": "HEVC_Main10_SDR_3840x2160_25fps",
+    "offline_h264_veryfast_realtime_ratio": 0.284,
+    "offline_h264_ultrafast_realtime_ratio": 0.549,
+    "network_in_cpu_trial": false,
+    "run_id": 46458995089
+  }
+}

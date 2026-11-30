@@ -3,6 +3,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree as ET
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
@@ -73,6 +74,21 @@ class AdministratorProtectionTests(unittest.TestCase):
 
 
 class ScopedHostTests(unittest.TestCase):
+    def test_candidate_enables_native_original_transport_preserving_other_configuration(self):
+        original = b'<PluginConfiguration><Enabled>true</Enabled><NativePresentation>false</NativePresentation><AccountMapping>opaque</AccountMapping></PluginConfiguration>'
+        candidate = adapter.candidate_configuration(original)
+        root = ET.fromstring(candidate)
+        self.assertEqual(root.findtext('NativePresentation'), 'true')
+        self.assertEqual(root.findtext('NativeProgressivePlayback'), 'true')
+        self.assertEqual(root.findtext('Enabled'), 'true')
+        self.assertEqual(root.findtext('AccountMapping'), 'opaque')
+        self.assertNotIn(b'NativeProgressivePlayback', original)
+
+    def test_existing_opt_in_is_not_silently_reconfigured(self):
+        for flag in ('NativePresentation', 'NativeProgressivePlayback'):
+            with self.subTest(flag=flag), self.assertRaisesRegex(adapter.MigrationBlocked, 'native_already_enabled'):
+                adapter.candidate_configuration(('<PluginConfiguration><'+flag+'>true</'+flag+'></PluginConfiguration>').encode())
+
     def test_activation_gate_blocks_before_state_creation_or_service_changes(self):
         with patch.object(adapter, 'Host'), patch.object(adapter, 'REVIEWED_GATE_DIGEST', None), \
                 patch.object(adapter, 'command') as command, patch.object(adapter, 'STATE') as state:
