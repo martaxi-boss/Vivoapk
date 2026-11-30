@@ -76,7 +76,9 @@ class NativePresentationTransaction:
                  stop: Callable[[], None], reload: Callable[[], None],
                  start: Callable[[str], None], health: Callable[[str], None],
                  quiesced: Callable[[], bool]):
-        if tuple(targets) not in (NAMES, NAMES + ("controller",)) or not re.fullmatch("[a-f0-9]{40}", source):
+        if tuple(targets) not in (NAMES, NAMES + ("controller",),
+                                  ("plugin", "plugin-config", "api", "livetv", "controller", "server-dropin")) \
+                or not re.fullmatch("[a-f0-9]{40}", source):
             raise MigrationBlocked("unverified_native_release")
         for path in (jelly, state):
             checked_directory(path)
