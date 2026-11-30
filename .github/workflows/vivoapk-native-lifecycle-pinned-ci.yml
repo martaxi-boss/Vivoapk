@@ -53,6 +53,10 @@ jobs:
           test "$artifact_source" = "$APPLICATION_SOURCE"
           # Test revisions may advance without rebuilding the unchanged app.
           git fetch --depth=1 origin "$TEST_SOURCE"
+          # Tests may advance independently; application sources must still match
+          # the ordinary DLL and backend checked out above exactly.
+          git diff --exit-code "$APPLICATION_SOURCE" "$TEST_SOURCE" -- \
+            jellyfin-auth/Vivoapk.Jellyfin.Auth backend
           for test in native_progressive_smoke.py native_presentation_smoke.py jellyfin_12_4_smoke.py; do
             git show "$TEST_SOURCE:jellyfin-auth/tests/$test" > "jellyfin-auth/tests/$test"
           done
