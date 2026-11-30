@@ -196,5 +196,41 @@ class NativeMigrationTests(unittest.TestCase):
         self.assertEqual(self.targets['backend-dropin'].read_bytes(), b'unrelated administrator update')
 
 
+class ControllerMigrationTests(NativeMigrationTests):
+    """Run the same recovery/reservation suite with the additional native fix."""
+
+    def setUp(self):
+        super().setUp()
+        controller = self.jelly / 'releases/12.4/jellyfin/MediaBrowser.Controller.dll'
+        controller.parent.mkdir(parents=True)
+        controller.write_bytes(b'old reviewed native controller')
+        self.targets['controller'] = controller
+        self.new_data['controller'] = b'new reviewed closed-pipe native controller'
+        self.tx = NativePresentationTransaction(self.jelly, self.targets, self.state, 'b' * 40,
+            self.stop, lambda: None, self.start, self.health, lambda: not self.running)
+        self.changes = tuple(Change(name, digest(path.read_bytes()), self.new_data[name])
+                             for name, path in self.targets.items())
+
+    def health(self, side):
+        super().health(side)
+        self.assertEqual(self.targets['controller'].read_bytes(),
+            self.new_data['controller'] if side == 'new' else b'old reviewed native controller')
+
+    def test_later_native_controller_update_blocks_rollback_before_stopping(self):
+        self.assertTrue(self.tx.activate(self.changes)['committed'])
+        self.targets['controller'].write_bytes(b'unrelated administrator core update')
+        with self.assertRaisesRegex(MigrationBlocked, 'unrelated_release'):
+            self.tx.rollback()
+        self.assertTrue(self.running)
+        self.assertEqual(self.targets['controller'].read_bytes(), b'unrelated administrator core update')
+
+    def test_wrong_existing_controller_refused_before_stopping(self):
+        self.targets['controller'].write_bytes(b'unrelated administrator core update')
+        with self.assertRaisesRegex(MigrationBlocked, 'preflight_digest'):
+            self.tx.activate(self.changes)
+        self.assertTrue(self.running)
+        self.assertFalse(self.tx.save.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

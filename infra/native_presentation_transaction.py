@@ -76,7 +76,7 @@ class NativePresentationTransaction:
                  stop: Callable[[], None], reload: Callable[[], None],
                  start: Callable[[str], None], health: Callable[[str], None],
                  quiesced: Callable[[], bool]):
-        if tuple(targets) != NAMES or not re.fullmatch("[a-f0-9]{40}", source):
+        if tuple(targets) not in (NAMES, NAMES + ("controller",)) or not re.fullmatch("[a-f0-9]{40}", source):
             raise MigrationBlocked("unverified_native_release")
         for path in (jelly, state):
             checked_directory(path)
@@ -85,6 +85,7 @@ class NativePresentationTransaction:
             raise MigrationBlocked("migration_state_not_private")
         if jelly == state or jelly.is_relative_to(state) or state.is_relative_to(jelly):
             raise MigrationBlocked("migration_roots_overlap")
+        self.names = tuple(targets)
         self.jelly, self.targets, self.state, self.source = jelly, targets, state, source
         self.save = state / source
         self.stop, self.reload, self.start, self.health, self.quiesced = stop, reload, start, health, quiesced
@@ -110,7 +111,7 @@ class NativePresentationTransaction:
         atomic_write(self.save / "journal.json", data, 0o600, os.geteuid(), os.getegid())
 
     def check(self, records: dict, side: str, after_start=False):
-        for name in NAMES:
+        for name in self.names:
             raw, info = read_regular(self.targets[name])
             entry = records[name]
             if (stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid) != (entry["mode"], entry["uid"], entry["gid"]):
@@ -124,7 +125,7 @@ class NativePresentationTransaction:
     def restore(self, records: dict, snapshot, *, during_activation=False):
         # An interrupted migration must never overwrite an unrelated later
         # release or an administrator's intervening configuration change.
-        for name in NAMES:
+        for name in self.names:
             current, _ = read_regular(self.targets[name])
             if digest(current) in (records[name]["old"], records[name]["new"]):
                 continue
@@ -185,13 +186,15 @@ class NativePresentationTransaction:
                     pass
             if not matches:
                 raise MigrationBlocked("unrelated_configuration_change_requires_review")
-        for name in ("plugin", "backend-dropin"):
+        for name in self.names:
+            if name == "plugin-config":
+                continue
             current, _ = read_regular(self.targets[name])
             if digest(current) not in (records[name]["old"], records[name]["new"]):
                 raise MigrationBlocked("unrelated_release_change_requires_review")
         # Verify every control backup before changing any destination.
         old = {}
-        for name in NAMES:
+        for name in self.names:
             raw, _ = read_regular(self.save / (name + ".old"))
             if digest(raw) != records[name]["old"]:
                 raise MigrationBlocked("migration_backup_changed")
@@ -220,7 +223,7 @@ class NativePresentationTransaction:
         if snapshot is not None:
             NativeMetadataSnapshot(self.jelly, self.save / "snapshots", self.quiesced).restore(
                 snapshot["snapshot"], snapshot["manifest_sha256"])
-        for name in NAMES:
+        for name in self.names:
             entry = records[name]
             atomic_write(self.targets[name], old[name], entry["mode"], entry["uid"], entry["gid"])
         self.reload()
@@ -231,7 +234,7 @@ class NativePresentationTransaction:
         self.journal("rolled_back", records, snapshot)
 
     def activate(self, changes: tuple[Change, ...]) -> dict:
-        if tuple(change.name for change in changes) != NAMES:
+        if tuple(change.name for change in changes) != self.names:
             raise MigrationBlocked("native_payload_set_changed")
         with self.lock():
             if os.path.lexists(self.save):
@@ -291,7 +294,7 @@ class NativePresentationTransaction:
                     "prepared", "installing", "restoring", "rollback_failed"):
                 raise MigrationBlocked("native_journal_not_recoverable")
             records = journal.get("files", {})
-            if set(records) != set(NAMES):
+            if set(records) != set(self.names):
                 raise MigrationBlocked("native_journal_payload_set_changed")
             self.restore(records, journal.get("snapshot"))
             return {"rolled_back": True, "source": self.source}
@@ -303,7 +306,7 @@ class NativePresentationTransaction:
             journal = json.loads(data)
             if (journal.get("schema") != 1 or journal.get("source") != self.source
                     or journal.get("phase") != "committed" or not journal.get("snapshot")
-                    or set(journal.get("files", {})) != set(NAMES)):
+                    or set(journal.get("files", {})) != set(self.names)):
                 raise MigrationBlocked("native_release_not_rollbackable")
             self.restore(journal["files"], journal["snapshot"])
             return {"rolled_back": True, "metadata_restored": True, "source": self.source}

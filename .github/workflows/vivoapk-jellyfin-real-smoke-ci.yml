@@ -197,6 +197,26 @@ jobs:
           install -m 0644 "$candidate" "$original"
           sha256sum "$RUNNER_TEMP/MediaBrowser.Controller.original.dll" "$original"
           echo JELLYFIN_EXACT_FINITE_HLS_TAIL_LAB_BUILD=PASS
+          mkdir -p "$RUNNER_TEMP/native-stop-core-lab"
+          install -m 0644 "$candidate" "$RUNNER_TEMP/native-stop-core-lab/MediaBrowser.Controller.dll"
+          python3 - "$RUNNER_TEMP/native-stop-core-lab" "$GITHUB_SHA" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          data = (root / 'MediaBrowser.Controller.dll').read_bytes()
+          (root / 'stop-core-manifest.json').write_text(json.dumps({
+              'source': sys.argv[2], 'scope': 'disposable_core_only_no_activation',
+              'baseline_closed_pipe_failures': 2, 'corrected_controller_tests_passed': True,
+              'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data),
+              'production_activation': False}, sort_keys=True) + '\n')
+          PY
+      - name: Preserve isolated native Stop core after actual process regressions
+        uses: actions/upload-artifact@v4
+        with:
+          name: vivoapk-native-stop-core-lab-${{ github.sha }}
+          path: ${{ runner.temp }}/native-stop-core-lab/
+          if-no-files-found: error
+          retention-days: 7
       - name: Compile and verify native live HLS sliding window (disposable server only)
         shell: bash
         run: |
