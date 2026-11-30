@@ -1,5 +1,37 @@
 # Native Jellyfin presentation — work in progress, 29 November 2026
 
+## Retoma verificada — 30/11/2026, após fecho do chat Work
+
+Aplicação exata `59d28172e5639ac6f58bf4aa4894d313ad29aec3`; DLL SHA256
+`3a8bb5ce7b65da29f2deee6690a010c7c2be03a4530e0763cb024fe9f34ebe2c`.
+Build `46387058724`, integrado completo `46387058674` e vistas nativas
+`46387058646` passaram. O ciclo anterior falhado `46387058676` usava a DLL
+antiga 47a; não certificava a correção. Pins corrigidos em `5d8dca6`;
+`46409591002` passou live, finite e progressive, incluindo Stop com pedido HLS
+pendente e watchdogs nativos. `58d2a4c` acrescenta comparação de fontes da
+aplicação/backend antes de aceitar uma DLL pinada; 47a é rejeitada e 59d aceite.
+
+Prova REAL oficial Web: r465 / run `46409932051`, evidência
+`1085d39c385de3f5ebbeca17bcd73b45985ee735b696e4343d023bff4b168b8a`.
+Filme desktop/mobile 3840×2160, TV desktop/mobile 1280×720: fotogramas
+apresentados e áudio descodificado, HLS nativo 200, Start/Progress/Stop 204,
+zero erros de página, sessões/cache zero, zero encoders órfãos. Isolamento,
+limpeza de DB/processos/ficheiros e PIDs/socket/mount de produção preservados.
+Harness corrigido para URLs nativas sem distinção de maiúsculas/GUID e quatro
+casos esperados; não alterou o leitor nem a seleção de fontes da aplicação.
+
+Rapidez continua REPROVADA: filme 37.123s/31.045s; TV 9.594s/8.624s para
+primeiro fotograma, não são medições de aparelhos físicos. r466 registou
+revisão funcional com alterações ainda necessárias; equipa Ruflo revision94.
+r467 solicita apenas diagnóstico de fases no Episode e Movie Web desktop,
+mesma DLL/backend, durações agregadas sem segredos; resultado ainda pendente.
+
+Produção continua backend38e8cd6/pluginb24fbfe, NativePresentation desligado.
+Não houve ativação. Continuam pendentes rapidez, catálogo integral, aparelhos
+físicos e repin/ensaio final de ativação/rollback. PINK/backups/cofre preservados.
+As secções antigas abaixo são histórico e não substituem esta retoma.
+
+
 The user authorized replacing the test-channel presentation with the official
 Jellyfin movie/show libraries and Live TV experience. No new APK/player/theme.
 The installed runtime remains backend 38e8cd6 and plugin b24fbfe; the new feature
