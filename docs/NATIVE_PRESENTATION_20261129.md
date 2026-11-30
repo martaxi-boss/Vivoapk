@@ -7,6 +7,18 @@ defaults to false and has NOT been activated in production.
 
 ## Latest verified state — real startup remains a release blocker
 
+6734f5f/11688c real official Web r443/run46342873300/evidence
+`cc1e2514123977e5c923eb0e719b7564bf98932cb8f8ee7bd98ab560abbfa028`
+reached desktop native Play but timed out without HTML frame proof. This is a
+FAILED acceptance, although the Ferrari transport succeeded. Isolated DB,
+processes/files and production PIDs/socket/mount were preserved. r444 requested
+changes; r445 adds safe player/status diagnostics without changing app code.
+Build46342201271 and native views46342201298 passed. No installation.
+A new source-tree synthetic opt-in gate now checks exact original native HTTP
+Range bytes, anonymous/foreign/invalid access, selector tampering/duplicates,
+POST rejection, foreign Stop isolation, own Stop, replay and lease/cache cleanup
+for both owners and the existing six client families. Pending CI, not a PASS.
+
 2195faf/8bd550 prototype actual-source r441/run46341071937/evidence
 `649fc5f6fa63051fa0e69974319c2818559bf4ad095b67b19813c5d35f1bb033`
 passed original-byte DirectPlay Range/negative selectors/A-V decode/Stop/cleanup.

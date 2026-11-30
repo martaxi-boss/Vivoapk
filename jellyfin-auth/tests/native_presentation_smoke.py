@@ -17,6 +17,10 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 import jellyfin_12_4_smoke as fixture
 
 MEDIA_MODE = os.environ.get("VIVOAPK_NATIVE_PRESENTATION_MEDIA", "")
+PROGRESSIVE = os.environ.get("VIVOAPK_NATIVE_PROGRESSIVE") == "1"
+if PROGRESSIVE and MEDIA_MODE != "finite":
+    raise RuntimeError("Progressive fixture requires finite mode")
+
 check_media_modes = ("", "finite", "live")
 if MEDIA_MODE not in check_media_modes:
     raise RuntimeError("Unknown native presentation media fixture")
@@ -336,6 +340,9 @@ def exercise_native_catalog_refresh(accounts, collected, query, mock):
 
 def exercise_native_media(base, accounts, collected, private_backend, owner_only=None):
     """Consume original native PlaybackInfo/HLS routes and decode their bytes."""
+    if PROGRESSIVE:
+        from native_progressive_smoke import exercise
+        return exercise(base, accounts, collected, private_backend, owner_only)
     profile = {"Name": "Native presentation fixture", "MaxStreamingBitrate": 80000000,
                "DirectPlayProfiles": [], "TranscodingProfiles": [{"Container": "ts",
                    "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac", "Protocol": "hls",
@@ -441,7 +448,8 @@ def main():
         "<CategoryNavigation>true</CategoryNavigation>"
         "<MonitorEntitlements>true</MonitorEntitlements>"
         "<NativePresentation>true</NativePresentation><NativePrivatePlayback>"
-        + ("true" if MEDIA_MODE else "false") + "</NativePrivatePlayback></PluginConfiguration>")
+        + ("true" if MEDIA_MODE else "false") + "</NativePrivatePlayback><NativeProgressivePlayback>"
+        + ("true" if PROGRESSIVE else "false") + "</NativeProgressivePlayback></PluginConfiguration>")
     fixture.MOCK.parent.mkdir(parents=True, exist_ok=True)
     check(not fixture.MOCK.exists(), "Never overwrite a running backend socket")
     mock = fixture.BackendServer(str(fixture.MOCK), NativeBackendHandler)

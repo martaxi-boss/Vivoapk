@@ -16,14 +16,20 @@ para filme/episódio/TV. Mas o arranque finito permanece23.971–26.813s; TV5.93
 MinSegments finito JÁ é1. Nenhuma experiência de sondagem, pools/redirecionamentos
 ou janelas64KiB resolveu a rapidez; foram rejeitadas, pacing512KiB reposto.
 
-Delta seguinte: protótipo NativeProgressivePlayback DESLIGADO por defeito,
-mais opt-in privado do host existente. Usa apenas a rota oficial Jellyfin
-Videos/{item}/stream?Static=true para origem finita que o próprio Jellyfin
-negociou como DirectPlay compatível. Liga proprietário/item/dispositivo/sessão/
-origem; preserva autorizações antes/depois das janelas, corta pedidos no Stop,
-limita sobreposição e conserva watchdog. Sem novo leitor/APK/STRM, URL do fornecedor,
-cache de bytes ou mudança do core/serviço/nginx. Código e testes por compilar e
-validar isoladamente; não tratar como solução comprovada ou instalada.
+Protótipo2195faf: DirectPlay privado opt-in, desligado por defeito. r441
+run46341071937 descodificou filme4K original em8.534s, episódio em23.168s;
+conversão H264 continua26.426s. Limpeza/Stop passaram, não é prova de aparelho.
+6734f5f/DLL11688c9bb4254314f4798cd89bcc41de1935fb9c9d01413158397b370a78c3ca
+ajusta apenas a projeção da origem privada para o seletor dos clientes oficiais:
+Path aponta ao endpoint autenticado do próprio Jellyfin com sessão/dispositivo,
+IsRemote=false descreve a entrega pelo servidor, compatibilidade decidida pelo
+perfil nativo; fallback HLS para perfis incompatíveis. Build46342201271 e
+vistas46342201298 passaram. Integrado46342201267 ainda não confirmado completo.
+r443/run46342873300 NÃO passou reprodução Web: timeout em desktop-play;
+nenhuma imagem HTML confirmada. Limpeza e preservação da produção passaram.
+r445 recolhe diagnóstico limitado, sem mudar a aplicação. Gate sintético novo
+exercita bytes Range originais, seletores, duas contas, Stop e recusa de replay
+no mesmo Jellyfin descartável e seis famílias; código ainda por executar.
 
 Produção INALTERADA: backend38e8cd6/pluginb24fbfe; NativePresentation não ativado.
 Adaptador de ativação ainda fixa f1c/ccc49 e REVIEWED_GATE_DIGEST=None. Atualizar
