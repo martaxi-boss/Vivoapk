@@ -85,7 +85,10 @@ def verify_socket_hook():
     info = HOOK.parent.stat()
     need(info.st_uid == 0 and not stat.S_IMODE(info.st_mode) & 0o222,
          "socket_hook_directory_writable")
-    need(hook_pin(immutable(HOOK, 65536)) == HOOK_BLOB, "socket_hook_pin_changed")
+    data, info = read_regular(HOOK, 65536)
+    need(info.st_uid == 0 and not stat.S_IMODE(info.st_mode) & 0o222,
+         "candidate_socket_hook_not_immutable")
+    need(hook_pin(data) == HOOK_BLOB, "socket_hook_pin_changed")
 
 
 def stage_socket_hook(raw, interpreter):
@@ -110,8 +113,10 @@ def stage_socket_hook(raw, interpreter):
         "-n", "2500"], timeout=25, text=True)
     need(any(str(HOOK) in line and "No such file or directory" in line
              for line in logs.splitlines()), "missing_socket_hook_not_proven")
-    # Same current Git blob as the reviewed, installed socket helper.
-    previous_hook = immutable(stock.BACKEND.parent / HOOK_REL, 65536)
+    # The currently installed helper is only a comparison, never a deployment
+    # source. Older releases use normal file permissions. Check exact bytes
+    # and keep the candidate's root-owned, non-writable contract unchanged.
+    previous_hook = read_regular(stock.BACKEND.parent / HOOK_REL, 65536)[0]
     need(hook_pin(previous_hook) == HOOK_BLOB, "installed_socket_hook_changed")
     if not os.path.lexists(HOOK.parent):
         url = ("https://raw.githubusercontent.com/martaxi-boss/Vivoapk/" + SOURCE
