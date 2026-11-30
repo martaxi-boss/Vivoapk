@@ -610,6 +610,9 @@ def main():
                 exercise_native_media(base, [(account, "Azul"), accounts[1]], collected, private_backend, owner_only=0)
                 print("NATIVE_MEDIA_DEVICE_FAMILY=" + client + ":PASS", flush=True)
             print("NATIVE_SIX_CLIENT_FAMILIES_AUTHORITATIVE_ORIGINS=PASS", flush=True)
+            if PROGRESSIVE:
+                from native_progressive_smoke import recovery
+                recovery(base, accounts, collected, private_backend)
         if os.environ.get("VIVOAPK_NATIVE_DURABILITY") == "1":
             def restart(stopped_action=None):
                 nonlocal process
