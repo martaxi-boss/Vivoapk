@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exact-release Ferrari host adapter. Defaults to read-only preflight.
 
-The transaction owns the offline data/config snapshot and three control files.
+The transaction owns the offline data/config snapshot and four control files.
 Source credentials, provider URLs and database records are never diagnostics.
 An independent reviewed gate digest must be pinned before activation is enabled.
 """
@@ -26,10 +26,15 @@ from xml.etree import ElementTree as ET
 from native_presentation_transaction import Change, MigrationBlocked, NativePresentationTransaction, digest, xml_identity
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
-SOURCE = '5bf51b0ef1491d76053804ad4f691b17947d85de'
+SOURCE = '68f6496116c3ebcc24b222ea716b14bfdd1efd0a'
 OLD_BACKEND = '38e8cd6df8e05da34cae05b9bbcc67f91a368b04'
 OLD_PLUGIN = 'b058f358cdf727b39c0e5d7e35bed6dbc13df5a37b6db58ceae0541f0639240e'
-NEW_PLUGIN = 'acf45f951baba747f3f26fbddcabe7f48097cbf8e6898a1ee315b607f126cfbb'
+NEW_PLUGIN = '63e315e53edb1dce960a80387a13918cee4228159edcf041f0c612dec930fdc1'
+OLD_CONTROLLER = '9a91fcb5e0a34a819760f0ec8809f3f24209e6ac77acfbb3cb29ed6ef67a98be'
+NEW_CONTROLLER = '485fcc9f41dc30072dbd2f7a023e652fd70afb97a715b56b5339fc6594411944'
+STOP_MANIFEST = 'd74a9ae211cd6e78341391698d698384c325141d6135988e962a82fb06f2e012'
+BACKEND_DIGEST = '0ef24d225ce66dbc3afbce796b4b03ec9235c2fefbbb1eab86c2aaaf31bb7506'
+BACKEND_FILES = 73
 # Set by a subsequent host review of actual complete source/media/rollback gates.
 REVIEWED_GATE_DIGEST = None
 ROOT = Path('/srv/projects/Vivoapk')
@@ -41,6 +46,7 @@ TARGETS = {
     'plugin': JELLY / 'data/plugins/VivoAPK Mega OTT Auth_0.1.0.0/Jellyfin.Plugin.VivoapkMegaAuth.dll',
     'plugin-config': JELLY / 'data/plugins/configurations/Jellyfin.Plugin.VivoapkMegaAuth.xml',
     'backend-dropin': Path('/etc/systemd/system/vivoapk-backend.service.d/90-vivoapk-native-release.conf'),
+    'controller': JELLY / 'releases/12.4/jellyfin/MediaBrowser.Controller.dll',
 }
 UNITS = ('jellyfin-pink.service', 'vivoapk-backend.service')
 PROTECTED = ('nginx.service', 'postgresql.service')
@@ -48,7 +54,6 @@ FF = ROOT / 'native-release-stage/0994990c024b159eebd44528041746f557596d27/ffmpe
 CORE = {
     'Jellyfin.Api.dll': '1d6e8bd140b2e52a479299da859f4c6e3e1cf73320f1880f00c6291b21fdf620',
     'Jellyfin.LiveTv.dll': '29ec1b3ccbe5b87a390218a56520de80999571e2ce11c1c3546bcf0df499d3d7',
-    'MediaBrowser.Controller.dll': '9a91fcb5e0a34a819760f0ec8809f3f24209e6ac77acfbb3cb29ed6ef67a98be',
 }
 ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8',
        'HOME': '/root', 'PYTHONDONTWRITEBYTECODE': '1'}
@@ -75,6 +80,43 @@ def candidate_configuration(original):
     need(preserved(before_fields) == preserved(after_fields) and before_slots == after_slots,
          'configuration_identity_changed')
     return candidate
+
+
+def verify_backend(root):
+    """Match the exact staged normal backend used in the real playback gate."""
+    checked_directory(root)
+    records = {}
+    for current, dirs, names in os.walk(root, followlinks=False):
+        directory = Path(current)
+        dirs[:] = [name for name in dirs if name != '__pycache__']
+        for name in dirs:
+            checked_directory(directory / name)
+        for name in names:
+            path = directory / name
+            data, _ = read_regular(path)
+            records[str(path.relative_to(root))] = digest(data)
+            need(len(records) <= BACKEND_FILES, 'candidate_backend_file_count')
+    need(len(records) == BACKEND_FILES, 'candidate_backend_file_count')
+    actual = digest(json.dumps(records, sort_keys=True, separators=(',', ':')).encode())
+    need(actual == BACKEND_DIGEST, 'candidate_backend_digest_changed')
+    return actual
+
+
+def verify_candidate(stage):
+    """Return only exact independently tested release payloads."""
+    plugin = read_regular(stage / 'plugin/Jellyfin.Plugin.VivoapkMegaAuth.dll')[0]
+    controller = read_regular(stage / 'core/MediaBrowser.Controller.dll')[0]
+    raw = read_regular(stage / 'stop-core-manifest.json', 65536)[0]
+    need(digest(plugin) == NEW_PLUGIN, 'candidate_plugin_changed')
+    need(digest(controller) == NEW_CONTROLLER, 'candidate_controller_changed')
+    need(digest(raw) == STOP_MANIFEST, 'candidate_stop_manifest_changed')
+    manifest = json.loads(raw)
+    need(manifest.get('source') == SOURCE and manifest.get('ordinary_plugin_sha256') == NEW_PLUGIN
+         and manifest.get('sha256') == NEW_CONTROLLER and manifest.get('baseline_closed_pipe_failures') == 2
+         and manifest.get('corrected_controller_tests_passed') is True
+         and manifest.get('production_activation') is False, 'candidate_stop_manifest_contract')
+    verify_backend(stage / 'source/backend')
+    return plugin, controller
 
 
 def command(argv, timeout=20):
@@ -210,6 +252,7 @@ class Host:
         self.fixed = {name: fingerprint(path, 512 * 1024**2) for name, path in self.fixed_paths.items()}
         for name, expected in CORE.items():
             need(self.fixed[name][0] == expected, 'core_pin_changed')
+        need(digest(read_regular(TARGETS['controller'])[0]) == OLD_CONTROLLER, 'installed_controller_changed')
         need(self.fixed['ffmpeg'][0] == 'c03a86655431dd0bc2412f0c98c9712445b63c17daee3a9a6e4008c962a56ad1', 'encoder_pin_changed')
         need(self.fixed['ffprobe'][0] == '72733c695f2445f61f79a7b6b68a02a05523c032f28f63649cdfdb2df8cb0622', 'probe_pin_changed')
 
@@ -218,6 +261,10 @@ class Host:
         need(admin_fingerprint() == self.admin, 'administrator_changed')
         for name, path in self.fixed_paths.items():
             need(fingerprint(path, 512 * 1024**2) == self.fixed[name], 'protected_runtime_changed')
+        controller = TARGETS['controller']
+        need(digest(read_regular(controller)[0]) == (NEW_CONTROLLER if side == 'new' else OLD_CONTROLLER), 'loaded_controller_pin_changed')
+        if side == 'new':
+            verify_backend(STAGE / 'source/backend')
         expected_root = STAGE / 'source' if side == 'new' else OLD_SOURCE
         need(Path('/proc/' + prop(UNITS[1], 'MainPID') + '/cwd').resolve() == expected_root / 'backend', 'backend_cwd_changed')
         need(str(expected_root) in prop(UNITS[1], 'ExecStart'), 'backend_exec_changed')
@@ -228,8 +275,11 @@ class Host:
         need(ready(UNITS[0], JELLY / 'run/jellyfin.sock', '/System/Info/Public')
              and ready(UNITS[1], ROOT / 'run/backend.sock', '/openapi.json'), 'runtime_api_unavailable')
         maps = Path('/proc/' + prop(UNITS[0], 'MainPID') + '/maps').read_text()
-        for path in [*(self.fixed_paths[name] for name in CORE), TARGETS['plugin']]:
-            need(str(path) in maps, 'loaded_native_assembly_missing')
+        for path in [*(self.fixed_paths[name] for name in CORE), TARGETS['plugin'], controller]:
+            inode = path.stat().st_ino
+            mapped = [line.split(maxsplit=5) for line in maps.splitlines()]
+            need(any(len(row) == 6 and row[5] == str(path) and row[4] == str(inode) for row in mapped),
+                 'loaded_native_assembly_missing')
         need(digest(read_regular(TARGETS['plugin'])[0]) == (NEW_PLUGIN if side == 'new' else OLD_PLUGIN), 'loaded_plugin_pin_changed')
         configuration = ET.fromstring(read_regular(TARGETS['plugin-config'])[0])
         need((configuration.findtext('NativePresentation') == 'true') == (side == 'new'), 'native_flag_mismatch')
@@ -260,14 +310,14 @@ class Host:
         no_encoder()
         old = {name: read_regular(path)[0] for name, path in TARGETS.items()}
         need(digest(old['plugin']) == OLD_PLUGIN, 'installed_plugin_changed')
-        candidate = read_regular(STAGE / 'plugin/Jellyfin.Plugin.VivoapkMegaAuth.dll')[0]
-        need(digest(candidate) == NEW_PLUGIN, 'candidate_plugin_changed')
+        need(digest(old['controller']) == OLD_CONTROLLER, 'installed_controller_changed')
+        candidate, controller = verify_candidate(STAGE)
         new_xml = candidate_configuration(old['plugin-config'])
         source_before, source_after = str(OLD_SOURCE).encode(), str(STAGE / 'source').encode()
         need(old['backend-dropin'].count(source_before) == 3, 'backend_source_reference_contract')
         dropin = old['backend-dropin'].replace(source_before, source_after)
         need(dropin.replace(source_after, source_before) == old['backend-dropin'], 'backend_dropin_identity_changed')
-        new = {'plugin': candidate, 'plugin-config': new_xml, 'backend-dropin': dropin}
+        new = {'plugin': candidate, 'plugin-config': new_xml, 'backend-dropin': dropin, 'controller': controller}
         self.health('old')
         return tuple(Change(name, digest(old[name]), new[name]) for name in TARGETS)
 

@@ -1,5 +1,7 @@
 from pathlib import Path
 import sqlite3
+import json
+from contextlib import ExitStack
 import sys
 import tempfile
 import unittest
@@ -103,6 +105,66 @@ class ScopedHostTests(unittest.TestCase):
             with self.assertRaisesRegex(adapter.MigrationBlocked, 'active_media_tool'):
                 adapter.stop()
             command.assert_not_called()
+
+
+class ExactCandidateTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.stage = Path(self.temp.name)
+        self.plugin = b'ordinary fixture plugin'
+        self.controller = b'corrected fixture controller'
+        self.source = self.stage / 'source/backend'
+        self.source.mkdir(parents=True)
+        self.backend_file = self.source / 'fixture.py'
+        self.backend_file.write_bytes(b'print(1)')
+        records = {'fixture.py': adapter.digest(b'print(1)')}
+        self.backend_digest = adapter.digest(json.dumps(records, sort_keys=True, separators=(',', ':')).encode())
+        (self.stage / 'plugin').mkdir()
+        (self.stage / 'core').mkdir()
+        (self.stage / 'plugin/Jellyfin.Plugin.VivoapkMegaAuth.dll').write_bytes(self.plugin)
+        self.controller_file = self.stage / 'core/MediaBrowser.Controller.dll'
+        self.controller_file.write_bytes(self.controller)
+        manifest = {'source': adapter.SOURCE, 'ordinary_plugin_sha256': adapter.digest(self.plugin),
+                    'sha256': adapter.digest(self.controller), 'baseline_closed_pipe_failures': 2,
+                    'corrected_controller_tests_passed': True, 'production_activation': False}
+        self.manifest_file = self.stage / 'stop-core-manifest.json'
+        self.manifest_file.write_text(json.dumps(manifest))
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        for name, value in {'NEW_PLUGIN': adapter.digest(self.plugin), 'NEW_CONTROLLER': adapter.digest(self.controller),
+                            'STOP_MANIFEST': adapter.digest(self.manifest_file.read_bytes()),
+                            'BACKEND_FILES': 1, 'BACKEND_DIGEST': self.backend_digest}.items():
+            self.stack.enter_context(patch.object(adapter, name, value))
+
+    def test_exact_four_target_release_and_candidate_payloads(self):
+        self.assertEqual(tuple(adapter.TARGETS), ('plugin', 'plugin-config', 'backend-dropin', 'controller'))
+        self.assertEqual(adapter.verify_candidate(self.stage), (self.plugin, self.controller))
+
+    def test_controller_mutation_blocks_preflight(self):
+        self.controller_file.write_bytes(b'unreviewed core')
+        with self.assertRaisesRegex(adapter.MigrationBlocked, 'candidate_controller_changed'):
+            adapter.verify_candidate(self.stage)
+
+    def test_manifest_mutation_blocks_preflight(self):
+        self.manifest_file.write_bytes(b'{}')
+        with self.assertRaisesRegex(adapter.MigrationBlocked, 'candidate_stop_manifest_changed'):
+            adapter.verify_candidate(self.stage)
+
+    def test_backend_mutation_blocks_preflight(self):
+        self.backend_file.write_bytes(b'print(2)')
+        with self.assertRaisesRegex(adapter.MigrationBlocked, 'candidate_backend_digest_changed'):
+            adapter.verify_candidate(self.stage)
+
+    def test_extra_backend_file_blocks_preflight(self):
+        (self.source / 'unexpected.py').write_bytes(b'x')
+        with self.assertRaisesRegex(adapter.MigrationBlocked, 'candidate_backend_file_count'):
+            adapter.verify_candidate(self.stage)
+
+    def test_generated_bytecode_directory_not_part_of_release(self):
+        (self.source / '__pycache__').mkdir()
+        (self.source / '__pycache__/fixture.pyc').write_bytes(b'generated')
+        self.assertEqual(adapter.verify_candidate(self.stage), (self.plugin, self.controller))
 
 
 if __name__ == '__main__':
