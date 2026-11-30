@@ -148,7 +148,7 @@ internal static class NativePrivatePlaybackMode
 
     internal static async Task<MediaBrowser.Model.Dto.MediaSourceInfo?> CreateSourceAsync(
         PrivateNativeHls transport, Guid owner, string token, string category, string asset,
-        string platform, string kind, string? series, CancellationToken ct)
+        string platform, string kind, string? series, CancellationToken ct, bool nativeProjection = false)
     {
         if (!Active || !TryHostPaths(out _, out _, out var executable))
             return null;
@@ -156,12 +156,19 @@ internal static class NativePrivatePlaybackMode
             platform, executable, ct, kind, series).ConfigureAwait(false);
         if (source is not null)
         {
-            // Native profile negotiation may select original finite bytes in
-            // the isolated, doubly opted-in progressive trial. Other requests
-            // retain the existing guarded HLS path.
+            // Advertise the actual source to the stock profile selector.
+            // Original continuous TS is eligible for the very same native
+            // static remote endpoint as finite media. Only the authenticated
+            // native Live TV projection may advertise this capability.
+            // Preserve guarded native HLS for clients that cannot DirectPlay.
             source.SupportsDirectStream = false;
-            source.SupportsDirectPlay = PrivateNativeProgressive.Enabled && kind != "live"
-                && PrivateNativeProgressive.Container(source.Container) is not null;
+            source.SupportsDirectPlay = PrivateNativeProgressive.Enabled
+                && (kind == "live"
+                    ? nativeProjection && source.IsInfiniteStream
+                        && PrivateNativeProgressive.PlaybackContainer(source.Container, true) is not null
+                        && PrivateNativeProgressive.IsContinuousTsSource(source.Path)
+                    : !source.IsInfiniteStream
+                        && PrivateNativeProgressive.PlaybackContainer(source.Container, false) is not null);
         }
         return source;
     }

@@ -771,7 +771,8 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             var source = transport is null || string.IsNullOrEmpty(session.Value.Token) ? null
                 : await NativePrivatePlaybackMode.CreateSourceAsync(transport, snapshot.Owner,
                     session.Value.Token, categoryId, providerId, platform, kind, seriesId,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken, nativeProjection: NativePrivatePlaybackMode.IsNativeProjection(http))
+                    .ConfigureAwait(false);
             return source is null ? Array.Empty<MediaSourceInfo>() : new[] { source };
         }
         // Legacy default policy is unchanged until the host explicitly opts in.

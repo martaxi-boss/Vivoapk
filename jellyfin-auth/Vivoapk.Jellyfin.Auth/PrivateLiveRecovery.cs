@@ -80,7 +80,9 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         var services = http.RequestServices;
         var lab = services.GetRequiredService<PrivateNativeHls>();
         var source = await lab.GetBoundPathAsync(owner, http.RequestAborted).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(source))
+        if (string.IsNullOrEmpty(source)
+            || (progressive && infinite && (!NativePrivatePlaybackMode.IsNativeProjection(http)
+                || !PrivateNativeProgressive.IsContinuousTsSource(source))))
             return false;
         var manager = services.GetRequiredService<ITranscodeManager>();
         if (progressive && manager.GetTranscodingJob(session) is not null)
@@ -88,7 +90,9 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         var sessions = services.GetRequiredService<ISessionManager>();
         var stopping = services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         var logger = services.GetRequiredService<ILogger<PrivateLiveRecovery>>();
-        var container = progressive ? PrivateNativeProgressive.Container(media["Container"]!.GetValue<string>())! : "";
+        var container = progressive
+            ? PrivateNativeProgressive.PlaybackContainer(media["Container"]!.GetValue<string>(), infinite)!
+            : "";
         var state = new State(owner, item, device, !infinite, source, progressive, container);
         lock (_bindGate)
         {
@@ -339,17 +343,23 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         Guid owner, Guid item, string device, string session, string[] parts, State state,
         ITranscodeManager manager, PrivateNativeHls lab)
     {
-        if (!PrivateNativeProgressive.Enabled || !state.Finite
+        if (!PrivateNativeProgressive.Enabled
             || !PrivateNativeProgressive.SelectorsMatch(http.Request, parts, owner, item, device, session, state.Container)
             || await lab.GetBoundPathAsync(owner, http.RequestAborted).ConfigureAwait(false) != state.SourcePath
-            || manager.GetTranscodingJob(session) is not null)
+            || manager.GetTranscodingJob(session) is not null
+            || (!state.Finite && (state.Container != "ts"
+                || !PrivateNativeProgressive.IsContinuousTsSource(state.SourcePath)
+                || (http.Request.Headers.TryGetValue("Range", out var range)
+                    && (range.Count != 1 || range[0] != "bytes=0-"))
+                || !NativePrivatePlaybackMode.EnterBoundLiveSourceScope(http, owner, item,
+                    state.SourcePath, device, session))))
         {
             Deny(http);
             return;
         }
         lock (state.Gate)
         {
-            if (state.Recovering || state.Stopping || state.InFlight >= 2
+            if (state.Recovering || state.Stopping || state.InFlight >= (state.Finite ? 2 : 1)
                 || !_states.TryGetValue(session, out var active) || !ReferenceEquals(active, state))
             {
                 Deny(http);
@@ -364,9 +374,10 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         try
         {
             http.Response.Headers["X-Accel-Buffering"] = "no";
-            // MVC's native static remote action forwards Range to the private
-            // loopback source. Original bytes and ordinary Jellyfin auth stay
-            // on the official endpoint; no encoder or alternate player.
+            // The original Jellyfin static remote action streams the exact
+            // private source with ResponseHeadersRead. For continuous live,
+            // the existing single-reader lease reuses its authorized source.
+            // No FFmpeg job, media cache, extra public route or alternate player.
             await downstream(http).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { http.Abort(); }
