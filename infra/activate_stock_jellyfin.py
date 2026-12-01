@@ -82,7 +82,9 @@ def quiesced():
 
 def stop():
     if not quiesced():
-        command(["systemctl","stop",UNIT],50)
+        # The existing unit may take its full 90-second stop deadline.
+        # Do not time out the client while systemd is still shutting down.
+        command(["systemctl","stop",UNIT],120)
     need(quiesced(),"jellyfin_not_quiesced")
 
 def start(side):

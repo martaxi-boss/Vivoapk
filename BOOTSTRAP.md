@@ -70,6 +70,8 @@ As correções anteriores de negociação e múltiplas faixas permanecem. Backen
 
 ## 5. Única ação seguinte: funcionamento real no Jellyfin
 
+A correção de imagens nativas compilada em `63f649b4c7d83c07a3d7ee92fcd0daead0b0e740` não foi ativada em r533; a transação reverteu antes do snapshot. r534 bloqueou a limpeza. r535 confirmou a paragem do serviço com timeout de 90 s perante a espera de 50 s do cliente instalador. Corrigir essa espera, preservar o journal fechado e usar a mesma DLL verificada numa nova transação protegida. Não alterar o núcleo, backend, codecs nem repetir auditorias de compatibilidade. A secção 4 continua a ser a instalação efetiva.
+
 DNS/HTTPS, infraestrutura, catálogo e compatibilidade já foram investigados. As correções de negociação, tempos de espera, renovação de sessão, admissão de catálogo e recuperação de Stop estão instaladas na revisão da secção 4. As provas r519–r524 constam do histórico e de [ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md); não transformar essas auditorias numa nova lista de experiências.
 
 Validar a reprodução real na instalação atual, utilizando exclusivamente uma subscrição autorizada e o leitor oficial. Confirmar TV em direto e mudança de canal, filme e episódio, imagem/som, qualidade e Stop. Renovar o login nativo se o reinício tiver deixado um token sem sessão de origem. Se falhar, localizar e corrigir apenas a primeira etapa concreta da ligação que falha. Não pedir credenciais no GitHub, não revelar segredos, nem contornar verificações de segurança. A tentativa mais recente de automatizar o login foi bloqueada antes da execução; não houve resultado de reprodução nem nova instalação.
