@@ -312,6 +312,14 @@ public sealed class VivoapkNativePresentation : BackgroundService
                         if (item is LiveTvChannel) liveAdded++;
                     }
                 }
+                // Root/category discovery has no persistence batch. Record
+                // each completed queue insertion before cancellation can
+                // retry it; only actual entries use a slice-level commit.
+                if (work.Mode != "entries")
+                {
+                    work.Offset++;
+                    count++;
+                }
             }
             if (batch.Count > 0)
             {
@@ -333,8 +341,11 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 }
                 cursor.LiveNumber += liveAdded;
             }
-            work.Offset += slice.Length;
-            count += slice.Length;
+            if (work.Mode == "entries")
+            {
+                work.Offset += slice.Length;
+                count += slice.Length;
+            }
             if (work.Offset >= work.Entries.Count) cursor.Work.Dequeue();
             // Discover the three roots and their categories first. Then rotate
             // between roots after each bounded slice, keeping each root's
