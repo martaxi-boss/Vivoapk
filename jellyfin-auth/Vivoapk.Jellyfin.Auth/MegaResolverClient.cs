@@ -10,7 +10,7 @@ namespace Jellyfin.Plugin.VivoapkMegaAuth;
 /// </summary>
 public enum EntitlementState { Active, Expired, Disabled, Unavailable }
 
-internal sealed record MegaResolvedSession(string? SessionToken, string? Origin);
+internal sealed record MegaResolvedSession(string? SessionToken, string? Origin, DateTimeOffset? ExpiresAt = null);
 internal sealed record MegaPreviewEntry(string Id, string Title, string? Extension = null, string? ArtworkRef = null);
 internal sealed record MegaSeasonEntry(string Id, string Title);
 internal sealed record MegaEpisodeEntry(
@@ -313,7 +313,10 @@ public sealed class MegaResolverClient
                 && jwt.ValueKind == JsonValueKind.String ? jwt.GetString() : null;
             var origin = root.TryGetProperty("xtream_base_url", out var dns)
                 && dns.ValueKind == JsonValueKind.String ? dns.GetString() : null;
-            return new MegaResolvedSession(token, origin);
+            DateTimeOffset? expiresAt = root.TryGetProperty("session_expires_at", out var expiry)
+                && expiry.ValueKind == JsonValueKind.String && expiry.TryGetDateTimeOffset(out var value)
+                ? value : null;
+            return new MegaResolvedSession(token, origin, expiresAt);
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException
                                  or JsonException or IOException)

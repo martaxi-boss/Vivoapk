@@ -648,11 +648,11 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         try
         {
             state.MediaStop.Cancel();
-            var deadline = Environment.TickCount64 + 8000;
+            var drainDeadline = Environment.TickCount64 + 8000;
             while (true)
             {
                 lock (state.Gate) { if (state.InFlight == 0) break; }
-                if (Environment.TickCount64 >= deadline)
+                if (Environment.TickCount64 >= drainDeadline)
                 {
                     Deny(http);
                     return;

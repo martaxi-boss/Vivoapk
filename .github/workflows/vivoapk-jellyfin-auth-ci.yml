@@ -68,13 +68,22 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import base64, hashlib, io, json, os, urllib.request, zipfile
+          import base64, hashlib, io, json, os, urllib.request, urllib.parse, zipfile
           root = "https://api.github.com/repos/martaxi-boss/Vivoapk"
           headers = {"Authorization": "Bearer " + os.environ["GH_TOKEN"],
                      "Accept": "application/vnd.github+json",
                      "User-Agent": "VivoAPK-verified-connector"}
+          class PrivateRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, response_headers, newurl):
+                  old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+                  assert new.scheme == "https"
+                  redirected = super().redirect_request(req, fp, code, msg, response_headers, newurl)
+                  if redirected is not None and (old.hostname, old.port) != (new.hostname, new.port):
+                      redirected.remove_header("Authorization")
+                  return redirected
+          opener = urllib.request.build_opener(PrivateRedirect)
           def request(url, data=None):
-              with urllib.request.urlopen(urllib.request.Request(url, data=data,
+              with opener.open(urllib.request.Request(url, data=data,
                     headers={**headers, "Content-Type": "application/json"}), timeout=40) as response:
                   return response.read(2*1024*1024+1)
           run = os.environ["RUN_ID"]

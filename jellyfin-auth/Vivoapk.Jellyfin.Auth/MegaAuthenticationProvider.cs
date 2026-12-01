@@ -76,7 +76,8 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
             throw new AuthenticationException("Invalid username or password.");
         if (NativePrivatePlaybackMode.Required &&
             (!NativePrivatePlaybackMode.Active || string.IsNullOrEmpty(verified.SessionToken)
-                || string.IsNullOrEmpty(verified.Origin)))
+                || string.IsNullOrEmpty(verified.Origin) || verified.ExpiresAt is null
+                || verified.ExpiresAt <= DateTimeOffset.UtcNow))
         {
             _logger.LogWarning("VIVOAPK_NATIVE_LOGIN_REFUSED stage=private_transport");
             throw new AuthenticationException("Subscription catalogue temporarily unavailable.");
@@ -188,7 +189,7 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
                     verified.Origin, canonicalUsername, password,
                     fullLive: fullLive, categoryNavigation: categoryNavigation,
                     sessionToken: verified.SessionToken, platform: platform,
-                    movieCategories: movies, seriesCategories: series);
+                    movieCategories: movies, seriesCategories: series, sessionExpiresAt: verified.ExpiresAt);
             if (VivoapkNativePresentation.Enabled && subscriberSlot is null)
             {
                 _logger.LogWarning("VIVOAPK_NATIVE_LOGIN_REFUSED stage=snapshot_admission");

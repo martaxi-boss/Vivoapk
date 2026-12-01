@@ -47,7 +47,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
     private sealed record PilotSnapshot(
         Guid Owner, DateTime Expires, string Origin, string Username,
         string Password, List<PilotStream> Streams,
-        bool CategoryNavigation, string Platform, string? SessionToken,
+        bool CategoryNavigation, string Platform,
         List<PilotStream> MovieCategories, List<PilotStream> SeriesCategories)
     {
         // Keep per-platform session tokens in RAM: TV apps may require a
@@ -72,7 +72,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         string? origin, string username, string password, bool fullLive = false,
         bool categoryNavigation = false, string? sessionToken = null, string platform = "android",
         IReadOnlyList<MegaPreviewEntry>? movieCategories = null,
-        IReadOnlyList<MegaPreviewEntry>? seriesCategories = null)
+        IReadOnlyList<MegaPreviewEntry>? seriesCategories = null, DateTimeOffset? sessionExpiresAt = null)
     {
         if (owner == Guid.Empty ||
             (!categoryNavigation && channels.Count < 1) ||
@@ -178,11 +178,11 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             }
             var activeSnapshot = new PilotSnapshot(
                 owner, DateTime.UtcNow.AddHours(12), origin, username, password,
-                streams, categoryNavigation, platform, sessionToken,
+                streams, categoryNavigation, platform,
                 movies, series);
             if (!string.IsNullOrEmpty(sessionToken))
                 activeSnapshot.PlatformSessions[platform] = (
-                    sessionToken, origin, DateTime.UtcNow.AddMinutes(4));
+                    sessionToken, origin, SessionRenewalDeadline(sessionExpiresAt));
             Pilots[(assignedSlot, family)] = activeSnapshot;
             return assignedSlot;
         }
@@ -601,13 +601,22 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         return IsSmartTv(hinted) == _smartTv ? hinted : snapshot.Platform;
     }
 
+    // Never use a token beyond the signed-session deadline provided by our
+    // backend. Renew early without extending the 12-hour in-memory snapshot.
+    internal static DateTime SessionRenewalDeadline(DateTimeOffset? expiry)
+    {
+        var bound = DateTime.UtcNow.AddMinutes(4);
+        return expiry is { } actual && actual.UtcDateTime.AddSeconds(-10) < bound
+            ? actual.UtcDateTime.AddSeconds(-10) : bound;
+    }
+
     private async Task<(string Token, string Origin)?> PlaybackSessionAsync(
         PilotSnapshot snapshot, string platform, CancellationToken cancellationToken)
     {
         lock (Gate)
         {
             if (Pilots.TryGetValue((_slot, _smartTv), out var active) &&
-                ReferenceEquals(snapshot, active) &&
+                ReferenceEquals(snapshot, active) && snapshot.Expires > DateTime.UtcNow &&
                 snapshot.PlatformSessions.TryGetValue(platform, out var known) &&
                 known.Expires > DateTime.UtcNow)
                 return (known.Token, known.Origin);
@@ -616,7 +625,8 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             snapshot.Username, snapshot.Password, cancellationToken, platform)
             .ConfigureAwait(false);
         if (verified?.SessionToken is null ||
-            !SafeSourceOrigin(verified.Origin))
+            !SafeSourceOrigin(verified.Origin) || (NativePrivatePlaybackMode.Required &&
+                (verified.ExpiresAt is null || verified.ExpiresAt <= DateTimeOffset.UtcNow)))
             return null;
         lock (Gate)
         {
@@ -625,7 +635,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 snapshot.Expires <= DateTime.UtcNow)
                 return null;
             snapshot.PlatformSessions[platform] = (
-                verified.SessionToken, verified.Origin!, DateTime.UtcNow.AddMinutes(4));
+                verified.SessionToken, verified.Origin!, SessionRenewalDeadline(verified.ExpiresAt));
         }
         return (verified.SessionToken, verified.Origin!);
     }
