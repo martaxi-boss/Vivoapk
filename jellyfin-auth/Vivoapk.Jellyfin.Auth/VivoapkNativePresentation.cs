@@ -11,6 +11,8 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Persistence;
+using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.IO;
 using MediaBrowser.Controller.LiveTv;
 using MediaBrowser.Model.Channels;
 using MediaBrowser.Model.Configuration;
@@ -35,6 +37,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
     internal const string TvServiceName = "VivoAPK Mega OTT";
     private readonly ILibraryManager _library;
     private readonly IItemPersistenceService _persistence;
+    private readonly IProviderManager _providers;
+    private readonly IFileSystem _fileSystem;
     private readonly IUserManager _users;
     private readonly IApplicationPaths _paths;
     private readonly ILiveTvManager _liveTv;
@@ -91,10 +95,13 @@ public sealed class VivoapkNativePresentation : BackgroundService
 
     public VivoapkNativePresentation(ILibraryManager library, IUserManager users,
         IApplicationPaths paths, ILiveTvManager liveTv, IChannelManager channelManager, IEnumerable<IChannel> channels,
-        ILogger<VivoapkNativePresentation> logger, IItemPersistenceService persistence)
+        ILogger<VivoapkNativePresentation> logger, IItemPersistenceService persistence,
+        IProviderManager providers, IFileSystem fileSystem)
     {
         _library = library;
         _persistence = persistence;
+        _providers = providers;
+        _fileSystem = fileSystem;
         _users = users;
         _paths = paths;
         _liveTv = liveTv;
@@ -313,10 +320,10 @@ public sealed class VivoapkNativePresentation : BackgroundService
             }
             if (work.Offset >= work.Entries.Count) cursor.Work.Dequeue();
         }
-        // Interleave complete series hierarchies with top-level catalogue
-        // pages. Do not put tens of thousands of season requests ahead of
-        // the first episode. A failed hierarchy stays queued for retry.
-        for (var i = 0; i < (cursor.Work.Count == 0 ? 4 : 1)
+        // Register top-level catalogue references before per-series requests.
+        // Native navigation still hydrates any requested series immediately.
+        // A failed hierarchy stays queued for retry.
+        for (var i = 0; cursor.Work.Count == 0 && i < 4
             && cursor.SeriesWork.TryPeek(out var seriesId); i++)
         {
             List<BaseItem> children;
@@ -349,7 +356,10 @@ public sealed class VivoapkNativePresentation : BackgroundService
         // Existing guide and descriptive metadata enrichment is unchanged.
         // No image downloads or subscriber navigation queue run here.
         var requests = 0;
-        var enrichmentLimit = cursor.Work.Count > 0 || cursor.SeriesWork.Count > 0 ? 4 : 64;
+        // Register all source-provided artwork references before issuing
+        // per-title detail/guide requests. Those requests otherwise delay
+        // the first complete native catalogue for large subscriptions.
+        var enrichmentLimit = cursor.Work.Count > 0 ? 0 : cursor.SeriesWork.Count > 0 ? 4 : 64;
         while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0)
             && requests++ < enrichmentLimit)
         {
@@ -772,6 +782,16 @@ public sealed class VivoapkNativePresentation : BackgroundService
         collection.PhysicalFolderIds = new[] { physical.Id };
         await _library.UpdateItemAsync(collection, _library.GetUserRootFolder(),
             ItemUpdateType.MetadataEdit, ct);
+        // Ask Jellyfin's original collection image provider to build a cover
+        // from existing local posters. No image download, custom artwork,
+        // library scan or administrator credential is introduced here.
+        if (!collection.HasImage(ImageType.Primary))
+            _providers.QueueRefresh(collection.Id, new MetadataRefreshOptions(new DirectoryService(_fileSystem))
+            {
+                MetadataRefreshMode = MetadataRefreshMode.Default,
+                ImageRefreshMode = MetadataRefreshMode.Default,
+                IsAutomated = true,
+            }, RefreshPriority.Low);
         return (collection, physical);
     }
 
