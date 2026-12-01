@@ -68,7 +68,14 @@ Preservar os bytes e a qualidade da origem quando o perfil do equipamento permit
 
 A intervenção foi exclusivamente no plugin; backend, qualidade, núcleo, Web e PIDs dos outros três serviços preservados. Adaptador temporário removido. [r540](https://github.com/martaxi-boss/VPS/actions/runs/46741516267) confirmou a eliminação de um snapshot redundante, libertando 3.486.691.328 bytes; espaço livre 21.915.049.984 bytes. Recuperação ativa, recibo, plugin e serviços inalterados pela limpeza. Oito árvores de staging observadas em r539; r540 não removeu árvores de staging. A melhoria da cobertura das imagens, EPG e reprodução ainda não foi comprovada na aplicação oficial; não reinstalar por rotina.
 
-## 5. Única ação seguinte: funcionamento real no Jellyfin
+## 5. Importação integral e aceitação no Jellyfin original
+
+**Ordem atualizada do proprietário (01/12/2026):** corrigir a receção integral das três listas principais antes de novos trabalhos de reprodução. O transporte incremental, o protocolo com marcador de conclusão e a gravação nativa em blocos foram preparados no GitHub. A atualização não está instalada nem aceite; os pins da secção 4 continuam a representar a última produção confirmada. Só ativar ambos os componentes depois de compilação, verificações de autorização e proteção do instalador, com recibo confirmado. Preservar login, DNS, player original e a recuperação ativa.
+
+A nova receção usa o socket privado existente e o mesmo isolamento, com orçamento de transferência total de 1 GiB e 240 s por lista, registo individual limitado e blocos nativos de 64. Os limites de 8 MiB/20 000 das rotas antigas não são removidos globalmente. A revisão não elimina categorias ou conteúdos com resultado vazio, rejeitado ou truncado. As três listas precedem o enriquecimento. Sem API de alterações comprovada, a comparação de índices nativos continua a necessitar de uma lista por tipo por sincronização; o intervalo de nova passagem foi ampliado de dez minutos para seis horas. O limite temporal e a cobertura real precisam de confirmação em produção; não afirmar que todos os volumes cabem nesse orçamento.
+
+A verificação de pertença nas consultas individuais de episódios, detalhes e EPG permanece obrigatória até existir uma forma de evitar a repetição sem enfraquecer a autorização. Não confundir a melhoria do catálogo principal com a aceitação funcional de todos os metadados. O estado instalado anterior e a aceitação pendente são preservados abaixo.
+
 
 A r539 instalou a importação em blocos nativos, reaproveitamento de entradas iguais e hierarquias recentes, e maior progresso de imagens/EPG na fila existente. As listas mantêm-se divididas pelas categorias autorizadas devido aos limites da origem. A r540 retirou um snapshot redundante. Não repetir a instalação nem retomar tentativas anteriores.
 

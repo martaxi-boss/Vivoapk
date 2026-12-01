@@ -7,9 +7,10 @@ Only sanitized display metadata is returned: never stream URLs or provider secre
 
 from __future__ import annotations
 
+import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -228,6 +229,53 @@ class CatalogService:
             dns_link=origin, username=username, password=password, kind=kind
         )
         return CatalogListResponse(kind=kind, categories=categories, items=items)
+
+    def native_stream(self, *, token: str, kind: CatalogKind, platform: ClientPlatform) -> Iterator[bytes]:
+        # Authorize before opening the response. No user-supplied URLs,
+        # additional persistent index or relaxation of the existing checks.
+        origin, username, password = self._authorize(token=token, platform=platform)
+        catalogue = self._catalog_client_factory()
+        categories = catalogue.list_categories(
+            dns_link=origin, username=username, password=password, kind=kind,
+        )
+        names = {row["id"]: row["name"] for row in categories}
+        mapping = mapping_id_for_token(token, self._settings)
+        cipher = ArtworkReference(self._settings.session_signing_key.get_secret_value())
+
+        def seal(category: str, asset: str, image: object) -> str | None:
+            scope = (mapping, platform.value, origin, username, password, kind.value,
+                     category, asset, None)
+            return cipher.seal(image, scope)
+
+        def encode(row: dict) -> bytes:
+            return json.dumps(row, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+
+        def transfer() -> Iterator[bytes]:
+            count = 0
+            rejected = 0
+            yield b"[" + encode({"kind": kind.value, "categories": categories})
+            rows = catalogue.stream_items(
+                dns_link=origin, username=username, password=password, kind=kind,
+                categories=names, artwork_reference=seal,
+            )
+            try:
+                for row in rows:
+                    if row is None:
+                        rejected += 1
+                        continue
+                    count += 1
+                    yield b"," + encode(row)
+            except CatalogUnavailable:
+                # A clean HTTP status is not a completion signal. Close the
+                # envelope without a commit marker; the receiver must preserve
+                # its old index and retry the failed root.
+                yield b"]"
+                return
+            finally:
+                rows.close()
+            yield b"," + encode({"complete": True, "count": count, "rejected": rejected}) + b"]"
+
+        return transfer()
 
     def categories(
         self, *, token: str, kind: CatalogKind, platform: ClientPlatform
