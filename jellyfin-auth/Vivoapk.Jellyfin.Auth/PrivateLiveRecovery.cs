@@ -33,6 +33,27 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         }
     }
 
+    // An official client may ask for the next channel while its own Stop
+    // is still draining. Wait only for that authenticated device's exact
+    // already-stopping binding; never evict a playing session or raise capacity.
+    internal async Task<bool> TryBeginNegotiationAsync(Guid owner, string? device, CancellationToken ct)
+    {
+        if (TryBeginNegotiation(owner)) return true;
+        if (string.IsNullOrEmpty(device)) return false;
+        var previous = _states.Values.FirstOrDefault(state => state.Owner == owner);
+        if (previous is null || previous.Device != device) return false;
+        lock (previous.Gate)
+            if (!previous.Stopping) return false;
+        var deadline = Environment.TickCount64 + 8000;
+        while (Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(50, ct).ConfigureAwait(false);
+            if (TryBeginNegotiation(owner)) return true;
+            if (!_states.Values.Any(state => ReferenceEquals(state, previous))) return false;
+        }
+        return false;
+    }
+
     internal void EndNegotiation(Guid owner)
     {
         lock (_bindGate)
@@ -55,6 +76,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         internal readonly string Container = container;
         internal readonly CancellationTokenSource MediaStop = new();
         internal bool Stopping;
+        internal bool StopAbandoned;
         internal readonly string SourcePath = sourcePath;
         internal readonly SemaphoreSlim FiniteRequests = new(1, 1);
         internal readonly object Gate = new();
@@ -538,7 +560,7 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         }
         lock (state.Gate)
         {
-            if (state.Recovering || state.InFlight != 0
+            if (state.Recovering || state.Stopping || state.InFlight != 0
                 || !_states.TryGetValue(session, out var active) || !ReferenceEquals(active, state)
                 || !ReferenceEquals(manager.GetTranscodingJob(session), job)
                 || (job is not null && (job.ActiveRequestCount > 0
@@ -610,63 +632,63 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
         // Official HLS clients can stop while a segment is still being
         // prepared. Cancel only this binding's requests, then await drain
         // before native Stop and exact source/lease retirement.
+        lock (state.Gate)
         {
-            lock (state.Gate)
+            if (state.Recovering || state.Stopping || !_states.TryGetValue(session, out var active)
+                || !ReferenceEquals(active, state) || (state.Progressive && job is not null))
             {
-                if (state.Recovering || state.Stopping || !_states.TryGetValue(session, out var active)
-                    || !ReferenceEquals(active, state) || (state.Progressive && job is not null))
-                {
-                    Deny(http);
-                    return;
-                }
-                state.Stopping = true;
-                stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_DRAIN active={Active}", state.InFlight);
+                Deny(http);
+                return;
             }
+            state.Stopping = true;
+            stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_DRAIN active={Active}", state.InFlight);
+        }
+        // Every early return/cancellation after accepting Stop must leave a
+        // recoverable exact binding, rather than a permanently cancelled lease.
+        try
+        {
             state.MediaStop.Cancel();
-            var deadline = Environment.TickCount64 + 8000;
+            var drainDeadline = Environment.TickCount64 + 8000;
             while (true)
             {
                 lock (state.Gate) { if (state.InFlight == 0) break; }
-                if (Environment.TickCount64 >= deadline)
+                if (Environment.TickCount64 >= drainDeadline)
                 {
                     Deny(http);
                     return;
                 }
                 await Task.Delay(25, http.RequestAborted).ConfigureAwait(false);
             }
-        }
-        job = manager.GetTranscodingJob(session);
-        if (job is not null && (state.Progressive || job.Type != TranscodingJobType.Hls
-            || job.MediaSource?.Path != state.SourcePath
-            || !await lab.MatchesJobAsync(owner, job, device, session, http.RequestAborted)
-                .ConfigureAwait(false)))
-        {
-            stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED=job_source exited={Exited} observed={Observed} sourceMissing={SourceMissing}",
-                job.HasExited, ReferenceEquals(state.Job, job), job.MediaSource is null);
-            Deny(http);
-            return;
-        }
-        lock (state.Gate)
-        {
-            if (manager.GetTranscodingJob(session) is null) job = null;
-            if (state.Recovering || state.InFlight != 0
-                || !_states.TryGetValue(session, out var active) || !ReferenceEquals(active, state)
-                || !ReferenceEquals(manager.GetTranscodingJob(session), job)
-                || (job is not null && state.Job is not null && !ReferenceEquals(state.Job, job)
-                    && (!state.Finite || state.Job.Path != job.Path)))
+            job = manager.GetTranscodingJob(session);
+            if (job is not null && (state.Progressive || job.Type != TranscodingJobType.Hls
+                || job.MediaSource?.Path != state.SourcePath
+                || !await lab.MatchesJobAsync(owner, job, device, session, http.RequestAborted)
+                    .ConfigureAwait(false)))
             {
-                stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED={Reason}",
-                    state.Recovering ? "recovering" : state.InFlight != 0 ? "inflight" : "job_changed");
+                stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED=job_source exited={Exited} observed={Observed} sourceMissing={SourceMissing}",
+                    job.HasExited, ReferenceEquals(state.Job, job), job.MediaSource is null);
                 Deny(http);
                 return;
             }
-            state.Recovering = true;
-        }
-        // The native controller awaits KillTranscodingJobs. Do not release
-        // the lease until that exact job is gone. Cancellation or ambiguous
-        // completion leaves the binding fail-closed for the watchdog.
-        try
-        {
+            lock (state.Gate)
+            {
+                if (manager.GetTranscodingJob(session) is null) job = null;
+                if (state.Recovering || state.InFlight != 0
+                    || !_states.TryGetValue(session, out var active) || !ReferenceEquals(active, state)
+                    || !ReferenceEquals(manager.GetTranscodingJob(session), job)
+                    || (job is not null && state.Job is not null && !ReferenceEquals(state.Job, job)
+                        && (!state.Finite || state.Job.Path != job.Path)))
+                {
+                    stopLogger.LogInformation("VIVOAPK_PRIVATE_NATIVE_STOP_REFUSED={Reason}",
+                        state.Recovering ? "recovering" : state.InFlight != 0 ? "inflight" : "job_changed");
+                    Deny(http);
+                    return;
+                }
+                state.Recovering = true;
+            }
+            // The native controller awaits KillTranscodingJobs. Do not release
+            // the lease until that exact job is gone. Cancellation or ambiguous
+            // completion leaves the binding fail-closed for the watchdog.
             var started = System.Diagnostics.Stopwatch.StartNew();
             // Let the stock manager stop its own HLS encoder before
             // closing its input. Aborting that input first can make FFmpeg
@@ -701,7 +723,10 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
             // fail-closed with respect to negotiation and retains its watchdog.
             if (_states.TryGetValue(session, out var retained) && ReferenceEquals(retained, state))
                 lock (state.Gate)
+                {
                     state.Recovering = false;
+                    state.StopAbandoned = true;
+                }
         }
     }
 
@@ -733,19 +758,22 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
                 await Task.Delay(1000, stopping).ConfigureAwait(false);
                 if (!_states.TryGetValue(session, out var currentState) || !ReferenceEquals(currentState, state))
                     return;
+                bool explicitStop;
                 lock (state.Gate)
                 {
+                    explicitStop = state.StopAbandoned;
                     if (state.Recovering || state.InFlight != 0
-                        || Environment.TickCount64 - state.LastMedia < IdleMs)
+                        || (state.Stopping && !explicitStop)
+                        || (!explicitStop && Environment.TickCount64 - state.LastMedia < IdleMs))
                         continue;
                 }
-                if (!ClientInactive(sessions, state, out _))
+                if (!explicitStop && !ClientInactive(sessions, state, out _))
                     continue;
                 var current = manager.GetTranscodingJob(session);
                 if (current is not null &&
                     (current.Type != TranscodingJobType.Hls || string.IsNullOrEmpty(current.Path)
                         || current.MediaSource?.Path != state.SourcePath
-                        || current.IsUserPaused || current.ActiveRequestCount > 0
+                        || (!explicitStop && current.IsUserPaused) || current.ActiveRequestCount > 0
                         || !await lab.MatchesJobAsync(state.Owner, current, state.Device, session, stopping)
                             .ConfigureAwait(false)))
                     continue;
@@ -754,7 +782,9 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
                     // Recheck after awaiting the exact source/owner test.
                     // Admission remains reserved throughout retirement.
                     if (state.Recovering || state.InFlight != 0
-                        || Environment.TickCount64 - state.LastMedia < IdleMs
+                        || state.StopAbandoned != explicitStop
+                        || (state.Stopping && !explicitStop)
+                        || (!explicitStop && Environment.TickCount64 - state.LastMedia < IdleMs)
                         || !ReferenceEquals(manager.GetTranscodingJob(session), current)
                         || (current is not null && state.Job is not null
                             && !ReferenceEquals(state.Job, current)
@@ -774,8 +804,8 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
                         // appearing after the unused-negotiation check
                         // cannot be killed or have its source retired.
                         if (!ReferenceEquals(latest, current)
-                            || !ClientInactive(sessions, state, out missingClient)
-                            || (latest is not null && (latest.IsUserPaused || latest.ActiveRequestCount > 0)))
+                            || (!explicitStop && !ClientInactive(sessions, state, out missingClient))
+                            || (latest is not null && ((!explicitStop && latest.IsUserPaused) || latest.ActiveRequestCount > 0)))
                             return false;
                         if (latest is not null)
                         {
@@ -796,7 +826,9 @@ internal sealed class PrivateLiveRecovery(string? diagnosticHeader = null)
                         if (!Retire(session, state))
                             throw new InvalidOperationException("Private recovery binding changed");
                         retired = true;
-                        if (neverStarted)
+                        if (explicitStop)
+                            logger.LogInformation("VIVOAPK_PRIVATE_NATIVE_ABORTED_STOP_RECOVERED=PASS");
+                        else if (neverStarted)
                             logger.LogInformation("VIVOAPK_PRIVATE_NATIVE_UNUSED_NEGOTIATION=PASS");
                         else if (missingClient)
                             logger.LogInformation("VIVOAPK_PRIVATE_NATIVE_MISSING_CLIENT_RECOVERY=PASS");

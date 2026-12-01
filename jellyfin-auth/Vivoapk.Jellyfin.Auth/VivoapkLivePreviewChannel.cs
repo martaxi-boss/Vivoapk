@@ -47,10 +47,9 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
     private sealed record PilotSnapshot(
         Guid Owner, DateTime Expires, string Origin, string Username,
         string Password, List<PilotStream> Streams,
-        bool CategoryNavigation, string Platform, string? SessionToken,
+        bool CategoryNavigation, string Platform,
         List<PilotStream> MovieCategories, List<PilotStream> SeriesCategories)
     {
-        public string? CurrentToken { get; set; } = SessionToken;
         // Keep per-platform session tokens in RAM: TV apps may require a
         // different authoritative Mega DNS than Android for the same account.
         // Never serialize credentials or provider URLs to Jellyfin's index.
@@ -73,7 +72,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         string? origin, string username, string password, bool fullLive = false,
         bool categoryNavigation = false, string? sessionToken = null, string platform = "android",
         IReadOnlyList<MegaPreviewEntry>? movieCategories = null,
-        IReadOnlyList<MegaPreviewEntry>? seriesCategories = null)
+        IReadOnlyList<MegaPreviewEntry>? seriesCategories = null, DateTimeOffset? sessionExpiresAt = null)
     {
         if (owner == Guid.Empty ||
             (!categoryNavigation && channels.Count < 1) ||
@@ -179,11 +178,11 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             }
             var activeSnapshot = new PilotSnapshot(
                 owner, DateTime.UtcNow.AddHours(12), origin, username, password,
-                streams, categoryNavigation, platform, sessionToken,
+                streams, categoryNavigation, platform,
                 movies, series);
             if (!string.IsNullOrEmpty(sessionToken))
                 activeSnapshot.PlatformSessions[platform] = (
-                    sessionToken, origin, DateTime.UtcNow.AddMinutes(4));
+                    sessionToken, origin, SessionRenewalDeadline(sessionExpiresAt));
             Pilots[(assignedSlot, family)] = activeSnapshot;
             return assignedSlot;
         }
@@ -559,63 +558,28 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         PilotSnapshot snapshot, string categoryId, string kind,
         CancellationToken cancellationToken)
     {
-        var entries = await _resolver.CategoryItemsAsync(
-            snapshot.CurrentToken, categoryId, cancellationToken,
-            snapshot.Platform, kind, includeArtwork: true).ConfigureAwait(false);
-        if (entries is not null)
-            return entries;
-        // Short-lived session JWT can expire while the Jellyfin UI is open.
-        // Renew using RAM-only credentials; backend rechecks Mega entitlement.
-        var refreshed = await _resolver.ResolveAsync(
-            snapshot.Username, snapshot.Password,
-            cancellationToken, snapshot.Platform).ConfigureAwait(false);
-        if (refreshed?.SessionToken is null ||
-            !string.Equals(refreshed.Origin?.TrimEnd('/'),
+        // Renew before expiry using the same per-platform session as playback.
+        // Do not turn every denial/timeout into another login and catalogue call.
+        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, cancellationToken)
+            .ConfigureAwait(false);
+        if (session is null || !string.Equals(session.Value.Origin.TrimEnd('/'),
                 snapshot.Origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
             return null;
-        entries = await _resolver.CategoryItemsAsync(
-            refreshed.SessionToken, categoryId, cancellationToken,
-            snapshot.Platform, kind, includeArtwork: true).ConfigureAwait(false);
-        if (entries is null)
-            return null;
-        lock (Gate)
-        {
-            if (Pilots.TryGetValue((_slot, _smartTv), out var active) &&
-                ReferenceEquals(active, snapshot))
-                snapshot.CurrentToken = refreshed.SessionToken;
-        }
-        return entries;
+        return await _resolver.CategoryItemsAsync(session.Value.Token, categoryId,
+            cancellationToken, snapshot.Platform, kind, includeArtwork: true).ConfigureAwait(false);
     }
 
     private async Task<MegaSeriesInfo?> FetchSeriesAsync(
         PilotSnapshot snapshot, string categoryId, string seriesId,
         CancellationToken cancellationToken)
     {
-        var detail = await _resolver.SeriesDetailAsync(
-            snapshot.CurrentToken, categoryId, seriesId,
-            snapshot.Platform, cancellationToken, includeArtwork: true).ConfigureAwait(false);
-        if (detail is not null)
-            return detail;
-        var refreshed = await _resolver.ResolveAsync(
-            snapshot.Username, snapshot.Password,
-            cancellationToken, snapshot.Platform).ConfigureAwait(false);
-        if (refreshed?.SessionToken is null ||
-            !string.Equals(refreshed.Origin?.TrimEnd('/'),
+        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, cancellationToken)
+            .ConfigureAwait(false);
+        if (session is null || !string.Equals(session.Value.Origin.TrimEnd('/'),
                 snapshot.Origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
             return null;
-        detail = await _resolver.SeriesDetailAsync(
-            refreshed.SessionToken, categoryId, seriesId,
+        return await _resolver.SeriesDetailAsync(session.Value.Token, categoryId, seriesId,
             snapshot.Platform, cancellationToken, includeArtwork: true).ConfigureAwait(false);
-        if (detail is not null)
-        {
-            lock (Gate)
-            {
-                if (Pilots.TryGetValue((_slot, _smartTv), out var active) &&
-                    ReferenceEquals(active, snapshot))
-                    snapshot.CurrentToken = refreshed.SessionToken;
-            }
-        }
-        return detail;
     }
 
     private string ClientPlatformHint()
@@ -637,13 +601,22 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         return IsSmartTv(hinted) == _smartTv ? hinted : snapshot.Platform;
     }
 
+    // Never use a token beyond the signed-session deadline provided by our
+    // backend. Renew early without extending the 12-hour in-memory snapshot.
+    internal static DateTime SessionRenewalDeadline(DateTimeOffset? expiry)
+    {
+        var bound = DateTime.UtcNow.AddMinutes(4);
+        return expiry is { } actual && actual.UtcDateTime.AddSeconds(-10) < bound
+            ? actual.UtcDateTime.AddSeconds(-10) : bound;
+    }
+
     private async Task<(string Token, string Origin)?> PlaybackSessionAsync(
         PilotSnapshot snapshot, string platform, CancellationToken cancellationToken)
     {
         lock (Gate)
         {
             if (Pilots.TryGetValue((_slot, _smartTv), out var active) &&
-                ReferenceEquals(snapshot, active) &&
+                ReferenceEquals(snapshot, active) && snapshot.Expires > DateTime.UtcNow &&
                 snapshot.PlatformSessions.TryGetValue(platform, out var known) &&
                 known.Expires > DateTime.UtcNow)
                 return (known.Token, known.Origin);
@@ -652,7 +625,8 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
             snapshot.Username, snapshot.Password, cancellationToken, platform)
             .ConfigureAwait(false);
         if (verified?.SessionToken is null ||
-            !SafeSourceOrigin(verified.Origin))
+            !SafeSourceOrigin(verified.Origin) || (NativePrivatePlaybackMode.Required &&
+                (verified.ExpiresAt is null || verified.ExpiresAt <= DateTimeOffset.UtcNow)))
             return null;
         lock (Gate)
         {
@@ -661,7 +635,7 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 snapshot.Expires <= DateTime.UtcNow)
                 return null;
             snapshot.PlatformSessions[platform] = (
-                verified.SessionToken, verified.Origin!, DateTime.UtcNow.AddMinutes(4));
+                verified.SessionToken, verified.Origin!, SessionRenewalDeadline(verified.ExpiresAt));
         }
         return (verified.SessionToken, verified.Origin!);
     }
@@ -780,6 +754,23 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         if (session is null)
             return Array.Empty<MediaSourceInfo>();
 
+        // Private admission already revalidates the signed subscription,
+        // exact category, asset and series/episode membership at the backend.
+        // Do not download the same provider catalogue again in this plugin.
+        // Source format comes from the admitted origin and observed bytes.
+        if (NativePrivatePlaybackMode.Required)
+        {
+            var transport = _httpContextAccessor?.HttpContext?.RequestServices
+                .GetRequiredService<PrivateNativeHls>();
+            var source = transport is null || string.IsNullOrEmpty(session.Value.Token) ? null
+                : await NativePrivatePlaybackMode.CreateSourceAsync(transport, snapshot.Owner,
+                    session.Value.Token, categoryId, providerId, platform, kind, seriesId,
+                    cancellationToken, nativeProjection: NativePrivatePlaybackMode.IsNativeProjection(http))
+                    .ConfigureAwait(false);
+            return source is null ? Array.Empty<MediaSourceInfo>() : new[] { source };
+        }
+
+        // Legacy non-private mode retains its own exact membership check.
         if (kind == "series")
         {
             var detail = await _resolver.SeriesDetailAsync(
@@ -804,19 +795,6 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
                 return Array.Empty<MediaSourceInfo>();
         }
 
-        // The ordinary opt-in uses the private socket and server-observed
-        // stream metadata. No direct provider fallback after a failed probe.
-        if (NativePrivatePlaybackMode.Required)
-        {
-            var transport = _httpContextAccessor?.HttpContext?.RequestServices
-                .GetRequiredService<PrivateNativeHls>();
-            var source = transport is null || string.IsNullOrEmpty(session.Value.Token) ? null
-                : await NativePrivatePlaybackMode.CreateSourceAsync(transport, snapshot.Owner,
-                    session.Value.Token, categoryId, providerId, platform, kind, seriesId,
-                    cancellationToken, nativeProjection: NativePrivatePlaybackMode.IsNativeProjection(http))
-                    .ConfigureAwait(false);
-            return source is null ? Array.Empty<MediaSourceInfo>() : new[] { source };
-        }
         // Legacy default policy is unchanged until the host explicitly opts in.
         if (NativePlaybackLab.Enabled)
         {

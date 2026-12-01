@@ -380,11 +380,26 @@ public sealed class NativePlaybackFilter : IStartupFilter
             cacheKey = entity?.ExternalId;
             nativeProjection = VivoapkNativePresentation.Enabled && entity is not null &&
                 VivoapkNativePresentation.IsManaged(entity);
-            if (!NativePrivatePlaybackMode.AllowsCacheKey(cacheKey)
-                || (NativePrivatePlaybackMode.Required
-                    && !await ValidateNegotiationSelectorsAsync(http, owner, item).ConfigureAwait(false))
-                || !_privateLive.TryBeginNegotiation(owner))
+            if (!NativePrivatePlaybackMode.AllowsCacheKey(cacheKey))
             {
+                logger.LogInformation("VIVOAPK_PRIVATE_NEGOTIATION_ADMISSION_REFUSED=source_scope");
+                Reject(http, logger);
+                return;
+            }
+            if (NativePrivatePlaybackMode.Required
+                && !await ValidateNegotiationSelectorsAsync(http, owner, item).ConfigureAwait(false))
+            {
+                logger.LogInformation("VIVOAPK_PRIVATE_NEGOTIATION_ADMISSION_REFUSED=selectors");
+                Reject(http, logger);
+                return;
+            }
+            var admitted = NativePrivatePlaybackMode.Required
+                ? await _privateLive.TryBeginNegotiationAsync(owner,
+                    http.User.FindFirst("Jellyfin-DeviceId")?.Value, http.RequestAborted).ConfigureAwait(false)
+                : _privateLive.TryBeginNegotiation(owner);
+            if (!admitted)
+            {
+                logger.LogInformation("VIVOAPK_PRIVATE_NEGOTIATION_ADMISSION_REFUSED=session_capacity");
                 Reject(http, logger);
                 return;
             }

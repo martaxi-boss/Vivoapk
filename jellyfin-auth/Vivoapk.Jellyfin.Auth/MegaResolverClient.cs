@@ -10,7 +10,7 @@ namespace Jellyfin.Plugin.VivoapkMegaAuth;
 /// </summary>
 public enum EntitlementState { Active, Expired, Disabled, Unavailable }
 
-internal sealed record MegaResolvedSession(string? SessionToken, string? Origin);
+internal sealed record MegaResolvedSession(string? SessionToken, string? Origin, DateTimeOffset? ExpiresAt = null);
 internal sealed record MegaPreviewEntry(string Id, string Title, string? Extension = null, string? ArtworkRef = null);
 internal sealed record MegaSeasonEntry(string Id, string Title);
 internal sealed record MegaEpisodeEntry(
@@ -24,10 +24,23 @@ internal sealed record MegaProgramme(string Title, DateTime Start, DateTime End)
 
 public sealed class MegaResolverClient
 {
+    // Covers the complete local request (headers AND body), including the
+    // upstream authorization and catalogue calls. Retain the five-second
+    // connection limit and never retry a rejected provider request here.
+    private static readonly TimeSpan RequestBudget = TimeSpan.FromSeconds(45);
+
+    private static CancellationTokenSource RequestDeadline(CancellationToken caller)
+    {
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(caller);
+        deadline.CancelAfter(RequestBudget);
+        return deadline;
+    }
     private async Task<byte[]?> ReadNativeMetadataAsync(string? token, string route,
         object payload, int limit, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(token) || token.Length > 4096) return null;
+        using var requestDeadline = RequestDeadline(ct);
+        ct = requestDeadline.Token;
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, route)
@@ -49,7 +62,7 @@ public sealed class MegaResolverClient
             }
             return output.ToArray();
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
         {
             return null;
         }
@@ -155,7 +168,7 @@ public sealed class MegaResolverClient
             }
         };
         _client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/"),
-            Timeout = TimeSpan.FromSeconds(10) };
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         _monitorKeyProvider = ReadPrivateMonitorKey;
     }
 
@@ -187,6 +200,8 @@ public sealed class MegaResolverClient
         if (string.IsNullOrWhiteSpace(username) || username.Length > 128)
             return EntitlementState.Unavailable;
 
+        using var requestDeadline = RequestDeadline(cancellationToken);
+        cancellationToken = requestDeadline.Token;
         try
         {
             var secret = _monitorKeyProvider();
@@ -234,7 +249,7 @@ public sealed class MegaResolverClient
             };
         }
         catch (Exception exception) when (
-            exception is HttpRequestException or TaskCanceledException or
+            exception is HttpRequestException or OperationCanceledException or
             JsonException or IOException or UnauthorizedAccessException)
         {
             return EntitlementState.Unavailable;
@@ -254,6 +269,8 @@ public sealed class MegaResolverClient
             string.IsNullOrWhiteSpace(password) || password.Length > 2048 ||
             !IsSupportedPlatform(platform))
             return null;
+        using var requestDeadline = RequestDeadline(cancellationToken);
+        cancellationToken = requestDeadline.Token;
         try
         {
             var body = JsonSerializer.Serialize(new
@@ -296,9 +313,12 @@ public sealed class MegaResolverClient
                 && jwt.ValueKind == JsonValueKind.String ? jwt.GetString() : null;
             var origin = root.TryGetProperty("xtream_base_url", out var dns)
                 && dns.ValueKind == JsonValueKind.String ? dns.GetString() : null;
-            return new MegaResolvedSession(token, origin);
+            DateTimeOffset? expiresAt = root.TryGetProperty("session_expires_at", out var expiry)
+                && expiry.ValueKind == JsonValueKind.String && expiry.TryGetDateTimeOffset(out var value)
+                ? value : null;
+            return new MegaResolvedSession(token, origin, expiresAt);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException
                                  or JsonException or IOException)
         {
             return null;
@@ -328,6 +348,8 @@ public sealed class MegaResolverClient
             (categoryId is not null && (categoryId.Length is < 1 or > 64 ||
                                         !categoryId.All(char.IsAsciiDigit))))
             return null;
+        using var requestDeadline = RequestDeadline(cancellationToken);
+        cancellationToken = requestDeadline.Token;
         try
         {
             var path = categoryId is null
@@ -411,7 +433,7 @@ public sealed class MegaResolverClient
             }
             return items;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException
                                  or JsonException or IOException)
         {
             return null;
@@ -437,6 +459,8 @@ public sealed class MegaResolverClient
             categoryId.Length is < 1 or > 64 || !categoryId.All(char.IsAsciiDigit) ||
             seriesId.Length is < 1 or > 64 || !seriesId.All(char.IsAsciiDigit))
             return null;
+        using var requestDeadline = RequestDeadline(cancellationToken);
+        cancellationToken = requestDeadline.Token;
         try
         {
             using var request = new HttpRequestMessage(
@@ -537,7 +561,7 @@ public sealed class MegaResolverClient
                 ? seriesTitle.GetString() : null;
             return new MegaSeriesInfo(seriesId, nameValue, seasonRows, episodeRows);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException
                                  or JsonException or IOException)
         {
             return null;
@@ -557,6 +581,8 @@ public sealed class MegaResolverClient
     {
         if (string.IsNullOrEmpty(token) || token.Length > 4096 || !IsSupportedPlatform(platform))
             return Array.Empty<MegaPreviewEntry>();
+        using var requestDeadline = RequestDeadline(cancellationToken);
+        cancellationToken = requestDeadline.Token;
         try
         {
             // The backend returns ONLY authorized stream IDs and display titles:
@@ -617,7 +643,7 @@ public sealed class MegaResolverClient
             }
             return result;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException
                                  or JsonException or IOException)
         {
             return Array.Empty<MegaPreviewEntry>();

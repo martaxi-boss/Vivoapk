@@ -469,6 +469,22 @@ using (var handler = new SyntheticHandler("{\"code\":\"SUCCESS\"}", HttpStatusCo
         throw new InvalidOperationException("Unsupported client platform reached backend.");
     passed++;
 }
+// Verify the actual backend session-expiry contract without invoking a player.
+{
+    var type = typeof(MegaResolverClient).Assembly.GetType(
+        "Jellyfin.Plugin.VivoapkMegaAuth.VivoapkLivePreviewChannel", true)!;
+    var method = type.GetMethod("SessionRenewalDeadline", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var now = DateTimeOffset.UtcNow;
+    var soon = now.AddSeconds(35);
+    var renewalObserved = (DateTime)method.Invoke(null, new object?[] { soon })!;
+    if (renewalObserved != soon.UtcDateTime.AddSeconds(-10))
+        throw new InvalidOperationException("Private token renewal exceeded authoritative expiry.");
+    var far = now.AddMinutes(10);
+    var bound = (DateTime)method.Invoke(null, new object?[] { far })!;
+    if (bound < now.UtcDateTime.AddMinutes(3.9) || bound > DateTime.UtcNow.AddMinutes(4))
+        throw new InvalidOperationException("Private token renewal lost its bounded lifetime.");
+    passed++;
+}
 Console.WriteLine($"VivoAPK Jellyfin auth and monitor synthetic checks: {passed}/{passed} PASS");
 
 // Read the actual ordinary plugin DLL, not a source-linked harness or a

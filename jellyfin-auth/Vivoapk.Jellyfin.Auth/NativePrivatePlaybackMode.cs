@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.VivoapkMegaAuth;
 
@@ -69,7 +70,7 @@ internal static class NativePrivatePlaybackMode
         }
     }
 
-    internal static PrivateNativeHls CreateTransport()
+    internal static PrivateNativeHls CreateTransport(ILogger<PrivateNativeHls>? logger = null)
     {
 #if VIVOAPK_NATIVE_PLAYBACK_LAB
         if (FixturePrivate)
@@ -78,8 +79,8 @@ internal static class NativePrivatePlaybackMode
         // Lazy registration is harmless when disabled. A malformed host
         // configuration cannot reach this transport from a playback request.
         if (!TryHostPaths(out var socket, out var key, out _))
-            return new PrivateNativeHls(MegaResolverClient.SocketPath, RunDirectory + "/private-media.key");
-        return new PrivateNativeHls(socket, key);
+            return new PrivateNativeHls(MegaResolverClient.SocketPath, RunDirectory + "/private-media.key", logger);
+        return new PrivateNativeHls(socket, key, logger);
     }
 
     internal static bool AllowsCacheKey(string? key)

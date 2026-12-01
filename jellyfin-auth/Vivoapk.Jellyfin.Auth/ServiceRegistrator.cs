@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.LiveTv;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.VivoapkMegaAuth;
 
@@ -16,7 +17,8 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddHttpContextAccessor();
         services.AddSingleton<IStartupFilter, NativePlaybackFilter>();
-        services.AddSingleton<PrivateNativeHls>(_ => NativePrivatePlaybackMode.CreateTransport());
+        services.AddSingleton<PrivateNativeHls>(provider => NativePrivatePlaybackMode.CreateTransport(
+            provider.GetRequiredService<ILogger<PrivateNativeHls>>()));
         services.AddSingleton<IAuthenticationProvider, MegaAuthenticationProvider>();
         var paths = services.LastOrDefault(d =>
             d.ServiceType == typeof(MediaBrowser.Common.Configuration.IApplicationPaths))

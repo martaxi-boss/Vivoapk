@@ -2,6 +2,7 @@ using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.VivoapkMegaAuth;
 
@@ -9,7 +10,8 @@ namespace Jellyfin.Plugin.VivoapkMegaAuth;
 /// plugin. A trusted host must supply its private socket and key locations.
 /// No registration or real-provider routing is enabled merely by this type.
 /// The caller must authorize the item and supply accurate media metadata.</summary>
-internal sealed class PrivateNativeHls(string socketPath, string keyPath) : IAsyncDisposable
+internal sealed class PrivateNativeHls(string socketPath, string keyPath,
+    ILogger<PrivateNativeHls>? logger = null) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<Guid, BoundLease> _leases = new();
@@ -43,6 +45,8 @@ internal sealed class PrivateNativeHls(string socketPath, string keyPath) : IAsy
             return null;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         BoundLease? openedHere = null;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var stage = "transport";
         try
         {
             if (_bridge is null)
@@ -53,6 +57,7 @@ internal sealed class PrivateNativeHls(string socketPath, string keyPath) : IAsy
                 _client = new PrivateHlsSocketClient(socketPath, File.ReadAllText(keyPath).Trim());
                 _bridge = await PrivateHlsLoopback.StartAsync(_client, ct).ConfigureAwait(false);
             }
+            stage = "admission";
             if (!_leases.TryGetValue(owner, out var lease))
             {
                 var opened = kind == "live"
@@ -70,6 +75,7 @@ internal sealed class PrivateNativeHls(string socketPath, string keyPath) : IAsy
             {
                 // Probe only this admitted lease, never an origin supplied by
                 // a client. Cache typed observations for its exact lifetime.
+                stage = "probe";
                 lease.Metadata ??= await _bridge.ProbeAsync(owner, lease.Lease, probeExecutable!, ct)
                     .ConfigureAwait(false);
                 source = FromObservation(lease.Metadata, kind);
@@ -83,12 +89,15 @@ internal sealed class PrivateNativeHls(string socketPath, string keyPath) : IAsy
             // lease, not to a custom public source identifier.
             source.Id = null;
             source.Path = lease.Lease.Playlist.AbsoluteUri;
+            logger?.LogInformation("VIVOAPK_PRIVATE_SOURCE_READY kind={Kind} elapsedMs={ElapsedMs}", kind, watch.ElapsedMilliseconds);
             return source;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException
             or UnauthorizedAccessException or OperationCanceledException or System.Text.Json.JsonException
             or System.ComponentModel.Win32Exception)
         {
+            logger?.LogInformation("VIVOAPK_PRIVATE_SOURCE_REFUSED stage={Stage} type={Type} elapsedMs={ElapsedMs}",
+                stage, ex.GetType().Name, watch.ElapsedMilliseconds);
             // Never leave a newly opened, unpublished private capability
             // behind after failed probing/negotiation. Do not touch any
             // preexisting lease or another owner's session.
