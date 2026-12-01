@@ -1,11 +1,11 @@
-# VivoAPK — ligação direta compatível com Jellyfin original
+# VivoAPK — ligação Xtream Codes ↔ API Jellyfin
 
-**Regra única: [BOOTSTRAP.md](BOOTSTRAP.md).** O cliente abre a aplicação oficial Jellyfin, introduz `https://serveriptv.duckdns.org`, o utilizador e a palavra-passe Mega OTT. O conector fornece autenticação, catálogo, metadados e fontes autorizadas; apresentação e reprodução pertencem ao Jellyfin original.
+**Contrato único: [BOOTSTRAP.md](BOOTSTRAP.md).** O objetivo é uma interface mínima independente, inspirada no sistema de compatibilidade do Polyfin, entre o Mega OTT e as aplicações oficiais Jellyfin. Login na aplicação com `https://serveriptv.duckdns.org` e credenciais Mega OTT; sem servidor Jellyfin original ou Polyfin integral na arquitetura pretendida.
 
-Produção confirmada: Jellyfin 12.4 original [r508](https://github.com/martaxi-boss/VPS/actions/runs/46521593674), plugin [r513](https://github.com/martaxi-boss/VPS/actions/runs/46526947629). O catálogo tem imagens em falta e não foi aceite pelo proprietário. A única tarefa funcional pendente é simplificar a ligação de catálogo e imagens usando as referências já disponíveis na origem.
+**Estado real:** r542 (servidor Jellyfin + plugin/backend anteriores) mantém-se instalada; r545 não foi ativada e r546 foi inventário sem mutações. A nova arquitetura não foi implementada nem instalada. Desenvolvimento e novas ativações da arquitetura anterior congelados. Não confundir alinhamento documental com limpeza física da VPS.
 
-- [Estado instalado e referências de recuperação](docs/ESTADO_PRODUCAO.md)
-- [Arquitetura única](docs/ARQUITETURA_VIVOAPK.md)
-- [Arquivo histórico — não executar](docs/ARQUIVO.md)
+- [Arquitetura pretendida e estado anterior](docs/ARQUITETURA_VIVOAPK.md)
+- [Estado instalado e evidência](docs/ESTADO_PRODUCAO.md)
+- [Histórico — não executar](docs/ARQUIVO.md)
 
-A branch de implantação é `vivoapk/authorized-http-media-20261126`, com revisões imutáveis verificadas. Não misturar código de branches antigas. `backend/` e `jellyfin-auth/Vivoapk.Jellyfin.Auth/` contêm a fonte ativa. `infra/` conserva os mecanismos necessários de instalação e recuperação. Não utilizar módulos históricos como novos instaladores. Os workflows ativos limitam-se à compilação e verificações de autorização/segurança; não existem workflows automáticos de ensaios do player.
+A branch operacional é `vivoapk/authorized-http-media-20261126`; `main` é o espelho da mesma árvore. Código, instaladores e recuperação da r542 permanecem temporariamente por dependência da produção. Não executar os instaladores anteriores como caminho de desenvolvimento. Usar apenas mecanismos autorizados.

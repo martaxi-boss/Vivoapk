@@ -67,3 +67,7 @@ Os módulos de recuperação que a instalação atual importa permanecem; não a
 - `jellyfin-auth/tests/upstream-jellyfin-18231.patch`
 - `tools/mega_samsung_lg_lookup.py`
 - `tools/xtream_diagnostic.py`
+
+## Arquitetura do plugin congelada em 01/12/2026
+
+O [contrato anterior](https://github.com/martaxi-boss/Vivoapk/blob/9c9e6ef4bc3ae831d709453092123210e5636b87/BOOTSTRAP.md) e a árvore correspondente permanecem disponíveis apenas como evidência e recuperação necessária. A r542 mantém-se ativa; r545 não instalada. Não retomar a integração do plugin nem os planos antigos. O código ativo ainda dependente da instalação não foi removido. Ver a nova ordem no BOOTSTRAP.
