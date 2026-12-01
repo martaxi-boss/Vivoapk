@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Joint artwork-only release through the existing native snapshot transaction.
+"""Joint progressive catalogue release through the existing native snapshot transaction.
 
 The stock server/Web, media settings, credentials and other services are immutable.
 No provider login, playback test, or global package installation is performed.
@@ -20,22 +20,27 @@ import zipfile
 
 import activate_stock_jellyfin as stock
 from native_presentation_transaction import Change, NativePresentationTransaction
+from native_metadata_snapshot import MAX_BYTES as SNAPSHOT_MAX_BYTES
+from xml.etree import ElementTree as ET
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
-SOURCE = "7988e572bd520add3129b5110c0b81dce23a1fa2"
-OLD_SOURCE = "ef3ec44bb375c2f2e8eaf15cebcbb7bc21a01e34"
-BLOB = "03e6def7a7181d2fb6f26eaa3c37bb0e7c3543d2"
-ZIP = "bfc767bb529e6048c1ccf1de469f33c52882e4fe7c6caa67512cf2f331bfb545"
-OLD_PLUGIN = "8be9da78a2f08d2b27a7ca423c0022562310e4218f9b7c895da05c374207df81"
-NEW_PLUGIN = "7a71a0a432638993d6f7f31df14c81cf52073c052d08e724a487260fc5a56e01"
-BACKEND = "691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849"
-RECEIPT = "87645dd37f16ae1f6a0b964a27fb5f991da371b4dbd5d34769706b9c31854f90"
+SOURCE = "5d0b5b0503762546e1d810875aabc90aa155fed4"
+OLD_SOURCE = "e06b0df74ef58f707cc90db1b1a7c79d0b29e689"
+OLD_BACKEND = "7988e572bd520add3129b5110c0b81dce23a1fa2"
+OLD_TRANSACTION = "2f6ef682f64d93102f6b034c6c421079f5636b0f"
+OLD_RECEIPT = "4e5d6f01f7c9ac98e1814bfa2a550ebcef332da9642204f36ed65391efa07e35"
+BLOB = "a24cdb226f92fd5d2aa9592348f3ce4ddbd0f68e"
+ZIP = "34f9000e54853e3bbc6fcc7f5aeb48d839c98e7850d59e155e53116444482899"
+OLD_PLUGIN = "3ea7a89895c41ec3c40fd797fe86a8be3303327595c478daac7d9758309a7b55"
+NEW_PLUGIN = "6356fcccff1d5e462c59cfee55c15f30df61d4feda0a09ea75ebda9a56a21a17"
+BACKEND = "bc133963f2de2567bb324678900c5b0d2c48c2b371b6e472aa15a50f059a3cbf"
+RECEIPT = "e861e0f13ced9f1ffc399dd30f3646c395bdbb0afccf97c4e049248d3eb345d4"
 ROOT, JELLY, STATE = stock.ROOT, stock.JELLY, stock.STATE
 STAGE = ROOT / "native-presentation-stage" / SOURCE
 CANDIDATE = STAGE / "source/backend"
 PYTHON = STAGE / "backend-venv/bin/python"
-# A distinct journal identity preserves the first rolled-back attempt and its snapshot.
-ATTEMPT = hashlib.sha1((SOURCE + ":secure-socket-hook-r2").encode()).hexdigest()
+# Distinct transaction identity; never reuse an earlier activation journal.
+ATTEMPT = hashlib.sha1((SOURCE + ":progressive-catalogue-joint").encode()).hexdigest()
 BASELINE = STATE / (ATTEMPT + ".artwork-baseline.json")
 HOOK_REL = Path("infra/secure_runtime_socket.py")
 HOOK_BLOB = "2e5a59ce8ffa15032ca30928aab6c3528093467e"
@@ -46,6 +51,10 @@ TARGETS = {
     "backend-dropin": stock.fixed_files()["backend-dropin"],
 }
 old = stock.existing
+# Exact production backend from r539/r541; never restore a historical release.
+stock.BACKEND = ROOT / "native-presentation-stage" / OLD_BACKEND / "source/backend"
+old.BACKEND_DIGEST = "691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849"
+old.BACKEND_FILES = 75
 need, digest, prop = stock.need, stock.digest, stock.prop
 BACKEND_UNIT = "vivoapk-backend.service"
 
@@ -91,52 +100,6 @@ def verify_socket_hook():
     need(hook_pin(data) == HOOK_BLOB, "socket_hook_pin_changed")
 
 
-def stage_socket_hook(raw, interpreter):
-    # Evidence from the completed rollback, not a blind retry.
-    previous = STATE / SOURCE
-    journal = private_json(previous / "journal.json")
-    need(journal.get("source") == SOURCE and journal.get("phase") == "rolled_back"
-         and journal.get("snapshot"), "previous_artwork_rollback_not_confirmed")
-    old_dropin = read_regular(previous / "backend-dropin.old", 65536)[0]
-    new_dropin = read_regular(previous / "backend-dropin.new", 65536)[0]
-    need(raw == old_dropin and digest(old_dropin) == journal["files"]["backend-dropin"]["old"]
-         and digest(new_dropin) == journal["files"]["backend-dropin"]["new"],
-         "rollback_dropin_changed")
-    validate_hook_line(raw, stock.BACKEND.parent, interpreter)
-    validate_hook_line(new_dropin, CANDIDATE.parent, interpreter)
-    # Confirm the exact missing file from the original failure journal.
-    begin = int((previous / "plugin.old").stat().st_mtime) - 2
-    end = int((previous / "journal.json").stat().st_mtime) + 2
-    need(0 < end - begin < 1000, "rollback_event_window")
-    logs = subprocess.check_output(["journalctl", "--no-pager", "-o", "cat",
-        "-u", BACKEND_UNIT, "--since", "@" + str(begin), "--until", "@" + str(end),
-        "-n", "2500"], timeout=25, text=True)
-    need(any(str(HOOK) in line and "No such file or directory" in line
-             for line in logs.splitlines()), "missing_socket_hook_not_proven")
-    # The currently installed helper is only a comparison, never a deployment
-    # source. Older releases use normal file permissions. Check exact bytes
-    # and keep the candidate's root-owned, non-writable contract unchanged.
-    previous_hook = read_regular(stock.BACKEND.parent / HOOK_REL, 65536)[0]
-    need(hook_pin(previous_hook) == HOOK_BLOB, "installed_socket_hook_changed")
-    if not os.path.lexists(HOOK.parent):
-        url = ("https://raw.githubusercontent.com/martaxi-boss/Vivoapk/" + SOURCE
-               + "/" + HOOK_REL.as_posix())
-        with urllib.request.urlopen(urllib.request.Request(url, headers={
-                "User-Agent": "VivoAPK-verified-artwork-release"}), timeout=15) as response:
-            data = response.read(65536 + 1)
-        need(0 < len(data) <= 65536 and hook_pin(data) == HOOK_BLOB
-             and data == previous_hook, "socket_hook_source_pin_changed")
-        compile(data, HOOK_REL.as_posix(), "exec")
-        with tempfile.TemporaryDirectory(prefix=".socket-hook-", dir=CANDIDATE.parent) as tmp:
-            directory = Path(tmp) / "infra"
-            directory.mkdir(mode=0o755)
-            atomic_write(directory / HOOK.name, data, 0o444, 0, 0)
-            directory.chmod(0o555)
-            need(not os.path.lexists(HOOK.parent), "socket_hook_stage_collision")
-            directory.rename(HOOK.parent)
-    verify_socket_hook()
-
-
 def verify_backend():
     checked_directory(STAGE)
     verify_socket_hook()
@@ -145,8 +108,8 @@ def verify_backend():
     data = json.loads(receipt)
     need(data["source"] == SOURCE and data["backend_sha256"] == BACKEND
          and data["production_activation"] is False
-         and data["backend_ci_run"] == 46535727942
-         and data["plugin_ci_run"] == 46535727360, "backend_receipt_contract")
+         and data["backend_ci_run"] == 46749569897
+         and data["plugin_ci_run"] == 46749569734, "backend_receipt_contract")
     actual = {}
     for p in CANDIDATE.rglob("*"):
         info = p.lstat()
@@ -154,7 +117,7 @@ def verify_backend():
              "candidate_source_writable")
         if not p.is_dir():
             actual[str(p.relative_to(CANDIDATE))] = digest(immutable(p))
-    need(len(actual) == 75 and actual == data["backend_files"]
+    need(len(actual) == 77 and actual == data["backend_files"]
          and digest(json.dumps(actual, sort_keys=True, separators=(",", ":")).encode()) == BACKEND,
          "candidate_backend_changed")
     env = STAGE / "backend-venv"
@@ -291,10 +254,21 @@ def health(side, baseline):
     for path in (TARGETS["plugin"],*(stock.RUNTIME/v[0] for v in stock.CORES.values())):
         need(any(len(row)==6 and row[5]==str(path) and row[4]==str(path.stat().st_ino) for row in maps),
              "loaded_assembly_missing")
+    env = Path("/proc", pid, "environ").read_bytes().split(b"\x00")
+    need(b"VIVOAPK_NATIVE_PRIVATE_PLAYBACK=1" in env
+         and b"VIVOAPK_STOCK_LIVE_WINDOW=1" in env,"existing_playback_policy_changed")
+    cfg = ET.fromstring(read_regular(TARGETS["plugin-config"],65536)[0])
+    for name in ("Enabled","PilotLiveChannels","CategoryNavigation","NativePresentation",
+                 "NativePrivatePlayback","NativeProgressivePlayback"):
+        need(cfg.findtext(name)=="true","existing_plugin_feature_disabled")
     _,schema = old.request(ROOT/"run/backend.sock","GET","/openapi.json")
     schema = json.loads(schema)
     need(not any(p.startswith("/_internal/media/") for p in schema["paths"]),"private_schema_exposed")
     if side=="new":
+        status,_ = old.request(ROOT/"run/backend.sock","POST","/v1/catalog/native-stream",
+            {"kind":"vod","platform":"android"})
+        need(status == 401,"anonymous_native_catalogue_allowed")
+        need("/v1/catalog/native-stream" not in schema["paths"],"private_catalogue_schema_exposed")
         for name, field in (("CatalogItem","artwork_ref"),("CatalogCategoryItemsRequest","include_artwork"),
                             ("CatalogArtworkRequest","artwork_ref")):
             need(field in schema["components"]["schemas"][name]["properties"],"artwork_schema_missing")
@@ -323,14 +297,20 @@ def find_image_sample():
 
 def prepare():
     stock.quiet()
-    prior = private_json(STATE/OLD_SOURCE/"journal.json")
-    need(prior.get("source")==OLD_SOURCE and prior.get("phase")=="committed"
+    raw_receipt = immutable(ROOT/"ACTIVE_RELEASE.json", 65536)
+    active = json.loads(raw_receipt)
+    need(digest(raw_receipt)==OLD_RECEIPT and active.get("installed_plugin_source")==OLD_SOURCE
+         and active.get("installed_backend_source")==OLD_BACKEND
+         and active.get("transaction_id")==OLD_TRANSACTION
+         and active.get("plugin_sha256")==OLD_PLUGIN,"active_release_changed")
+    prior = private_json(STATE/OLD_TRANSACTION/"journal.json")
+    need(prior.get("source")==OLD_TRANSACTION and prior.get("phase")=="committed"
          and prior.get("snapshot"),"previous_catalogue_not_committed")
     original = private_json(stock.BASELINE)
     interpreter,cwd = backend_process()
     need(cwd==stock.BACKEND,"old_backend_changed")
     raw = read_regular(TARGETS["backend-dropin"],65536)[0]
-    stage_socket_hook(raw, interpreter)
+    validate_hook_line(raw, stock.BACKEND.parent, interpreter)
     verify_backend()
     files = stage_plugin()
     need(stock.file_hash(TARGETS["plugin"])==OLD_PLUGIN,"installed_plugin_changed")
@@ -352,8 +332,9 @@ def prepare():
     config = read_regular(TARGETS["plugin-config"],65536)[0]
     total = sum(p.stat().st_size for tree in ("data","config")
                 for p in (JELLY/tree).rglob("*") if p.is_file())
-    need(0<total<=2*1024**3 and shutil.disk_usage(JELLY).free>=
-         max(6*1024**3,3*total+256*1024**2),"snapshot_space_or_budget")
+    # Full rollback reserve plus the native catalogue disk reserve.
+    need(0<total<=SNAPSHOT_MAX_BYTES and shutil.disk_usage(JELLY).free>=
+         8*1024**3+3*total+256*1024**2,"snapshot_space_or_budget")
     baseline={"runtime":stock.core_manifest(original["runtime"]),"web":original["web"],
               "fixed":fixed(),"protected":protected(),"admin":old.admin_fingerprint(),
               "old_python":str(interpreter),"image_sample":find_image_sample()}
@@ -388,7 +369,11 @@ def execute(action):
     def stop():
         nonlocal first_stop
         first_stop=False
-        old.stop()
+        # Respect the installed Jellyfin unit\'s 90-second Stop deadline.
+        stock.stop()
+        if not old.quiesced():
+            old.command(["systemctl", "stop", BACKEND_UNIT], 120)
+        need(old.quiesced(), "native_services_not_quiesced")
     # Retain exact failure phase/code if this attempt must roll back, without
     # logging exceptions that could include credentials or request payloads.
     failure = {}
