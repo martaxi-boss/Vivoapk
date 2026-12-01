@@ -1,54 +1,47 @@
-# BOOTSTRAP — VivoAPK / Mega OTT / Jellyfin original
+# BOOTSTRAP — VivoAPK: apenas ligação Mega OTT → Jellyfin original
 
-## 1. Ordem definitiva do proprietário — 30/11/2026
+## 1. Ordem definitiva do proprietário — 01/12/2026
 
-**Fazer exclusivamente a ligação direta e compatível do Mega OTT ao Jellyfin original, através do nosso DuckDNS. A experiência do cliente deve ser equivalente à do IPTV Smarters Pro ou XCIPTV: endereço, utilizador, palavra-passe e acesso automático aos conteúdos autorizados.**
+**ÚNICO OBJETIVO: pôr o Mega OTT a funcionar no Jellyfin original. A VPS serve exclusivamente para estabelecer a ligação autorizada e assegurar a compatibilidade indispensável. O VivoAPK é apenas o conector/plugin (e o apoio técnico mínimo necessário). Não é um segundo sistema IPTV, um servidor de conteúdos ou um projeto de armazenamento.**
 
-Esta ordem tem precedência sobre todos os planos, experiências, decisões e instruções anteriores. O histórico não é uma lista de tarefas a retomar.
+Esta ordem prevalece sobre todos os planos, experiências e instruções anteriores. Não interpretar o histórico como tarefas a retomar. Antes de qualquer intervenção, responder: esta alteração é indispensável para ligar e reproduzir os conteúdos autorizados no Jellyfin original? Se não, não a fazer.
 
-### Experiência obrigatória do cliente
+### Experiência obrigatória
 
 1. Abrir a aplicação oficial Jellyfin.
-2. Introduzir `https://serveriptv.duckdns.org`.
-3. Introduzir o utilizador e a palavra-passe da subscrição Mega OTT.
-4. Encontrar automaticamente canais de TV, filmes e séries, respetivas categorias, cartazes, logótipos, temporadas, episódios e guia TV quando disponíveis na origem.
-5. Reproduzir no player original do Jellyfin, sem configurar um segundo leitor, lista M3U, endereço do fornecedor ou outra conta.
+2. Introduzir `https://serveriptv.duckdns.org`, o utilizador Mega OTT e a palavra-passe Mega OTT.
+3. Ver automaticamente TV em direto, filmes e séries nas secções originais do Jellyfin, com categorias, cartazes, logótipos, temporadas, episódios e guia TV quando disponíveis na origem.
+4. Reproduzir com imagem e som, qualidade original sempre que suportada, arranque e mudança de canal rápidos, no leitor original.
 
-Não exigir que o cliente percorra o catálogo para importar as imagens. Não apresentar ícones genéricos quando a origem fornece cartazes. Não substituir imagens em falta por dados inventados.
+Sem outra conta para o cliente, lista M3U manual, aplicação adicional ou exposição das credenciais e endereço do fornecedor. Preservar autorização, isolamento e expiração de cada subscrição.
 
-## 2. Arquitetura única
+## 2. Arquitetura única e mínima
 
 ```text
-Mega OTT / Xtream autorizado
-          |
-          | autenticação, catálogo, metadados e fontes originais
-          v
-Conector mínimo compatível com Jellyfin
-          |
-          v
-serveriptv.duckdns.org -> Jellyfin original
-          |
-          v
+Mega OTT — origem única dos conteúdos autorizados
+    ↓ ligação sob pedido
+VPS — conector/plugin de compatibilidade mínimo
+    ↓ endereço público HTTPS DuckDNS
+Jellyfin original — apresentação e reprodução nativas
+    ↓
 Aplicações oficiais Jellyfin
 ```
 
-O DuckDNS é o endereço público único; não traduz APIs. O Jellyfin original não é um cliente Xtream nativo. A única adaptação admitida é a estritamente necessária para ligar as interfaces suportadas do Jellyfin à origem Mega OTT, mantendo a identidade e os direitos de cada subscritor.
+O servidor Jellyfin original é indispensável para as suas aplicações oficiais; manter apenas os componentes necessários ao seu funcionamento. O DuckDNS é um endereço, não um tradutor de Xtream. O plugin/conector adapta exclusivamente o necessário às interfaces nativas do Jellyfin. Não recriar funcionalidades que o Jellyfin já possui.
 
-Utilizar os mecanismos nativos de autenticação, catálogo/bibliotecas, metadados, TV em direto e fontes remotas que sejam compatíveis. O Jellyfin original gere a apresentação, pesquisa, favoritos, histórico, player e seleção de formatos suportados. O conector fornece dados e referências autorizadas, não implementa outro player.
+Preservar os bytes e a qualidade da origem quando o perfil do equipamento permite DirectPlay. Qualquer conversão estritamente necessária é decidida pelo motor original Jellyfin. Não impor codecs, resolução, FPS, bitrate, presets ou conversões. A passagem privada mínima não deve tornar-se num segundo motor de reprodução.
 
-Privilegiar DirectPlay e passagem dos bytes originais quando suportados pelo equipamento. Não impor codecs, resolução, FPS, bitrate, presets ou conversões. Se a app exigir adaptação, a decisão e reprodução pertencem ao motor original do Jellyfin. Não confundir ligação direta na experiência do utilizador com uma ligação Xtream nativa que o Jellyfin não oferece. Manter a passagem privada estritamente necessária para não revelar a origem Mega OTT; não guardar filmes, séries ou transmissões completos na VPS.
+**Armazenamento:** o Mega OTT é a única origem de canais, filmes e episódios. A VPS não guarda cópias permanentes dos vídeos, não faz backup de canais, não replica o catálogo num sistema paralelo e não acumula snapshots completos a cada alteração. O índice nativo indispensável do Jellyfin, contas, favoritos, configurações e buffers transitórios limitados não são cópias de conteúdos; conservar apenas o mínimo necessário. Não descarregar imagens em massa nem inventar metadados. Preservar os dados de utilizador e a recuperação técnica mínima existente até ser seguro retirá-la.
 
-## 3. Proibições expressas
+## 3. Proibições e disciplina de execução
 
-- Não criar nova APK, leitor, interface, painel, servidor de reprodução ou imitação de Smarters.
-- Não alterar o núcleo Jellyfin, a Web original ou substituir DLL oficiais por DLL modificadas.
-- Não recuperar nem reativar DLL antigas, protótipos, pilotos, experiências de encoder, fixtures, implementações de reprodução rejeitadas ou ideias abandonadas do histórico.
-- Não voltar ao ciclo de testes sintéticos do player, comparações de FFmpeg, experiências de transcodificação ou afinações de cache como objetivo do trabalho. O player é o original da aplicação final.
-- Não criar novas filas, serviços, caches ou sistemas paralelos para contornar um problema que as interfaces nativas já resolvem.
-- Não aumentar armazenamento indiscriminadamente nem obrigar a descarregar todo o catálogo de imagens em disco.
-- Não repetir etapas já concluídas sem uma falha concreta e verificável. Não tratar um resultado verde de CI como aceitação real pelo proprietário.
-
-Não confundir a DLL do conector indispensável com as DLL do núcleo Jellyfin. Qualquer alteração futura ao conector deve limitar-se à compatibilidade de ligação e importação, e não reintroduzir os mecanismos antigos. A remoção de código redundante deve respeitar as dependências e o isolamento atuais; não desativar proteções de segurança para simplificar.
+- Não criar APK, leitor, interface, painel, catálogo paralelo, servidor de reprodução, novo serviço, fila, cache ou ponte adicionais.
+- Não alterar o núcleo, as DLL oficiais ou a interface Web do Jellyfin. Não recuperar código, binários, protótipos ou árvores antigas de PINK IPTV ou VivoAPK.
+- Não reiniciar/reinstalar por rotina, voltar aos testes sintéticos, repetir auditorias genéricas de compatibilidade, mudar DNS ou codecs sem prova de necessidade, ou fazer novas experiências de arquitetura.
+- Não acumular backups do catálogo nem introduzir armazenamento permanente de media. Remover apenas resíduos comprovadamente redundantes; proteger contas, favoritos, segredos, configuração e recuperação necessária.
+- Corrigir exclusivamente a primeira falha concreta no percurso autorizado da reprodução. Não reduzir a autorização nem contornar recusas do fornecedor.
+- Trabalhar na branch operacional `vivoapk/authorized-http-media-20261126`, alinhar `main` como espelho de leitura por árvore idêntica, sem merge de código antigo. Usar a ligação GitHub Actions/Ferrari/REA já existente quando uma intervenção na VPS for necessária. Não criar mecanismos novos.
+- Uma compilação verde, um HTTP 200 ou uma validação de codecs não são prova de imagem e som na aplicação oficial.
 
 ## 4. Estado instalado — confirmado em 01/12/2026 às 17:53 UTC
 
@@ -72,24 +65,19 @@ Não confundir a DLL do conector indispensável com as DLL do núcleo Jellyfin. 
 
 A correção anterior de múltiplas faixas permanece. Backend, qualidade, Web original, núcleo e configurações preservados. Os PIDs dos outros três serviços não mudaram; o Jellyfin foi reiniciado pela instalação protegida. A transação preservou o snapshot, cópias old/new verificadas e recibo anterior. Não repetir a instalação.
 
-## 5. Correções concluídas e aceitação ainda pendente
+## 5. Única ação seguinte: funcionamento real no Jellyfin
 
-- A auditoria [r519](https://github.com/martaxi-boss/VPS/actions/runs/46701411816) confirmou DuckDNS, TLS 1.3, HTTPS, Nginx, sockets e PostgreSQL. [r520](https://github.com/martaxi-boss/VPS/actions/runs/46701801687) teve correlação parcial dos logs; não atribuir os 404/502 partilhados ao último ecrã preto.
-- [r521](https://github.com/martaxi-boss/VPS/actions/runs/46706379247) confirmou o backend realmente instalado e a autorização exata de live, VOD e série/episódio. A correção retira a consulta redundante ao catálogo na negociação privada; a pertença e subscrição continuam a ser verificadas pelo backend. As seis rotas do resolver têm prazo total de 45 s, incluindo corpo, com ligação de 5 s; não há retry automático após uma recusa.
-- Renovação por prazo real `session_expires_at` antecipado, respeitando o snapshot em RAM; o login nativo não aceita catálogo parcialmente indisponível nem reserva de identidade falhada. O Stop interrompido torna a mesma sessão elegível à recuperação; a negociação seguinte do mesmo dispositivo pode aguardar até 8 s pelo encerramento já iniciado. Os limites de autorização e duas sessões globais/uma por subscritor não foram alterados.
-- Diagnóstico privado de etapa/tempo em admissão, probe e negociação, sem revelar nomes, credenciais, URLs privadas ou tokens. [r522](https://github.com/martaxi-boss/VPS/actions/runs/46707122652) confirmou os dez ficheiros alterados, diff --check, escopo de autorização, ausência de alterações ao backend e remoção do checkout temporário. Duas compilações anteriores falharam por escopo de nomes; foram corrigidas antes de qualquer implantação. A rotina de publicação one-shot obsoleta foi substituída, no workflow existente, por publicação do ZIP do build verificado da revisão exata; não cria instalação automática.
-- **Próxima validação indispensável:** como houve reinício real, renovar o login na aplicação oficial se o token anterior persistir sem snapshot. Confirmar um canal, mudança de canal/Stop, um filme (incluindo múltiplas faixas) e um episódio com imagem e som; observar a decisão do leitor original, qualidade, arranque e limpeza. Não fazer novos ensaios sintéticos, reinstalações por rotina ou substituir o DNS. Confirmar depois Windows, Android, iOS, LG e Samsung (incluindo disponibilidade da aplicação no equipamento). O conector deve preservar origem e permissões; nenhum contorno de recusas do fornecedor.
-- **Limitações restantes:** a reautenticação automática após reinício/expiração de 12 h não está implementada; existe serialização global na admissão/probe; os limites de 2 transmissões e 64 reservas permanentes devem ser dimensionados com as condições do fornecedor e capacidade real antes de comercialização. MonitorEntitlements estava desativado; o backend mantém revalidação de catálogo/media, mas a tarefa periódica de suspensão precisa de validação/ativação segura. As capas nativas e a hierarquia de séries continuam por aceitar. Não inventar cartazes ausentes na origem. r524 contou sete pedidos com campos de credencial em amostra de logs Nginx partilhados sem atribuição ao vhost; ainda não foi alterada a política de logs. Rever a redação de query strings e o escopo dos logs sem expor nem apagar registos partilhados por tentativa.
-- O desempenho observado na aplicação, imagem/som e aceitação funcional não estão certificados. Corrigir só falhas concretas dessa observação, sem repetir a auditoria de compatibilidade.
+DNS/HTTPS, infraestrutura, catálogo e compatibilidade já foram investigados. As correções de negociação, tempos de espera, renovação de sessão, admissão de catálogo e recuperação de Stop estão instaladas na revisão da secção 4. As provas r519–r524 constam do histórico e de [ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md); não transformar essas auditorias numa nova lista de experiências.
 
-## 6. Segurança, manutenção e fonte de verdade
+Validar a reprodução real na instalação atual, utilizando exclusivamente uma subscrição autorizada e o leitor oficial. Confirmar TV em direto e mudança de canal, filme e episódio, imagem/som, qualidade e Stop. Renovar o login nativo se o reinício tiver deixado um token sem sessão de origem. Se falhar, localizar e corrigir apenas a primeira etapa concreta da ligação que falha. Não pedir credenciais no GitHub, não revelar segredos, nem contornar verificações de segurança. A tentativa mais recente de automatizar o login foi bloqueada antes da execução; não houve resultado de reprodução nem nova instalação.
 
-- Trabalhar exclusivamente em `martaxi-boss/Vivoapk`, branch operacional `vivoapk/authorized-http-media-20261126`, a partir da revisão comprovada. A main é o espelho de leitura por snapshot idêntico, sem merge de código antigo. Antes de alterar a instalação, confirmar recibo e hashes reais da VPS. O instalador já está pinado à nova release; não voltar a executá-lo por rotina.
-- Preservar isolamento por conta, autorização Mega OTT, expiração/revogação, DNS específico Samsung/LG quando aplicável, credenciais privadas e mecanismos de recuperação. Nunca expor URLs do fornecedor ou segredos. Sem novo serviço, APK, leitor, Web modificada, core modificado ou ponte.
-- A higiene r518 removeu 22/26 árvores desligadas; não recuperar material eliminado. r523/r524: cinco árvores de staging — `e837cc600b8742ed476aa572a33bed141920d45d` (plugin ativo), `7988e572bd520add3129b5110c0b81dce23a1fa2` (backend ativo), `505c6664139723c83835b7487039ec2183fdd054` (fallback imediato/recibo anterior), `1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4` e `68f6496116c3ebcc24b222ea716b14bfdd1efd0a` (dependências de recuperação). Zero pastas de staging órfãs ou temporárias, checkout de revisão e adaptador temporário removidos. Antiga pasta de compilação `jellyfin-auth` ausente. A pasta histórica `source` permanece por referência no serviço base, não é o backend ativo.
-- **Regra de armazenamento do proprietário (01/12/2026):** Mega OTT conserva os conteúdos; VivoAPK é exclusivamente o conector autorizado; Jellyfin original apresenta e reproduz. Não armazenar ou fazer backup de canais, filmes, episódios ou streams. Só manter índice nativo indispensável, contas, favoritos, configuração e buffers transitórios limitados. Não criar um catálogo paralelo persistente no conector nem duplicar imagens desnecessariamente.
-- **Higienização de snapshots concluída:** [r526](https://github.com/martaxi-boss/VPS/actions/runs/46709739820), REA exit 0 e completed=true; oito snapshots históricos de transações encerradas retirados (11.478.141.241 bytes lógicos); espaço livre observado de 9.300.221.952 para 22.864.945.152 bytes (+13.564.723.200). Recibo, plugin, recuperação da transação ativa e PIDs dos quatro serviços inalterados. DLL conector: 377.856 bytes. Mantidos manifestos, journals e pequenos ficheiros de controlo como evidência; snapshots retirados marcados, nunca tentar restaurá-los. A observação auxiliar REA teve settlement=unverifiable, mas os resultados internos de remoção e as verificações de identidade foram devolvidos integralmente.
-- Retido apenas o snapshot completo da transação ativa, 3.063.766.433 bytes lógicos, para recuperação técnica enquanto a aceitação funcional estiver pendente. Uma pasta pre-restore histórica adicional permanece sem prova de redundância; não afirmar que foi eliminada. Inventário global r525 excedeu tempo limite; não certifica ausência de ficheiros media. O proprietário não autoriza acumular novas cópias completas: antes de outra implantação, verificar reserva e definir retenção mínima, retirar cópias redundantes após sucesso verificado. Não apagar dados ativos ou backups não classificados por tentativa.
-- Proteção do instalador contra restauração de snapshot retirado ou em falta, antes de parar Jellyfin, em `e95e6d5935efbf3b459c6aa807818b8965b71998`; [118 verificações aprovadas](https://github.com/martaxi-boss/Vivoapk/actions/runs/46709981646). Alteração apenas no código de manutenção GitHub; nenhuma reinstalação, alteração do plugin ou reinício. O adaptador instalado continua o registado na secção 4.
-- Nome herdado `jellyfin-pink.service` é o Jellyfin original ativo; não remover. Não apagar dados dos clientes, favoritos, catálogo nativo ativo, cofre nem outros projetos.
-- O histórico Git e [arquivo de higiene](docs/ARQUIVO.md) são exclusivamente evidência/recuperação autorizada, nunca instruções de implementação. Manter apenas estado atual, contrato e próxima ação neste Bootstrap.
+A aceitação final depende da apresentação e reprodução efetivas nas aplicações oficiais pretendidas (Android, iOS, Windows, LG e Samsung, conforme disponibilidade e suporte nos equipamentos). Não afirmar que está resolvido antes de comprovar imagem e som. Questões de escala, manutenção e otimização só entram no trabalho quando forem indispensáveis à ligação, segurança ou funcionamento solicitado. As limitações conhecidas de sessão, capacidade e proteção dos logs permanecem registadas em ESTADO_PRODUCAO.md; não são motivo para reconstruir o sistema.
+
+## 6. Higiene e referência única
+
+- A higiene r518 removeu 22/26 árvores desligadas. A verificação r524 confirmou cinco árvores de staging necessárias à produção e recuperação imediata, sem órfãs nem temporárias. Não recuperar as eliminadas. A pasta histórica `source` permanece por referência do serviço base; não é o backend ativo.
+- [r526](https://github.com/martaxi-boss/VPS/actions/runs/46709739820) confirmou a eliminação de oito snapshots redundantes, libertando 13.564.723.200 bytes; espaço livre observado 22.864.945.152 bytes. Plugin 377.856 bytes. Serviços e recibo inalterados. Retido temporariamente o snapshot técnico ativo de 3.063.766.433 bytes e uma pasta pre-restore ainda não classificada. A medição global r525 excedeu o tempo limite; não certifica ausência total de media em disco. Não voltar a acumular cópias completas. A proteção contra restauro de snapshots retirados passou [118 verificações](https://github.com/martaxi-boss/Vivoapk/actions/runs/46709981646).
+- Preservar o Jellyfin ativo, incluindo o serviço com nome herdado `jellyfin-pink.service`, o backend indispensável, o cofre, as contas e os dados nativos. Nunca apagar outros projetos ou a recuperação necessária por tentativa.
+- Antes de uma alteração indispensável na VPS, confirmar o recibo e os hashes atuais; não restaurar versões antigas nem assumir que o código no GitHub é o instalado.
+- O histórico Git, [ARQUIVO.md](docs/ARQUIVO.md) e ESTADO_PRODUCAO.md são evidência, não ordens de trabalho. **Este BOOTSTRAP é o contrato operacional único. O objetivo termina na ligação e reprodução autorizadas do Mega OTT no Jellyfin original.**
+
