@@ -125,6 +125,20 @@ class NativePresentationTransaction:
                 raise MigrationBlocked("migration_file_digest_changed")
 
     def restore(self, records: dict, snapshot, *, during_activation=False):
+        # A retired historical snapshot is evidence only, not a rollback
+        # target. Refuse before stopping the currently running Jellyfin.
+        if snapshot is not None:
+            name = snapshot.get("snapshot", "")
+            if not isinstance(name, str) or not re.fullmatch(r"[a-f0-9]{40}-[a-f0-9]{16}", name):
+                raise MigrationBlocked("unsafe_snapshot_identity")
+            saved = self.save / "snapshots" / name
+            manifest = saved / "manifest.json"
+            if (os.path.lexists(saved / "snapshot-retired.json")
+                    or not saved.is_dir() or saved.resolve() != saved
+                    or any(not (saved / tree).is_dir() or (saved / tree).is_symlink()
+                           for tree in ("data", "config"))
+                    or not manifest.is_file() or manifest.is_symlink()):
+                raise MigrationBlocked("retired_or_missing_snapshot")
         # An interrupted migration must never overwrite an unrelated later
         # release or an administrator's intervening configuration change.
         for name in self.names:

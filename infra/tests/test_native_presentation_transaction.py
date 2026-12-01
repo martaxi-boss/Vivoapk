@@ -187,6 +187,23 @@ class NativeMigrationTests(unittest.TestCase):
         with sqlite3.connect(self.db) as db:
             self.assertEqual(db.execute('select blocked,favorite from subscriber').fetchall(), [('slot-b', 'channel-a')])
 
+    def test_retired_snapshot_refused_before_stopping(self):
+        result = self.tx.activate(self.changes)
+        saved = self.tx.save / "snapshots" / result["metadata_snapshot"]["snapshot"]
+        (saved / "snapshot-retired.json").write_text("{}")
+        with self.assertRaisesRegex(MigrationBlocked, "retired_or_missing_snapshot"):
+            self.tx.rollback()
+        self.assertTrue(self.running)
+        self.assertEqual(self.targets["plugin"].read_bytes(), self.new_data["plugin"])
+
+    def test_missing_snapshot_refused_before_stopping(self):
+        result = self.tx.activate(self.changes)
+        saved = self.tx.save / "snapshots" / result["metadata_snapshot"]["snapshot"]
+        (saved / "manifest.json").unlink()
+        with self.assertRaisesRegex(MigrationBlocked, "retired_or_missing_snapshot"):
+            self.tx.rollback()
+        self.assertTrue(self.running)
+
     def test_later_unrelated_release_blocks_rollback_without_stopping(self):
         self.assertTrue(self.tx.activate(self.changes)['committed'])
         self.targets['backend-dropin'].write_bytes(b'unrelated administrator update')
