@@ -3,6 +3,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("metadata_snapshot", Path(__file__).parents[1] / "native_metadata_snapshot.py")
 m = importlib.util.module_from_spec(spec)
@@ -67,6 +68,33 @@ class NativeMetadataRollbackTests(unittest.TestCase):
         saved = self.snapshot.capture("a" * 40)
         with self.assertRaisesRegex(m.SnapshotBlocked, "digest_changed"):
             self.snapshot.restore(saved["snapshot"], "0" * 64)
+
+    def test_catalogue_database_above_two_gib_within_bounded_file_budget(self):
+        root = self.live / "large-metadata"
+        root.mkdir()
+        path = root / "jellyfin.db"
+        with path.open("wb") as stream:
+            stream.truncate(3 * 1024**3)
+        # Sparse file checks the real stat boundary without allocating or
+        # reading gigabytes; hashing/copy integrity is covered separately.
+        with mock.patch.object(m.hashlib, "file_digest") as digest:
+            digest.return_value.hexdigest.return_value = "a" * 64
+            records = m.inventory(root)
+            self.assertEqual(records["jellyfin.db"]["size"], 3 * 1024**3)
+            digest.assert_called_once()
+        with path.open("wb") as stream:
+            stream.truncate(m.MAX_FILE_BYTES + 1)
+        with self.assertRaisesRegex(m.SnapshotBlocked, "snapshot_size_budget"):
+            m.inventory(root)
+
+    def test_aggregate_tree_budget_remains_enforced(self):
+        root = self.live / "bounded-metadata"
+        root.mkdir()
+        (root / "a").write_bytes(b"abc")
+        (root / "b").write_bytes(b"def")
+        with mock.patch.object(m, "MAX_BYTES", 5):
+            with self.assertRaisesRegex(m.SnapshotBlocked, "snapshot_size_budget"):
+                m.inventory(root)
 
     def test_service_reappearing_restores_preoperation_trees(self):
         saved = self.snapshot.capture("a" * 40)

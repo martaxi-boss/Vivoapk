@@ -30,8 +30,9 @@ OLD = "685e9b83ceda65bd0c5fb4c128913066e7d625a9fa9c6cddbd1fbd3f342f8060"
 NEW = "de5a94c4ae5c51ce0c4d95b086a1494fb4daa98b31f260c39876f4834dffbe03"
 META = stock.META
 ROOT, JELLY, STATE = stock.ROOT, stock.JELLY, stock.STATE
+ATTEMPT = hashlib.sha1((SOURCE + ":snapshot-db-budget-r2").encode()).hexdigest()
 STAGE = ROOT / "native-presentation-stage" / SOURCE
-BASELINE = STATE / (SOURCE + ".catalogue-baseline.json")
+BASELINE = STATE / (ATTEMPT + ".catalogue-baseline.json")
 TARGETS = {k: stock.TARGETS[k] for k in ("plugin", "plugin-config")}
 need, digest = stock.need, stock.digest
 # Preserve the jointly installed artwork backend; verify its current exact
@@ -105,7 +106,7 @@ def execute(action):
     need(os.geteuid()==0 and action in ("activate","recover","rollback"),"invalid_activation_action")
     checked_directory(STATE)
     if action == "activate":
-        need(not BASELINE.exists() and not (STATE/SOURCE).exists(),
+        need(not BASELINE.exists() and not (STATE/ATTEMPT).exists(),
              "previous_activation_requires_review")
         stock.quiet()
         prior=private_json(STATE/stock.SOURCE/"journal.json")
@@ -161,10 +162,10 @@ def execute(action):
         health("old")
         atomic_write(BASELINE,json.dumps(baseline,sort_keys=True).encode(),0o600,0,0)
     # No systemd unit changed; avoid unnecessary daemon reload.
-    tx=NativePresentationTransaction(JELLY,TARGETS,STATE,SOURCE,stop,lambda:None,
+    tx=NativePresentationTransaction(JELLY,TARGETS,STATE,ATTEMPT,stop,lambda:None,
                                       stock.start,health,stock.quiesced)
     result=tx.activate(changes) if action=="activate" else tx.recover() if action=="recover" else tx.rollback()
-    return {"source":SOURCE,"production_activation":bool(result.get("committed")),
+    return {"source":SOURCE,"transaction_id":ATTEMPT,"production_activation":bool(result.get("committed")),
             "rolled_back":bool(result.get("rolled_back")),
             "metadata_snapshot_retained":bool(result.get("metadata_snapshot") or result.get("metadata_restored")),
             "completed":bool(result.get("committed")) if action=="activate" else bool(result.get("rolled_back")),
