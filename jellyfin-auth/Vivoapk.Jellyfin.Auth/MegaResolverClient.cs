@@ -12,6 +12,10 @@ public enum EntitlementState { Active, Expired, Disabled, Unavailable }
 
 internal sealed record MegaResolvedSession(string? SessionToken, string? Origin, DateTimeOffset? ExpiresAt = null);
 internal sealed record MegaPreviewEntry(string Id, string Title, string? Extension = null, string? ArtworkRef = null);
+internal sealed record MegaNativeCatalogRow(string Id, string Title, string CategoryId,
+    string CategoryName, string? Extension, string? ArtworkRef, string? Overview,
+    int? ProductionYear, long? RuntimeTicks);
+internal sealed record MegaNativeCatalogResult(IReadOnlyList<MegaPreviewEntry> Categories, long Rejected, long Received);
 internal sealed record MegaSeasonEntry(string Id, string Title);
 internal sealed record MegaEpisodeEntry(
     string Id, string SeasonId, string Title, string? EpisodeNumber, string? Extension, string? ArtworkRef = null);
@@ -440,6 +444,99 @@ public sealed class MegaResolverClient
         }
     }
 
+
+    // Native import is streamed over the existing private resolver socket.
+    // The backend writes an explicit completion record only after clean
+    // provider EOF. Never accept HTTP 200 or an early closing bracket alone.
+    internal async Task<MegaNativeCatalogResult> StreamNativeCatalogueAsync(
+        string? token, string platform, string kind,
+        Func<MegaNativeCatalogRow, Task> onItem, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(token) || token.Length > 4096 || !IsSupportedPlatform(platform)
+            || kind is not ("live" or "vod" or "series"))
+            throw new IOException("Native catalogue authorization unavailable.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "v1/catalog/native-stream")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { kind, platform }),
+                Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using var response = await _client.SendAsync(request,
+            HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new IOException("Native catalogue request unavailable.");
+        await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        var categories = new Dictionary<string, string>(StringComparer.Ordinal);
+        bool header = false, completed = false;
+        long wireCount = 0, rejected = 0;
+        static string? Text(JsonElement row, string key) =>
+            row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString() : null;
+        static long? Number(JsonElement row, string key) =>
+            row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number
+                && value.TryGetInt64(out var number) ? number : null;
+        static bool Id(string? id) => id is { Length: > 0 and <= 64 } && id.All(char.IsAsciiDigit);
+        static bool Label(string? title) => !string.IsNullOrWhiteSpace(title)
+            && title.Length <= 250 && !title.Any(char.IsControl);
+        var options = new JsonSerializerOptions { DefaultBufferSize = 65536, MaxDepth = 16 };
+        await foreach (var row in JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(
+            input, options, ct).ConfigureAwait(false))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (completed || row.ValueKind != JsonValueKind.Object)
+                throw new IOException("Invalid native catalogue frame.");
+            if (!header)
+            {
+                if (Text(row, "kind") != kind || !row.TryGetProperty("categories", out var values)
+                    || values.ValueKind != JsonValueKind.Array || values.GetArrayLength() > 2000)
+                    throw new IOException("Invalid native catalogue category index.");
+                foreach (var category in values.EnumerateArray())
+                {
+                    if (category.ValueKind != JsonValueKind.Object
+                        || Text(category, "id") is not { } categoryId || !Id(categoryId)
+                        || Text(category, "name") is not { } label || !Label(label)
+                        || !categories.TryAdd(categoryId, label))
+                    { rejected++; }
+                }
+                header = true;
+                continue;
+            }
+            if (row.TryGetProperty("complete", out var marker))
+            {
+                if (marker.ValueKind != JsonValueKind.True || Number(row, "count") != wireCount
+                    || Number(row, "rejected") is not { } discarded || discarded < 0)
+                    throw new IOException("Invalid native catalogue completion marker.");
+                rejected = checked(rejected + discarded);
+                completed = true;
+                continue;
+            }
+            wireCount++;
+            var id = Text(row, "id");
+            var title = Text(row, "title");
+            var categoryKey = Text(row, "category_id");
+            if (id is null || !Id(id) || title is null || !Label(title) || categoryKey is null
+                || !categories.TryGetValue(categoryKey, out var categoryName)
+                || Text(row, "category_name") != categoryName)
+            { rejected++; continue; }
+            var extension = Text(row, "container_extension");
+            if (extension is not { Length: > 0 and <= 12 } || !extension.All(char.IsAsciiLetterOrDigit))
+                extension = null;
+            var overview = Text(row, "overview");
+            if (overview is { Length: > 4000 } || overview?.Any(char.IsControl) == true)
+                overview = null;
+            var year = Number(row, "production_year");
+            var runtime = Number(row, "runtime_ticks");
+            await onItem(new MegaNativeCatalogRow(id, title, categoryKey, categoryName,
+                extension?.ToLowerInvariant(), ReadArtworkReference(row), overview,
+                year is >= 1800 and <= 2200 ? (int?)year.Value : null,
+                runtime is > 0 and <= 1728000000000L ? runtime : null)).ConfigureAwait(false);
+        }
+        if (!header || !completed)
+            throw new IOException("Native catalogue transfer did not complete.");
+        return new MegaNativeCatalogResult(categories.Select(pair =>
+            new MegaPreviewEntry(pair.Key, pair.Value)).ToArray(), rejected, wireCount);
+    }
 
     private static string? ReadArtworkReference(JsonElement row)
     {

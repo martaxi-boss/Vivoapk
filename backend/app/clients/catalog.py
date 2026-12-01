@@ -9,12 +9,13 @@ import base64
 import binascii
 import html
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from app.clients.catalog_stream import MAX_TRANSFER_BYTES, iter_json_array
 from app.outbound_transport import PinnedHTTPTransport
 from app.schemas import CatalogKind
 from app.url_safety import (
@@ -185,6 +186,21 @@ def _parse_items(
     return result
 
 
+def _native_details(info: dict[str, Any]) -> dict[str, Any]:
+    overview = info.get("plot") or info.get("description") or info.get("overview")
+    if isinstance(overview, str) and len(overview) <= 16000:
+        overview = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", html.unescape(re.sub(r"<[^>]*>", " ", overview))).split())[:4000] or None
+    else:
+        overview = None
+    date = info.get("releasedate") or info.get("releaseDate") or info.get("release_date") or info.get("year")
+    year = re.match(r"^([0-9]{4})(?:$|[-/])", str(date or ""))
+    year = int(year[1]) if year and 1800 <= int(year[1]) <= 2200 else None
+    duration = str(info.get("duration_secs") or "")
+    seconds = int(duration) if re.fullmatch(r"[0-9]{1,6}", duration) else 0
+    ticks = seconds * 10_000_000 if 0 < seconds <= 172800 else None
+    return {"overview": overview, "production_year": year, "runtime_ticks": ticks}
+
+
 class XtreamCatalogClient:
     """Fetch only safe display metadata using a host/IP-pinned connection."""
 
@@ -257,6 +273,71 @@ class XtreamCatalogClient:
             items = self._read(client, target.origin, credentials, items_action)
         return _parse_categories(categories), _parse_items(items, kind, id_field)
 
+
+
+    def stream_items(
+        self, *, dns_link: str, username: str, password: str, kind: CatalogKind,
+        categories: dict[str, str],
+        artwork_reference: Callable[[str, str, object], str | None],
+    ) -> Iterator[dict[str, Any] | None]:
+        """One global provider request; preserve the authorized category scope.
+
+        A rejected row is signalled to the caller, so it cannot use a partly
+        unrepresentable result for destructive reconciliation.
+        """
+        if not username or not password or not isinstance(kind, CatalogKind):
+            raise CatalogUnavailable("Incomplete catalogue authorization")
+        try:
+            target = resolve_dns_link_target(dns_link, resolver=self._resolver)
+        except (UnsafeOutboundURL, ValueError, RuntimeError):
+            raise CatalogUnavailable("Provider destination denied") from None
+        transport = (
+            self._transport_factory(target) if self._transport_factory is not None
+            else PinnedHTTPTransport(
+                target, max_response_bytes=MAX_TRANSFER_BYTES, stream_catalogue=True
+            )
+        )
+        _, action, id_field = _ACTIONS[kind]
+        try:
+            with httpx.Client(
+                transport=transport,
+                headers={
+                    "Accept": "application/json",
+                    "Accept-Encoding": "identity",
+                    "Connection": "close",
+                    "User-Agent": "Vivoapk/1.0",
+                },
+                timeout=httpx.Timeout(12),
+                follow_redirects=False,
+                trust_env=False,
+            ) as client, client.stream(
+                "GET", player_api_url(target.origin),
+                params={"username": username, "password": password, "action": action},
+            ) as response:
+                if response.status_code != 200 or response.headers.get(
+                    "content-encoding", "identity"
+                ).lower() != "identity":
+                    raise CatalogUnavailable("Provider catalogue unavailable")
+                for raw in iter_json_array(response.iter_bytes(chunk_size=65536)):
+                    category = _clean_id(raw.get("category_id"))
+                    if category is None or category not in categories:
+                        yield None
+                        continue
+
+                    def seal(asset: str, image: object, category_id: str = category) -> str | None:
+                        return artwork_reference(category_id, asset, image)
+
+                    rows = _parse_items([raw], kind, id_field, artwork_reference=seal)
+                    if not rows:
+                        yield None
+                        continue
+                    row: dict[str, Any] = dict(rows[0])
+                    row["category_name"] = categories[category]
+                    if kind is not CatalogKind.LIVE:
+                        row.update(_native_details(raw))
+                    yield row
+        except (httpx.RequestError, ValueError, UnicodeError, RecursionError):
+            raise CatalogUnavailable("Provider catalogue unavailable") from None
 
 
     def _read_one_action(
@@ -550,18 +631,7 @@ class XtreamCatalogClient:
         info = payload.get("info")
         if not isinstance(info, dict):
             info = {}
-        overview = info.get("plot") or info.get("description") or info.get("overview")
-        if isinstance(overview, str) and len(overview) <= 16000:
-            overview = " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", html.unescape(re.sub(r"<[^>]*>", " ", overview))).split())[:4000] or None
-        else:
-            overview = None
-        date = info.get("releasedate") or info.get("releaseDate") or info.get("release_date") or info.get("year")
-        year = re.match(r"^([0-9]{4})(?:$|[-/])", str(date or ""))
-        year = int(year[1]) if year and 1800 <= int(year[1]) <= 2200 else None
-        duration = str(info.get("duration_secs") or "")
-        seconds = int(duration) if re.fullmatch(r"[0-9]{1,6}", duration) else 0
-        ticks = seconds * 10_000_000 if 0 < seconds <= 172800 else None
-        return {"overview": overview, "production_year": year, "runtime_ticks": ticks}
+        return _native_details(info)
 
     def series_detail(
         self, *, dns_link: str, username: str, password: str, series_id: str,

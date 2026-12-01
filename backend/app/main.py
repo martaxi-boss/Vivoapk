@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.auth_rate_limit import charge_auth_attempt
@@ -166,6 +166,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ) from None
 
 
+
+    @app.post("/v1/catalog/native-stream", include_in_schema=False)
+    def stream_native_catalogue(
+        payload: CatalogListRequest, request: Request,
+        authorization: str | None = Header(default=None),
+        session: Session = Depends(get_db),
+    ) -> StreamingResponse:
+        if (authorization is None or not authorization.startswith("Bearer ")
+                or len(authorization) > 4120):
+            raise HTTPException(
+                status_code=401, detail="Unauthorized", headers={"Cache-Control": "no-store"}
+            )
+        try:
+            body = CatalogService(
+                session, runtime_settings,
+                mega_client_factory=request.app.state.mega_client_factory,
+                xtream_client_factory=request.app.state.xtream_client_factory,
+                catalog_client_factory=request.app.state.catalog_client_factory,
+            ).native_stream(token=authorization[7:], kind=payload.kind, platform=payload.platform)
+        except CatalogDenied:
+            raise HTTPException(status_code=401, detail="Unauthorized",
+                                headers={"Cache-Control": "no-store"}) from None
+        except CatalogUnavailable:
+            raise HTTPException(status_code=503, detail="Catalogue temporarily unavailable",
+                                headers={"Cache-Control": "no-store"}) from None
+        return StreamingResponse(body, media_type="application/json",
+                                 headers={"Cache-Control": "no-store"})
 
     @app.post("/v1/catalog/categories", response_model=CatalogListResponse)
     def list_categories(

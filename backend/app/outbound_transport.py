@@ -1,5 +1,6 @@
 import ipaddress
 import ssl
+import time
 from collections.abc import Iterable
 
 import httpcore
@@ -89,6 +90,47 @@ class PinnedIPNetworkBackend(httpcore.NetworkBackend):
         self._backend.sleep(seconds)
 
 
+class _PinnedResponseStream(httpx.SyncByteStream):
+    """Own the pinned httpcore response until consumption or cancellation."""
+
+    def __init__(self, response, request, limit: int, deadline: float):
+        self._response = response
+        self._request = request
+        self._limit = limit
+        self._deadline = deadline
+        self._closed = False
+
+    def __iter__(self):
+        received = 0
+        try:
+            for chunk in self._response.iter_stream():
+                received += len(chunk)
+                if received > self._limit or time.monotonic() > self._deadline:
+                    raise httpx.RequestError(
+                        "provider catalogue transfer budget exceeded", request=self._request
+                    )
+                yield chunk
+            if time.monotonic() > self._deadline:
+                raise httpx.RequestError(
+                    "provider catalogue transfer budget exceeded", request=self._request
+                )
+        except httpcore.TimeoutException:
+            raise httpx.TimeoutException(
+                "upstream request timed out", request=self._request
+            ) from None
+        except (httpcore.NetworkError, httpcore.ProtocolError):
+            raise httpx.RequestError(
+                "upstream connection failed", request=self._request
+            ) from None
+        finally:
+            self.close()
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            self._response.close()
+
+
 class PinnedHTTPTransport(httpx.BaseTransport):
     def __init__(
         self,
@@ -96,10 +138,15 @@ class PinnedHTTPTransport(httpx.BaseTransport):
         *,
         network_backend: httpcore.NetworkBackend | None = None,
         max_response_bytes: int | None = None,
+        stream_catalogue: bool = False,
     ) -> None:
-        if max_response_bytes is not None and not 1 <= max_response_bytes <= 16 * 1024 * 1024:
+        ceiling = (1024 if stream_catalogue else 16) * 1024 * 1024
+        if max_response_bytes is not None and not 1 <= max_response_bytes <= ceiling:
             raise ValueError("invalid upstream response cap")
+        if stream_catalogue and max_response_bytes is None:
+            raise ValueError("streaming catalogue requires a transfer budget")
         self._max_response_bytes = max_response_bytes
+        self._stream_catalogue = stream_catalogue
         ssl_context = httpx.create_ssl_context(verify=True, trust_env=False)
         if ssl_context.verify_mode == ssl.CERT_NONE or not ssl_context.check_hostname:
             raise RuntimeError("TLS verification must remain enabled")
@@ -131,7 +178,18 @@ class PinnedHTTPTransport(httpx.BaseTransport):
             extensions=request.extensions,
         )
         try:
+            deadline = time.monotonic() + 240
             core_response = self._pool.handle_request(core_request)
+            if self._stream_catalogue:
+                return httpx.Response(
+                    status_code=core_response.status,
+                    headers=core_response.headers,
+                    stream=_PinnedResponseStream(
+                        core_response, request, self._max_response_bytes, deadline
+                    ),
+                    extensions=core_response.extensions,
+                    request=request,
+                )
             try:
                 # The catalogue endpoint can return very large provider payloads.
                 # Bound streaming reads BEFORE buffering them into Python memory.

@@ -44,12 +44,24 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
         => $"VivoAPK — Conteúdos {slot + 1}" + (smartTv ? " — Smart TV" : "");
     private string MediaIdPrefix => "slot:" + _slot + ":" + (_smartTv ? "tv" : "general") + ":";
     private sealed record PilotStream(string ExternalId, string Title, string ProviderId);
-    private sealed record PilotSnapshot(
-        Guid Owner, DateTime Expires, string Origin, string Username,
-        string Password, List<PilotStream> Streams,
-        bool CategoryNavigation, string Platform,
-        List<PilotStream> MovieCategories, List<PilotStream> SeriesCategories)
+    private sealed class PilotSnapshot(
+        Guid owner, DateTime expires, string origin, string username,
+        string password, List<PilotStream> streams,
+        bool categoryNavigation, string platform,
+        List<PilotStream> movieCategories, List<PilotStream> seriesCategories)
     {
+        public Guid Owner { get; } = owner;
+        public DateTime Expires { get; } = expires;
+        public string Origin { get; } = origin;
+        public string Username { get; } = username;
+        public string Password { get; } = password;
+        public bool CategoryNavigation { get; } = categoryNavigation;
+        public string Platform { get; } = platform;
+        // Category indexes are replaced atomically after a complete authorized
+        // root, not mutated while a playback request may enumerate them.
+        public List<PilotStream> Streams { get; set; } = streams;
+        public List<PilotStream> MovieCategories { get; set; } = movieCategories;
+        public List<PilotStream> SeriesCategories { get; set; } = seriesCategories;
         // Keep per-platform session tokens in RAM: TV apps may require a
         // different authoritative Mega DNS than Android for the same account.
         // Never serialize credentials or provider URLs to Jellyfin's index.
@@ -199,6 +211,63 @@ public sealed class VivoapkLivePreviewChannel : IChannel, IRequiresMediaInfoCall
     }
 
     internal bool OwnsActiveSnapshot(Guid userId) => ForUser(userId) is not null;
+
+    internal async Task<long> NativeCatalogueAsync(Guid owner, string kind,
+        Func<ChannelItemInfo, string, Task> onItem, CancellationToken ct)
+    {
+        var snapshot = ForUser(owner);
+        if (snapshot is null || !snapshot.CategoryNavigation || kind is not ("live" or "vod" or "series"))
+            throw new IOException("Native catalogue unavailable.");
+        var session = await PlaybackSessionAsync(snapshot, snapshot.Platform, ct).ConfigureAwait(false);
+        if (session is null || !string.Equals(session.Value.Origin.TrimEnd('/'),
+                snapshot.Origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Native catalogue source unavailable.");
+        var result = await _resolver.StreamNativeCatalogueAsync(session.Value.Token, snapshot.Platform,
+            kind, async row =>
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(ForUser(owner), snapshot))
+                    throw new IOException("Native catalogue session changed.");
+                var entry = new ChannelItemInfo
+                {
+                    Id = kind switch
+                    {
+                        "series" => MediaIdPrefix + "folder:show:" + row.CategoryId + ":" + row.Id,
+                        "vod" => MediaIdPrefix + "vod:" + row.CategoryId + ":" + row.Id
+                            + ":" + (ValidExtension(row.Extension) ?? "unknown"),
+                        _ => MediaIdPrefix + "live:" + row.CategoryId + ":" + row.Id,
+                    },
+                    Name = row.Title, Overview = row.Overview, ProductionYear = row.ProductionYear,
+                    RunTimeTicks = row.RuntimeTicks,
+                    ProviderIds = VivoapkArtworkReference.Metadata(row.ArtworkRef, snapshot.Platform),
+                    Type = kind == "series" ? ChannelItemType.Folder : ChannelItemType.Media,
+                    MediaType = ChannelMediaType.Video,
+                    IsLiveStream = kind == "live",
+                };
+                if (kind == "series") entry.FolderType = ChannelFolderType.Series;
+                else entry.ContentType = kind == "vod" ? ChannelMediaContentType.Movie : ChannelMediaContentType.Clip;
+                await onItem(entry, row.CategoryName).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
+        lock (Gate)
+        {
+            if (!ReferenceEquals(ForUser(owner), snapshot))
+                throw new IOException("Native catalogue session changed.");
+            // Do not narrow the existing authorization index on a response
+            // containing rejected rows or an unrepresentable category.
+            if (result.Rejected == 0 && result.Received > 0)
+            {
+                var categories = result.Categories.Select(x =>
+                    new PilotStream("cat:" + kind + ":" + x.Id, x.Title, x.Id)).ToList();
+                switch (kind)
+                {
+                    case "live": snapshot.Streams = categories; break;
+                    case "vod": snapshot.MovieCategories = categories; break;
+                    case "series": snapshot.SeriesCategories = categories; break;
+                }
+            }
+        }
+        return result.Rejected;
+    }
 
     internal async Task<byte[]?> NativeArtworkAsync(Guid owner, string external,
         string reference, string platform, CancellationToken ct)
