@@ -19,6 +19,9 @@ from typing import Callable
 
 TREES = ("data", "config")
 MAX_BYTES = 8 * 1024**3
+# The native catalogue database is now 2.96 GB. Keep a separate bounded
+# per-file allowance within the unchanged complete-tree budget.
+MAX_FILE_BYTES = 4 * 1024**3
 MAX_FILES = 100_000
 
 
@@ -45,7 +48,7 @@ def inventory(root: Path) -> dict:
             raise SnapshotBlocked("special_or_linked_snapshot_entry")
         if kind == "file":
             total += info.st_size
-            if total > MAX_BYTES or info.st_size > 2 * 1024**3:
+            if total > MAX_BYTES or info.st_size > MAX_FILE_BYTES:
                 raise SnapshotBlocked("snapshot_size_budget")
             # O_NOFOLLOW also protects against a link substituted after lstat.
             with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:

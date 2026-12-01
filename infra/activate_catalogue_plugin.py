@@ -20,17 +20,19 @@ import zipfile
 
 import activate_stock_jellyfin as stock
 from native_presentation_transaction import Change, NativePresentationTransaction
+from native_metadata_snapshot import MAX_BYTES as SNAPSHOT_MAX_BYTES
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
-SOURCE = "643819777d23262ea8e0723594850f0baccb0e56"
-BLOB = "e5f038233df67bebdccb219b585d657f8b26ff18"
-ZIP = "a7536130a1804b03d847975cccb8ae34206b4da6cbcf696ed122a0a391810088"
-OLD = "205e64684bbcf40102e733dd3510f406c83318f2b14a68fee4f064bd9b15e206"
-NEW = "685e9b83ceda65bd0c5fb4c128913066e7d625a9fa9c6cddbd1fbd3f342f8060"
+SOURCE = "505c6664139723c83835b7487039ec2183fdd054"
+BLOB = "de97d1c4f6c5e7a0cb166a0a89467e6e1191a04f"
+ZIP = "8fe6396a320b6dbe0c543b978732270d636ef8271f8ad79b6e07fbe1cfc61c40"
+OLD = "685e9b83ceda65bd0c5fb4c128913066e7d625a9fa9c6cddbd1fbd3f342f8060"
+NEW = "de5a94c4ae5c51ce0c4d95b086a1494fb4daa98b31f260c39876f4834dffbe03"
 META = stock.META
 ROOT, JELLY, STATE = stock.ROOT, stock.JELLY, stock.STATE
+ATTEMPT = hashlib.sha1((SOURCE + ":snapshot-db-budget-r2").encode()).hexdigest()
 STAGE = ROOT / "native-presentation-stage" / SOURCE
-BASELINE = STATE / (SOURCE + ".catalogue-baseline.json")
+BASELINE = STATE / (ATTEMPT + ".catalogue-baseline.json")
 TARGETS = {k: stock.TARGETS[k] for k in ("plugin", "plugin-config")}
 need, digest = stock.need, stock.digest
 # Preserve the jointly installed artwork backend; verify its current exact
@@ -75,7 +77,7 @@ def stage():
                     atomic_write(release/"plugin"/Path(name).name, data, 0o444, 0, 0)
                 receipt = {"source": SOURCE, "zip_sha256": ZIP, "blob": BLOB,
                            "plugin_sha256": NEW, "meta_sha256": META,
-                           "runs": [46546521000]}
+                           "runs": [46627284064]}
                 atomic_write(release/"release.json",
                              json.dumps(receipt,sort_keys=True).encode(),0o444,0,0)
                 need(not os.path.lexists(STAGE), "stage_collision")
@@ -90,7 +92,7 @@ def stage():
     need(info.st_uid == 0 and not stat.S_IMODE(info.st_mode)&0o222
          and json.loads(receipt) == {"source":SOURCE,"zip_sha256":ZIP,"blob":BLOB,
              "plugin_sha256":NEW,"meta_sha256":META,
-             "runs":[46546521000]},
+             "runs":[46627284064]},
          "stage_receipt_changed")
     return result
 
@@ -104,7 +106,7 @@ def execute(action):
     need(os.geteuid()==0 and action in ("activate","recover","rollback"),"invalid_activation_action")
     checked_directory(STATE)
     if action == "activate":
-        need(not BASELINE.exists() and not (STATE/SOURCE).exists(),
+        need(not BASELINE.exists() and not (STATE/ATTEMPT).exists(),
              "previous_activation_requires_review")
         stock.quiet()
         prior=private_json(STATE/stock.SOURCE/"journal.json")
@@ -136,7 +138,10 @@ def execute(action):
         # is unchanged before and after the service restart.
         total=sum(p.stat().st_size for tree in ("data","config")
                   for p in (JELLY/tree).rglob("*") if p.is_file())
-        need(0<total<=2*1024**3 and shutil.disk_usage(JELLY).free>=
+        # Use the existing snapshot engine's bounded tree budget. The native
+        # catalogue now exceeds the former 2 GiB adapter-only estimate; retain
+        # the full three-copy rollback reserve and engine per-file checks.
+        need(0<total<=SNAPSHOT_MAX_BYTES and shutil.disk_usage(JELLY).free>=
              max(6*1024**3,3*total+256*1024**2),"snapshot_space_or_budget")
         changes=(Change("plugin",OLD,dll),Change("plugin-config",digest(cfg),cfg))
     else:
@@ -157,10 +162,10 @@ def execute(action):
         health("old")
         atomic_write(BASELINE,json.dumps(baseline,sort_keys=True).encode(),0o600,0,0)
     # No systemd unit changed; avoid unnecessary daemon reload.
-    tx=NativePresentationTransaction(JELLY,TARGETS,STATE,SOURCE,stop,lambda:None,
+    tx=NativePresentationTransaction(JELLY,TARGETS,STATE,ATTEMPT,stop,lambda:None,
                                       stock.start,health,stock.quiesced)
     result=tx.activate(changes) if action=="activate" else tx.recover() if action=="recover" else tx.rollback()
-    return {"source":SOURCE,"production_activation":bool(result.get("committed")),
+    return {"source":SOURCE,"transaction_id":ATTEMPT,"production_activation":bool(result.get("committed")),
             "rolled_back":bool(result.get("rolled_back")),
             "metadata_snapshot_retained":bool(result.get("metadata_snapshot") or result.get("metadata_restored")),
             "completed":bool(result.get("committed")) if action=="activate" else bool(result.get("rolled_back")),
