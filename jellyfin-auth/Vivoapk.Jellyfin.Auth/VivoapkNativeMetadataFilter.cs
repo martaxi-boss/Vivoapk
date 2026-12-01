@@ -74,10 +74,16 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users, ILibraryMana
                     http.Response.Headers.Remove("Expires");
                     return Task.CompletedTask;
                 });
-                if (primary && presentation.IsPendingArtwork(entity))
-                    http.Items[VivoapkArtworkHttpFilter.ScopeKey] = new VivoapkArtworkScope(admitted, imageId);
-                try { await next(); }
-                finally { http.Items.Remove(VivoapkArtworkHttpFilter.ScopeKey); }
+                // Resolve pending source art once, into Jellyfin's own
+                // image storage, before the stock controller tries its path.
+                if (primary && presentation.IsPendingArtwork(entity)
+                    && !await presentation.EnsureArtworkAsync(admitted, imageId, http.RequestAborted)
+                        .ConfigureAwait(false))
+                {
+                    context.Result = new StatusCodeResult(503);
+                    return;
+                }
+                await next();
                 return;
             }
             if (owner != Guid.Empty

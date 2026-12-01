@@ -77,8 +77,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
         public Queue<Work> Work = new();
         public Queue<Guid> SeriesWork = new();
         public DateTime StartedAt = DateTime.UtcNow;
-        // Only actual guide/details work remains; artwork is requested by
-        // Jellyfin's original image pipeline, never by a catalogue queue.
+        // One existing metadata traversal handles guide, details and the
+        // source's primary images. No separate image worker or catalogue.
         public Queue<Guid> Enrichment = new();
         public Queue<Guid> PriorityEnrichment = new();
         private bool _preferPriority = true;
@@ -356,6 +356,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
             foreach (var child in children)
             {
                 cursor.Seen.Add(child.Id);
+                if (child is Episode && IsPendingArtwork(child))
+                    cursor.Enrichment.Enqueue(child.Id);
             }
         }
 
@@ -366,19 +368,16 @@ public sealed class VivoapkNativePresentation : BackgroundService
         user.SetPreference(PreferenceKind.MyMediaExcludes, excluded);
         await _users.UpdateUserAsync(user).ConfigureAwait(false);
         _logger.LogDebug("Native catalogue pass indexed {Count} entries.", count);
-        // Existing guide and descriptive metadata enrichment is unchanged.
-        // No image downloads or subscriber navigation queue run here.
+        // Fill native image storage alongside the existing metadata work.
+        // Keep bounded passes; playback never waits for catalogue enrichment.
         var requests = 0;
-        // Artwork references are registered with each native item. While
-        // indexing, reserve a small existing priority slot for guide/show
-        // metadata; defer bulk per-movie details until the initial catalogue.
         var enrichmentLimit = cursor.Work.Count > 0 ? 1 : cursor.SeriesWork.Count > 0 ? 4 : 64;
         while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0)
             && requests++ < enrichmentLimit)
         {
             ct.ThrowIfCancellationRequested();
             if (!channel.OwnsActiveSnapshot(owner)) break;
-            var queue = cursor.Work.Count > 0 ? cursor.PriorityEnrichment : cursor.NextEnrichmentQueue();
+            var queue = cursor.NextEnrichmentQueue();
             if (queue.Count == 0) break;
             var item = _library.GetItemById(queue.Peek());
             if (item is null) { queue.Dequeue(); continue; }
@@ -391,6 +390,13 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 item = _library.GetItemById(queue.Peek());
                 if (item is null || !IsManaged(item) || !item.Tags.Contains(SlotTag(slot), StringComparer.Ordinal))
                 { queue.Dequeue(); continue; }
+                if (IsPendingArtwork(item))
+                {
+                    await StorePendingArtworkAsync(owner, item.Id, ct).ConfigureAwait(false);
+                    item = _library.GetItemById(item.Id);
+                    if (item is null || !IsManaged(item) || !item.Tags.Contains(SlotTag(slot), StringComparer.Ordinal))
+                    { queue.Dequeue(); continue; }
+                }
                 var detailVersion = DateTime.UtcNow.ToString("yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture);
                 if (item is Movie or Series && (!item.ProviderIds.TryGetValue("VivoapkNativeDetails", out var version) || version != detailVersion))
                 {
@@ -565,6 +571,61 @@ public sealed class VivoapkNativePresentation : BackgroundService
         return bytes;
     }
 
+    // The existing striped gate also protects movie/channel image updates.
+    // The original controller reads a local native image after this operation.
+    // No remote URL, image bytes or subscriber credential are exposed.
+    internal async Task<bool> EnsureArtworkAsync(Guid owner, Guid itemId, CancellationToken ct)
+    {
+        if (_library.GetItemById(itemId) is not { } item || !IsManaged(item))
+            return false;
+        var gate = HierarchyGate(item);
+        if (gate is not null) await gate.WaitAsync(ct).ConfigureAwait(false);
+        try { return await StorePendingArtworkAsync(owner, itemId, ct).ConfigureAwait(false); }
+        finally { gate?.Release(); }
+    }
+
+    // Caller holds the item/hierarchy gate. Resolve only the saved,
+    // authorized reference; use Jellyfin's own image saver and image index.
+    private async Task<bool> StorePendingArtworkAsync(Guid owner, Guid itemId, CancellationToken ct)
+    {
+        try
+        {
+            if (_library.GetItemById(itemId) is not { } item || !IsManaged(item)
+                || AdmitArtwork(owner, itemId, null, false) != owner || owner == Guid.Empty)
+                return false;
+            if (!IsPendingArtwork(item))
+                return item.HasImage(ImageType.Primary);
+            var bytes = await ResolveArtworkAsync(owner, itemId, ct).ConfigureAwait(false);
+            if (bytes is null || bytes.Length == 0 || bytes.Length > 2 * 1024 * 1024)
+                return false;
+            var mime = bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ? "image/png"
+                : bytes.AsSpan().StartsWith(new byte[] { 255, 216, 255 }) ? "image/jpeg"
+                : bytes.Length >= 12 && bytes.AsSpan(0, 4).SequenceEqual("RIFF"u8)
+                    && bytes.AsSpan(8, 4).SequenceEqual("WEBP"u8) ? "image/webp" : null;
+            if (mime is null || _library.GetItemById(itemId) is not { } current
+                || !IsPendingArtwork(current) || AdmitArtwork(owner, itemId, null, false) != owner
+                || new DriveInfo(Path.GetPathRoot(_paths.DataPath)!).AvailableFreeSpace < FreeSpaceReserve + bytes.Length)
+                return false;
+            using var stream = new MemoryStream(bytes, writable: false);
+            await _providers.SaveImage(current, stream, mime, ImageType.Primary, 0, ct).ConfigureAwait(false);
+            if (IsPendingArtwork(current) || !current.HasImage(ImageType.Primary))
+                return false;
+            await _persistence.SaveImagesAsync(current, ct).ConfigureAwait(false);
+            _library.RegisterItem(current);
+            return true;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Native artwork retrieval reached its time budget.");
+            return false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning("Native artwork unavailable ({FailureType}); existing metadata preserved.", ex.GetType().Name);
+            return false;
+        }
+    }
+
     // Triggered by the original Jellyfin Shows/Items actions. Hydrate only
     // the requested authorized series, not the entire supplier library.
     // The native controller still constructs the response and applies its
@@ -610,7 +671,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
         Series series => SeriesGate(series.Id),
         Season season => SeriesGate(season.SeriesId),
         Episode episode => SeriesGate(episode.SeriesId),
-        _ => null
+        _ => SeriesGate(item.Id)
     };
 
     private async Task<List<BaseItem>> PopulateSeriesAsync(Guid owner, VivoapkLivePreviewChannel channel,
