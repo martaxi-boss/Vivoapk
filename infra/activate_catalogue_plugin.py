@@ -23,23 +23,26 @@ from native_presentation_transaction import Change, NativePresentationTransactio
 from native_metadata_snapshot import MAX_BYTES as SNAPSHOT_MAX_BYTES
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
-SOURCE = "e06b0df74ef58f707cc90db1b1a7c79d0b29e689"
-BLOB = "ae41cf557a11d95de3af9d92437bb603f0d48aeb"
-ZIP = "2d840f396187a009a01bf8b2da4583cae365dc42b05a7f542fcb29ad8081eb33"
-OLD = "301f01b016a3665d88d8dc338ee3a9a5358f7f5b1671e50da6c79ced4a27a311"
-NEW = "3ea7a89895c41ec3c40fd797fe86a8be3303327595c478daac7d9758309a7b55"
+SOURCE = "c8f2d2ad041fa08c94023d9499fc8c7fd047f67e"
+PRIOR_TRANSACTION = "e9cba951d8022274918b0885dcc5e214bab2b0e0"
+PRIOR_RECEIPT = "c68f3f3d6b79b441b9658e6b7afbf8c19c0a6532f90c9ce92fa0ae46df99380d"
+BACKEND_SOURCE = "5d0b5b0503762546e1d810875aabc90aa155fed4"
+BLOB = "5a1e2856f7fa5bb19248f05e60eff054da45f1f4"
+ZIP = "074665c1547d9b80a6ae7f75762e3a52bb16ac511ad99388f5b3b85d8b25400b"
+OLD = "6356fcccff1d5e462c59cfee55c15f30df61d4feda0a09ea75ebda9a56a21a17"
+NEW = "9c86ecdc8615de7fff3f90aa61881b058971a96e5ef6dbfe35a6f84867c45081"
 META = stock.META
 ROOT, JELLY, STATE = stock.ROOT, stock.JELLY, stock.STATE
-ATTEMPT = hashlib.sha1((SOURCE + ":stop-deadline-r3").encode()).hexdigest()
+ATTEMPT = hashlib.sha1((SOURCE + ":native-artwork-persistence").encode()).hexdigest()
 STAGE = ROOT / "native-presentation-stage" / SOURCE
 BASELINE = STATE / (ATTEMPT + ".catalogue-baseline.json")
 TARGETS = {k: stock.TARGETS[k] for k in ("plugin", "plugin-config")}
 need, digest = stock.need, stock.digest
 # Preserve the jointly installed artwork backend; verify its current exact
 # source/digest through the existing stock health checker on both sides.
-stock.BACKEND = ROOT / "native-presentation-stage/7988e572bd520add3129b5110c0b81dce23a1fa2/source/backend"
-stock.existing.BACKEND_DIGEST = "691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849"
-stock.existing.BACKEND_FILES = 75
+stock.BACKEND = ROOT / "native-presentation-stage" / BACKEND_SOURCE / "source/backend"
+stock.existing.BACKEND_DIGEST = "bc133963f2de2567bb324678900c5b0d2c48c2b371b6e472aa15a50f059a3cbf"
+stock.existing.BACKEND_FILES = 77
 
 def private_json(path, limit=2*1024**2):
     raw, info = read_regular(path, limit)
@@ -77,7 +80,7 @@ def stage():
                     atomic_write(release/"plugin"/Path(name).name, data, 0o444, 0, 0)
                 receipt = {"source": SOURCE, "zip_sha256": ZIP, "blob": BLOB,
                            "plugin_sha256": NEW, "meta_sha256": META,
-                           "runs": [46741165068]}
+                           "runs": [46753385821]}
                 atomic_write(release/"release.json",
                              json.dumps(receipt,sort_keys=True).encode(),0o444,0,0)
                 need(not os.path.lexists(STAGE), "stage_collision")
@@ -92,7 +95,7 @@ def stage():
     need(info.st_uid == 0 and not stat.S_IMODE(info.st_mode)&0o222
          and json.loads(receipt) == {"source":SOURCE,"zip_sha256":ZIP,"blob":BLOB,
              "plugin_sha256":NEW,"meta_sha256":META,
-             "runs":[46741165068]},
+             "runs":[46753385821]},
          "stage_receipt_changed")
     return result
 
@@ -109,9 +112,15 @@ def execute(action):
         need(not BASELINE.exists() and not (STATE/ATTEMPT).exists(),
              "previous_activation_requires_review")
         stock.quiet()
-        prior=private_json(STATE/stock.SOURCE/"journal.json")
-        need(prior.get("source")==stock.SOURCE and prior.get("phase")=="committed"
-             and prior.get("snapshot"),"previous_stock_release_unverified")
+        raw,info=read_regular(ROOT/"ACTIVE_RELEASE.json",65536)
+        active=json.loads(raw)
+        need(info.st_uid==0 and not stat.S_IMODE(info.st_mode)&0o222
+             and digest(raw)==PRIOR_RECEIPT and active.get("transaction_id")==PRIOR_TRANSACTION
+             and active.get("installed_backend_source")==BACKEND_SOURCE
+             and active.get("plugin_sha256")==OLD,"active_release_changed")
+        prior=private_json(STATE/PRIOR_TRANSACTION/"journal.json")
+        need(prior.get("source")==PRIOR_TRANSACTION and prior.get("phase")=="committed"
+             and prior.get("snapshot"),"previous_joint_release_unverified")
         baseline=private_json(stock.BASELINE)
         # Reuse the stock runtime/Web fingerprints, but preserve present
         # legitimate service identities and administrator configuration.
@@ -142,7 +151,7 @@ def execute(action):
         # catalogue now exceeds the former 2 GiB adapter-only estimate; retain
         # the full three-copy rollback reserve and engine per-file checks.
         need(0<total<=SNAPSHOT_MAX_BYTES and shutil.disk_usage(JELLY).free>=
-             max(6*1024**3,3*total+256*1024**2),"snapshot_space_or_budget")
+             8*1024**3+3*total+256*1024**2,"snapshot_space_or_budget")
         changes=(Change("plugin",OLD,dll),Change("plugin-config",digest(cfg),cfg))
     else:
         baseline=private_json(BASELINE)
@@ -152,6 +161,9 @@ def execute(action):
         # Both sides of this migration use the identical official core.
         host.health("new",plugin_sha=NEW if side=="new" else OLD)
         need(preserved()==baseline["catalogue_preserved"],"unrelated_control_file_changed")
+        status,_=stock.existing.request(ROOT/"run/backend.sock","POST","/v1/catalog/native-stream",
+                                       {"kind":"vod","platform":"android"})
+        need(status==401,"anonymous_native_catalogue_allowed")
         if side=="old" and first_stop:
             stock.quiet()
     def stop():
