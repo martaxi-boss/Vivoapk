@@ -2,42 +2,46 @@
 
 ## 4. Estado instalado — confirmado em 01/12/2026
 
-[Instalação 46543537883](https://github.com/martaxi-boss/VPS/actions/runs/46543537883) confirmada pelo resultado interno do REA: `exit.code=0`, `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, `four_services_active=true`, `plugin_only=true`. Snapshot de metadados, journal anterior e recibo anterior preservados. Os ZIP exterior/interior foram verificados; SHA256 do artefacto exterior `18151f4456ad00bfceb28a7571127b360db5745c2d62fdcfbf83be973dc23f21`.
+[Instalação 46546849308](https://github.com/martaxi-boss/VPS/actions/runs/46546849308) confirmada pelo resultado interno REA: `exit.code=0`, `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, `four_services_active=true`, `plugin_only=true`. Snapshot de metadados, journal anterior e recibo anterior preservados. CRC dos ZIP exterior/interior válido; SHA256 do artefacto exterior `e41f49bee279ecc3003a1e665140861afe4fafedff14c89f2cf84ebb32508dcf`.
 
 | Componente | Referência instalada |
 |---|---|
 | Jellyfin servidor e Web originais 12.4 | 2820/2348 ficheiros oficiais, preservados |
-| Plugin de catálogo e imagens | `180fc6e5b03d138f2586e9a12f07615b4c357912` |
-| SHA256 DLL do plugin | `205e64684bbcf40102e733dd3510f406c83318f2b14a68fee4f064bd9b15e206` |
-| Backend de imagens, sem alteração nesta instalação | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
+| Plugin | `643819777d23262ea8e0723594850f0baccb0e56` |
+| SHA256 DLL plugin | `685e9b83ceda65bd0c5fb4c128913066e7d625a9fa9c6cddbd1fbd3f342f8060` |
+| Backend, preservado nesta instalação | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
 | Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
-| Adaptador da transação existente | `fcb984dd95a45ee8e3d410a92d45e0c81b1efb70` |
-| Compilação/autorização do plugin | [46543191195](https://github.com/martaxi-boss/Vivoapk/actions/runs/46543191195), PASS |
-| Validação do adaptador | [46543365985](https://github.com/martaxi-boss/Vivoapk/actions/runs/46543365985), PASS |
-| Transação | `180fc6e5b03d138f2586e9a12f07615b4c357912`, committed |
+| Adaptador existente | `58934465fe5f31294853cd174f71cf07d5f36bda` |
+| Compilação/autorização | [46546521000](https://github.com/martaxi-boss/Vivoapk/actions/runs/46546521000), PASS |
+| Validação adaptador | [46546769857](https://github.com/martaxi-boss/Vivoapk/actions/runs/46546769857), PASS |
+| Transação | `643819777d23262ea8e0723594850f0baccb0e56`, committed |
 | Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
-| SHA256 recibo | `12ffbeaf07bb6770593a1bdd9212449097d684a19b7fa2b65ef0f6ce945af12f` |
+| SHA256 recibo | `5c26cae5cc4f2ec0fa4d0fae51a66c8479bfcfc1ec4ad423850f2f748bff3d4e` |
 
-A instalação anterior [46539743777](https://github.com/martaxi-boss/VPS/actions/runs/46539743777) ativou o backend e as referências cifradas de imagens. A nova instalação atualizou apenas a DLL do conector. Núcleo, Web, backend, qualidade de reprodução, configurações e contas foram preservados. Não houve ensaios do player.
+A versão mantém a prioridade de registo das referências do catálogo antes de pedidos individuais de detalhes. Corrige o bloqueio de metadados apenas dos containers de biblioteca Filmes/Séries (`collection.IsLocked=false`) para permitir os providers originais de capas; as entidades de filmes/séries mantêm o bloqueio de metadados e as permissões das contas não foram alteradas. A atualização de capas usa a fila original do `IProviderManager`, com prioridade High, sem novo renderer, downloader ou serviço. A geração efetiva das novas capas ainda precisa de observação na app.
 
-## 5. Apresentação rejeitada; nova correção aguarda observação na app
+Núcleo, Web, backend, qualidade de reprodução, contas, favoritos e configurações foram preservados. Zero ensaios do player. Não repetir a instalação.
 
-**A captura real do proprietário após a instalação anterior foi rejeitada:** a página inicial mostrava os cartões da biblioteca «Filmes» e dos programas «No ar» com imagens genéricas. Essa captura não mostra a grelha de cartazes dos filmes; não extrapolar a ausência de todas as imagens a partir dela.
+## 5. Apresentação rejeitada e diagnóstico real dos cartazes
 
-A investigação REA confirmou:
-- Login renovado em 30/11 às 23:53; a hipótese de falta de login naquele momento foi descartada.
-- Às 23:59, existiam 9.990 referências cifradas e 7.212 localizadores nativos; o índice tinha 163.280 filmes e 65.615 séries. Isto demonstra importação em curso, não que todas as imagens estejam disponíveis na origem ou tenham sido descarregadas.
-- As duas bibliotecas nativas tinham zero imagens de capa. O gerador original do Jellyfin utiliza cartazes locais para gerar essas capas.
-- A importação intercalava pequenos lotes do catálogo com pedidos individuais de descrições, guia e hierarquias. A versão agora instalada regista primeiro as referências do catálogo; a navegação nativa continua a poder obter a hierarquia de uma série pedida.
-- O conector agora pede ao `IProviderManager.QueueRefresh` original uma atualização das capas em falta nas duas bibliotecas, com os providers originais. Sem novo serviço, downloader, fila de cartazes ou imagens inventadas.
+As quatro capturas reais do proprietário em 01/12, 00:21–00:22, mostram a página inicial ainda genérica e uma grelha mista de cartazes/imagens em falta. **A apresentação continua sem aceitação final.** O login às 00:21 foi confirmado; não atribuir estas capturas a falta de novo login. Na leitura [46545026609](https://github.com/martaxi-boss/VPS/actions/runs/46545026609), havia 47.032 referências, ambas as bibliotecas sem capa e três avisos de sincronização. Isso não prova importação completa nem explica todos os itens vazios.
 
-A tentativa externa de atualização de capas [46542133165](https://github.com/martaxi-boss/VPS/actions/runs/46542133165) parou antes de qualquer pedido de alteração (`queued=0`), porque não havia sessão administrativa ativa. Não foram criadas chaves nem alteradas credenciais. O hook nativo agora instalado dispensa essa operação externa. A consulta agregada [46540995579](https://github.com/martaxi-boss/VPS/actions/runs/46540995579) excedeu o limite e falhou; foi substituída pelas leituras limitadas [46541358682](https://github.com/martaxi-boss/VPS/actions/runs/46541358682), REA exit0. Não repetir a consulta pesada.
+Foi comparada a origem dos mesmos títulos, com vinculação exata ao proprietário e autenticação normal pelo backend existente. [Listagem autorizada 46545736109](https://github.com/martaxi-boss/VPS/actions/runs/46545736109) e [fichas detalhadas 46546052388](https://github.com/martaxi-boss/VPS/actions/runs/46546052388): REA exit0, respostas reais, sem URLs privadas ou credenciais publicadas.
 
-**Próxima ação indispensável:** na aplicação oficial Jellyfin, terminar sessão e entrar novamente em `https://serveriptv.duckdns.org` com as credenciais Mega OTT. O reinício da instalação elimina o snapshot Mega OTT e as credenciais mantidas apenas em RAM; o token Jellyfin guardado no cliente não reconstrói esse snapshot. Fechar/reabrir a app não equivale a novo login.
+| Exemplo das capturas | Resposta Mega OTT verificada |
+|---|---|
+| 2K_Love_Story | Campos de cartaz vazios na listagem e ficha detalhada |
+| Lovenia | Campos de cartaz vazios na listagem e ficha detalhada |
+| Anissa | Campos de cartaz vazios na listagem e ficha detalhada |
+| 2 Hearts | Referência emitida, imagem válida obtida, HTTP 200, 69.162 bytes; cartaz local e visível na captura |
 
-**A criação efetiva das novas capas e a apresentação visual ainda não foram observadas depois desta correção.** Não confundir hook instalado/compilação aprovada com capa gerada ou aceitação real. Observar na app oficial as bibliotecas, grelha de filmes, séries/temporadas/episódios, TV/logótipos/guia conforme a origem e reprodução exclusivamente no player original. Não inventar imagens de programas que a origem não forneça.
+Estas provas aplicam-se aos quatro exemplos, não a todos os itens sem imagem. Não afirmar que os três primeiros cartazes se perderam na importação, que vão surgir por esperar mais, nem preencher com imagens inventadas. Não presumir o resultado desses mesmos títulos noutros clientes sem comparação. A tentativa de diagnóstico por sessão HTTP nativa [46545466307](https://github.com/martaxi-boss/VPS/actions/runs/46545466307) falhou ao obter contexto utilizável; não significa que o cliente não estivesse autenticado. Os testes posteriores da origem declaram expressamente `native_http_access_tested=false`; não substituem a aceitação final na aplicação.
 
-Não reinstalar a mesma versão nem repetir higiene/ensaios do player. Investigar apenas falhas concretas observadas na versão atual. O histórico detalhado anterior permanece na revisão Git, não é uma lista de tarefas.
+O Jellyfin original não interpreta Xtream nativamente. O DuckDNS fornece o endereço; o conector faz a adaptação de autenticação/catálogo/metadados para interfaces nativas. Os outros clientes não foram testados nesta ronda. Preservar esta distinção sem usar a complexidade como aceitação de um resultado incompleto.
+
+**Próxima ação indispensável após esta nova instalação:** terminar sessão e entrar novamente na aplicação oficial Jellyfin com `https://serveriptv.duckdns.org` e as credenciais Mega OTT. O reinício elimina o snapshot Mega OTT e as credenciais guardadas apenas em RAM; o token Jellyfin já guardado no cliente não reconstrói esse snapshot. Esta necessidade de login após reinício não é a causa dos três cartazes vazios na origem.
+
+Observar na aplicação oficial as capas das bibliotecas, os restantes cartazes, séries/temporadas/episódios, TV/logótipos/guia conforme a origem e reprodução exclusivamente no player original. Investigar apenas falhas concretas restantes; não repetir higiene nem ensaios sintéticos. Não declarar catálogo completo, novas capas geradas ou apresentação aprovada antes dessa observação.
 
 
-Contrato vigente: [BOOTSTRAP.md](../BOOTSTRAP.md). Execução técnica e preparação dos patches pelo Ferrari/REA; publicação no GitHub e integração de pins pelo conector GitHub. Histórico detalhado da higiene r515 e das instalações anteriores preservado em Git; não executar nova limpeza.
+Contrato vigente: [BOOTSTRAP.md](../BOOTSTRAP.md). Preparação e execução técnica pelo Ferrari/REA; integração de pins e publicação pelo conector GitHub. Histórico das instalações anteriores e higiene r515 preservado em Git; não é uma lista de trabalhos a repetir.

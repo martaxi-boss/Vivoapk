@@ -777,7 +777,9 @@ public sealed class VivoapkNativePresentation : BackgroundService
         }
         collection.Name = title;
         collection.PresentationUniqueKey = collection.Id.ToString("N");
-        collection.IsLocked = true;
+        // Let the original Jellyfin providers manage library-container images.
+        // Provider-bound media entities remain locked in NativeItem<T>.
+        collection.IsLocked = false;
         collection.PhysicalLocationsList = new[] { root };
         collection.PhysicalFolderIds = new[] { physical.Id };
         await _library.UpdateItemAsync(collection, _library.GetUserRootFolder(),
@@ -791,7 +793,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 MetadataRefreshMode = MetadataRefreshMode.Default,
                 ImageRefreshMode = MetadataRefreshMode.Default,
                 IsAutomated = true,
-            }, RefreshPriority.Low);
+            }, RefreshPriority.High);
         return (collection, physical);
     }
 
