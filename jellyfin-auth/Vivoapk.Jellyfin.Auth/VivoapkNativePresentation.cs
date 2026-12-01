@@ -72,6 +72,14 @@ public sealed class VivoapkNativePresentation : BackgroundService
         // source's primary images. No separate image worker or catalogue.
         public Queue<Guid> Enrichment = new();
         public Queue<Guid> PriorityEnrichment = new();
+        // Membership only for the existing work queues. Partial, successfully
+        // persisted batches may advance metadata without authorizing removal.
+        public HashSet<Guid> QueuedEnrichment = new();
+        public HashSet<Guid> QueuedSeries = new();
+        public bool EnrichmentTurn;
+        public bool HasEnrichment => SeriesWork.Count > 0 || Enrichment.Count > 0
+            || PriorityEnrichment.Count > 0;
+        public bool RunPrimary => Work.Count > 0 && (!EnrichmentTurn || !HasEnrichment);
         private bool _preferPriority = true;
         public Queue<Guid> NextEnrichmentQueue()
         {
@@ -183,7 +191,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 // streamed primary list its bounded transfer/write budget,
                 // but retain the shorter enrichment budget.
                 deadline.CancelAfter(!_cursors.TryGetValue(owner, out var current)
-                    || current.Work.Count > 0 || current.CompletedAt != default
+                    || current.RunPrimary || current.CompletedAt != default
                     ? TimeSpan.FromMinutes(5) : TimeSpan.FromMinutes(2));
                 await SynchronizeAsync(owner, deadline.Token).ConfigureAwait(false);
                 progressed = true;
@@ -246,14 +254,14 @@ public sealed class VivoapkNativePresentation : BackgroundService
             _cursors[owner] = cursor;
         }
         if (cursor.CompletedAt != default) return;
-        if (cursor.Work.Count > 0)
+        if (cursor.RunPrimary)
         {
+            // Even a timed-out root leaves a turn for previously saved
+            // authorized rows. Do not make guide/images depend on all roots.
+            cursor.EnrichmentTurn = true;
             var root = cursor.Work.Peek();
             var rootSeen = new HashSet<Guid>();
             var batch = new List<(BaseItem Item, BaseItem Parent)>(64);
-            var priorities = new List<Guid>();
-            var enrichment = new List<Guid>();
-            var seriesWork = new List<Guid>();
             var liveNumber = 0;
             void CheckSnapshot()
             {
@@ -270,12 +278,16 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 foreach (var (item, _) in batch)
                 {
                     var saved = _library.GetItemById(item.Id) ?? item;
-                    if (saved is LiveTvChannel || saved is Series &&
-                        (IsPendingArtwork(saved) || NeedsDetails(saved)))
-                        priorities.Add(item.Id);
-                    else if (saved is Movie && (IsPendingArtwork(saved) || NeedsDetails(saved)))
-                        enrichment.Add(item.Id);
-                    if (saved is Series) seriesWork.Add(item.Id);
+                    if (!IsManaged(saved) || !saved.Tags.Contains(SlotTag(slot), StringComparer.Ordinal))
+                        continue;
+                    if ((saved is LiveTvChannel || saved is Series &&
+                        (IsPendingArtwork(saved) || NeedsDetails(saved))) && cursor.QueuedEnrichment.Add(saved.Id))
+                        cursor.PriorityEnrichment.Enqueue(saved.Id);
+                    else if (saved is Movie && (IsPendingArtwork(saved) || NeedsDetails(saved))
+                        && cursor.QueuedEnrichment.Add(saved.Id))
+                        cursor.Enrichment.Enqueue(saved.Id);
+                    if (saved is Series && cursor.QueuedSeries.Add(saved.Id))
+                        cursor.SeriesWork.Enqueue(saved.Id);
                 }
                 batch.Clear();
             }
@@ -344,51 +356,22 @@ public sealed class VivoapkNativePresentation : BackgroundService
             // Failed roots leave their queue position unchanged and do not
             // contribute any IDs to destructive reconciliation.
             cursor.Seen.UnionWith(rootSeen);
-            foreach (var id in priorities) cursor.PriorityEnrichment.Enqueue(id);
-            foreach (var id in enrichment) cursor.Enrichment.Enqueue(id);
-            foreach (var id in seriesWork) cursor.SeriesWork.Enqueue(id);
             // An empty or partly unrepresentable root is not sufficient
             // evidence to delete formerly valid native records.
             cursor.SafeToReconcile &= rejected == 0 && rootSeen.Count > 0;
             cursor.Work.Dequeue();
             _logger.LogInformation("Native catalogue root {Root} indexed {Count} records; rejected {Rejected}.",
                 root, rootSeen.Count, rejected);
-            // The three primary lists must finish before any detail, artwork
-            // or programme work can delay another primary list.
-            if (cursor.Work.Count > 0) return;
+            // Yield to the same existing enrichment queue on the next pass.
+            // Reconciliation still needs a complete marker for every root.
+            return;
         }
-        // All primary lists are now available. Advance the existing hierarchy
-        // work without opening another worker or a second catalogue.
-        const int hierarchyLimit = 4;
-        for (var i = 0; i < hierarchyLimit
-            && cursor.SeriesWork.TryPeek(out var seriesId); i++)
-        {
-            List<BaseItem> children;
-            try
-            {
-                children = await PopulateSeriesAsync(owner, channel, seriesId, true, ct, returnExisting: true)
-                    .ConfigureAwait(false);
-            }
-            catch
-            {
-                // Preserve unfinished work, but let the next bounded pass
-                // advance other series instead of blocking behind one failure.
-                cursor.SeriesWork.Enqueue(cursor.SeriesWork.Dequeue());
-                throw;
-            }
-            cursor.SeriesWork.Dequeue();
-            foreach (var child in children)
-            {
-                cursor.Seen.Add(child.Id);
-                if (child is Episode && IsPendingArtwork(child))
-                    cursor.Enrichment.Enqueue(child.Id);
-            }
-        }
+        cursor.EnrichmentTurn = false;
 
         // Fill native image storage alongside the existing metadata work.
         // Keep bounded passes; playback never waits for catalogue enrichment.
         var requests = 0;
-        var enrichmentLimit = cursor.SeriesWork.Count > 0 ? 16 : 64;
+        var enrichmentLimit = cursor.SeriesWork.Count > 0 || cursor.Work.Count > 0 ? 16 : 64;
         while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0)
             && requests++ < enrichmentLimit)
         {
@@ -446,6 +429,32 @@ public sealed class VivoapkNativePresentation : BackgroundService
             }
             finally { gate?.Release(); }
         }
+        const int hierarchyLimit = 4;
+        for (var i = 0; i < hierarchyLimit
+            && cursor.SeriesWork.TryPeek(out var seriesId); i++)
+        {
+            List<BaseItem> children;
+            try
+            {
+                children = await PopulateSeriesAsync(owner, channel, seriesId, true, ct, returnExisting: true)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // Preserve unfinished work, but let the next bounded pass
+                // advance other series instead of blocking behind one failure.
+                cursor.SeriesWork.Enqueue(cursor.SeriesWork.Dequeue());
+                throw;
+            }
+            cursor.SeriesWork.Dequeue();
+            foreach (var child in children)
+            {
+                cursor.Seen.Add(child.Id);
+                if (child is Episode && IsPendingArtwork(child) && cursor.QueuedEnrichment.Add(child.Id)
+                    cursor.Enrichment.Enqueue(child.Id);
+            }
+        }
+
         if (cursor.CompletedAt != default) return;
         if (cursor.Work.Count == 0 && cursor.SeriesWork.Count == 0
             && cursor.Enrichment.Count == 0 && cursor.PriorityEnrichment.Count == 0)
@@ -456,6 +465,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
             {
                 cursor.Seen.Clear();
                 cursor.Seen.TrimExcess();
+                cursor.QueuedSeries.Clear(); cursor.QueuedSeries.TrimExcess();
+                cursor.QueuedEnrichment.Clear(); cursor.QueuedEnrichment.TrimExcess();
                 cursor.CompletedAt = DateTime.UtcNow;
                 _logger.LogWarning("Native catalogue reconciliation withheld: empty or rejected root records.");
                 return;
@@ -517,16 +528,25 @@ public sealed class VivoapkNativePresentation : BackgroundService
             if (cursor.Stale.Count > 0) return;
             cursor.Seen.Clear();
             cursor.Seen.TrimExcess();
+            cursor.QueuedSeries.Clear(); cursor.QueuedSeries.TrimExcess();
+            cursor.QueuedEnrichment.Clear(); cursor.QueuedEnrichment.TrimExcess();
             cursor.CompletedAt = DateTime.UtcNow;
             _logger.LogInformation("Native catalogue traversal and enrichment completed.");
         }
     }
 
-    // The reserved locator is not a routable provider address. The only
-    // admitted use is the original ImageController retrieving this item.
+    // Persist the authorized reference as provider metadata, not as a fake
+    // remote ImageInfo. Stock background image refresh must never attempt a
+    // DNS download of our locator. Existing legacy locators are recognized
+    // until the normal native write or image request replaces them.
     internal bool IsPendingArtwork(BaseItem item)
-        => IsManaged(item) && item.GetImageInfo(ImageType.Primary, 0) is { } image
-            && VivoapkArtworkReference.IsLocator(image.Path, item.Id);
+        => IsManaged(item)
+            && VivoapkArtworkReference.TryRead(item.ProviderIds, out _, out _)
+            && (item.GetImageInfo(ImageType.Primary, 0) is not { } image
+                || VivoapkArtworkReference.IsLocator(image.Path, item.Id));
+
+    internal bool HasPendingArtwork(Guid itemId)
+        => _library.GetItemById(itemId) is { } item && IsPendingArtwork(item);
 
     private (Guid Owner, string Snapshot)? ArtworkOwner(Guid itemId)
     {
@@ -633,7 +653,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 return false;
             using var stream = new MemoryStream(bytes, writable: false);
             await _providers.SaveImage(current, stream, mime, ImageType.Primary, 0, ct).ConfigureAwait(false);
-            if (IsPendingArtwork(current) || !current.HasImage(ImageType.Primary))
+            if (current.GetImageInfo(ImageType.Primary, 0) is not { IsLocalFile: true }
+                || IsPendingArtwork(current))
                 return false;
             await _persistence.SaveImagesAsync(current, ct).ConfigureAwait(false);
             _library.RegisterItem(current);
@@ -805,8 +826,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
         && (!item.ProviderIds.TryGetValue("VivoapkNativeDetails", out var version)
             || !version.StartsWith(DetailVersion(), StringComparison.Ordinal));
 
-    private sealed record NativeWrite(BaseItem Item, BaseItem Parent, bool IsNew,
-        bool HasReference, string Reference, bool HadLocator);
+    private sealed record NativeWrite(BaseItem Item, BaseItem Parent, bool IsNew, bool HadLocator);
 
     private NativeWrite? PrepareNativeWrite(BaseItem item, BaseItem parent, bool skipUnchanged)
     {
@@ -837,9 +857,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 (item is not LiveTvChannel live || existing is LiveTvChannel oldLive &&
                     oldLive.Number == live.Number && oldLive.ServiceName == live.ServiceName &&
                     oldLive.ChannelType == live.ChannelType) &&
-                oldHasReference == hasReference &&
-                (hasReference ? oldReference == reference && oldPlatform == platform &&
-                    existing.HasImage(ImageType.Primary) : !hadLocator))
+                !hadLocator && oldHasReference == hasReference &&
+                (!hasReference || oldReference == reference && oldPlatform == platform))
                 return null;
         }
         item.DateCreated = existing?.DateCreated ?? DateTime.UtcNow;
@@ -858,18 +877,15 @@ public sealed class VivoapkNativePresentation : BackgroundService
             item.ProviderIds[VivoapkArtworkReference.PlatformKey] = platform;
         }
         item.DateModified = DateTime.UtcNow;
-        return new NativeWrite(item, parent, existing is null, hasReference, reference, hadLocator);
+        return new NativeWrite(item, parent, existing is null, hadLocator);
     }
 
     private async Task FinishNativeWriteAsync(NativeWrite write, CancellationToken ct)
     {
         var item = write.Item;
-        if (write.HasReference && !item.HasImage(ImageType.Primary))
-        {
-            item.AddImage(VivoapkArtworkReference.Image(item.Id, write.Reference));
-            await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
-        }
-        else if (write.HadLocator)
+        // No remote placeholder: the native saver registers a real local
+        // image after authorization. Remove legacy locator rows only.
+        if (write.HadLocator)
             await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
         _library.RegisterItem(item);
     }
@@ -901,8 +917,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 var parent = group.First().Parent;
                 var added = group.Where(x => x.IsNew).Select(x => x.Item).ToArray();
                 var changed = group.Where(x => !x.IsNew).Select(x => x.Item).ToArray();
-                // Remote image locators are attached only after ordinary
-                // metadata persistence, as in the original single-item path.
+                // Persist ordinary native metadata without a synthetic image
+                // URL; preserve real local images and authorized references.
                 if (added.Length > 0) _library.CreateItems(added, parent, ct);
                 if (changed.Length > 0)
                     await _library.UpdateItemsAsync(changed, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false);
@@ -928,21 +944,13 @@ public sealed class VivoapkNativePresentation : BackgroundService
 
     private async Task UpdateMetadataAsync(BaseItem item, BaseItem parent, CancellationToken ct)
     {
-        // Preserve the native image row without invoking eager conversion for
-        // unrelated guide/detail updates. Existing local art is untouched.
-        var pending = item.ImageInfos.Where(image => VivoapkArtworkReference.IsLocator(image.Path, item.Id)).ToArray();
-        if (pending.Length == 0)
-        {
-            await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false);
-            return;
-        }
-        item.RemoveImages(pending);
-        try { await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false); }
-        finally
-        {
-            foreach (var image in pending) item.AddImage(image);
-        }
-        await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
+        // Remove only obsolete synthetic URLs; authorized references and
+        // actual local primary images stay in the native metadata.
+        var legacy = item.ImageInfos.Where(image => VivoapkArtworkReference.IsLocator(image.Path, item.Id)).ToArray();
+        if (legacy.Length > 0) item.RemoveImages(legacy);
+        await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false);
+        if (legacy.Length > 0)
+            await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
         _library.RegisterItem(item);
     }
 

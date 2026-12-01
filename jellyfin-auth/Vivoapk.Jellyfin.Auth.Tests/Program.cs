@@ -109,6 +109,19 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
     first.Dequeue();
     if (((Queue<Guid>)next.Invoke(instance, null)!).Count != 1)
         throw new InvalidOperationException("Native guide/details queue lost remaining work");
+    var work = (Queue<string>)cursor.GetField("Work")!.GetValue(instance)!;
+    work.Enqueue("vod");
+    priority.Enqueue(Guid.NewGuid());
+    var primary = cursor.GetProperty("RunPrimary")!;
+    var turn = cursor.GetField("EnrichmentTurn")!;
+    if (!(bool)primary.GetValue(instance)!)
+        throw new InvalidOperationException("Primary catalogue work was not scheduled");
+    turn.SetValue(instance, true);
+    if ((bool)primary.GetValue(instance)!)
+        throw new InvalidOperationException("Unfinished root starves committed guide/image work");
+    turn.SetValue(instance, false);
+    if (!(bool)primary.GetValue(instance)!)
+        throw new InvalidOperationException("Enrichment starves primary catalogue work");
     var locator = typeof(MegaResolverClient).Assembly.GetType(
         "Jellyfin.Plugin.VivoapkMegaAuth.VivoapkArtworkReference", true)!;
     var valid = locator.GetMethod("Valid", BindingFlags.Static | BindingFlags.NonPublic)!;

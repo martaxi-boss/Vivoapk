@@ -117,16 +117,23 @@ public sealed class VivoapkNativeMetadataFilter(IUserManager users, ILibraryMana
                 void Prepare(BaseItemDto item)
                 {
                     Clean(item);
-                    if (item.ImageTags is { } tags && tags.ContainsKey(ImageType.Primary)
+                    // Only advertise an image to its authorized subscriber.
+                    // A stored reference remains usable even if no native
+                    // ImageInfo has been created yet. The stock image action
+                    // saves the actual primary image before serving it.
+                    if (item.ImageTags is { } tags
+                        && (tags.ContainsKey(ImageType.Primary) || presentation.HasPendingArtwork(item.Id))
                         && presentation.ArtworkTag(owner, item.Id) is { } tag)
                         tags[ImageType.Primary] = tag;
-                    if (item.SeriesId is Guid seriesId && item.SeriesPrimaryImageTag is not null
+                    if (item.SeriesId is Guid seriesId && (item.SeriesPrimaryImageTag is not null
+                        || item.ImageTags is not null && presentation.HasPendingArtwork(seriesId))
                         && presentation.ArtworkTag(owner, seriesId) is { } seriesTag)
                         item.SeriesPrimaryImageTag = seriesTag;
                     if (item.ParentPrimaryImageItemId is Guid parentId && item.ParentPrimaryImageTag is not null
                         && presentation.ArtworkTag(owner, parentId) is { } parentTag)
                         item.ParentPrimaryImageTag = parentTag;
-                    if (item.ChannelId is Guid channelId && item.ChannelPrimaryImageTag is not null
+                    if (item.ChannelId is Guid channelId && (item.ChannelPrimaryImageTag is not null
+                        || item.ImageTags is not null && presentation.HasPendingArtwork(channelId))
                         && presentation.ArtworkTag(owner, channelId) is { } channelTag)
                         item.ChannelPrimaryImageTag = channelTag;
                 }
