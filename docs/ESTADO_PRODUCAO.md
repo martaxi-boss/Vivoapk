@@ -43,3 +43,7 @@ A correção anterior de múltiplas faixas permanece. Backend, qualidade, Web or
 - Nome herdado `jellyfin-pink.service` é o Jellyfin original ativo; não remover. Não apagar dados dos clientes, favoritos, catálogo nativo ativo, cofre nem outros projetos.
 
 Contrato único: [BOOTSTRAP.md](../BOOTSTRAP.md). Os estados anteriores ficam no histórico Git, não são instruções a retomar.
+
+## Correção de sincronização conjunta — revisão de código pendente de implantação
+
+A revisão posterior à aceitação parcial visível no cliente elimina a espera da hierarquia de séries pelo fim do catálogo inicial: a fila existente alterna os três grupos em fatias limitadas, mantém uma lista de categoria incompleta por grupo e faz avançar temporadas/episódios e metadados prioritários durante a mesma sincronização. Não muda autenticação, autorização, playback, formatos, origem, armazenamento ou serviços. Não constitui prova de correção de reprodução, nem de instalação; a secção 4 continua a indicar a versão efetivamente instalada até novo recibo confirmado.
