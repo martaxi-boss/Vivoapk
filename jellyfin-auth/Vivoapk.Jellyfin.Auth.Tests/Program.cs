@@ -476,8 +476,8 @@ using (var handler = new SyntheticHandler("{\"code\":\"SUCCESS\"}", HttpStatusCo
     var method = type.GetMethod("SessionRenewalDeadline", BindingFlags.NonPublic | BindingFlags.Static)!;
     var now = DateTimeOffset.UtcNow;
     var soon = now.AddSeconds(35);
-    var result = (DateTime)method.Invoke(null, new object?[] { soon })!;
-    if (result != soon.UtcDateTime.AddSeconds(-10))
+    var renewalObserved = (DateTime)method.Invoke(null, new object?[] { soon })!;
+    if (renewalObserved != soon.UtcDateTime.AddSeconds(-10))
         throw new InvalidOperationException("Private token renewal exceeded authoritative expiry.");
     var far = now.AddMinutes(10);
     var bound = (DateTime)method.Invoke(null, new object?[] { far })!;
