@@ -18,7 +18,7 @@
 | Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
 | SHA256 recibo | `5c26cae5cc4f2ec0fa4d0fae51a66c8479bfcfc1ec4ad423850f2f748bff3d4e` |
 
-A versão mantém a prioridade de registo das referências do catálogo antes de pedidos individuais de detalhes. Corrige o bloqueio de metadados apenas dos containers de biblioteca Filmes/Séries (`collection.IsLocked=false`) para permitir os providers originais de capas; as entidades de filmes/séries mantêm o bloqueio de metadados e as permissões das contas não foram alteradas. A atualização de capas usa a fila original do `IProviderManager`, com prioridade High, sem novo renderer, downloader ou serviço. A geração efetiva das novas capas ainda precisa de observação na app.
+A versão mantém a prioridade de registo das referências do catálogo antes de pedidos individuais de detalhes. Corrige o bloqueio de metadados apenas dos containers de biblioteca Filmes/Séries (`collection.IsLocked=false`) para permitir os providers originais de capas; as entidades de filmes/séries mantêm o bloqueio de metadados e as permissões das contas não foram alteradas. A atualização de capas usa a fila original do `IProviderManager`, com prioridade High, sem novo renderer, downloader ou serviço. As capturas de 00:46–00:47 e a leitura autenticada posterior confirmaram que as capas continuam ausentes. A configuração mudou, mas a correção funcional das capas não ficou concluída. Não repetir a mesma instalação nem reaplicar estes flags como solução.
 
 Núcleo, Web, backend, qualidade de reprodução, contas, favoritos e configurações foram preservados. Zero ensaios do player. Não repetir a instalação.
 
@@ -39,9 +39,28 @@ Estas provas aplicam-se aos quatro exemplos, não a todos os itens sem imagem. N
 
 O Jellyfin original não interpreta Xtream nativamente. O DuckDNS fornece o endereço; o conector faz a adaptação de autenticação/catálogo/metadados para interfaces nativas. Os outros clientes não foram testados nesta ronda. Preservar esta distinção sem usar a complexidade como aceitação de um resultado incompleto.
 
-**Próxima ação indispensável após esta nova instalação:** terminar sessão e entrar novamente na aplicação oficial Jellyfin com `https://serveriptv.duckdns.org` e as credenciais Mega OTT. O reinício elimina o snapshot Mega OTT e as credenciais guardadas apenas em RAM; o token Jellyfin já guardado no cliente não reconstrói esse snapshot. Esta necessidade de login após reinício não é a causa dos três cartazes vazios na origem.
+**Regra de sessão após reinícios:** a aplicação oficial usa `https://serveriptv.duckdns.org` e as credenciais Mega OTT; após um reinício é necessário reconstruir o snapshot. O novo login do proprietário às 00:46 já foi comprovado nesta ronda; não repetir esse pedido para explicar estas capturas. O reinício elimina o snapshot Mega OTT e as credenciais guardadas apenas em RAM; o token Jellyfin já guardado no cliente não reconstrói esse snapshot. Esta necessidade de login após reinício não é a causa dos três cartazes vazios na origem.
 
 Observar na aplicação oficial as capas das bibliotecas, os restantes cartazes, séries/temporadas/episódios, TV/logótipos/guia conforme a origem e reprodução exclusivamente no player original. Investigar apenas falhas concretas restantes; não repetir higiene nem ensaios sintéticos. Não declarar catálogo completo, novas capas geradas ou apresentação aprovada antes dessa observação.
 
+## 5-A. Situação comprovada após as capturas de 00:46–00:47
 
-Contrato vigente: [BOOTSTRAP.md](../BOOTSTRAP.md). Preparação e execução técnica pelo Ferrari/REA; integração de pins e publicação pelo conector GitHub. Histórico das instalações anteriores e higiene r515 preservado em Git; não é uma lista de trabalhos a repetir.
+**A última alteração não resolveu a página inicial.** [Leitura REA 46548637123](https://github.com/martaxi-boss/VPS/actions/runs/46548637123), exit0: Jellyfin iniciou às 00:40:35 e o proprietário autenticou-se às 00:46:39; containers Filmes/Séries com `IsLocked=false`, zero imagens de capa, 85.904 referências e nenhum aviso de sincronização nessa janela. Não atribuir estas capturas a falta de novo login nem a uma DLL por instalar.
+
+[Consulta autenticada nativa 46549508096](https://github.com/martaxi-boss/VPS/actions/runs/46549508096), REA exit0, `completed=true`, mesma conta existente, zero contas criadas:
+
+| Resposta original Jellyfin | HTTP | Total devolvido | Amostra de tags Primary |
+|---|---|---|---|
+| Filmes | 200 | 163.280 | 2 de 2 |
+| Títulos de séries | 200 | 65.615 | 0 de 2 |
+| Canais TV | 200 | 7.859 | 2 de 3 |
+| Vistas Filmes/Séries | 200 | 2 containers nativos identificados | Ambas sem capa |
+
+As listas nativas existem e são devolvidas à conta. Isto não comprova disponibilidade/reprodução de todos os registos, nem importação completa ou temporadas/episódios. A amostra de série prevista não foi encontrada pelo nome e as consultas de temporadas/episódios não chegaram a executar. `player_tests=0`, `playback_verified=false`. A sessão temporária da operação corrigida foi terminada por `POST /Sessions/Logout` com sucesso. A tentativa anterior [46549214716](https://github.com/martaxi-boss/VPS/actions/runs/46549214716) autenticou mas a consulta recebeu 401 por cabeçalho de diagnóstico incompleto; essa tentativa falhou e não confirmou logout. Não atribuir esse 401 ao funcionamento da aplicação oficial. Os logins técnicos posteriores às 00:46 não são prova de novos logins do proprietário.
+
+O código de `martaxi-boss/pink-iptv` foi consultado apenas para comparar contratos: `SessionController.kt` reautentica através do armazenamento seguro; `XtreamCatalogClient.kt` pede listas Xtream diretamente; `ProviderArtwork.kt` usa o cartaz da origem e um fallback quando falta. Nenhum código/binário PINK foi reutilizado, instalado ou reativado. Isso é análise do repositório, não teste da APK real.
+
+**Próxima observação indispensável na aplicação oficial:** abrir o filme «2 Hearts», cujo cartaz e pertença à origem já foram verificados, tocar em Reproduzir e distinguir vídeo a arrancar de erro/ecrã preto. As capturas recebidas não mostram uma tentativa de reprodução. Não iniciar outro ciclo de cartazes/reinstalações nem declarar resolvida a ligação completa sem separar esta informação da falha visual.
+
+
+Contrato vigente: [BOOTSTRAP.md](../BOOTSTRAP.md). Esta ronda fez diagnóstico de metadados nativos e comparação de contratos PINK, sem instalar código, reiniciar serviços ou alterar o player. Execução dos diagnósticos pelo Ferrari/REA; leitura de código e atualização documental pelo conector GitHub.
