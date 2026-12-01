@@ -15,6 +15,8 @@ Esta ordem prevalece sobre todos os planos, experiências e instruções anterio
 
 Sem outra conta para o cliente, lista M3U manual, aplicação adicional ou exposição das credenciais e endereço do fornecedor. Preservar autorização, isolamento e expiração de cada subscrição.
 
+**Comportamento IPTV normal (ordem do proprietário):** autenticação única no DNS próprio com as credenciais Mega OTT; catálogo autorizado das três secções disponível conjuntamente e conservado no índice nativo durante a sessão. Abrir a transmissão apenas quando o utilizador escolhe um conteúdo. Não repetir a importação completa, login ou consultas de catálogo desnecessárias na reprodução ou mudança de canal. A passagem preserva os bytes sempre que suportado; evitar processamento, conversões, filas e esperas redundantes. Manter as verificações indispensáveis de autorização, isolamento, expiração e limites do fornecedor. Não confundir o objetivo de arranque rápido e reprodução contínua com uma garantia de latência zero ou disponibilidade da origem.
+
 ## 2. Arquitetura única e mínima
 
 ```text
@@ -44,27 +46,27 @@ Preservar os bytes e a qualidade da origem quando o perfil do equipamento permit
 - Trabalhar na branch operacional `vivoapk/authorized-http-media-20261126`, alinhar `main` como espelho de leitura por árvore idêntica, sem merge de código antigo. Usar a ligação GitHub Actions/Ferrari/REA já existente quando uma intervenção na VPS for necessária. Não criar mecanismos novos.
 - Uma compilação verde, um HTTP 200 ou uma validação de codecs não são prova de imagem e som na aplicação oficial.
 
-## 4. Estado instalado — confirmado em 01/12/2026 às 17:53 UTC
+## 4. Estado instalado — confirmado em 01/12/2026 às 18:53 UTC
 
-**A fonte de verdade é a instalação efetiva, o recibo e os hashes, não o histórico de experiências.** A correção focalizada do conector foi instalada pela transação plugin-only existente em [r523](https://github.com/martaxi-boss/VPS/actions/runs/46707508181): REA exit 0, completed=true, production_activation=true, journal_phase=committed, rolled_back=false, quatro serviços ativos. [r524](https://github.com/martaxi-boss/VPS/actions/runs/46708202178) confirmou independentemente DLL carregada, recibo, backend, rollback, HTTPS 200 e higiene. Zero ensaios do player.
+**A fonte de verdade é a instalação efetiva, o recibo e os hashes, não o histórico de experiências.** A sincronização conjunta de TV, filmes, séries, hierarquias e metadados prioritários foi instalada pela transação plugin-only existente em [r530](https://github.com/martaxi-boss/VPS/actions/runs/46719393253): REA exit 0, completed=true, production_activation=true, journal_phase=committed, rolled_back=false, quatro serviços ativos, recibo atualizado e cópias de recuperação verificadas. Zero ensaios do player.
 
 | Componente | Referência instalada |
 |---|---|
 | Jellyfin servidor e Web originais | 12.4.0, 2820/2348 ficheiros oficiais preservados |
-| Plugin | `e837cc600b8742ed476aa572a33bed141920d45d` |
-| SHA256 DLL plugin | `3c434794cb705869c19cda0fc3a1e37ee2a7bcb412cc6c665d39acb33ca40482` |
+| Plugin | `9204a5d8a15ce0bf0d5fb4e8e4996586df0d028c` |
+| SHA256 DLL plugin | `387388479f49f772234e7f5fc141ea4e57fac2a9faa8d355b2e0ab069002538c` |
 | Backend | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
 | Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
-| Adaptador | `99097289b480efc084e6ff9d5ef73378895686e5` |
-| Compilação/autorização | [46707050118](https://github.com/martaxi-boss/Vivoapk/actions/runs/46707050118), 0 avisos, 0 erros, 25/25 auth/monitor, restantes invariantes aprovadas |
-| ZIP do plugin | `77ca51decc97bc34bcc0fed284f078aa922e82f3cab637dea4a5af78b4474bc9` |
-| Blob imutável | `8735669b83cb8de5a01a375912fac7bda468a043` |
-| Validação adaptador | [46707346085](https://github.com/martaxi-boss/Vivoapk/actions/runs/46707346085), 114 verificações |
-| Transação | `8663cd765d402007cf0a542db7cf63de4e60e07f`, committed |
+| Adaptador | `478f7e0ddccc6fecff61eae5bc1cf0c91371d228` |
+| Compilação/autorização | [46718883474](https://github.com/martaxi-boss/Vivoapk/actions/runs/46718883474), sucesso |
+| ZIP do plugin | `cf9e9e5ce9eb382e4ee8cde4056ae20088f219d941d7fb361bba251cbf00892d` |
+| Blob imutável | `04625617bc531c07d3d202c9594d484434777e0c` |
+| Validação adaptador | [46719272165](https://github.com/martaxi-boss/Vivoapk/actions/runs/46719272165), sucesso |
+| Transação | `f47c671be59fd64652501f95edac133a437672a2`, committed |
 | Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
-| SHA256 recibo | `06b858f0cb60fb6da0cd59028870473fbebcfda29e84a60f8323a68afddffcee` |
+| SHA256 recibo | `8f5dc1df6944423bc0e63a8109098d53c8dd67b035ddae13ce5db52497375214` |
 
-A correção anterior de múltiplas faixas permanece. Backend, qualidade, Web original, núcleo e configurações preservados. Os PIDs dos outros três serviços não mudaram; o Jellyfin foi reiniciado pela instalação protegida. A transação preservou o snapshot, cópias old/new verificadas e recibo anterior. Não repetir a instalação.
+As correções anteriores de negociação e múltiplas faixas permanecem. Backend, qualidade, Web original, núcleo e configurações preservados. Os PIDs dos outros três serviços não mudaram; Jellyfin reiniciado pela instalação protegida. A transação r530 preservou o snapshot técnico, cópias old/new verificadas e o recibo anterior; removeu o adaptador temporário. Seis árvores de staging, espaço livre observado de 19.173.933.056 bytes. A aceitação de imagem e som continua pendente; não repetir a instalação.
 
 ## 5. Única ação seguinte: funcionamento real no Jellyfin
 
@@ -72,12 +74,13 @@ DNS/HTTPS, infraestrutura, catálogo e compatibilidade já foram investigados. A
 
 Validar a reprodução real na instalação atual, utilizando exclusivamente uma subscrição autorizada e o leitor oficial. Confirmar TV em direto e mudança de canal, filme e episódio, imagem/som, qualidade e Stop. Renovar o login nativo se o reinício tiver deixado um token sem sessão de origem. Se falhar, localizar e corrigir apenas a primeira etapa concreta da ligação que falha. Não pedir credenciais no GitHub, não revelar segredos, nem contornar verificações de segurança. A tentativa mais recente de automatizar o login foi bloqueada antes da execução; não houve resultado de reprodução nem nova instalação.
 
-**Verificação posterior à instalação (01/12/2026, 18:12–18:14 UTC):** [r528](https://github.com/martaxi-boss/VPS/actions/runs/46712036297) e [r529](https://github.com/martaxi-boss/VPS/actions/runs/46712322962) terminaram com REA exit 0 e `completed=true`. O recibo, o hash da DLL, os 75 ficheiros do backend, o plugin carregado, os quatro serviços ativos e HTTPS 200 foram confirmados; produção inalterada. Ambas as execuções fizeram zero logins e zero pedidos de media. Não foram encontrados marcadores de reprodução no ficheiro analisado; r528 tinha leitura truncada e r529 não obteve datas interpretáveis. Esta observação não comprova ausência de utilização nem identifica a causa de uma falha. Não repetir auditorias sem uma tentativa real de reprodução. A aceitação continua pendente.
+**Verificação da instalação anterior (01/12/2026, 18:12–18:14 UTC):** [r528](https://github.com/martaxi-boss/VPS/actions/runs/46712036297) e [r529](https://github.com/martaxi-boss/VPS/actions/runs/46712322962) terminaram com REA exit 0 e `completed=true`. O recibo, o hash da DLL, os 75 ficheiros do backend, o plugin carregado, os quatro serviços ativos e HTTPS 200 foram confirmados; produção inalterada. Ambas as execuções fizeram zero logins e zero pedidos de media. Não foram encontrados marcadores de reprodução no ficheiro analisado; r528 tinha leitura truncada e r529 não obteve datas interpretáveis. Esta observação não comprova ausência de utilização nem identifica a causa de uma falha. Não repetir auditorias sem uma tentativa real de reprodução. A aceitação continua pendente.
 
 A aceitação final depende da apresentação e reprodução efetivas nas aplicações oficiais pretendidas (Android, iOS, Windows, LG e Samsung, conforme disponibilidade e suporte nos equipamentos). Não afirmar que está resolvido antes de comprovar imagem e som. Questões de escala, manutenção e otimização só entram no trabalho quando forem indispensáveis à ligação, segurança ou funcionamento solicitado. As limitações conhecidas de sessão, capacidade e proteção dos logs permanecem registadas em ESTADO_PRODUCAO.md; não são motivo para reconstruir o sistema.
 
 ## 6. Higiene e referência única
 
+- r530 instalou apenas o novo plugin, conservando a recuperação técnica anterior e a nova, sem outras remoções. O espaço livre observado após a instalação é 19.173.933.056 bytes, com seis árvores de staging. A limpeza de recuperação redundante deve respeitar as dependências efetivas do recibo e da transação atuais; não apagar por suposição nem acumular novos snapshots.
 - A higiene r518 removeu 22/26 árvores desligadas. A verificação r524 confirmou cinco árvores de staging necessárias à produção e recuperação imediata, sem órfãs nem temporárias. Não recuperar as eliminadas. A pasta histórica `source` permanece por referência do serviço base; não é o backend ativo.
 - [r526](https://github.com/martaxi-boss/VPS/actions/runs/46709739820) confirmou a eliminação de oito snapshots redundantes, libertando 13.564.723.200 bytes; espaço livre observado 22.864.945.152 bytes. Plugin 377.856 bytes. Serviços e recibo inalterados. Retido temporariamente o snapshot técnico ativo de 3.063.766.433 bytes e uma pasta pre-restore de 1.376.598.380 bytes lógicos e 3.195 ficheiros, classificada em r529 como diferente da recuperação ativa e, por isso, preservada. Espaço livre observado em r529: 22.864.519.168 bytes. A medição global r525 excedeu o tempo limite; não certifica ausência total de media em disco. Não voltar a acumular cópias completas. A proteção contra restauro de snapshots retirados passou [118 verificações](https://github.com/martaxi-boss/Vivoapk/actions/runs/46709981646).
 - Preservar o Jellyfin ativo, incluindo o serviço com nome herdado `jellyfin-pink.service`, o backend indispensável, o cofre, as contas e os dados nativos. Nunca apagar outros projetos ou a recuperação necessária por tentativa.
