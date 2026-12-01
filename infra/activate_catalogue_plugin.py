@@ -20,6 +20,7 @@ import zipfile
 
 import activate_stock_jellyfin as stock
 from native_presentation_transaction import Change, NativePresentationTransaction
+from native_metadata_snapshot import MAX_BYTES as SNAPSHOT_MAX_BYTES
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
 SOURCE = "505c6664139723c83835b7487039ec2183fdd054"
@@ -136,7 +137,10 @@ def execute(action):
         # is unchanged before and after the service restart.
         total=sum(p.stat().st_size for tree in ("data","config")
                   for p in (JELLY/tree).rglob("*") if p.is_file())
-        need(0<total<=2*1024**3 and shutil.disk_usage(JELLY).free>=
+        # Use the existing snapshot engine's bounded tree budget. The native
+        # catalogue now exceeds the former 2 GiB adapter-only estimate; retain
+        # the full three-copy rollback reserve and engine per-file checks.
+        need(0<total<=SNAPSHOT_MAX_BYTES and shutil.disk_usage(JELLY).free>=
              max(6*1024**3,3*total+256*1024**2),"snapshot_space_or_budget")
         changes=(Change("plugin",OLD,dll),Change("plugin-config",digest(cfg),cfg))
     else:
