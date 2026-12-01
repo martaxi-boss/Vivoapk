@@ -46,31 +46,31 @@ Preservar os bytes e a qualidade da origem quando o perfil do equipamento permit
 - Trabalhar na branch operacional `vivoapk/authorized-http-media-20261126`, alinhar `main` como espelho de leitura por árvore idêntica, sem merge de código antigo. Usar a ligação GitHub Actions/Ferrari/REA já existente quando uma intervenção na VPS for necessária. Não criar mecanismos novos.
 - Uma compilação verde, um HTTP 200 ou uma validação de codecs não são prova de imagem e som na aplicação oficial.
 
-## 4. Estado instalado — confirmado em 01/12/2026
+## 4. Estado instalado — confirmado em 01/12/2026 às 20:50 UTC
 
-**A fonte de verdade é a instalação efetiva, o recibo e os hashes.** [r536](https://github.com/martaxi-boss/VPS/actions/runs/46732264309) confirmou internamente `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, recibo atualizado, quatro serviços ativos e recuperação verificada. A correção de imagens usa o armazenamento nativo do Jellyfin; a sincronização conjunta r530 permanece. Zero ensaios do player.
+**A fonte de verdade é a instalação efetiva, o recibo e os hashes.** [r539](https://github.com/martaxi-boss/VPS/actions/runs/46741480473) confirmou internamente `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, recibo atualizado, quatro serviços ativos e recuperação verificada. Importação nativa em blocos instalada, mantendo as correções r530/r536. Zero ensaios do player.
 
 | Componente | Referência instalada |
 |---|---|
 | Jellyfin servidor e Web originais | 12.4.0, 2820/2348 ficheiros oficiais preservados |
-| Plugin | `63f649b4c7d83c07a3d7ee92fcd0daead0b0e740` |
-| SHA256 DLL plugin | `301f01b016a3665d88d8dc338ee3a9a5358f7f5b1671e50da6c79ced4a27a311` |
+| Plugin | `e06b0df74ef58f707cc90db1b1a7c79d0b29e689` |
+| SHA256 DLL plugin | `3ea7a89895c41ec3c40fd797fe86a8be3303327595c478daac7d9758309a7b55` |
 | Backend | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
 | Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
-| Adaptador | `732752bc439ae6776cc9657113d130e5c5dc1c3f` |
-| Compilação/autorização | [46721842454](https://github.com/martaxi-boss/Vivoapk/actions/runs/46721842454), sucesso |
-| ZIP do plugin | `24641308f046f4ad0892b8d92418bc75ab88f68b1eb690f116225a482b4aa678` |
-| Blob imutável | `c8e37dcc39dc77b59bba3bfcfa2dda5d388e3abe` |
-| Validação adaptador | [46732148773](https://github.com/martaxi-boss/Vivoapk/actions/runs/46732148773), sucesso |
-| Transação | `7b4cbdb3aa86faf31a06a8915acbb8c83ba1d409`, committed |
+| Adaptador | `a8205cf65df68d002cd20f24d3d2fe754041facd` |
+| Compilação/autorização | [46741165068](https://github.com/martaxi-boss/Vivoapk/actions/runs/46741165068), sucesso |
+| ZIP do plugin | `2d840f396187a009a01bf8b2da4583cae365dc42b05a7f542fcb29ad8081eb33` |
+| Blob imutável | `ae41cf557a11d95de3af9d92437bb603f0d48aeb` |
+| Validação adaptador | [46741375930](https://github.com/martaxi-boss/Vivoapk/actions/runs/46741375930), sucesso |
+| Transação | `2f6ef682f64d93102f6b034c6c421079f5636b0f`, committed |
 | Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
-| SHA256 recibo | `1e3098d2a03740a021e8e67d67a9812dff39c599e338a06199ba7c4fa53ae98b` |
+| SHA256 recibo | `4e5d6f01f7c9ac98e1814bfa2a550ebcef332da9642204f36ed65391efa07e35` |
 
-A intervenção foi exclusivamente no plugin, com núcleo, Web, backend, qualidade e PIDs dos outros três serviços preservados. Adaptador temporário removido. [r537](https://github.com/martaxi-boss/VPS/actions/runs/46732297184) confirmou a eliminação de dois snapshots antigos redundantes, libertando 6.891.253.760 bytes; espaço livre 22.437.027.840 bytes. Recuperação ativa, recibo, plugin e serviços inalterados pela limpeza. Sete árvores de staging observadas em r536; a r537 não removeu árvores de staging. Aceitação visual e reprodução real continuam pendentes; não reinstalar por rotina.
+A intervenção foi exclusivamente no plugin; backend, qualidade, núcleo, Web e PIDs dos outros três serviços preservados. Adaptador temporário removido. [r540](https://github.com/martaxi-boss/VPS/actions/runs/46741516267) confirmou a eliminação de um snapshot redundante, libertando 3.486.691.328 bytes; espaço livre 21.915.049.984 bytes. Recuperação ativa, recibo, plugin e serviços inalterados pela limpeza. Oito árvores de staging observadas em r539; r540 não removeu árvores de staging. A melhoria da cobertura das imagens, EPG e reprodução ainda não foi comprovada na aplicação oficial; não reinstalar por rotina.
 
 ## 5. Única ação seguinte: funcionamento real no Jellyfin
 
-A correção de imagens nativas foi instalada em r536 depois de corrigido exclusivamente o tempo de espera de encerramento durante manutenção. r537 concluiu a limpeza dos snapshots redundantes. Não confundir o prazo de encerramento do serviço com latência de reprodução. Não repetir a instalação nem retomar tentativas anteriores.
+A r539 instalou a importação em blocos nativos, reaproveitamento de entradas iguais e hierarquias recentes, e maior progresso de imagens/EPG na fila existente. As listas mantêm-se divididas pelas categorias autorizadas devido aos limites da origem. A r540 retirou um snapshot redundante. Não repetir a instalação nem retomar tentativas anteriores.
 
 DNS/HTTPS, infraestrutura, catálogo e compatibilidade já foram investigados. As correções de negociação, tempos de espera, renovação de sessão, admissão de catálogo e recuperação de Stop estão instaladas na revisão da secção 4. As provas r519–r524 constam do histórico e de [ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md); não transformar essas auditorias numa nova lista de experiências.
 
@@ -82,7 +82,8 @@ A aceitação final depende da apresentação e reprodução efetivas nas aplica
 
 ## 6. Higiene e referência única
 
-- **Higienização atual r537:** dois snapshots redundantes de transações encerradas retirados (6.143.272.122 bytes lógicos); espaço livre de 15.545.774.080 para 22.437.027.840 bytes (+6.891.253.760). Snapshot ativo de 3.112.617.828 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 381.952 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Sete árvores de staging observadas na instalação r536, sem certificação de remoção destas em r537. Não apagar por suposição.
+- **Higienização atual r540:** um snapshot redundante retirado (3.112.617.828 bytes lógicos); espaço livre de 18.428.358.656 para 21.915.049.984 bytes (+3.486.691.328). Snapshot ativo de 3.146.829.692 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 390.144 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Oito árvores de staging observadas na instalação r539; não certificada a necessidade de todas, nem a sua remoção. Não apagar por suposição.
+- **Higienização anterior r537:** dois snapshots redundantes de transações encerradas retirados (6.143.272.122 bytes lógicos); espaço livre de 15.545.774.080 para 22.437.027.840 bytes (+6.891.253.760). Snapshot ativo de 3.112.617.828 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 381.952 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Sete árvores de staging observadas na instalação r536, sem certificação de remoção destas em r537. Não apagar por suposição.
 - r530 instalou apenas o novo plugin, conservando a recuperação técnica anterior e a nova, sem outras remoções. O espaço livre observado após a instalação é 19.173.933.056 bytes, com seis árvores de staging. A limpeza de recuperação redundante deve respeitar as dependências efetivas do recibo e da transação atuais; não apagar por suposição nem acumular novos snapshots.
 - A higiene r518 removeu 22/26 árvores desligadas. A verificação r524 confirmou cinco árvores de staging necessárias à produção e recuperação imediata, sem órfãs nem temporárias. Não recuperar as eliminadas. A pasta histórica `source` permanece por referência do serviço base; não é o backend ativo.
 - [r526](https://github.com/martaxi-boss/VPS/actions/runs/46709739820) confirmou a eliminação de oito snapshots redundantes, libertando 13.564.723.200 bytes; espaço livre observado 22.864.945.152 bytes. Plugin 377.856 bytes. Serviços e recibo inalterados. Retido temporariamente o snapshot técnico ativo de 3.063.766.433 bytes e uma pasta pre-restore de 1.376.598.380 bytes lógicos e 3.195 ficheiros, classificada em r529 como diferente da recuperação ativa e, por isso, preservada. Espaço livre observado em r529: 22.864.519.168 bytes. A medição global r525 excedeu o tempo limite; não certifica ausência total de media em disco. Não voltar a acumular cópias completas. A proteção contra restauro de snapshots retirados passou [118 verificações](https://github.com/martaxi-boss/Vivoapk/actions/runs/46709981646).
