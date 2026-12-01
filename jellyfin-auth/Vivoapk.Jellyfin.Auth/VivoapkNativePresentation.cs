@@ -316,7 +316,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
         // Interleave complete series hierarchies with top-level catalogue
         // pages. Do not put tens of thousands of season requests ahead of
         // the first episode. A failed hierarchy stays queued for retry.
-        for (var i = 0; i < (cursor.Work.Count == 0 ? 4 : 1)
+        for (var i = 0; cursor.Work.Count == 0 && i < 4
             && cursor.SeriesWork.TryPeek(out var seriesId); i++)
         {
             List<BaseItem> children;
@@ -349,7 +349,10 @@ public sealed class VivoapkNativePresentation : BackgroundService
         // Existing guide and descriptive metadata enrichment is unchanged.
         // No image downloads or subscriber navigation queue run here.
         var requests = 0;
-        var enrichmentLimit = cursor.Work.Count > 0 || cursor.SeriesWork.Count > 0 ? 4 : 64;
+        // Register all source-provided artwork references before issuing
+        // per-title detail/guide requests. Those requests otherwise delay
+        // the first complete native catalogue for large subscriptions.
+        var enrichmentLimit = cursor.Work.Count > 0 ? 0 : cursor.SeriesWork.Count > 0 ? 4 : 64;
         while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0)
             && requests++ < enrichmentLimit)
         {
