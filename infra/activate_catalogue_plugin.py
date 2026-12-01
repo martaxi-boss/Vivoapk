@@ -37,6 +37,7 @@ need, digest = stock.need, stock.digest
 # source/digest through the existing stock health checker on both sides.
 stock.BACKEND = ROOT / "native-presentation-stage/7988e572bd520add3129b5110c0b81dce23a1fa2/source/backend"
 stock.existing.BACKEND_DIGEST = "691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849"
+stock.existing.BACKEND_FILES = 75
 
 def private_json(path, limit=2*1024**2):
     raw, info = read_regular(path, limit)
