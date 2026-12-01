@@ -48,52 +48,56 @@ jobs:
             jellyfin-auth/Vivoapk.Jellyfin.Auth/meta.json
           retention-days: 14
 
-  # One-time handoff of the already verified ordinary DLL to the existing
-  # Ferrari pinned-blob transport. No new service, player or release activation.
-  publish-verified-artwork-blob:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/vivoapk/authorized-http-media-20261126' && github.event.before == '941d0dfcdab8ea064d6028fa002ca47402c72180'
+  # Publish only the already verified ordinary plugin, from this exact run.
+  # The immutable blob is an input to the existing pinned installer; this
+  # job neither deploys nor reads VPS credentials.
+  publish-verified-connector-blob:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/vivoapk/authorized-http-media-20261126'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
       contents: write
     steps:
-      - name: Verify the exact successful candidate artifact and publish immutable blob
+      - name: Verify the current successful build artifact and publish immutable blob
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          SOURCE: ${{ github.sha }}
         run: |
           set -euo pipefail
-          curl --silent --show-error --fail --location --max-time 60 \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15434775281/zip \
-            --output "$RUNNER_TEMP/artwork-plugin.zip"
-          python3 - "$RUNNER_TEMP/artwork-plugin.zip" <<'PY'
-          import base64, hashlib, io, json, os, sys, urllib.request, zipfile
-          data = open(sys.argv[1], "rb").read()
-          expected = "bfc767bb529e6048c1ccf1de469f33c52882e4fe7c6caa67512cf2f331bfb545"
-          assert hashlib.sha256(data).hexdigest() == expected
-          pins = {
-              "bin/Release/net10.0/Jellyfin.Plugin.VivoapkMegaAuth.dll": "7a71a0a432638993d6f7f31df14c81cf52073c052d08e724a487260fc5a56e01",
-              "meta.json": "253dd2f2e9b2516a4b754874d03ae86d7d27d84e008f93f3a3bd3bfaf8ad4873",
-          }
+          python3 - <<'PY'
+          import base64, hashlib, io, json, os, urllib.request, zipfile
+          root = "https://api.github.com/repos/martaxi-boss/Vivoapk"
+          headers = {"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                     "Accept": "application/vnd.github+json",
+                     "User-Agent": "VivoAPK-verified-connector"}
+          def request(url, data=None):
+              with urllib.request.urlopen(urllib.request.Request(url, data=data,
+                    headers={**headers, "Content-Type": "application/json"}), timeout=40) as response:
+                  return response.read(2*1024*1024+1)
+          run = os.environ["RUN_ID"]
+          artifacts = json.loads(request(root + "/actions/runs/" + run + "/artifacts"))["artifacts"]
+          matches = [a for a in artifacts if a["name"] == "vivoapk-jellyfin-auth-12.4"
+                     and not a["expired"] and a["workflow_run"]["head_sha"] == os.environ["SOURCE"]]
+          assert len(matches) == 1
+          data = request(root + "/actions/artifacts/" + str(matches[0]["id"]) + "/zip")
+          assert 0 < len(data) <= 1024*1024
+          names = ["bin/Release/net10.0/Jellyfin.Plugin.VivoapkMegaAuth.dll", "meta.json"]
           with zipfile.ZipFile(io.BytesIO(data)) as archive:
               members = [name for name in archive.namelist() if not name.endswith("/")]
-              assert len(members) == len(pins) and set(members) == set(pins)
-              assert archive.testzip() is None
-              assert all(hashlib.sha256(archive.read(name)).hexdigest() == pin for name, pin in pins.items())
+              assert len(members) == 2 and set(members) == set(names) and archive.testzip() is None
+              pins = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in names}
+              assert archive.read(names[0]).startswith(b"MZ")
+              json.loads(archive.read("meta.json"))
+          digest = hashlib.sha256(data).hexdigest()
+          assert matches[0].get("digest") in (None, "sha256:"+digest)
           sha = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\x00" + data).hexdigest()
-          request = urllib.request.Request(
-              "https://api.github.com/repos/martaxi-boss/Vivoapk/git/blobs",
-              data=json.dumps({"content": base64.b64encode(data).decode(), "encoding": "base64"}).encode(),
-              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                       "Accept": "application/vnd.github+json", "Content-Type": "application/json"},
-              method="POST",
-          )
-          with urllib.request.urlopen(request, timeout=30) as response:
-              result = json.load(response)
+          result = json.loads(request(root + "/git/blobs",
+              json.dumps({"content": base64.b64encode(data).decode(), "encoding": "base64"}).encode()))
           assert result["sha"] == sha
-          print(json.dumps({"source": "7988e572bd520add3129b5110c0b81dce23a1fa2",
-                            "build_run": 46535727360, "blob": sha, "zip_sha256": expected,
-                            "plugin_sha256": pins["bin/Release/net10.0/Jellyfin.Plugin.VivoapkMegaAuth.dll"]}))
+          print("VIVOAPK_VERIFIED_CONNECTOR_BLOB=" + json.dumps({"source": os.environ["SOURCE"],
+              "build_run": int(run), "artifact_id": matches[0]["id"], "blob": sha, "zip_sha256": digest,
+              "plugin_sha256": pins[names[0]], "meta_sha256": pins["meta.json"]}, sort_keys=True))
           PY

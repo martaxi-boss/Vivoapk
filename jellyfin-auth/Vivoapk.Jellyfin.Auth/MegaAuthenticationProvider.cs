@@ -74,6 +74,13 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
             canonicalUsername, password, platform: platform).ConfigureAwait(false);
         if (verified is null)
             throw new AuthenticationException("Invalid username or password.");
+        if (NativePrivatePlaybackMode.Required &&
+            (!NativePrivatePlaybackMode.Active || string.IsNullOrEmpty(verified.SessionToken)
+                || string.IsNullOrEmpty(verified.Origin)))
+        {
+            _logger.LogWarning("VIVOAPK_NATIVE_LOGIN_REFUSED stage=private_transport");
+            throw new AuthenticationException("Subscription catalogue temporarily unavailable.");
+        }
 
         if (user == null)
         {
@@ -160,6 +167,14 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
                 preview = liveTask.Result;
                 movies = movieTask.Result;
                 series = seriesTask.Result;
+                // Null means denial/unavailable, not an empty authorized category.
+                // Never replace a complete snapshot with a partial response.
+                if (VivoapkNativePresentation.Enabled &&
+                    (preview is null || movies is null || series is null))
+                {
+                    _logger.LogWarning("VIVOAPK_NATIVE_LOGIN_REFUSED stage=incomplete_catalogue");
+                    throw new AuthenticationException("Subscription catalogue temporarily unavailable.");
+                }
             }
             else
             {
@@ -174,6 +189,11 @@ public sealed class MegaAuthenticationProvider : IAuthenticationProvider, IRequi
                     fullLive: fullLive, categoryNavigation: categoryNavigation,
                     sessionToken: verified.SessionToken, platform: platform,
                     movieCategories: movies, seriesCategories: series);
+            if (VivoapkNativePresentation.Enabled && subscriberSlot is null)
+            {
+                _logger.LogWarning("VIVOAPK_NATIVE_LOGIN_REFUSED stage=snapshot_admission");
+                throw new AuthenticationException("Subscription catalogue temporarily unavailable.");
+            }
             if (subscriberSlot is int slot)
             {
                 var library = _appHost.Resolve<ILibraryManager>();
