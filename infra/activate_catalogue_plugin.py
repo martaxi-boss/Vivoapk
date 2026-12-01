@@ -22,17 +22,21 @@ import activate_stock_jellyfin as stock
 from native_presentation_transaction import Change, NativePresentationTransaction
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
-SOURCE = "ef3ec44bb375c2f2e8eaf15cebcbb7bc21a01e34"
-BLOB = "5b6ffd59db04b922eea68a72a15da1fc68029ae3"
-ZIP = "66cdc52a032f85c4ea68d98527415d880b1e89b2ade5fcffe14916b99ed4a4a9"
-OLD = "18eb541225688f4a910507d638c44ebae983300b70d4d9ae27186f9693ee0f24"
-NEW = "8be9da78a2f08d2b27a7ca423c0022562310e4218f9b7c895da05c374207df81"
+SOURCE = "8710aa344ab92a534bd52101f5214f8686550cc6"
+BLOB = "214b3a7d22b6ff64b9c28c249c13152f09d710f2"
+ZIP = "b11cb13e401b0403e8403693d676392a5c7cec69211163e59eb75e0198ec4292"
+OLD = "7a71a0a432638993d6f7f31df14c81cf52073c052d08e724a487260fc5a56e01"
+NEW = "235e3855b950aa647cff352a30478edc52daacad74ccf16c0b14886a1e69df75"
 META = stock.META
 ROOT, JELLY, STATE = stock.ROOT, stock.JELLY, stock.STATE
 STAGE = ROOT / "native-presentation-stage" / SOURCE
 BASELINE = STATE / (SOURCE + ".catalogue-baseline.json")
 TARGETS = {k: stock.TARGETS[k] for k in ("plugin", "plugin-config")}
 need, digest = stock.need, stock.digest
+# Preserve the jointly installed artwork backend; verify its current exact
+# source/digest through the existing stock health checker on both sides.
+stock.BACKEND = ROOT / "native-presentation-stage/7988e572bd520add3129b5110c0b81dce23a1fa2/source/backend"
+stock.existing.BACKEND_DIGEST = "691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849"
 
 def private_json(path, limit=2*1024**2):
     raw, info = read_regular(path, limit)
@@ -70,7 +74,7 @@ def stage():
                     atomic_write(release/"plugin"/Path(name).name, data, 0o444, 0, 0)
                 receipt = {"source": SOURCE, "zip_sha256": ZIP, "blob": BLOB,
                            "plugin_sha256": NEW, "meta_sha256": META,
-                           "runs": [46524972914,46524973056,46524972908,46526132720]}
+                           "runs": [46542442804]}
                 atomic_write(release/"release.json",
                              json.dumps(receipt,sort_keys=True).encode(),0o444,0,0)
                 need(not os.path.lexists(STAGE), "stage_collision")
@@ -85,7 +89,7 @@ def stage():
     need(info.st_uid == 0 and not stat.S_IMODE(info.st_mode)&0o222
          and json.loads(receipt) == {"source":SOURCE,"zip_sha256":ZIP,"blob":BLOB,
              "plugin_sha256":NEW,"meta_sha256":META,
-             "runs":[46524972914,46524973056,46524972908,46526132720]},
+             "runs":[46542442804]},
          "stage_receipt_changed")
     return result
 
