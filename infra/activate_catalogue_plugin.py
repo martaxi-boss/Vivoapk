@@ -23,11 +23,11 @@ from native_presentation_transaction import Change, NativePresentationTransactio
 from native_metadata_snapshot import MAX_BYTES as SNAPSHOT_MAX_BYTES
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
-SOURCE = "63f649b4c7d83c07a3d7ee92fcd0daead0b0e740"
-BLOB = "c8e37dcc39dc77b59bba3bfcfa2dda5d388e3abe"
-ZIP = "24641308f046f4ad0892b8d92418bc75ab88f68b1eb690f116225a482b4aa678"
-OLD = "387388479f49f772234e7f5fc141ea4e57fac2a9faa8d355b2e0ab069002538c"
-NEW = "301f01b016a3665d88d8dc338ee3a9a5358f7f5b1671e50da6c79ced4a27a311"
+SOURCE = "e06b0df74ef58f707cc90db1b1a7c79d0b29e689"
+BLOB = "ae41cf557a11d95de3af9d92437bb603f0d48aeb"
+ZIP = "2d840f396187a009a01bf8b2da4583cae365dc42b05a7f542fcb29ad8081eb33"
+OLD = "301f01b016a3665d88d8dc338ee3a9a5358f7f5b1671e50da6c79ced4a27a311"
+NEW = "3ea7a89895c41ec3c40fd797fe86a8be3303327595c478daac7d9758309a7b55"
 META = stock.META
 ROOT, JELLY, STATE = stock.ROOT, stock.JELLY, stock.STATE
 ATTEMPT = hashlib.sha1((SOURCE + ":stop-deadline-r3").encode()).hexdigest()
@@ -77,7 +77,7 @@ def stage():
                     atomic_write(release/"plugin"/Path(name).name, data, 0o444, 0, 0)
                 receipt = {"source": SOURCE, "zip_sha256": ZIP, "blob": BLOB,
                            "plugin_sha256": NEW, "meta_sha256": META,
-                           "runs": [46721842454]}
+                           "runs": [46741165068]}
                 atomic_write(release/"release.json",
                              json.dumps(receipt,sort_keys=True).encode(),0o444,0,0)
                 need(not os.path.lexists(STAGE), "stage_collision")
@@ -92,7 +92,7 @@ def stage():
     need(info.st_uid == 0 and not stat.S_IMODE(info.st_mode)&0o222
          and json.loads(receipt) == {"source":SOURCE,"zip_sha256":ZIP,"blob":BLOB,
              "plugin_sha256":NEW,"meta_sha256":META,
-             "runs":[46721842454]},
+             "runs":[46741165068]},
          "stage_receipt_changed")
     return result
 
