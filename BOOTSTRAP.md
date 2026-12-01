@@ -50,81 +50,34 @@ Privilegiar DirectPlay e passagem dos bytes originais quando suportados pelo equ
 
 Não confundir a DLL do conector indispensável com as DLL do núcleo Jellyfin. Qualquer alteração futura ao conector deve limitar-se à compatibilidade de ligação e importação, e não reintroduzir os mecanismos antigos. A remoção de código redundante deve respeitar as dependências e o isolamento atuais; não desativar proteções de segurança para simplificar.
 
-## 4. Estado instalado — confirmado em 01/12/2026
+## 4. Estado instalado — confirmado em 01/12/2026 às 17:03 UTC
 
-[Instalação 46546849308](https://github.com/martaxi-boss/VPS/actions/runs/46546849308) confirmada pelo resultado interno REA: `exit.code=0`, `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, `four_services_active=true`, `plugin_only=true`. Snapshot de metadados, journal anterior e recibo anterior preservados. CRC dos ZIP exterior/interior válido; SHA256 do artefacto exterior `e41f49bee279ecc3003a1e665140861afe4fafedff14c89f2cf84ebb32508dcf`.
+**Fonte de verdade da produção: o recibo real da VPS e os hashes instalados, não os commits antigos nem uma execução verde isolada.** A correção das múltiplas faixas de um filme real (14 faixas perante o limite anterior de 9) foi instalada pelo mecanismo plugin-only existente. Referência da instalação: [46629198596](https://github.com/martaxi-boss/VPS/actions/runs/46629198596). A leitura independente [46698444824](https://github.com/martaxi-boss/VPS/actions/runs/46698444824), REA exit 0 e completed=true, confirmou o recibo e a DLL coincidentes, uma única instância Jellyfin e a revisão de origem. Os quatro serviços, os sockets e os 75 ficheiros do backend foram confirmados na leitura [46698252924](https://github.com/martaxi-boss/VPS/actions/runs/46698252924); essa operação terminou com exit 1 por referências documentais antigas e uma corrida de leitura em /proc, sem mutações, e não constitui aprovação integral.
 
 | Componente | Referência instalada |
 |---|---|
-| Jellyfin servidor e Web originais 12.4 | 2820/2348 ficheiros oficiais, preservados |
-| Plugin | `643819777d23262ea8e0723594850f0baccb0e56` |
-| SHA256 DLL plugin | `685e9b83ceda65bd0c5fb4c128913066e7d625a9fa9c6cddbd1fbd3f342f8060` |
-| Backend, preservado nesta instalação | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
+| Jellyfin servidor e Web originais | 12.4.0; recibo indica 2820/2348 ficheiros oficiais |
+| Plugin | `505c6664139723c83835b7487039ec2183fdd054` |
+| SHA256 DLL plugin | `de5a94c4ae5c51ce0c4d95b086a1494fb4daa98b31f260c39876f4834dffbe03` |
+| Backend | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
 | Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
-| Adaptador existente | `58934465fe5f31294853cd174f71cf07d5f36bda` |
-| Compilação/autorização | [46546521000](https://github.com/martaxi-boss/Vivoapk/actions/runs/46546521000), PASS |
-| Validação adaptador | [46546769857](https://github.com/martaxi-boss/Vivoapk/actions/runs/46546769857), PASS |
-| Transação | `643819777d23262ea8e0723594850f0baccb0e56`, committed |
+| Adaptador usado no pedido de instalação | `a5e7c52760493e6684be2ded559dfc5c7b56f866` |
 | Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
-| SHA256 recibo | `5c26cae5cc4f2ec0fa4d0fae51a66c8479bfcfc1ec4ad423850f2f748bff3d4e` |
+| SHA256 recibo | `fa79d94828f8dc3d2a13056a2f659e6632c9352b79aea7c97a40b80b7cce4152` |
 
-A versão mantém a prioridade de registo das referências do catálogo antes de pedidos individuais de detalhes. Corrige o bloqueio de metadados apenas dos containers de biblioteca Filmes/Séries (`collection.IsLocked=false`) para permitir os providers originais de capas; as entidades de filmes/séries mantêm o bloqueio de metadados e as permissões das contas não foram alteradas. A atualização de capas usa a fila original do `IProviderManager`, com prioridade High, sem novo renderer, downloader ou serviço. As capturas de 00:46–00:47 e a leitura autenticada posterior confirmaram que as capas continuam ausentes. A configuração mudou, mas a correção funcional das capas não ficou concluída. Não repetir a mesma instalação nem reaplicar estes flags como solução.
+A revisão operacional do repositório contém a correção de múltiplas faixas e o suporte para snapshot completo da base de dados nativa medido em 2,96 GB. Preservar estes componentes. Não repetir a instalação, não repor o plugin anterior e não confundir correção de admissão dos metadados com aceitação real da reprodução. Os campos históricos de mirror e clean_tree do recibo não são instruções de implantação.
 
-Núcleo, Web, backend, qualidade de reprodução, contas, favoritos e configurações foram preservados. Zero ensaios do player. Não repetir a instalação.
+## 5. Única pendência funcional
 
-## 5. Apresentação rejeitada e diagnóstico real dos cartazes
-
-As quatro capturas reais do proprietário em 01/12, 00:21–00:22, mostram a página inicial ainda genérica e uma grelha mista de cartazes/imagens em falta. **A apresentação continua sem aceitação final.** O login às 00:21 foi confirmado; não atribuir estas capturas a falta de novo login. Na leitura [46545026609](https://github.com/martaxi-boss/VPS/actions/runs/46545026609), havia 47.032 referências, ambas as bibliotecas sem capa e três avisos de sincronização. Isso não prova importação completa nem explica todos os itens vazios.
-
-Foi comparada a origem dos mesmos títulos, com vinculação exata ao proprietário e autenticação normal pelo backend existente. [Listagem autorizada 46545736109](https://github.com/martaxi-boss/VPS/actions/runs/46545736109) e [fichas detalhadas 46546052388](https://github.com/martaxi-boss/VPS/actions/runs/46546052388): REA exit0, respostas reais, sem URLs privadas ou credenciais publicadas.
-
-| Exemplo das capturas | Resposta Mega OTT verificada |
-|---|---|
-| 2K_Love_Story | Campos de cartaz vazios na listagem e ficha detalhada |
-| Lovenia | Campos de cartaz vazios na listagem e ficha detalhada |
-| Anissa | Campos de cartaz vazios na listagem e ficha detalhada |
-| 2 Hearts | Referência emitida, imagem válida obtida, HTTP 200, 69.162 bytes; cartaz local e visível na captura |
-
-Estas provas aplicam-se aos quatro exemplos, não a todos os itens sem imagem. Não afirmar que os três primeiros cartazes se perderam na importação, que vão surgir por esperar mais, nem preencher com imagens inventadas. Não presumir o resultado desses mesmos títulos noutros clientes sem comparação. A tentativa de diagnóstico por sessão HTTP nativa [46545466307](https://github.com/martaxi-boss/VPS/actions/runs/46545466307) falhou ao obter contexto utilizável; não significa que o cliente não estivesse autenticado. Os testes posteriores da origem declaram expressamente `native_http_access_tested=false`; não substituem a aceitação final na aplicação.
-
-O Jellyfin original não interpreta Xtream nativamente. O DuckDNS fornece o endereço; o conector faz a adaptação de autenticação/catálogo/metadados para interfaces nativas. Os outros clientes não foram testados nesta ronda. Preservar esta distinção sem usar a complexidade como aceitação de um resultado incompleto.
-
-**Regra de sessão após reinícios:** a aplicação oficial usa `https://serveriptv.duckdns.org` e as credenciais Mega OTT; após um reinício é necessário reconstruir o snapshot. O novo login do proprietário às 00:46 já foi comprovado nesta ronda; não repetir esse pedido para explicar estas capturas. O reinício elimina o snapshot Mega OTT e as credenciais guardadas apenas em RAM; o token Jellyfin já guardado no cliente não reconstrói esse snapshot. Esta necessidade de login após reinício não é a causa dos três cartazes vazios na origem.
-
-Observar na aplicação oficial as capas das bibliotecas, os restantes cartazes, séries/temporadas/episódios, TV/logótipos/guia conforme a origem e reprodução exclusivamente no player original. Investigar apenas falhas concretas restantes; não repetir higiene nem ensaios sintéticos. Não declarar catálogo completo, novas capas geradas ou apresentação aprovada antes dessa observação.
-
-## 5-A. Situação comprovada após as capturas de 00:46–00:47
-
-**A última alteração não resolveu a página inicial.** [Leitura REA 46548637123](https://github.com/martaxi-boss/VPS/actions/runs/46548637123), exit0: Jellyfin iniciou às 00:40:35 e o proprietário autenticou-se às 00:46:39; containers Filmes/Séries com `IsLocked=false`, zero imagens de capa, 85.904 referências e nenhum aviso de sincronização nessa janela. Não atribuir estas capturas a falta de novo login nem a uma DLL por instalar.
-
-[Consulta autenticada nativa 46549508096](https://github.com/martaxi-boss/VPS/actions/runs/46549508096), REA exit0, `completed=true`, mesma conta existente, zero contas criadas:
-
-| Resposta original Jellyfin | HTTP | Total devolvido | Amostra de tags Primary |
-|---|---|---|---|
-| Filmes | 200 | 163.280 | 2 de 2 |
-| Títulos de séries | 200 | 65.615 | 0 de 2 |
-| Canais TV | 200 | 7.859 | 2 de 3 |
-| Vistas Filmes/Séries | 200 | 2 containers nativos identificados | Ambas sem capa |
-
-As listas nativas existem e são devolvidas à conta. Isto não comprova disponibilidade/reprodução de todos os registos, nem importação completa ou temporadas/episódios. A amostra de série prevista não foi encontrada pelo nome e as consultas de temporadas/episódios não chegaram a executar. `player_tests=0`, `playback_verified=false`. A sessão temporária da operação corrigida foi terminada por `POST /Sessions/Logout` com sucesso. A tentativa anterior [46549214716](https://github.com/martaxi-boss/VPS/actions/runs/46549214716) autenticou mas a consulta recebeu 401 por cabeçalho de diagnóstico incompleto; essa tentativa falhou e não confirmou logout. Não atribuir esse 401 ao funcionamento da aplicação oficial. Os logins técnicos posteriores às 00:46 não são prova de novos logins do proprietário.
-
-O código de `martaxi-boss/pink-iptv` foi consultado apenas para comparar contratos: `SessionController.kt` reautentica através do armazenamento seguro; `XtreamCatalogClient.kt` pede listas Xtream diretamente; `ProviderArtwork.kt` usa o cartaz da origem e um fallback quando falta. Nenhum código/binário PINK foi reutilizado, instalado ou reativado. Isso é análise do repositório, não teste da APK real.
-
-**Próxima observação indispensável na aplicação oficial:** abrir o filme «2 Hearts», cujo cartaz e pertença à origem já foram verificados, tocar em Reproduzir e distinguir vídeo a arrancar de erro/ecrã preto. As capturas recebidas não mostram uma tentativa de reprodução. Não iniciar outro ciclo de cartazes/reinstalações nem declarar resolvida a ligação completa sem separar esta informação da falha visual.
+- Confirmar na aplicação oficial Jellyfin a reprodução de um canal, um filme (incluindo o caso real de múltiplas faixas) e um episódio. Imagem e som reais, sem novo leitor, testes sintéticos ou reinstalação por rotina. Nesta intervenção de higiene não houve testes do player.
+- Continuam por confirmar a apresentação das capas das bibliotecas, temporadas/episódios e metadados disponíveis na origem. Diagnóstico anterior: [46548637123](https://github.com/martaxi-boss/VPS/actions/runs/46548637123), [46549508096](https://github.com/martaxi-boss/VPS/actions/runs/46549508096). A comparação [46546052388](https://github.com/martaxi-boss/VPS/actions/runs/46546052388) encontrou três títulos sem cartaz na origem e um título com cartaz válido; não extrapolar a todo o catálogo. As listas nativas foram devolvidas, mas isso não certifica o catálogo completo nem reprodução.
+- Corrigir exclusivamente a primeira falha concreta observada na aplicação oficial e no percurso autorizado da transmissão. Não modificar DNS, núcleo, codecs ou mecanismos de autorização sem evidência causal. Não pedir novo login para explicar uma observação anterior; quando houver reinício efetivo, confirmar a sessão atual.
 
 ## 6. Segurança, manutenção e fonte de verdade
 
-- Preservar isolamento por conta, autorização Mega OTT, expiração/revogação, DNS específico Samsung/LG quando aplicável e credenciais privadas. Nunca expor URLs do fornecedor ou segredos.
-- Trabalhar no repositório `martaxi-boss/Vivoapk`, branch operacional `vivoapk/authorized-http-media-20261126`. A `main` é apenas a referência de leitura; a fonte de implantação é sempre a revisão operacional verificada. Não fundir código histórico.
-- Infraestrutura em `martaxi-boss/VPS`, via mecanismo de entrega autorizado existente. Não introduzir outra instalação global ou serviço. A VPS não é uma fonte alternativa de código antigo.
-- Preservar o Jellyfin ativo (`jellyfin-pink.service` é o nome herdado do serviço Jellyfin), backend, cofre, contas, favoritos, configurações e snapshots. Não eliminar o antigo PINK antes de confirmação do proprietário. Não efetuar limpeza destrutiva de backups ou dados de outros projetos.
-- Atualizar este Bootstrap apenas com o contrato vigente, o estado atual comprovado e a próxima tarefa indispensável. Não voltar a acumular centenas de relatórios de experiências aqui.
-
-## 7. Histórico — somente arquivo, não instruções
-
-O Bootstrap anterior, com todo o histórico e provas de recuperação, permanece integralmente disponível na [revisão Git 94abac6a](https://github.com/martaxi-boss/Vivoapk/blob/94abac6a9056848d6eef8bc00690d600c58feb28/BOOTSTRAP.md). Não utilizar esse histórico para retomar ensaios, recuperar binários antigos ou contrariar a ordem definitiva do proprietário. O manifesto de produção mantém os detalhes de versões e evidências.
-
-**Higienização do GitHub:** [arquivo do material retirado](docs/ARQUIVO.md). Os três workflows de ensaios integrados de reprodução foram retirados da árvore de trabalho; mantêm-se compilação, verificações de autorização e segurança de instalação. A fonte compilável do conector ativo e o código backend permanecem intactos. Não recuperar antigos instaladores nem ativar modos de laboratório. A limpeza não constitui uma nova instalação nem resolve, por si só, a importação das imagens.
-
-**Higienização e alinhamento confirmados — [r515](https://github.com/martaxi-boss/VPS/actions/runs/46531221686).** Naquele momento, a VPS tinha um único Jellyfin oficial e os pins r513. O estado atual é o da secção 4. Foram arquivados 369 ficheiros de compilação desligados (37.773.550 bytes), sem apagar backups ou reiniciar serviços. O checkout histórico `source` foi preservado devido à referência no ficheiro base do serviço backend; não é a fonte do backend em execução. O inventário privado `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` fixa as revisões e hashes da produção. As duas branches foram alinhadas por snapshot, sem merge de código antigo. Não retomar tarefas de higiene/ensaios já concluídas sem evidência de nova falha. A higiene mantém-se concluída. A secção 4 fixa as instalações posteriores e a secção 5 a próxima ação indispensável.
+- Trabalhar exclusivamente em `martaxi-boss/Vivoapk`, branch operacional `vivoapk/authorized-http-media-20261126`, a partir da revisão comprovada. A main é um espelho de leitura do estado operacional; sincronizar por snapshot, sem merge de código antigo. Antes de qualquer alteração, confirmar recibo e hashes reais da VPS. Se houver divergência, parar e reconciliar, nunca reinstalar por rotina.
+- Preservar isolamento por conta, autorização Mega OTT, expiração/revogação, DNS específico Samsung/LG quando aplicável, credenciais privadas e os mecanismos de recuperação. Nunca expor URLs do fornecedor ou segredos.
+- Usar apenas o mecanismo Ferrari/REA de GitHub Actions existente no repositório VPS. Não criar outro serviço, instalação global ou ponte. Manter Jellyfin original, backend, Nginx, PostgreSQL, contas, favoritos, configurações e snapshots.
+- O nome herdado `jellyfin-pink.service` pertence ao Jellyfin ativo. A antiga pasta de compilação `/srv/projects/Vivoapk/jellyfin-auth` está ausente. A pasta histórica `source` permanece por existir uma referência no serviço base; não é fonte do backend em execução. A leitura de 17:03 identificou 26 pastas de staging; não as eliminar sem identificar referências e necessidades de rollback. Não reativar nenhuma.
+- Não recuperar material histórico como fonte de trabalho. O [arquivo](docs/ARQUIVO.md) e a [higiene anterior r515](https://github.com/martaxi-boss/VPS/actions/runs/46531221686) servem exclusivamente de evidência e recuperação autorizada. A revisão anterior deste Bootstrap encontra-se no histórico Git. Não repetir auditorias e limpezas já verificadas nem apagar backups por tentativa.
 
