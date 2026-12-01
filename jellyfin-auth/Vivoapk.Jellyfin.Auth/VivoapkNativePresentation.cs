@@ -502,7 +502,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                             if (Directory.EnumerateFileSystemEntries(stale.Path).Any())
                             { cursor.Stale.Dequeue(); continue; }
                         }
-                        var indexedChildren = _library.GetItemList(new InternalItemsQuery { ParentId = stale.Id, Recursive = true });
+                        var children = _library.GetItemList(new InternalItemsQuery { ParentId = stale.Id, Recursive = true });
                         if (children.Any(child => !IsManaged(child) || cursor.Seen.Contains(child.Id) ||
                             !child.Tags.Contains(SlotTag(slot), StringComparer.Ordinal)
                             || child is Series or Season or Episode && child.DateModified >= cursor.StartedAt))
@@ -728,7 +728,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 // A successfully imported hierarchy is already native data.
                 // Include its owned children in reconciliation rather than
                 // downloading the same show again or treating it as absent.
-                var children = _library.GetItemList(new InternalItemsQuery
+                var indexedChildren = _library.GetItemList(new InternalItemsQuery
                 {
                     ParentId = series.Id, Recursive = true,
                     IncludeItemTypes = new[] { BaseItemKind.Season, BaseItemKind.Episode },
