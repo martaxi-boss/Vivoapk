@@ -1,26 +1,26 @@
 # Estado de produção — VivoAPK / Jellyfin original
 
-## 4. Estado instalado — confirmado em 01/12/2026
+## 4. Estado instalado — confirmado em 01/12/2026 às 20:50 UTC
 
-**A fonte de verdade é a instalação efetiva, o recibo e os hashes.** [r536](https://github.com/martaxi-boss/VPS/actions/runs/46732264309) confirmou internamente `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, recibo atualizado, quatro serviços ativos e recuperação verificada. A correção de imagens usa o armazenamento nativo do Jellyfin; a sincronização conjunta r530 permanece. Zero ensaios do player.
+**A fonte de verdade é a instalação efetiva, o recibo e os hashes.** [r539](https://github.com/martaxi-boss/VPS/actions/runs/46741480473) confirmou internamente `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, recibo atualizado, quatro serviços ativos e recuperação verificada. Importação nativa em blocos instalada, mantendo as correções r530/r536. Zero ensaios do player.
 
 | Componente | Referência instalada |
 |---|---|
 | Jellyfin servidor e Web originais | 12.4.0, 2820/2348 ficheiros oficiais preservados |
-| Plugin | `63f649b4c7d83c07a3d7ee92fcd0daead0b0e740` |
-| SHA256 DLL plugin | `301f01b016a3665d88d8dc338ee3a9a5358f7f5b1671e50da6c79ced4a27a311` |
+| Plugin | `e06b0df74ef58f707cc90db1b1a7c79d0b29e689` |
+| SHA256 DLL plugin | `3ea7a89895c41ec3c40fd797fe86a8be3303327595c478daac7d9758309a7b55` |
 | Backend | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
 | Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
-| Adaptador | `732752bc439ae6776cc9657113d130e5c5dc1c3f` |
-| Compilação/autorização | [46721842454](https://github.com/martaxi-boss/Vivoapk/actions/runs/46721842454), sucesso |
-| ZIP do plugin | `24641308f046f4ad0892b8d92418bc75ab88f68b1eb690f116225a482b4aa678` |
-| Blob imutável | `c8e37dcc39dc77b59bba3bfcfa2dda5d388e3abe` |
-| Validação adaptador | [46732148773](https://github.com/martaxi-boss/Vivoapk/actions/runs/46732148773), sucesso |
-| Transação | `7b4cbdb3aa86faf31a06a8915acbb8c83ba1d409`, committed |
+| Adaptador | `a8205cf65df68d002cd20f24d3d2fe754041facd` |
+| Compilação/autorização | [46741165068](https://github.com/martaxi-boss/Vivoapk/actions/runs/46741165068), sucesso |
+| ZIP do plugin | `2d840f396187a009a01bf8b2da4583cae365dc42b05a7f542fcb29ad8081eb33` |
+| Blob imutável | `ae41cf557a11d95de3af9d92437bb603f0d48aeb` |
+| Validação adaptador | [46741375930](https://github.com/martaxi-boss/Vivoapk/actions/runs/46741375930), sucesso |
+| Transação | `2f6ef682f64d93102f6b034c6c421079f5636b0f`, committed |
 | Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
-| SHA256 recibo | `1e3098d2a03740a021e8e67d67a9812dff39c599e338a06199ba7c4fa53ae98b` |
+| SHA256 recibo | `4e5d6f01f7c9ac98e1814bfa2a550ebcef332da9642204f36ed65391efa07e35` |
 
-A intervenção foi exclusivamente no plugin, com núcleo, Web, backend, qualidade e PIDs dos outros três serviços preservados. Adaptador temporário removido. [r537](https://github.com/martaxi-boss/VPS/actions/runs/46732297184) confirmou a eliminação de dois snapshots antigos redundantes, libertando 6.891.253.760 bytes; espaço livre 22.437.027.840 bytes. Recuperação ativa, recibo, plugin e serviços inalterados pela limpeza. Sete árvores de staging observadas em r536; a r537 não removeu árvores de staging. Aceitação visual e reprodução real continuam pendentes; não reinstalar por rotina.
+A intervenção foi exclusivamente no plugin; backend, qualidade, núcleo, Web e PIDs dos outros três serviços preservados. Adaptador temporário removido. [r540](https://github.com/martaxi-boss/VPS/actions/runs/46741516267) confirmou a eliminação de um snapshot redundante, libertando 3.486.691.328 bytes; espaço livre 21.915.049.984 bytes. Recuperação ativa, recibo, plugin e serviços inalterados pela limpeza. Oito árvores de staging observadas em r539; r540 não removeu árvores de staging. A melhoria da cobertura das imagens, EPG e reprodução ainda não foi comprovada na aplicação oficial; não reinstalar por rotina.
 
 ## 5. Correções concluídas e aceitação ainda pendente
 
@@ -35,7 +35,8 @@ A intervenção foi exclusivamente no plugin, com núcleo, Web, backend, qualida
 
 ## Higienização física
 
-- **Higienização atual r537:** dois snapshots redundantes de transações encerradas retirados (6.143.272.122 bytes lógicos); espaço livre de 15.545.774.080 para 22.437.027.840 bytes (+6.891.253.760). Snapshot ativo de 3.112.617.828 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 381.952 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Sete árvores de staging observadas na instalação r536, sem certificação de remoção destas em r537. Não apagar por suposição.
+- **Higienização atual r540:** um snapshot redundante retirado (3.112.617.828 bytes lógicos); espaço livre de 18.428.358.656 para 21.915.049.984 bytes (+3.486.691.328). Snapshot ativo de 3.146.829.692 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 390.144 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Oito árvores de staging observadas na instalação r539; não certificada a necessidade de todas, nem a sua remoção. Não apagar por suposição.
+- **Higienização anterior r537:** dois snapshots redundantes de transações encerradas retirados (6.143.272.122 bytes lógicos); espaço livre de 15.545.774.080 para 22.437.027.840 bytes (+6.891.253.760). Snapshot ativo de 3.112.617.828 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 381.952 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Sete árvores de staging observadas na instalação r536, sem certificação de remoção destas em r537. Não apagar por suposição.
 - r530 instalou apenas o novo plugin, conservando a recuperação técnica anterior e a nova, sem outras remoções. O espaço livre observado após a instalação é 19.173.933.056 bytes, com seis árvores de staging. A limpeza de recuperação redundante deve respeitar as dependências efetivas do recibo e da transação atuais; não apagar por suposição nem acumular novos snapshots.
 - A higiene r518 removeu 22/26 árvores desligadas; não recuperar material eliminado. r523/r524: cinco árvores de staging — `e837cc600b8742ed476aa572a33bed141920d45d` (plugin ativo), `7988e572bd520add3129b5110c0b81dce23a1fa2` (backend ativo), `505c6664139723c83835b7487039ec2183fdd054` (fallback imediato/recibo anterior), `1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4` e `68f6496116c3ebcc24b222ea716b14bfdd1efd0a` (dependências de recuperação). Zero pastas de staging órfãs ou temporárias, checkout de revisão e adaptador temporário removidos. Antiga pasta de compilação `jellyfin-auth` ausente. A pasta histórica `source` permanece por referência no serviço base, não é o backend ativo.
 - **Regra de armazenamento do proprietário (01/12/2026):** Mega OTT conserva os conteúdos; VivoAPK é exclusivamente o conector autorizado; Jellyfin original apresenta e reproduz. Não armazenar ou fazer backup de canais, filmes, episódios ou streams. Só manter índice nativo indispensável, contas, favoritos, configuração e buffers transitórios limitados. Não criar um catálogo paralelo persistente no conector nem duplicar imagens desnecessariamente.
@@ -65,8 +66,8 @@ Compilação, autorização e publicação do artefacto de imagens nativas concl
 
 **Ordem reafirmada pelo proprietário:** leitura direta do catálogo autorizado Mega OTT, importação e armazenamento nativos no Jellyfin após login, reprodução original sob pedido, sem reimportação das listas no Play nem novas experiências. Os prazos do instalador não são prazos de arranque do streaming. A instalação e limpeza estão concluídas; a observação funcional real não está certificada.
 
-## Importação em blocos nativos — revisão de código pendente de implantação
+## Importação em blocos nativos — instalada em r539
 
-A observação r538 (login real às 20:07:27 UTC) confirmou a existência de centenas de milhares de registos nativos, mas o enriquecimento incompleto: 155 522 filmes, 63 815 séries, 146 244 episódios e 5 874 canais com localizadores de imagem ainda pendentes; dez respostas de artwork e uma de EPG após reinício. Os limites existentes de 20 000 itens e 8 MiB na origem impedem tratar a lista global como uma resposta única sem mais evidência. Mantêm-se as listas autorizadas por categoria. O importador passa a gravar fatias de até 64 entidades pelas operações nativas CreateItems/UpdateItemsAsync, sem reescrever entradas idênticas, preservando IDs, isolamento e imagens locais. Reutiliza hierarquias concluídas ainda frescas, mantém os filhos na reconciliação, não volta a pedir detalhes já importados no dia e aumenta o progresso das imagens/guia na fila existente. Não altera backend, autenticação, streaming, núcleo, limites de segurança ou armazenamento paralelo. Não constitui prova de melhoria observada nem de instalação; a secção 4 continua a referir r536 até novo recibo confirmado.
+A observação r538 (login real às 20:07:27 UTC) confirmou a existência de centenas de milhares de registos nativos, mas o enriquecimento incompleto: 155 522 filmes, 63 815 séries, 146 244 episódios e 5 874 canais com localizadores de imagem ainda pendentes; dez respostas de artwork e uma de EPG após reinício. Os limites existentes de 20 000 itens e 8 MiB na origem impedem tratar a lista global como uma resposta única sem mais evidência. Mantêm-se as listas autorizadas por categoria. O importador passa a gravar fatias de até 64 entidades pelas operações nativas CreateItems/UpdateItemsAsync, sem reescrever entradas idênticas, preservando IDs, isolamento e imagens locais. Reutiliza hierarquias concluídas ainda frescas, mantém os filhos na reconciliação, não volta a pedir detalhes já importados no dia e aumenta o progresso das imagens/guia na fila existente. Não altera backend, autenticação, streaming, núcleo, limites de segurança ou armazenamento paralelo. A instalação foi confirmada em r539; não constitui prova de melhoria funcional observada.
 
-A revisão final `e06b0df74ef58f707cc90db1b1a7c79d0b29e689` corrigiu o avanço da fila em caso de cancelamento e os nomes de variáveis locais. A compilação, autorização, validação do artefacto e publicação imutável passaram em [46741165068](https://github.com/martaxi-boss/Vivoapk/actions/runs/46741165068). A instalação continua pendente; o instalador existente apenas recebeu os novos pins. Sem ensaios do player.
+A revisão final `e06b0df74ef58f707cc90db1b1a7c79d0b29e689` corrigiu o avanço da fila em caso de cancelamento e os nomes de variáveis locais. A compilação, autorização, validação do artefacto e publicação imutável passaram em [46741165068](https://github.com/martaxi-boss/Vivoapk/actions/runs/46741165068). O instalador existente recebeu os novos pins, passou as proteções e ativou a DLL em r539. r540 retirou o snapshot redundante. Sem ensaios do player.
