@@ -47,3 +47,5 @@ Contrato único: [BOOTSTRAP.md](../BOOTSTRAP.md). Os estados anteriores ficam no
 ## Correção de sincronização conjunta — revisão de código pendente de implantação
 
 A revisão posterior à aceitação parcial visível no cliente elimina a espera da hierarquia de séries pelo fim do catálogo inicial: a fila existente alterna os três grupos em fatias limitadas, mantém uma lista de categoria incompleta por grupo e faz avançar temporadas/episódios e metadados prioritários durante a mesma sincronização. Não muda autenticação, autorização, playback, formatos, origem, armazenamento ou serviços. Não constitui prova de correção de reprodução, nem de instalação; a secção 4 continua a indicar a versão efetivamente instalada até novo recibo confirmado.
+
+Compilação, verificações de autorização existentes e publicação do artefacto verificadas em [46718883474](https://github.com/martaxi-boss/Vivoapk/actions/runs/46718883474). O instalador existente foi atualizado apenas nos identificadores do artefacto e da DLL anterior/nova. Implantação ainda não certificada; não alterar o recibo de produção por mera compilação.
