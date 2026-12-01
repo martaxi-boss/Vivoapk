@@ -1,26 +1,26 @@
 # Estado de produção — VivoAPK / Jellyfin original
 
-## 4. Estado instalado — confirmado em 01/12/2026 às 18:53 UTC
+## 4. Estado instalado — confirmado em 01/12/2026
 
-**A fonte de verdade é a instalação efetiva, o recibo e os hashes, não o histórico de experiências.** A sincronização conjunta de TV, filmes, séries, hierarquias e metadados prioritários foi instalada pela transação plugin-only existente em [r530](https://github.com/martaxi-boss/VPS/actions/runs/46719393253): REA exit 0, completed=true, production_activation=true, journal_phase=committed, rolled_back=false, quatro serviços ativos, recibo atualizado e cópias de recuperação verificadas. Zero ensaios do player.
+**A fonte de verdade é a instalação efetiva, o recibo e os hashes.** [r536](https://github.com/martaxi-boss/VPS/actions/runs/46732264309) confirmou internamente `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, recibo atualizado, quatro serviços ativos e recuperação verificada. A correção de imagens usa o armazenamento nativo do Jellyfin; a sincronização conjunta r530 permanece. Zero ensaios do player.
 
 | Componente | Referência instalada |
 |---|---|
 | Jellyfin servidor e Web originais | 12.4.0, 2820/2348 ficheiros oficiais preservados |
-| Plugin | `9204a5d8a15ce0bf0d5fb4e8e4996586df0d028c` |
-| SHA256 DLL plugin | `387388479f49f772234e7f5fc141ea4e57fac2a9faa8d355b2e0ab069002538c` |
+| Plugin | `63f649b4c7d83c07a3d7ee92fcd0daead0b0e740` |
+| SHA256 DLL plugin | `301f01b016a3665d88d8dc338ee3a9a5358f7f5b1671e50da6c79ced4a27a311` |
 | Backend | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
 | Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
-| Adaptador | `478f7e0ddccc6fecff61eae5bc1cf0c91371d228` |
-| Compilação/autorização | [46718883474](https://github.com/martaxi-boss/Vivoapk/actions/runs/46718883474), sucesso |
-| ZIP do plugin | `cf9e9e5ce9eb382e4ee8cde4056ae20088f219d941d7fb361bba251cbf00892d` |
-| Blob imutável | `04625617bc531c07d3d202c9594d484434777e0c` |
-| Validação adaptador | [46719272165](https://github.com/martaxi-boss/Vivoapk/actions/runs/46719272165), sucesso |
-| Transação | `f47c671be59fd64652501f95edac133a437672a2`, committed |
+| Adaptador | `732752bc439ae6776cc9657113d130e5c5dc1c3f` |
+| Compilação/autorização | [46721842454](https://github.com/martaxi-boss/Vivoapk/actions/runs/46721842454), sucesso |
+| ZIP do plugin | `24641308f046f4ad0892b8d92418bc75ab88f68b1eb690f116225a482b4aa678` |
+| Blob imutável | `c8e37dcc39dc77b59bba3bfcfa2dda5d388e3abe` |
+| Validação adaptador | [46732148773](https://github.com/martaxi-boss/Vivoapk/actions/runs/46732148773), sucesso |
+| Transação | `7b4cbdb3aa86faf31a06a8915acbb8c83ba1d409`, committed |
 | Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
-| SHA256 recibo | `8f5dc1df6944423bc0e63a8109098d53c8dd67b035ddae13ce5db52497375214` |
+| SHA256 recibo | `1e3098d2a03740a021e8e67d67a9812dff39c599e338a06199ba7c4fa53ae98b` |
 
-As correções anteriores de negociação e múltiplas faixas permanecem. Backend, qualidade, Web original, núcleo e configurações preservados. Os PIDs dos outros três serviços não mudaram; Jellyfin reiniciado pela instalação protegida. A transação r530 preservou o snapshot técnico, cópias old/new verificadas e o recibo anterior; removeu o adaptador temporário. Seis árvores de staging, espaço livre observado de 19.173.933.056 bytes. A aceitação de imagem e som continua pendente; não repetir a instalação.
+A intervenção foi exclusivamente no plugin, com núcleo, Web, backend, qualidade e PIDs dos outros três serviços preservados. Adaptador temporário removido. [r537](https://github.com/martaxi-boss/VPS/actions/runs/46732297184) confirmou a eliminação de dois snapshots antigos redundantes, libertando 6.891.253.760 bytes; espaço livre 22.437.027.840 bytes. Recuperação ativa, recibo, plugin e serviços inalterados pela limpeza. Sete árvores de staging observadas em r536; a r537 não removeu árvores de staging. Aceitação visual e reprodução real continuam pendentes; não reinstalar por rotina.
 
 ## 5. Correções concluídas e aceitação ainda pendente
 
@@ -35,6 +35,7 @@ As correções anteriores de negociação e múltiplas faixas permanecem. Backen
 
 ## Higienização física
 
+- **Higienização atual r537:** dois snapshots redundantes de transações encerradas retirados (6.143.272.122 bytes lógicos); espaço livre de 15.545.774.080 para 22.437.027.840 bytes (+6.891.253.760). Snapshot ativo de 3.112.617.828 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 381.952 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Sete árvores de staging observadas na instalação r536, sem certificação de remoção destas em r537. Não apagar por suposição.
 - r530 instalou apenas o novo plugin, conservando a recuperação técnica anterior e a nova, sem outras remoções. O espaço livre observado após a instalação é 19.173.933.056 bytes, com seis árvores de staging. A limpeza de recuperação redundante deve respeitar as dependências efetivas do recibo e da transação atuais; não apagar por suposição nem acumular novos snapshots.
 - A higiene r518 removeu 22/26 árvores desligadas; não recuperar material eliminado. r523/r524: cinco árvores de staging — `e837cc600b8742ed476aa572a33bed141920d45d` (plugin ativo), `7988e572bd520add3129b5110c0b81dce23a1fa2` (backend ativo), `505c6664139723c83835b7487039ec2183fdd054` (fallback imediato/recibo anterior), `1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4` e `68f6496116c3ebcc24b222ea716b14bfdd1efd0a` (dependências de recuperação). Zero pastas de staging órfãs ou temporárias, checkout de revisão e adaptador temporário removidos. Antiga pasta de compilação `jellyfin-auth` ausente. A pasta histórica `source` permanece por referência no serviço base, não é o backend ativo.
 - **Regra de armazenamento do proprietário (01/12/2026):** Mega OTT conserva os conteúdos; VivoAPK é exclusivamente o conector autorizado; Jellyfin original apresenta e reproduz. Não armazenar ou fazer backup de canais, filmes, episódios ou streams. Só manter índice nativo indispensável, contas, favoritos, configuração e buffers transitórios limitados. Não criar um catálogo paralelo persistente no conector nem duplicar imagens desnecessariamente.
@@ -52,12 +53,14 @@ A fila existente alterna os três grupos em fatias limitadas e avança com tempo
 **Comportamento IPTV normal (ordem do proprietário):** autenticação única no DNS próprio com as credenciais Mega OTT; catálogo autorizado das três secções disponível conjuntamente e conservado no índice nativo durante a sessão. Abrir a transmissão apenas quando o utilizador escolhe um conteúdo. Não repetir a importação completa, login ou consultas de catálogo desnecessárias na reprodução ou mudança de canal. A passagem preserva os bytes sempre que suportado; evitar processamento, conversões, filas e esperas redundantes. Manter as verificações indispensáveis de autorização, isolamento, expiração e limites do fornecedor. Não confundir o objetivo de arranque rápido e reprodução contínua com uma garantia de latência zero ou disponibilidade da origem.
 
 
-## Regressão visual observada após r530 — correção de imagens nativas em preparação
+## Regressão visual observada após r530 — correção de imagens nativas instalada em r536
 
-As capturas de 18:57–18:58 mostram 163 310 filmes, capas em falta e programas sem informação. r531 confirmou a instalação r530 e encontrou 1 665 correspondências de erro de imagem no journal (filtro amplo), três pedidos de artwork e seis pedidos EPG. [r532](https://github.com/martaxi-boss/VPS/actions/runs/46721425645) observou 2 000 ocorrências do localizador interno de imagens; o backend registou três respostas artwork 200 e 19 EPG 200. Não inferir que todos os canais têm guia nem que 2 000 imagens distintas falharam. A alteração substitui o acesso ao localizador remoto pelo armazenamento de imagens primárias autorizadas no próprio Jellyfin, reutilizando a fila existente e o salvador nativo. A autorização, isolamento e reserva de disco são preservados. Sem alteração ao streaming, backend ou núcleo. A aceitação visual e a reprodução continuam pendentes; o recibo da secção 4 permanece r530 até instalação efetiva confirmada.
+As capturas de 18:57–18:58 mostram 163 310 filmes, capas em falta e programas sem informação. r531 confirmou a instalação r530 e encontrou 1 665 correspondências de erro de imagem no journal (filtro amplo), três pedidos de artwork e seis pedidos EPG. [r532](https://github.com/martaxi-boss/VPS/actions/runs/46721425645) observou 2 000 ocorrências do localizador interno de imagens; o backend registou três respostas artwork 200 e 19 EPG 200. Não inferir que todos os canais têm guia nem que 2 000 imagens distintas falharam. A alteração substitui o acesso ao localizador remoto pelo armazenamento de imagens primárias autorizadas no próprio Jellyfin, reutilizando a fila existente e o salvador nativo. A autorização, isolamento e reserva de disco são preservados. Sem alteração ao streaming, backend ou núcleo. A aceitação visual e a reprodução continuam pendentes; a secção 4 contém o recibo r536.
 
-Compilação, autorização e publicação do artefacto de imagens nativas concluídas com sucesso em [46721842454](https://github.com/martaxi-boss/Vivoapk/actions/runs/46721842454); proteções do instalador em [46721842436](https://github.com/martaxi-boss/Vivoapk/actions/runs/46721842436). Revisão efetivamente instalada permanece r530 até confirmação do novo recibo. O proprietário solicita higienização de resíduos antigos comprovadamente redundantes junto com a ativação, sem recuperar código antigo.
+Compilação, autorização e publicação do artefacto de imagens nativas concluídas com sucesso em [46721842454](https://github.com/martaxi-boss/Vivoapk/actions/runs/46721842454); proteções do instalador em [46721842436](https://github.com/martaxi-boss/Vivoapk/actions/runs/46721842436). A revisão foi efetivamente instalada em r536. O proprietário solicita higienização de resíduos antigos comprovadamente redundantes junto com a ativação, sem recuperar código antigo.
 
 ## r533/r534 — reversão e correção do instalador (01/12/2026)
 
-[r533](https://github.com/martaxi-boss/VPS/actions/runs/46722519055) terminou internamente com `completed=false`, `rolled_back=true`, sem snapshot registado, com quatro serviços ativos. [r534](https://github.com/martaxi-boss/VPS/actions/runs/46722740822) não eliminou snapshots: `new_installation_not_confirmed`. [r535](https://github.com/martaxi-boss/VPS/actions/runs/46731868396) confirmou o hash r530, recibo inalterado, quatro serviços ativos, transação r533 encerrada, cópias de controlo íntegras e zero filhos na pasta snapshots da tentativa falhada. O systemd iniciou a paragem e registou timeout 90 s depois; o cliente do instalador aguardava apenas 50 s. A correção aumenta apenas a espera do comando de paragem para 120 s, sem alterar a unidade, matar processos manualmente ou reduzir verificações. A tentativa seguinte usa identidade própria `stop-deadline-r3` e preserva o journal r533. O plugin, artefacto, backend e leitor não mudam. Estado instalado continua r530 até recibo novo confirmado. Higienização só após ativação, sem repetir testes de reprodução.
+[r533](https://github.com/martaxi-boss/VPS/actions/runs/46722519055) terminou internamente com `completed=false`, `rolled_back=true`, sem snapshot registado, com quatro serviços ativos. [r534](https://github.com/martaxi-boss/VPS/actions/runs/46722740822) não eliminou snapshots: `new_installation_not_confirmed`. [r535](https://github.com/martaxi-boss/VPS/actions/runs/46731868396) confirmou o hash r530, recibo inalterado, quatro serviços ativos, transação r533 encerrada, cópias de controlo íntegras e zero filhos na pasta snapshots da tentativa falhada. O systemd iniciou a paragem e registou timeout 90 s depois; o cliente do instalador aguardava apenas 50 s. A correção aumenta apenas a espera do comando de paragem para 120 s, sem alterar a unidade, matar processos manualmente ou reduzir verificações. A tentativa seguinte usa identidade própria `stop-deadline-r3` e preserva o journal r533. O plugin, artefacto, backend e leitor não mudam. A tentativa corrigida r536 concluiu a ativação e r537 retirou os dois snapshots redundantes. Nenhum ensaio de reprodução foi executado.
+
+**Ordem reafirmada pelo proprietário:** leitura direta do catálogo autorizado Mega OTT, importação e armazenamento nativos no Jellyfin após login, reprodução original sob pedido, sem reimportação das listas no Play nem novas experiências. Os prazos do instalador não são prazos de arranque do streaming. A instalação e limpeza estão concluídas; a observação funcional real não está certificada.
