@@ -450,7 +450,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
             foreach (var child in children)
             {
                 cursor.Seen.Add(child.Id);
-                if (child is Episode && IsPendingArtwork(child) && cursor.QueuedEnrichment.Add(child.Id)
+                if (child is Episode && IsPendingArtwork(child) && cursor.QueuedEnrichment.Add(child.Id))
                     cursor.Enrichment.Enqueue(child.Id);
             }
         }
