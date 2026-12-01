@@ -194,6 +194,35 @@ using Jellyfin.Plugin.VivoapkMegaAuth;
                 .GetValue(finiteObservation)!).Cast<object>().Count() != 1)
             throw new InvalidOperationException("Finite container/embedded text metadata rejected");
     }
+    // Regression for the actual rejected MKV: H.264, six-channel AC3 and
+    // twelve SubRip tracks. Metadata-only checks; no player or media fixture.
+    JsonObject MultiSubtitleMetadata(int count)
+    {
+        var value = fixture.DeepClone().AsObject();
+        value["format"]!["duration"] = "6103.389000";
+        var tracks = value["streams"]!.AsArray();
+        tracks[0]!["width"] = 1280;
+        tracks[0]!["height"] = 536;
+        tracks[0]!["avg_frame_rate"] = "24000/1001";
+        tracks[1]!["codec_name"] = "ac3";
+        tracks[1]!["channels"] = 6;
+        while (tracks.Count < count)
+            tracks.Add(new JsonObject { ["index"] = tracks.Count,
+                ["codec_type"] = "subtitle", ["codec_name"] = "subrip" });
+        return value;
+    }
+    foreach (var count in new[] { 14, 64 })
+    {
+        var observed = Read(MultiSubtitleMetadata(count));
+        if (((System.Collections.IEnumerable)observed.GetType().GetProperty("Streams")!
+                .GetValue(observed)!).Cast<object>().Count() != 2
+            || ((System.Collections.IEnumerable)observed.GetType().GetProperty("AncillaryStreams")!
+                .GetValue(observed)!).Cast<object>().Count() != count - 2)
+            throw new InvalidOperationException("Valid multi-subtitle metadata rejected");
+    }
+    try { Read(MultiSubtitleMetadata(65)); throw new Exception("Unbounded finite tracks accepted"); }
+    catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { }
+    Console.WriteLine("VIVOAPK_FINITE_MULTI_SUBTITLE_METADATA=PASS");
     foreach (var mutate in new Action<JsonObject>[]
     {
         value => value["format"]!["format_name"] = "hls",

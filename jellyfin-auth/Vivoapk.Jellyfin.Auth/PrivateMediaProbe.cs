@@ -260,7 +260,11 @@ internal static class PrivateMediaProbe
         if (root.ValueKind != JsonValueKind.Object
             || !root.TryGetProperty("format", out var format) || format.ValueKind != JsonValueKind.Object
             || !root.TryGetProperty("streams", out var streams) || streams.ValueKind != JsonValueKind.Array
-            || streams.GetArrayLength() is < 2 or > 9)
+            // Finite multi-subtitle files can legitimately have more than nine
+            // tracks (the observed MKV has video, audio and twelve SubRip tracks).
+            // Match the existing 0..63 index bound; retain the smaller live
+            // bound and every per-track/codec/JSON-size validation below.
+            || streams.GetArrayLength() < 2 || streams.GetArrayLength() > (finite ? 64 : 9))
             throw Unavailable();
         string? name = Value(format, "format_name");
         string container;
