@@ -1,26 +1,26 @@
 # Estado de produção — VivoAPK / Jellyfin original
 
-## 4. Estado instalado — confirmado em 01/12/2026 às 17:53 UTC
+## 4. Estado instalado — confirmado em 01/12/2026 às 18:53 UTC
 
-**A fonte de verdade é a instalação efetiva, o recibo e os hashes, não o histórico de experiências.** A correção focalizada do conector foi instalada pela transação plugin-only existente em [r523](https://github.com/martaxi-boss/VPS/actions/runs/46707508181): REA exit 0, completed=true, production_activation=true, journal_phase=committed, rolled_back=false, quatro serviços ativos. [r524](https://github.com/martaxi-boss/VPS/actions/runs/46708202178) confirmou independentemente DLL carregada, recibo, backend, rollback, HTTPS 200 e higiene. Zero ensaios do player.
+**A fonte de verdade é a instalação efetiva, o recibo e os hashes, não o histórico de experiências.** A sincronização conjunta de TV, filmes, séries, hierarquias e metadados prioritários foi instalada pela transação plugin-only existente em [r530](https://github.com/martaxi-boss/VPS/actions/runs/46719393253): REA exit 0, completed=true, production_activation=true, journal_phase=committed, rolled_back=false, quatro serviços ativos, recibo atualizado e cópias de recuperação verificadas. Zero ensaios do player.
 
 | Componente | Referência instalada |
 |---|---|
 | Jellyfin servidor e Web originais | 12.4.0, 2820/2348 ficheiros oficiais preservados |
-| Plugin | `e837cc600b8742ed476aa572a33bed141920d45d` |
-| SHA256 DLL plugin | `3c434794cb705869c19cda0fc3a1e37ee2a7bcb412cc6c665d39acb33ca40482` |
+| Plugin | `9204a5d8a15ce0bf0d5fb4e8e4996586df0d028c` |
+| SHA256 DLL plugin | `387388479f49f772234e7f5fc141ea4e57fac2a9faa8d355b2e0ab069002538c` |
 | Backend | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
 | Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
-| Adaptador | `99097289b480efc084e6ff9d5ef73378895686e5` |
-| Compilação/autorização | [46707050118](https://github.com/martaxi-boss/Vivoapk/actions/runs/46707050118), 0 avisos, 0 erros, 25/25 auth/monitor, restantes invariantes aprovadas |
-| ZIP do plugin | `77ca51decc97bc34bcc0fed284f078aa922e82f3cab637dea4a5af78b4474bc9` |
-| Blob imutável | `8735669b83cb8de5a01a375912fac7bda468a043` |
-| Validação adaptador | [46707346085](https://github.com/martaxi-boss/Vivoapk/actions/runs/46707346085), 114 verificações |
-| Transação | `8663cd765d402007cf0a542db7cf63de4e60e07f`, committed |
+| Adaptador | `478f7e0ddccc6fecff61eae5bc1cf0c91371d228` |
+| Compilação/autorização | [46718883474](https://github.com/martaxi-boss/Vivoapk/actions/runs/46718883474), sucesso |
+| ZIP do plugin | `cf9e9e5ce9eb382e4ee8cde4056ae20088f219d941d7fb361bba251cbf00892d` |
+| Blob imutável | `04625617bc531c07d3d202c9594d484434777e0c` |
+| Validação adaptador | [46719272165](https://github.com/martaxi-boss/Vivoapk/actions/runs/46719272165), sucesso |
+| Transação | `f47c671be59fd64652501f95edac133a437672a2`, committed |
 | Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
-| SHA256 recibo | `06b858f0cb60fb6da0cd59028870473fbebcfda29e84a60f8323a68afddffcee` |
+| SHA256 recibo | `8f5dc1df6944423bc0e63a8109098d53c8dd67b035ddae13ce5db52497375214` |
 
-A correção anterior de múltiplas faixas permanece. Backend, qualidade, Web original, núcleo e configurações preservados. Os PIDs dos outros três serviços não mudaram; o Jellyfin foi reiniciado pela instalação protegida. A transação preservou o snapshot, cópias old/new verificadas e recibo anterior. Não repetir a instalação.
+As correções anteriores de negociação e múltiplas faixas permanecem. Backend, qualidade, Web original, núcleo e configurações preservados. Os PIDs dos outros três serviços não mudaram; Jellyfin reiniciado pela instalação protegida. A transação r530 preservou o snapshot técnico, cópias old/new verificadas e o recibo anterior; removeu o adaptador temporário. Seis árvores de staging, espaço livre observado de 19.173.933.056 bytes. A aceitação de imagem e som continua pendente; não repetir a instalação.
 
 ## 5. Correções concluídas e aceitação ainda pendente
 
@@ -30,11 +30,12 @@ A correção anterior de múltiplas faixas permanece. Backend, qualidade, Web or
 - Diagnóstico privado de etapa/tempo em admissão, probe e negociação, sem revelar nomes, credenciais, URLs privadas ou tokens. [r522](https://github.com/martaxi-boss/VPS/actions/runs/46707122652) confirmou os dez ficheiros alterados, diff --check, escopo de autorização, ausência de alterações ao backend e remoção do checkout temporário. Duas compilações anteriores falharam por escopo de nomes; foram corrigidas antes de qualquer implantação. A rotina de publicação one-shot obsoleta foi substituída, no workflow existente, por publicação do ZIP do build verificado da revisão exata; não cria instalação automática.
 - **Próxima validação indispensável:** como houve reinício real, renovar o login na aplicação oficial se o token anterior persistir sem snapshot. Confirmar um canal, mudança de canal/Stop, um filme (incluindo múltiplas faixas) e um episódio com imagem e som; observar a decisão do leitor original, qualidade, arranque e limpeza. Não fazer novos ensaios sintéticos, reinstalações por rotina ou substituir o DNS. Confirmar depois Windows, Android, iOS, LG e Samsung (incluindo disponibilidade da aplicação no equipamento). O conector deve preservar origem e permissões; nenhum contorno de recusas do fornecedor.
 - **Limitações restantes:** a reautenticação automática após reinício/expiração de 12 h não está implementada; existe serialização global na admissão/probe; os limites de 2 transmissões e 64 reservas permanentes devem ser dimensionados com as condições do fornecedor e capacidade real antes de comercialização. MonitorEntitlements estava desativado; o backend mantém revalidação de catálogo/media, mas a tarefa periódica de suspensão precisa de validação/ativação segura. As capas nativas e a hierarquia de séries continuam por aceitar. Não inventar cartazes ausentes na origem. r524 contou sete pedidos com campos de credencial em amostra de logs Nginx partilhados sem atribuição ao vhost; ainda não foi alterada a política de logs. Rever a redação de query strings e o escopo dos logs sem expor nem apagar registos partilhados por tentativa.
-- **Verificação posterior à instalação (01/12/2026, 18:12–18:14 UTC):** [r528](https://github.com/martaxi-boss/VPS/actions/runs/46712036297) e [r529](https://github.com/martaxi-boss/VPS/actions/runs/46712322962) terminaram com REA exit 0 e `completed=true`. O recibo, o hash da DLL, os 75 ficheiros do backend, o plugin carregado, os quatro serviços ativos e HTTPS 200 foram confirmados; produção inalterada. Ambas as execuções fizeram zero logins e zero pedidos de media. Não foram encontrados marcadores de reprodução no ficheiro analisado; r528 tinha leitura truncada e r529 não obteve datas interpretáveis. Esta observação não comprova ausência de utilização nem identifica a causa de uma falha. Não repetir auditorias sem uma tentativa real de reprodução. A aceitação continua pendente.
+- **Verificação da instalação anterior (01/12/2026, 18:12–18:14 UTC):** [r528](https://github.com/martaxi-boss/VPS/actions/runs/46712036297) e [r529](https://github.com/martaxi-boss/VPS/actions/runs/46712322962) terminaram com REA exit 0 e `completed=true`. O recibo, o hash da DLL, os 75 ficheiros do backend, o plugin carregado, os quatro serviços ativos e HTTPS 200 foram confirmados; produção inalterada. Ambas as execuções fizeram zero logins e zero pedidos de media. Não foram encontrados marcadores de reprodução no ficheiro analisado; r528 tinha leitura truncada e r529 não obteve datas interpretáveis. Esta observação não comprova ausência de utilização nem identifica a causa de uma falha. Não repetir auditorias sem uma tentativa real de reprodução. A aceitação continua pendente.
 - O desempenho observado na aplicação, imagem/som e aceitação funcional não estão certificados. Corrigir só falhas concretas dessa observação, sem repetir a auditoria de compatibilidade.
 
 ## Higienização física
 
+- r530 instalou apenas o novo plugin, conservando a recuperação técnica anterior e a nova, sem outras remoções. O espaço livre observado após a instalação é 19.173.933.056 bytes, com seis árvores de staging. A limpeza de recuperação redundante deve respeitar as dependências efetivas do recibo e da transação atuais; não apagar por suposição nem acumular novos snapshots.
 - A higiene r518 removeu 22/26 árvores desligadas; não recuperar material eliminado. r523/r524: cinco árvores de staging — `e837cc600b8742ed476aa572a33bed141920d45d` (plugin ativo), `7988e572bd520add3129b5110c0b81dce23a1fa2` (backend ativo), `505c6664139723c83835b7487039ec2183fdd054` (fallback imediato/recibo anterior), `1526f9c4e0f7c359b2c4f1e31caa05fc86518fd4` e `68f6496116c3ebcc24b222ea716b14bfdd1efd0a` (dependências de recuperação). Zero pastas de staging órfãs ou temporárias, checkout de revisão e adaptador temporário removidos. Antiga pasta de compilação `jellyfin-auth` ausente. A pasta histórica `source` permanece por referência no serviço base, não é o backend ativo.
 - **Regra de armazenamento do proprietário (01/12/2026):** Mega OTT conserva os conteúdos; VivoAPK é exclusivamente o conector autorizado; Jellyfin original apresenta e reproduz. Não armazenar ou fazer backup de canais, filmes, episódios ou streams. Só manter índice nativo indispensável, contas, favoritos, configuração e buffers transitórios limitados. Não criar um catálogo paralelo persistente no conector nem duplicar imagens desnecessariamente.
 - **Higienização de snapshots concluída:** [r526](https://github.com/martaxi-boss/VPS/actions/runs/46709739820), REA exit 0 e completed=true; oito snapshots históricos de transações encerradas retirados (11.478.141.241 bytes lógicos); espaço livre observado de 9.300.221.952 para 22.864.945.152 bytes (+13.564.723.200). Recibo, plugin, recuperação da transação ativa e PIDs dos quatro serviços inalterados. DLL conector: 377.856 bytes. Mantidos manifestos, journals e pequenos ficheiros de controlo como evidência; snapshots retirados marcados, nunca tentar restaurá-los. A observação auxiliar REA teve settlement=unverifiable, mas os resultados internos de remoção e as verificações de identidade foram devolvidos integralmente.
@@ -44,8 +45,9 @@ A correção anterior de múltiplas faixas permanece. Backend, qualidade, Web or
 
 Contrato único: [BOOTSTRAP.md](../BOOTSTRAP.md). Os estados anteriores ficam no histórico Git, não são instruções a retomar.
 
-## Correção de sincronização conjunta — revisão de código pendente de implantação
+## Correção de sincronização conjunta — instalada em r530
 
-A revisão posterior à aceitação parcial visível no cliente elimina a espera da hierarquia de séries pelo fim do catálogo inicial: a fila existente alterna os três grupos em fatias limitadas, mantém uma lista de categoria incompleta por grupo e faz avançar temporadas/episódios e metadados prioritários durante a mesma sincronização. Não muda autenticação, autorização, playback, formatos, origem, armazenamento ou serviços. Não constitui prova de correção de reprodução, nem de instalação; a secção 4 continua a indicar a versão efetivamente instalada até novo recibo confirmado.
+A fila existente alterna os três grupos em fatias limitadas e avança com temporadas/episódios e metadados prioritários durante a mesma sincronização. Não muda autenticação, autorização, playback, formatos, origem, armazenamento ou serviços. A compilação, verificações de autorização e publicação do artefacto passaram em [46718883474](https://github.com/martaxi-boss/Vivoapk/actions/runs/46718883474); as proteções do instalador passaram em [46719272165](https://github.com/martaxi-boss/Vivoapk/actions/runs/46719272165), após repor as duas proibições explícitas do Bootstrap. A instalação e o recibo foram confirmados em r530. Não constitui prova de correção de reprodução, que permanece por aceitar na aplicação oficial.
 
-Compilação, verificações de autorização existentes e publicação do artefacto verificadas em [46718883474](https://github.com/martaxi-boss/Vivoapk/actions/runs/46718883474). O instalador existente foi atualizado apenas nos identificadores do artefacto e da DLL anterior/nova. Implantação ainda não certificada; não alterar o recibo de produção por mera compilação.
+**Comportamento IPTV normal (ordem do proprietário):** autenticação única no DNS próprio com as credenciais Mega OTT; catálogo autorizado das três secções disponível conjuntamente e conservado no índice nativo durante a sessão. Abrir a transmissão apenas quando o utilizador escolhe um conteúdo. Não repetir a importação completa, login ou consultas de catálogo desnecessárias na reprodução ou mudança de canal. A passagem preserva os bytes sempre que suportado; evitar processamento, conversões, filas e esperas redundantes. Manter as verificações indispensáveis de autorização, isolamento, expiração e limites do fornecedor. Não confundir o objetivo de arranque rápido e reprodução contínua com uma garantia de latência zero ou disponibilidade da origem.
+
