@@ -258,7 +258,10 @@ public sealed class VivoapkNativePresentation : BackgroundService
             // fetched lists could skip items when the supplier changes order.
             work.Entries ??= (await channel.GetChannelItems(new InternalChannelItemQuery
                 { UserId = owner, FolderId = work.Folder }, ct)).Items.ToList();
-            foreach (var entry in work.Entries.Skip(work.Offset).Take(Math.Min(64, 256 - count)))
+            var slice = work.Entries.Skip(work.Offset).Take(Math.Min(64, 256 - count)).ToArray();
+            var batch = new List<(BaseItem Item, BaseItem Parent)>(slice.Length);
+            var liveAdded = 0;
+            foreach (var entry in slice)
             {
                 ct.ThrowIfCancellationRequested();
                 if (work.Mode == "roots")
@@ -279,7 +282,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                             Id = id, Name = entry.Name, ExternalId = external,
                             ChannelId = sourceId, ServiceName = TvServiceName, ChannelType = ChannelType.TV,
                             Path = "vivoapk-native:" + id.ToString("N"),
-                            Number = (cursor.LiveNumber + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            Number = (cursor.LiveNumber + liveAdded + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
                             Tags = new[] { Marker, SlotTag(slot) }, Genres = new[] { work.Genre },
                             ProviderIds = entry.ProviderIds,
                         };
@@ -305,20 +308,33 @@ public sealed class VivoapkNativePresentation : BackgroundService
                     if (item is not null)
                     {
                         if (parent is null) throw new IOException("Native parent unavailable.");
-                        var gate = HierarchyGate(item);
-                        if (gate is not null) await gate.WaitAsync(ct).ConfigureAwait(false);
-                        try { await SaveAsync(item, parent, ct).ConfigureAwait(false); }
-                        finally { gate?.Release(); }
-                        cursor.Seen.Add(item.Id);
-                        if (item is LiveTvChannel) cursor.LiveNumber++;
-                        if (item is Series or LiveTvChannel) cursor.PriorityEnrichment.Enqueue(item.Id);
-                        else if (item is Movie) cursor.Enrichment.Enqueue(item.Id);
-                        if (item is Series) cursor.SeriesWork.Enqueue(item.Id);
+                        batch.Add((item, parent));
+                        if (item is LiveTvChannel) liveAdded++;
                     }
                 }
-                work.Offset++;
-                count++;
             }
+            if (batch.Count > 0)
+            {
+                // Commit the source list through Jellyfin's native bulk APIs.
+                // A failed slice is retried idempotently; do not advance its
+                // cursor, numbering or reconciliation set before persistence.
+                await SaveCatalogueBatchAsync(batch, ct).ConfigureAwait(false);
+                foreach (var (item, _) in batch)
+                {
+                    cursor.Seen.Add(item.Id);
+                    var saved = _library.GetItemById(item.Id) ?? item;
+                    if (saved is LiveTvChannel || saved is Series &&
+                        (IsPendingArtwork(saved) || NeedsDetails(saved)))
+                        cursor.PriorityEnrichment.Enqueue(item.Id);
+                    else if (saved is Movie &&
+                        (IsPendingArtwork(saved) || NeedsDetails(saved)))
+                        cursor.Enrichment.Enqueue(item.Id);
+                    if (saved is Series) cursor.SeriesWork.Enqueue(item.Id);
+                }
+                cursor.LiveNumber += liveAdded;
+            }
+            work.Offset += slice.Length;
+            count += slice.Length;
             if (work.Offset >= work.Entries.Count) cursor.Work.Dequeue();
             // Discover the three roots and their categories first. Then rotate
             // between roots after each bounded slice, keeping each root's
@@ -342,7 +358,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
             List<BaseItem> children;
             try
             {
-                children = await PopulateSeriesAsync(owner, channel, seriesId, false, ct)
+                children = await PopulateSeriesAsync(owner, channel, seriesId, true, ct, returnExisting: true)
                     .ConfigureAwait(false);
             }
             catch
@@ -371,7 +387,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
         // Fill native image storage alongside the existing metadata work.
         // Keep bounded passes; playback never waits for catalogue enrichment.
         var requests = 0;
-        var enrichmentLimit = cursor.Work.Count > 0 ? 1 : cursor.SeriesWork.Count > 0 ? 4 : 64;
+        var enrichmentLimit = cursor.Work.Count > 0 ? 8 : cursor.SeriesWork.Count > 0 ? 16 : 64;
         while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0)
             && requests++ < enrichmentLimit)
         {
@@ -397,8 +413,8 @@ public sealed class VivoapkNativePresentation : BackgroundService
                     if (item is null || !IsManaged(item) || !item.Tags.Contains(SlotTag(slot), StringComparer.Ordinal))
                     { queue.Dequeue(); continue; }
                 }
-                var detailVersion = DateTime.UtcNow.ToString("yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture);
-                if (item is Movie or Series && (!item.ProviderIds.TryGetValue("VivoapkNativeDetails", out var version) || version != detailVersion))
+                var detailVersion = DetailVersion();
+                if (item is Movie or Series && NeedsDetails(item))
                 {
                     var details = await channel.NativeDetailsAsync(owner, item.ExternalId, ct);
                     if (details is not null)
@@ -475,7 +491,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
                             if (Directory.EnumerateFileSystemEntries(stale.Path).Any())
                             { cursor.Stale.Dequeue(); continue; }
                         }
-                        var children = _library.GetItemList(new InternalItemsQuery { ParentId = stale.Id, Recursive = true });
+                        var indexedChildren = _library.GetItemList(new InternalItemsQuery { ParentId = stale.Id, Recursive = true });
                         if (children.Any(child => !IsManaged(child) || cursor.Seen.Contains(child.Id) ||
                             !child.Tags.Contains(SlotTag(slot), StringComparer.Ordinal)
                             || child is Series or Season or Episode && child.DateModified >= cursor.StartedAt))
@@ -675,7 +691,7 @@ public sealed class VivoapkNativePresentation : BackgroundService
     };
 
     private async Task<List<BaseItem>> PopulateSeriesAsync(Guid owner, VivoapkLivePreviewChannel channel,
-        Guid seriesId, bool allowFresh, CancellationToken ct)
+        Guid seriesId, bool allowFresh, CancellationToken ct, bool returnExisting = false)
     {
         var gate = SeriesGate(seriesId);
         await gate.WaitAsync(ct).ConfigureAwait(false);
@@ -696,7 +712,21 @@ public sealed class VivoapkNativePresentation : BackgroundService
             if (allowFresh && series.ProviderIds.TryGetValue(HierarchyMarker, out var saved)
                 && long.TryParse(saved, out var ticks) && ticks > 0 && ticks <= now
                 && now - ticks < TimeSpan.FromMinutes(5).Ticks)
-                return new List<BaseItem>();
+            {
+                if (!returnExisting) return new List<BaseItem>();
+                // A successfully imported hierarchy is already native data.
+                // Include its owned children in reconciliation rather than
+                // downloading the same show again or treating it as absent.
+                var children = _library.GetItemList(new InternalItemsQuery
+                {
+                    ParentId = series.Id, Recursive = true,
+                    IncludeItemTypes = new[] { BaseItemKind.Season, BaseItemKind.Episode },
+                }).Where(x => IsManaged(x) && x.Tags.Contains(SlotTag(channel.NativeSlot), StringComparer.Ordinal)
+                    && (x is Season season && season.SeriesId == series.Id ||
+                        x is Episode episode && episode.SeriesId == series.Id)).ToList();
+                CheckSnapshot();
+                return indexedChildren;
+            }
             var sourceId = _library.GetNewItemId("Channel " + channel.Name, typeof(Channel));
             var slot = channel.NativeSlot;
             var hierarchy = await channel.NativeSeriesHierarchyAsync(owner, series.ExternalId, ct)
@@ -757,25 +787,58 @@ public sealed class VivoapkNativePresentation : BackgroundService
         return item;
     }
 
-    private async Task SaveAsync(BaseItem item, BaseItem parent, CancellationToken ct)
+    private static string DetailVersion() =>
+        DateTime.UtcNow.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static bool NeedsDetails(BaseItem item) =>
+        !item.ProviderIds.TryGetValue("VivoapkNativeDetails", out var version)
+        || !version.StartsWith(DetailVersion(), StringComparison.Ordinal);
+
+    private sealed record NativeWrite(BaseItem Item, BaseItem Parent, bool IsNew,
+        bool HasReference, string Reference, bool HadLocator);
+
+    private NativeWrite? PrepareNativeWrite(BaseItem item, BaseItem parent, bool skipUnchanged)
     {
         item.ParentId = parent.Id;
-        // Jellyfin groups native queries by the stored presentation key.
-        // The low-level CreateItem API does not populate it automatically.
         item.PresentationUniqueKey = item.Id.ToString("N");
         var existing = _library.GetItemById(item.Id);
         var existingGuide = existing is LiveTvProgram && item is LiveTvProgram &&
             existing.ParentId == parent.Id && IsManaged(parent);
-        if (existing is not null && ((!IsManaged(existing) && !existingGuide) || existing.GetType() != item.GetType()))
+        if (existing is not null && ((!IsManaged(existing) && !existingGuide) ||
+            existing.GetType() != item.GetType()))
             throw new IOException("Native catalogue identity collision.");
-        item.DateCreated = existing?.DateCreated ?? DateTime.UtcNow;
         var hasReference = VivoapkArtworkReference.TryRead(item.ProviderIds, out var reference, out var platform);
+        var hadLocator = existing?.ImageInfos.Any(image =>
+            VivoapkArtworkReference.IsLocator(image.Path, item.Id)) == true;
+        if (skipUnchanged && existing is not null)
+        {
+            var oldHasReference = VivoapkArtworkReference.TryRead(existing.ProviderIds, out var oldReference, out var oldPlatform);
+            if (existing.ParentId == item.ParentId && existing.ChannelId == item.ChannelId &&
+                existing.PresentationUniqueKey == item.PresentationUniqueKey &&
+                existing.ExternalId == item.ExternalId && existing.Name == item.Name &&
+                existing.Path == item.Path && existing.IsLocked == item.IsLocked &&
+                existing.IndexNumber == item.IndexNumber && existing.ParentIndexNumber == item.ParentIndexNumber &&
+                existing.Tags.SequenceEqual(item.Tags, StringComparer.Ordinal) &&
+                existing.Genres.SequenceEqual(item.Genres, StringComparer.Ordinal) &&
+                (item.Overview is null || existing.Overview == item.Overview) &&
+                (item.ProductionYear is null || existing.ProductionYear == item.ProductionYear) &&
+                (item.RunTimeTicks is null || existing.RunTimeTicks == item.RunTimeTicks) &&
+                (item is not LiveTvChannel live || existing is LiveTvChannel oldLive &&
+                    oldLive.Number == live.Number && oldLive.ServiceName == live.ServiceName &&
+                    oldLive.ChannelType == live.ChannelType) &&
+                oldHasReference == hasReference &&
+                (hasReference ? oldReference == reference && oldPlatform == platform &&
+                    existing.HasImage(ImageType.Primary) : !hadLocator))
+                return null;
+        }
+        item.DateCreated = existing?.DateCreated ?? DateTime.UtcNow;
         item.ImageInfos = (existing?.ImageInfos ?? item.ImageInfos)
             .Where(image => !VivoapkArtworkReference.IsLocator(image.Path, item.Id)).ToArray();
         item.Overview ??= existing?.Overview;
         item.ProductionYear ??= existing?.ProductionYear;
         item.RunTimeTicks ??= existing?.RunTimeTicks;
-        if (existing is not null) item.ProviderIds = new Dictionary<string, string>(existing.ProviderIds, StringComparer.OrdinalIgnoreCase);
+        if (existing is not null)
+            item.ProviderIds = new Dictionary<string, string>(existing.ProviderIds, StringComparer.OrdinalIgnoreCase);
         item.ProviderIds.Remove(VivoapkArtworkReference.ReferenceKey);
         item.ProviderIds.Remove(VivoapkArtworkReference.PlatformKey);
         if (hasReference)
@@ -784,24 +847,72 @@ public sealed class VivoapkNativePresentation : BackgroundService
             item.ProviderIds[VivoapkArtworkReference.PlatformKey] = platform;
         }
         item.DateModified = DateTime.UtcNow;
-        // Save ordinary metadata without a remote image: Jellyfin's bulk
-        // metadata update eagerly converts remote images to local files.
-        if (existing is null)
+        return new NativeWrite(item, parent, existing is null, hasReference, reference, hadLocator);
+    }
+
+    private async Task FinishNativeWriteAsync(NativeWrite write, CancellationToken ct)
+    {
+        var item = write.Item;
+        if (write.HasReference && !item.HasImage(ImageType.Primary))
+        {
+            item.AddImage(VivoapkArtworkReference.Image(item.Id, write.Reference));
+            await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
+        }
+        else if (write.HadLocator)
+            await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
+        _library.RegisterItem(item);
+    }
+
+    private async Task SaveCatalogueBatchAsync(List<(BaseItem Item, BaseItem Parent)> batch, CancellationToken ct)
+    {
+        // Acquire each existing striped item lock at most once in a stable
+        // order. Native navigation/artwork updates cannot race this write.
+        var stripes = batch.Select(x => x.Item.Id.GetHashCode() & 63).Distinct().OrderBy(x => x).ToArray();
+        var held = new List<SemaphoreSlim>(stripes.Length);
+        try
+        {
+            foreach (var stripe in stripes)
+            {
+                var gate = _seriesLocks[stripe];
+                await gate.WaitAsync(ct).ConfigureAwait(false);
+                held.Add(gate);
+            }
+            var writes = new List<NativeWrite>(batch.Count);
+            foreach (var (item, parent) in batch)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (PrepareNativeWrite(item, parent, true) is { } write)
+                    writes.Add(write);
+            }
+            foreach (var group in writes.GroupBy(x => x.Parent.Id))
+            {
+                ct.ThrowIfCancellationRequested();
+                var parent = group.First().Parent;
+                var added = group.Where(x => x.IsNew).Select(x => x.Item).ToArray();
+                var changed = group.Where(x => !x.IsNew).Select(x => x.Item).ToArray();
+                // Remote image locators are attached only after ordinary
+                // metadata persistence, as in the original single-item path.
+                if (added.Length > 0) _library.CreateItems(added, parent, ct);
+                if (changed.Length > 0)
+                    await _library.UpdateItemsAsync(changed, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false);
+                foreach (var write in group)
+                    await FinishNativeWriteAsync(write, ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            for (var index = held.Count - 1; index >= 0; index--) held[index].Release();
+        }
+    }
+
+    private async Task SaveAsync(BaseItem item, BaseItem parent, CancellationToken ct)
+    {
+        var write = PrepareNativeWrite(item, parent, false)!;
+        if (write.IsNew)
             _library.CreateItem(item, parent);
         else
             await _library.UpdateItemAsync(item, parent, ItemUpdateType.MetadataImport, ct).ConfigureAwait(false);
-        if (hasReference && !item.HasImage(ImageType.Primary))
-        {
-            item.AddImage(VivoapkArtworkReference.Image(item.Id, reference));
-            await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
-            _library.RegisterItem(item);
-        }
-        else if (existing is not null && existing.ImageInfos.Any(image =>
-            VivoapkArtworkReference.IsLocator(image.Path, item.Id)))
-        {
-            await _persistence.SaveImagesAsync(item, ct).ConfigureAwait(false);
-            _library.RegisterItem(item);
-        }
+        await FinishNativeWriteAsync(write, ct).ConfigureAwait(false);
     }
 
     private async Task UpdateMetadataAsync(BaseItem item, BaseItem parent, CancellationToken ct)
