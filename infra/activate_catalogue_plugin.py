@@ -22,11 +22,11 @@ import activate_stock_jellyfin as stock
 from native_presentation_transaction import Change, NativePresentationTransaction
 from native_release_transaction import atomic_write, checked_directory, read_regular
 
-SOURCE = "8710aa344ab92a534bd52101f5214f8686550cc6"
-BLOB = "214b3a7d22b6ff64b9c28c249c13152f09d710f2"
-ZIP = "b11cb13e401b0403e8403693d676392a5c7cec69211163e59eb75e0198ec4292"
+SOURCE = "180fc6e5b03d138f2586e9a12f07615b4c357912"
+BLOB = "40d06754a337cb5cdbd3d92b747483a1576dd7fb"
+ZIP = "d4cf2f6ae2f0687e1fbee4f2983a266d0c0c0d736b21276bd655345608e62e43"
 OLD = "7a71a0a432638993d6f7f31df14c81cf52073c052d08e724a487260fc5a56e01"
-NEW = "235e3855b950aa647cff352a30478edc52daacad74ccf16c0b14886a1e69df75"
+NEW = "205e64684bbcf40102e733dd3510f406c83318f2b14a68fee4f064bd9b15e206"
 META = stock.META
 ROOT, JELLY, STATE = stock.ROOT, stock.JELLY, stock.STATE
 STAGE = ROOT / "native-presentation-stage" / SOURCE
@@ -75,7 +75,7 @@ def stage():
                     atomic_write(release/"plugin"/Path(name).name, data, 0o444, 0, 0)
                 receipt = {"source": SOURCE, "zip_sha256": ZIP, "blob": BLOB,
                            "plugin_sha256": NEW, "meta_sha256": META,
-                           "runs": [46542442804]}
+                           "runs": [46543191195]}
                 atomic_write(release/"release.json",
                              json.dumps(receipt,sort_keys=True).encode(),0o444,0,0)
                 need(not os.path.lexists(STAGE), "stage_collision")
@@ -90,7 +90,7 @@ def stage():
     need(info.st_uid == 0 and not stat.S_IMODE(info.st_mode)&0o222
          and json.loads(receipt) == {"source":SOURCE,"zip_sha256":ZIP,"blob":BLOB,
              "plugin_sha256":NEW,"meta_sha256":META,
-             "runs":[46542442804]},
+             "runs":[46543191195]},
          "stage_receipt_changed")
     return result
 
