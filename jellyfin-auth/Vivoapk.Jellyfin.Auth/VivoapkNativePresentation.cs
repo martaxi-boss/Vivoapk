@@ -59,12 +59,13 @@ public sealed class VivoapkNativePresentation : BackgroundService
         Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
     private const string HierarchyMarker = "VivoapkNativeHierarchyUtc";
     private const long FreeSpaceReserve = 8L * 1024 * 1024 * 1024;
-    private sealed class Work(string mode, string? folder, Guid parent, string genre = "")
+    private sealed class Work(string mode, string? folder, Guid parent, string genre = "", string root = "")
     {
         public string Mode = mode;
         public string? Folder = folder;
         public Guid Parent = parent;
         public string Genre = genre;
+        public string Root = root;
         public int Offset;
         public List<ChannelItemInfo>? Entries;
     }
@@ -257,13 +258,13 @@ public sealed class VivoapkNativePresentation : BackgroundService
             // fetched lists could skip items when the supplier changes order.
             work.Entries ??= (await channel.GetChannelItems(new InternalChannelItemQuery
                 { UserId = owner, FolderId = work.Folder }, ct)).Items.ToList();
-            foreach (var entry in work.Entries.Skip(work.Offset).Take(64))
+            foreach (var entry in work.Entries.Skip(work.Offset).Take(Math.Min(64, 256 - count)))
             {
                 ct.ThrowIfCancellationRequested();
                 if (work.Mode == "roots")
-                    cursor.Work.Enqueue(new Work("categories", entry.Id, Guid.Empty));
+                    cursor.Work.Enqueue(new Work("categories", entry.Id, Guid.Empty, root: entry.Id));
                 else if (work.Mode == "categories")
-                    cursor.Work.Enqueue(new Work("entries", entry.Id, Guid.Empty, entry.Name));
+                    cursor.Work.Enqueue(new Work("entries", entry.Id, Guid.Empty, entry.Name, work.Root));
                 else
                 {
                     BaseItem? item = null;
@@ -319,11 +320,23 @@ public sealed class VivoapkNativePresentation : BackgroundService
                 count++;
             }
             if (work.Offset >= work.Entries.Count) cursor.Work.Dequeue();
+            // Discover the three roots and their categories first. Then rotate
+            // between roots after each bounded slice, keeping each root's
+            // unfinished folder at its head (one outstanding list per root).
+            if (work.Mode == "entries" && cursor.Work.Count > 0)
+            {
+                var next = cursor.Work.FirstOrDefault(w => w.Mode != "entries")
+                    ?? cursor.Work.FirstOrDefault(w => w.Root != work.Root);
+                if (next is not null)
+                    while (!ReferenceEquals(cursor.Work.Peek(), next))
+                        cursor.Work.Enqueue(cursor.Work.Dequeue());
+            }
         }
-        // Register top-level catalogue references before per-series requests.
-        // Native navigation still hydrates any requested series immediately.
+        // Advance the series hierarchy during the same catalogue traversal,
+        // without blocking the remaining roots or adding another worker.
         // A failed hierarchy stays queued for retry.
-        for (var i = 0; cursor.Work.Count == 0 && i < 4
+        var hierarchyLimit = cursor.Work.Count > 0 ? 1 : 4;
+        for (var i = 0; i < hierarchyLimit
             && cursor.SeriesWork.TryPeek(out var seriesId); i++)
         {
             List<BaseItem> children;
@@ -356,16 +369,17 @@ public sealed class VivoapkNativePresentation : BackgroundService
         // Existing guide and descriptive metadata enrichment is unchanged.
         // No image downloads or subscriber navigation queue run here.
         var requests = 0;
-        // Register all source-provided artwork references before issuing
-        // per-title detail/guide requests. Those requests otherwise delay
-        // the first complete native catalogue for large subscriptions.
-        var enrichmentLimit = cursor.Work.Count > 0 ? 0 : cursor.SeriesWork.Count > 0 ? 4 : 64;
+        // Artwork references are registered with each native item. While
+        // indexing, reserve a small existing priority slot for guide/show
+        // metadata; defer bulk per-movie details until the initial catalogue.
+        var enrichmentLimit = cursor.Work.Count > 0 ? 1 : cursor.SeriesWork.Count > 0 ? 4 : 64;
         while ((cursor.PriorityEnrichment.Count > 0 || cursor.Enrichment.Count > 0)
             && requests++ < enrichmentLimit)
         {
             ct.ThrowIfCancellationRequested();
             if (!channel.OwnsActiveSnapshot(owner)) break;
-            var queue = cursor.NextEnrichmentQueue();
+            var queue = cursor.Work.Count > 0 ? cursor.PriorityEnrichment : cursor.NextEnrichmentQueue();
+            if (queue.Count == 0) break;
             var item = _library.GetItemById(queue.Peek());
             if (item is null) { queue.Dequeue(); continue; }
             var gate = HierarchyGate(item);
