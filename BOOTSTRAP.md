@@ -46,38 +46,38 @@ Preservar os bytes e a qualidade da origem quando o perfil do equipamento permit
 - Trabalhar na branch operacional `vivoapk/authorized-http-media-20261126`, alinhar `main` como espelho de leitura por árvore idêntica, sem merge de código antigo. Usar a ligação GitHub Actions/Ferrari/REA já existente quando uma intervenção na VPS for necessária. Não criar mecanismos novos.
 - Uma compilação verde, um HTTP 200 ou uma validação de codecs não são prova de imagem e som na aplicação oficial.
 
-## 4. Estado instalado — confirmado em 01/12/2026 às 20:50 UTC
+## 4. Estado instalado — confirmado em 01/12/2026 às 21:39 UTC
 
-**A fonte de verdade é a instalação efetiva, o recibo e os hashes.** [r539](https://github.com/martaxi-boss/VPS/actions/runs/46741480473) confirmou internamente `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, recibo atualizado, quatro serviços ativos e recuperação verificada. Importação nativa em blocos instalada, mantendo as correções r530/r536. Zero ensaios do player.
+**A fonte de verdade é a instalação efetiva, o recibo e os hashes.** [r541](https://github.com/martaxi-boss/VPS/actions/runs/46749964729) preparou o backend; [r542](https://github.com/martaxi-boss/VPS/actions/runs/46750818216) confirmou internamente REA exit 0, `completed=true`, `production_activation=true`, `journal_phase=committed`, `rolled_back=false`, recibo atualizado, quatro serviços ativos e recuperação verificada. Backend e plugin progressivos estão ativos; zero ensaios do player.
 
 | Componente | Referência instalada |
 |---|---|
 | Jellyfin servidor e Web originais | 12.4.0, 2820/2348 ficheiros oficiais preservados |
-| Plugin | `e06b0df74ef58f707cc90db1b1a7c79d0b29e689` |
-| SHA256 DLL plugin | `3ea7a89895c41ec3c40fd797fe86a8be3303327595c478daac7d9758309a7b55` |
-| Backend | `7988e572bd520add3129b5110c0b81dce23a1fa2` |
-| Digest backend, 75 ficheiros | `691722ed6b0412c1b31d48df4fd15732292e48da5829c6f323c5f623a18da849` |
-| Adaptador | `a8205cf65df68d002cd20f24d3d2fe754041facd` |
-| Compilação/autorização | [46741165068](https://github.com/martaxi-boss/Vivoapk/actions/runs/46741165068), sucesso |
-| ZIP do plugin | `2d840f396187a009a01bf8b2da4583cae365dc42b05a7f542fcb29ad8081eb33` |
-| Blob imutável | `ae41cf557a11d95de3af9d92437bb603f0d48aeb` |
-| Validação adaptador | [46741375930](https://github.com/martaxi-boss/Vivoapk/actions/runs/46741375930), sucesso |
-| Transação | `2f6ef682f64d93102f6b034c6c421079f5636b0f`, committed |
+| Plugin e backend | `5d0b5b0503762546e1d810875aabc90aa155fed4` |
+| SHA256 DLL plugin | `6356fcccff1d5e462c59cfee55c15f30df61d4feda0a09ea75ebda9a56a21a17` |
+| Digest backend, 77 ficheiros | `bc133963f2de2567bb324678900c5b0d2c48c2b371b6e472aa15a50f059a3cbf` |
+| Adaptador | `a1faebb90b442f00aa5288d5e8676282ff648cde` |
+| Compilação/autorização | [46749569734](https://github.com/martaxi-boss/Vivoapk/actions/runs/46749569734), sucesso |
+| Validação backend | [46749569897](https://github.com/martaxi-boss/Vivoapk/actions/runs/46749569897), sucesso |
+| ZIP do plugin | `34f9000e54853e3bbc6fcc7f5aeb48d839c98e7850d59e155e53116444482899` |
+| Blob imutável | `a24cdb226f92fd5d2aa9592348f3ce4ddbd0f68e` |
+| Validação adaptador | [46750674947](https://github.com/martaxi-boss/Vivoapk/actions/runs/46750674947), sucesso |
+| Transação | `e9cba951d8022274918b0885dcc5e214bab2b0e0`, committed |
 | Recibo VPS | `/srv/projects/Vivoapk/ACTIVE_RELEASE.json` |
-| SHA256 recibo | `4e5d6f01f7c9ac98e1814bfa2a550ebcef332da9642204f36ed65391efa07e35` |
+| SHA256 recibo | `c68f3f3d6b79b441b9658e6b7afbf8c19c0a6532f90c9ce92fa0ae46df99380d` |
 
-A intervenção foi exclusivamente no plugin; backend, qualidade, núcleo, Web e PIDs dos outros três serviços preservados. Adaptador temporário removido. [r540](https://github.com/martaxi-boss/VPS/actions/runs/46741516267) confirmou a eliminação de um snapshot redundante, libertando 3.486.691.328 bytes; espaço livre 21.915.049.984 bytes. Recuperação ativa, recibo, plugin e serviços inalterados pela limpeza. Oito árvores de staging observadas em r539; r540 não removeu árvores de staging. A melhoria da cobertura das imagens, EPG e reprodução ainda não foi comprovada na aplicação oficial; não reinstalar por rotina.
+Núcleo e Web oficiais preservados, adaptador temporário removido, manifesto e cópias de controlo da recuperação ativa verificados; journal anterior preservado. Espaço livre após r542: 18.251.087.872 bytes. A verificação de acesso anónimo à nova rota privada passou. O relatório não certificou a amostra de imagem nativa (anonymous_native_artwork_denied=false, sem demonstração de acesso indevido). Aceitação do catálogo completo, imagens/EPG e reprodução real continua pendente. Não reinstalar por rotina.
 
 ## 5. Importação integral e aceitação no Jellyfin original
 
-**Ordem atualizada do proprietário (01/12/2026):** corrigir a receção integral das três listas principais antes de novos trabalhos de reprodução. O transporte incremental, o protocolo com marcador de conclusão e a gravação nativa em blocos foram preparados no GitHub. A atualização não está instalada nem aceite; os pins da secção 4 continuam a representar a última produção confirmada. Só ativar ambos os componentes depois de compilação, verificações de autorização e proteção do instalador, com recibo confirmado. Preservar login, DNS, player original e a recuperação ativa.
+**Ordem atualizada do proprietário (01/12/2026):** corrigir a receção integral das três listas principais antes de novos trabalhos de reprodução. O transporte incremental, o protocolo com marcador de conclusão e a gravação nativa em blocos estão instalados em r542, com recibo confirmado. A aceitação funcional ainda está pendente. Não repetir a implantação. Preservar login, DNS, player original e a recuperação ativa.
 
 A nova receção usa o socket privado existente e o mesmo isolamento, com orçamento de transferência total de 1 GiB e 240 s por lista, registo individual limitado e blocos nativos de 64. Os limites de 8 MiB/20 000 das rotas antigas não são removidos globalmente. A revisão não elimina categorias ou conteúdos com resultado vazio, rejeitado ou truncado. As três listas precedem o enriquecimento. Sem API de alterações comprovada, a comparação de índices nativos continua a necessitar de uma lista por tipo por sincronização; o intervalo de nova passagem foi ampliado de dez minutos para seis horas. O limite temporal e a cobertura real precisam de confirmação em produção; não afirmar que todos os volumes cabem nesse orçamento.
 
-A verificação de pertença nas consultas individuais de episódios, detalhes e EPG permanece obrigatória até existir uma forma de evitar a repetição sem enfraquecer a autorização. Não confundir a melhoria do catálogo principal com a aceitação funcional de todos os metadados. O estado instalado anterior e a aceitação pendente são preservados abaixo.
+A verificação de pertença nas consultas individuais de episódios, detalhes e EPG permanece obrigatória até existir uma forma de evitar a repetição sem enfraquecer a autorização. Não confundir a melhoria do catálogo principal com a aceitação funcional de todos os metadados. O estado instalado é o da secção 4; a aceitação permanece pendente.
 
 
-A r539 instalou a importação em blocos nativos, reaproveitamento de entradas iguais e hierarquias recentes, e maior progresso de imagens/EPG na fila existente. As listas mantêm-se divididas pelas categorias autorizadas devido aos limites da origem. A r540 retirou um snapshot redundante. Não repetir a instalação nem retomar tentativas anteriores.
+A r539 instalou a importação em blocos nativos, reaproveitamento de entradas iguais e hierarquias recentes, e maior progresso de imagens/EPG na fila existente. Esse método anterior foi substituído na r542 pela receção incremental das três listas principais. A r540 retirou um snapshot redundante. Não repetir a instalação nem retomar tentativas anteriores.
 
 DNS/HTTPS, infraestrutura, catálogo e compatibilidade já foram investigados. As correções de negociação, tempos de espera, renovação de sessão, admissão de catálogo e recuperação de Stop estão instaladas na revisão da secção 4. As provas r519–r524 constam do histórico e de [ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md); não transformar essas auditorias numa nova lista de experiências.
 
@@ -89,7 +89,7 @@ A aceitação final depende da apresentação e reprodução efetivas nas aplica
 
 ## 6. Higiene e referência única
 
-- **Higienização atual r540:** um snapshot redundante retirado (3.112.617.828 bytes lógicos); espaço livre de 18.428.358.656 para 21.915.049.984 bytes (+3.486.691.328). Snapshot ativo de 3.146.829.692 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 390.144 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Oito árvores de staging observadas na instalação r539; não certificada a necessidade de todas, nem a sua remoção. Não apagar por suposição.
+- **Higienização anterior r540:** um snapshot redundante retirado (3.112.617.828 bytes lógicos); espaço livre de 18.428.358.656 para 21.915.049.984 bytes (+3.486.691.328). Snapshot então ativo de 3.146.829.692 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 390.144 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Oito árvores de staging observadas na instalação r539; não certificada a necessidade de todas, nem a sua remoção. Não apagar por suposição.
 - **Higienização anterior r537:** dois snapshots redundantes de transações encerradas retirados (6.143.272.122 bytes lógicos); espaço livre de 15.545.774.080 para 22.437.027.840 bytes (+6.891.253.760). Snapshot ativo de 3.112.617.828 bytes lógicos preservado, assim como uma pasta pre-restore. DLL de 381.952 bytes. Zero reinícios na limpeza, recibo e recuperação intactos. Sete árvores de staging observadas na instalação r536, sem certificação de remoção destas em r537. Não apagar por suposição.
 - r530 instalou apenas o novo plugin, conservando a recuperação técnica anterior e a nova, sem outras remoções. O espaço livre observado após a instalação é 19.173.933.056 bytes, com seis árvores de staging. A limpeza de recuperação redundante deve respeitar as dependências efetivas do recibo e da transação atuais; não apagar por suposição nem acumular novos snapshots.
 - A higiene r518 removeu 22/26 árvores desligadas. A verificação r524 confirmou cinco árvores de staging necessárias à produção e recuperação imediata, sem órfãs nem temporárias. Não recuperar as eliminadas. A pasta histórica `source` permanece por referência do serviço base; não é o backend ativo.
