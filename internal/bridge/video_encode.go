@@ -42,6 +42,85 @@ type videoEncoding struct{
  colorTags string
 }
 
+// Polyfin playback/convert.go: softwareHeight, rungs, AppCaps.fit,
+// frame and appFrame. This CPU-only connector has no 1440p/2160p
+// encoding rungs; the source itself can still Direct Play at any
+// supported resolution. The CPU HDR cap stays at 720p.
+var cpuVideoRungs=[]struct{height int;least,usual int64}{
+ {1080,6_000_000,10_000_000},{720,3_000_000,5_000_000},
+ {540,1_500_000,3_000_000},{480,900_000,2_000_000},{360,0,1_000_000},
+}
+type videoAppCaps struct{width,height int;bitrate int64}
+
+// Apply the frame/bitrate subset of Polyfin's AppCaps.apply. Actual
+// profile conditions are still checked against the selected output;
+// a cap is not permission to ignore an unknown/required condition.
+func(c *videoAppCaps) apply(cs []condition){
+ for _,cond:=range cs{
+  if cond.Condition!="LessThanEqual"&&cond.Condition!="Equals"{continue}
+  n,e:=strconv.ParseInt(strings.TrimSpace(string(cond.Value)),10,64)
+  if e!=nil||n<=0{continue}
+  switch strings.ToLower(cond.Property){
+  case "width","videowidth":
+   if n<=math.MaxInt32&&(c.width==0||n<int64(c.width)){c.width=int(n)}
+  case "height","videoheight":
+   if n<=math.MaxInt32&&(c.height==0||n<int64(c.height)){c.height=int(n)}
+  case "videobitrate":
+   if c.bitrate==0||n<c.bitrate{c.bitrate=n}
+  }
+ }
+}
+// As in Polyfin decider.appCaps, obtain applicable codec restrictions
+// using the analyzed source, then add the selected transcoding and
+// container frame limits. No change to the final profile validator.
+func h264AppCaps(p *deviceProfile,pr transcodeProfile,v,a probeStream,overall int64)videoAppCaps{
+ var caps videoAppCaps
+ for _,profile:=range p.CodecProfiles{
+  if !strings.EqualFold(profile.Type,"Video")||!csvAllows(profile.Codec,"h264")||!containerAllows(profile.Container,"ts")||profile.SubContainer!=""{continue}
+  if ok,known:=conditions(profile.ApplyConditions,v,a,overall);ok&&known{caps.apply(profile.Conditions)}
+ }
+ for _,profile:=range p.ContainerProfiles{
+  if strings.EqualFold(profile.Type,"Video")&&containerAllows(profile.Container,"ts"){caps.apply(profile.Conditions)}
+ }
+ caps.apply(pr.Conditions)
+ return caps
+}
+// Original AppCaps.fit: preserve shape, round down to even dimensions
+// and never upscale. Round the scaled dimensions as Jellyfin does.
+func(c videoAppCaps) fit(width,height int)(int,int){
+ scale:=1.0
+ if c.width>0&&width>c.width{scale=float64(c.width)/float64(width)}
+ if c.height>0&&height>c.height{scale=min(scale,float64(c.height)/float64(height))}
+ if scale>=1{return width/2*2,height/2*2}
+ w,h:=int(math.Round(float64(width)*scale)),int(math.Round(float64(height)*scale))
+ if c.width>0{w=min(w,c.width)}
+ if c.height>0{h=min(h,c.height)}
+ return w/2*2,h/2*2
+}
+
+// Select a single rendition at the tallest original rung allowed by
+// the video bitrate. When the app caps the source between two rungs,
+// use its exact frame if there is enough bitrate. Always respect the
+// CPU frame cap as well; do not advertise an adaptive ladder here.
+func videoConversionSize(width,height,serverHeight int,app videoAppCaps,limit int64)(int,int){
+ heightCap:=serverHeight
+ _,appHeight:=app.fit(width,height)
+ exact:=appHeight>0&&appHeight<height&&appHeight<=heightCap
+ if exact{heightCap=appHeight}
+ rung,first:=360,true
+ for _,r:=range cpuVideoRungs{
+  if r.height>heightCap{continue}
+  if limit<=0||limit>=r.least{rung=r.height;break}
+  first=false
+ }
+ if exact&&(first||rung>heightCap){
+  w,h:=app.fit(width,height)
+  return (videoAppCaps{width:(serverHeight*16+8)/9,height:serverHeight}).fit(w,h)
+ }
+ w,h:=videoConversionFrame(rung,width,height)
+ return app.fit(w,h)
+}
+
 // Polyfin frame(): fit the full picture in a 16:9 rung without
 // upscaling. The initial CPU tone-mapping rung is 720p.
 func videoConversionFrame(rung,width,height int)(int,int){
@@ -74,7 +153,7 @@ func videoConversionBitrate(s probeStream,width,height int)int64{
  source:=positive(s.BitRate)
  if source==0{
   usual:=int64(10000000)
-  for _,r:=range []struct{height int;usual int64}{{1080,10000000},{720,5000000},{540,3000000},{480,2000000},{360,1000000}}{
+  for _,r:=range cpuVideoRungs{
    if width<=(r.height*16+8)/9&&height<=r.height{usual=r.usual}
   }
   return usual
@@ -108,7 +187,7 @@ func videoConversionBitrate(s probeStream,width,height int)int64{
 
 // Original H.264 level table, High profile factor 1250, minimum 4.1
 // (4.2 above 30 fps). Select a level holding the frame and peak.
-func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps)(*videoEncoding,probeStream,int64,bool){
+func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps,app videoAppCaps)(*videoEncoding,probeStream,int64,bool){
  fps:=frameRate(v.FPS)
  if !caps.h264||v.Codec==""||v.Width<=0||v.Height<=0||!(fps>0&&fps<=240)||v.dolbyVision(){return nil,v,0,false}
  deinterlace,autoDeinterlace:=false,false
@@ -125,26 +204,33 @@ func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps)(*video
  default:return nil,v,0,false
  }
  hdr:=v.Transfer=="smpte2084"||v.Transfer=="arib-std-b67"
- width,height:=v.Width,v.Height
+ serverHeight:=1080
  tags:=videoColorTags(v)
  if hdr{
   // CPU tone mapping requires a known base-layer color description.
   // Dolby Vision is not converted here.
   if !caps.toneMap||!caps.setParams||v.ColorPrimaries!="bt2020"||(v.ColorSpace!="bt2020nc"&&v.ColorSpace!="bt2020c")||(v.ColorRange!="tv"&&v.ColorRange!="pc")||bitDepth(v)!=10||v.Pixel!="yuv420p10le"{return nil,v,0,false}
-  width,height=videoConversionFrame(720,width,height)
+  serverHeight=720
  }else{
-  if v.Width>1920||v.Height>1080||v.Width%2!=0||v.Height%2!=0||bitDepth(v)!=8||(v.Pixel!="yuv420p"&&v.Pixel!="yuvj420p"){return nil,v,0,false}
+  if bitDepth(v)!=8||(v.Pixel!="yuv420p"&&v.Pixel!="yuvj420p"){return nil,v,0,false}
   if v.Transfer!=""&&v.Transfer!="unknown"&&v.Transfer!="unspecified"&&rangeType(v)!="SDR"{return nil,v,0,false}
   if tags!=""&&!caps.setParams{return nil,v,0,false}
  }
- if width<=0||height<=0{return nil,v,0,false}
  audioRate:=positive(a.BitRate)
- bitrate:=videoConversionBitrate(v,width,height)
- peak:=bitrate*3/2
+ videoLimit:=int64(0)
  if cap>0{
   if audioRate<=0||audioRate>=cap||cap-audioRate<300000{return nil,v,0,false}
-  bitrate=min(bitrate,cap-audioRate)
-  peak=min(bitrate*3/2,cap-audioRate)
+  videoLimit=cap-audioRate
+ }
+ if app.bitrate>0&&(videoLimit==0||app.bitrate<videoLimit){videoLimit=app.bitrate}
+ if videoLimit>0&&videoLimit<300000{return nil,v,0,false}
+ width,height:=videoConversionSize(v.Width,v.Height,serverHeight,app,videoLimit)
+ if width<=0||height<=0{return nil,v,0,false}
+ bitrate:=videoConversionBitrate(v,width,height)
+ peak:=bitrate*3/2
+ if videoLimit>0{
+  bitrate=min(bitrate,videoLimit)
+  peak=min(bitrate*3/2,videoLimit)
  }
  frames:=int64((width+15)/16)*int64((height+15)/16)
  least:=41;if fps>30{least=42}

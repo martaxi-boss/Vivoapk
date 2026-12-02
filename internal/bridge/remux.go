@@ -143,7 +143,8 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
    }
    if encode{
     var ok bool
-    plan.encode,outVideo,outputRate,ok=newVideoEncoding(video,outAudio,cap,caps)
+    app:=h264AppCaps(p,pr,video,outAudio,overall)
+    plan.encode,outVideo,outputRate,ok=newVideoEncoding(video,outAudio,cap,caps,app)
     if !ok{continue}
    }
    if ok,_:=conditions(pr.Conditions,outVideo,outAudio,outputRate);!ok{continue}

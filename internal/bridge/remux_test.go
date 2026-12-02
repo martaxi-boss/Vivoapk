@@ -65,7 +65,7 @@ func inspectTS(t *testing.T,fp string,data []byte)(string,string,int,int){
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio bool;sourceChannels,maxChannels int}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
@@ -82,6 +82,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
   {name:"live_ac3_surround_copy",codec:"ac3",video:"h264",fallback:true,copyAudio:true,sourceChannels:6,maxChannels:6},
   {name:"live_eac3_copy",codec:"eac3",video:"h264",fallback:true,copyAudio:true},
   {name:"live_mp3_copy",codec:"mp3",video:"h264",fallback:true,copyAudio:true},
+  {name:"live_frame_cap",codec:"aac",video:"h264",fallback:true,convertVideo:true,frameCap:true},
  }{
   t.Run(tc.name,func(t *testing.T){
    duration:=10;if tc.held{duration=16}
@@ -136,6 +137,14 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    if !tc.fallback&&tc.video=="hevc"{profile.DirectPlayProfiles[0].VideoCodec="hevc"}
    if tc.fallback&&tc.codec=="aac"&&!tc.forceVideo{profile.DirectPlayProfiles[0].Container="mp4"}
    if tc.video=="interlaced"{profile.TranscodingProfiles[0].Conditions=[]condition{{Property:"IsInterlaced",Condition:"Equals",Value:"false",IsRequired:true}}}
+   wantW,wantH:=320,180
+   if tc.frameCap{
+    wantW,wantH=256,144
+    profile.TranscodingProfiles[0].Conditions=[]condition{
+     {Property:"Width",Condition:"LessThanEqual",Value:"256",IsRequired:true},
+     {Property:"Height",Condition:"LessThanEqual",Value:"144",IsRequired:true},
+    }
+   }
    req:=playbackRequest{DeviceProfile:&profile,IsPlayback:true}
    if tc.forceVideo{allowed:=false;req.AllowVideoStreamCopy=&allowed}
    body,_:=json.Marshal(req)
@@ -158,6 +167,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
     if g==nil||g.live==nil||g.remux.convertAudio!=(!tc.copyAudio&&(tc.forceAudio||tc.codec!="aac"))||(g.remux.encode!=nil)!=tc.convertVideo{t.Fatal("negotiated copy/conversion behavior was ignored")}
     if tc.video=="interlaced"&&!g.remux.encode.deinterlace{t.Fatal("interlace filter not negotiated")}
+    if tc.frameCap&&(g.remux.encode.width!=wantW||g.remux.encode.height!=wantH){t.Fatal("frame cap not negotiated")}
     if tc.sourceChannels==6{
      wantRate:=int64(640_000);if tc.maxChannels==2{wantRate=384_000};if tc.copyAudio{wantRate=0}
      if g.remux.channels!=tc.maxChannels||g.remux.audioBitrate!=wantRate{t.Fatalf("incorrect surround negotiation: channels=%d rate=%d",g.remux.channels,g.remux.audioBitrate)}
@@ -210,7 +220,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
      if w.Code!=200{t.Fatalf("actual HLS segment missing: %d",w.Code)}
      data:=w.Body.Bytes()
      v,c,width,height:=inspectTS(t,fp,data)
-     if v!="h264"||c!=wantAudio||width!=320||height!=180{t.Fatalf("fallback changed video resolution or wrong audio: %s/%s %dx%d",v,c,width,height)}
+     if v!="h264"||c!=wantAudio||width!=wantW||height!=wantH{t.Fatalf("fallback changed video resolution or wrong audio: %s/%s %dx%d",v,c,width,height)}
      if tc.sourceChannels==6{
       ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
       probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","a:0","-show_entries","stream=codec_name,channels","-of","json","-i","pipe:0")
@@ -242,7 +252,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    for{f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock();if active==0{break};if time.Now().After(deadline){t.Fatal("media connection leaked")};time.Sleep(10*time.Millisecond)}
    if tc.held{select{case <-originClosed:case <-time.After(5*time.Second):t.Fatal("Stop did not close the live origin")}}
    output:="h264";if !tc.fallback{output=tc.video}
-   t.Logf("REAL_MEDIA_TEST case=%s input_video=%s input_audio=%s output=%s+%s size=320x180 generated_bytes=%d requests=%d elapsed_ms=%d video_conversion=%t held_open=%t",tc.name,tc.video,tc.codec,output,wantAudio,len(original),streamRequests.Load(),elapsed,tc.convertVideo,tc.held)
+   t.Logf("REAL_MEDIA_TEST case=%s input_video=%s input_audio=%s output=%s+%s size=%dx%d generated_bytes=%d requests=%d elapsed_ms=%d video_conversion=%t held_open=%t",tc.name,tc.video,tc.codec,output,wantAudio,wantW,wantH,len(original),streamRequests.Load(),elapsed,tc.convertVideo,tc.held)
   })
  }
 }

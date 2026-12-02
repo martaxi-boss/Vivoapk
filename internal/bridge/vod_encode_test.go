@@ -50,6 +50,7 @@ func TestVODVideoConversionNegotiation(t *testing.T){
 func TestRealMediaIndexedVODVideoConversion(t *testing.T){testIndexedVODConversion(t,"hevc")}
 func TestRealMediaIndexedVODHDRConversion(t *testing.T){testIndexedVODConversion(t,"hdr")}
 func TestRealMediaIndexedVODDeinterlace(t *testing.T){testIndexedVODConversion(t,"interlace")}
+func TestRealMediaIndexedVODFrameCaps(t *testing.T){testIndexedVODConversion(t,"frame")}
 // Reuse the same end-to-end fixture and seek assertions for CPU modes.
 func testIndexedVODConversion(t *testing.T,mode string){
  t.Helper()
@@ -74,6 +75,14 @@ func testIndexedVODConversion(t *testing.T,mode string){
    p:=deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"webm",VideoCodec:"vp9",AudioCodec:"opus"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Container:"ts",Protocol:"hls",Context:"Streaming",VideoCodec:"h264",AudioCodec:"aac",MaxAudioChannels:"2"}}}
    if mode=="interlace"{p.TranscodingProfiles[0].Conditions=[]condition{{Property:"IsInterlaced",Condition:"Equals",Value:"false",IsRequired:true}}}
    if mode=="hdr"{p.TranscodingProfiles[0].Conditions=[]condition{{Property:"VideoRange",Condition:"Equals",Value:"SDR",IsRequired:true}}}
+   wantW,wantH:=320,240
+   if mode=="frame"{
+    wantW,wantH=240,180
+    p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
+     {Property:"Width",Condition:"LessThanEqual",Value:"240",IsRequired:true},
+     {Property:"Height",Condition:"LessThanEqual",Value:"180",IsRequired:true},
+    }}}
+   }
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,IsPlayback:true})
    w:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
    var reply struct{PlaySessionId string;MediaSources []struct{TranscodingUrl string;SupportsTranscoding,SupportsDirectPlay bool}}
@@ -81,6 +90,7 @@ func testIndexedVODConversion(t *testing.T,mode string){
    src:=reply.MediaSources[0];if !src.SupportsTranscoding||src.SupportsDirectPlay{t.Fatal("incorrect playback decision")}
    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
    if g==nil||g.meta.vod==nil||g.remux.encode==nil||g.remux.convertAudio!=tc.audio||g.remux.encode.toneMap!=(mode=="hdr")||g.remux.encode.deinterlace!=(mode=="interlace"){t.Fatal("missing conversion plan")}
+   if g.remux.encode.width!=wantW||g.remux.encode.height!=wantH{t.Fatal("wrong negotiated frame")}
    plan:=g.meta.vod
    w=call(f.b,"GET",src.TranscodingUrl,"","","")
    if w.Code!=200||!strings.HasSuffix(w.Body.String(),"#EXT-X-ENDLIST\n"){t.Fatal("not finite HLS")}
@@ -89,7 +99,7 @@ func testIndexedVODConversion(t *testing.T,mode string){
    for _,n:=range []int{0,len(urls)-1,1}{
     w=call(f.b,"GET",urls[n],"","","");if w.Code!=200{t.Fatalf("converted segment %d HTTP %d",n,w.Code)}
     segment:=w.Body.Bytes()
-    v,c,width,height:=inspectTS(t,fp,segment);if v!="h264"||c!="aac"||width!=320||height!=240{t.Fatal("incorrect converted codec or size")}
+    v,c,width,height:=inspectTS(t,fp,segment);if v!="h264"||c!="aac"||width!=wantW||height!=wantH{t.Fatal("incorrect converted codec or size")}
     if mode!="hevc"{
      ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
      cmd:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_entries",probeEntries,"-of","json","-i","pipe:0");cmd.Stdin=bytes.NewReader(segment)
@@ -109,7 +119,47 @@ func testIndexedVODConversion(t *testing.T,mode string){
    }
    if call(f.b,"DELETE","/Videos/ActiveEncodings?PlaySessionId="+reply.PlaySessionId,"","",a.AccessToken).Code!=204||call(f.b,"GET",urls[0],"","","").Code!=401{t.Fatal("conversion not revoked")}
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock();if active!=0{t.Fatal("origin slot leaked")}
-   t.Logf("INDEXED_VOD_CONVERSION kind=%s mode=%s output=h264 size=320x240 frame_counts=verified seek=true audio_conversion=%t",tc.kind,mode,tc.audio)
+   t.Logf("INDEXED_VOD_CONVERSION kind=%s mode=%s output=h264 size=%dx%d frame_counts=verified seek=true audio_conversion=%t",tc.kind,mode,wantW,wantH,tc.audio)
   })
  }
+}
+
+
+func TestVideoConversionPolyfinFrameAndBitrateCaps(t *testing.T){
+ caps:=videoConversionCaps{h264:true,toneMap:true,deinterlace:true,setParams:true}
+ var a analysis
+ a.Format.Name="mov";a.Format.BitRate="16000000"
+ a.Streams=[]probeStream{
+  {Index:0,Type:"video",Codec:"hevc",Width:3840,Height:2160,Pixel:"yuv420p",FPS:"25/1",FieldOrder:"progressive",Transfer:"bt709",BitRate:"15000000"},
+  {Index:1,Type:"audio",Codec:"aac",Channels:2,BitRate:"128000"},
+ }
+ p:=&deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}}}
+ check:=func(cap int64,w,h int){
+  t.Helper()
+  plan,ok:=convertVideoPlan(p,&a,playbackRequest{},cap,caps)
+  if !ok||plan.encode==nil||plan.encode.width!=w||plan.encode.height!=h{t.Fatalf("expected conversion %dx%d (cap=%d), got %+v",w,h,cap,plan.encode)}
+  if cap>0&&plan.encode.peak+128000>cap{t.Fatal("total bitrate cap exceeded")}
+ }
+ check(0,1920,1080)
+ check(3_200_000,1280,720)
+ check(2_000_000,960,540)
+ p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
+  {Property:"Width",Condition:"LessThanEqual",Value:"1000",IsRequired:true},
+  {Property:"Height",Condition:"LessThanEqual",Value:"700",IsRequired:true},
+ }}}
+ check(0,1000,562)
+ p.CodecProfiles[0].Conditions=append(p.CodecProfiles[0].Conditions,condition{Property:"VideoBitrate",Condition:"LessThanEqual",Value:"1000000",IsRequired:true})
+ check(0,854,480)
+ plan,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
+ if !ok||plan.encode.peak>1_000_000{t.Fatal("codec video bitrate cap ignored")}
+ p.CodecProfiles=nil
+ p.TranscodingProfiles[0].Conditions=[]condition{{Property:"Width",Condition:"LessThanEqual",Value:"1",IsRequired:true}}
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatal("impossible frame accepted")}
+ p.TranscodingProfiles[0].Conditions=nil
+ a.Streams[0].Width=320;a.Streams[0].Height=240
+ check(0,320,240)
+ // A supported copied picture is not subject to the CPU conversion cap.
+ a.Streams[0].Codec="h264";a.Streams[0].Width=3840;a.Streams[0].Height=2160
+ copy,ok:=copyVideoPlan(p,&a,playbackRequest{},0)
+ if !ok||copy.encode!=nil{t.Fatal("compatible 4K video unnecessarily converted")}
 }
