@@ -12,6 +12,7 @@ import(
  "os"
  "os/exec"
  "strings"
+ "sync"
  "sync/atomic"
  "testing"
  "time"
@@ -576,14 +577,25 @@ func TestLiveSinkPublishesCompletedPutAfterPeerClose(t *testing.T){
 }
 
 
-func TestRealMediaLiveSinkCompleteUploads(t *testing.T){
+func TestRealMediaLiveSinkCompleteUploads(t *testing.T){testLiveSinkCompleteUploads(t,false)}
+func TestRealMediaLiveSinkFMP4CompleteUploads(t *testing.T){testLiveSinkCompleteUploads(t,true)}
+func testLiveSinkCompleteUploads(t *testing.T,fragmented bool){
+ t.Helper()
  ff,_:=realTools(t)
  original:=generatedTS(t,ff,"aac")
- l:=newLiveRemux()
+ l:=newLiveRemux();l.fmp4=fragmented
  ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
  gen,start,ok:=l.beginRun();if !ok||start!=0{t.Fatal("begin")}
  base,closeSink,e:=l.sink(ctx,gen);if e!=nil{t.Fatal("sink")};defer closeSink()
- cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-nostdin","-protocol_whitelist","pipe","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-c","copy","-f","hls","-hls_time","2","-hls_list_size","4","-hls_flags","omit_endlist","-hls_segment_type","mpegts","-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d.ts",base+"index.m3u8")
+ args:=[]string{"-hide_banner","-loglevel","error","-nostdin","-protocol_whitelist","pipe","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-c","copy"}
+ if fragmented{args=append(args,"-tag:v","avc1","-bsf:a","aac_adtstoasc")}
+ args=append(args,"-f","hls","-hls_time","2","-hls_list_size","4","-hls_flags","omit_endlist")
+ ext:=".ts"
+ if fragmented{
+  ext=".m4s";args=append(args,"-hls_segment_type","fmp4","-hls_fmp4_init_filename",liveInitName(start))
+ }else{args=append(args,"-hls_segment_type","mpegts")}
+ args=append(args,"-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d"+ext,base+"index.m3u8")
+ cmd:=exec.CommandContext(ctx,ff,args...)
  cmd.Stdin=bytes.NewReader(original)
  if out,e:=cmd.CombinedOutput();e!=nil{t.Fatalf("fixture mux failed: %v %s",e,out)}
  // The process has exited. Drain completed PUTs before inspecting.
@@ -592,11 +604,89 @@ func TestRealMediaLiveSinkCompleteUploads(t *testing.T){
  count:=len(l.segments);last:=int64(-1)
  if l.published!=nil{last=l.published.last}
  ready:=l.pending==nil&&l.published!=nil
- if ready{for _,s:=range l.published.items{if len(l.segments[s.name])==0{ready=false;break}}}
+ if ready{
+  for _,s:=range l.published.items{
+   if len(l.segments[s.name])==0||fragmented&&(s.init!=liveInitName(start)||!validLiveInit(l.inits[s.init])){ready=false;break}
+  }
+ }
+ if fragmented&&len(l.inits)!=1{ready=false}
  l.mu.Unlock()
- if count!=5||last!=4||!ready{t.Fatalf("complete FFmpeg PUTs lost: stored=%d last=%d ready=%t",count,last,ready)}
- t.Logf("LIVE_SINK_COMPLETE_PUT_CHECK segments=%d last=%d ready=%t",count,last,ready)
+ if count!=5||last!=4||!ready{t.Fatalf("complete FFmpeg PUTs lost: stored=%d last=%d ready=%t fmp4=%t",count,last,ready,fragmented)}
+ t.Logf("LIVE_SINK_COMPLETE_PUT_CHECK segments=%d last=%d ready=%t fmp4=%t",count,last,ready,fragmented)
 }
+
+// Hold the real listener's accept loop while completed HTTP requests
+// accumulate in the kernel queue. This is different from the earlier
+// test of PUT handlers that had already been accepted before peer close.
+type queuedSinkListener struct{
+ net.Listener
+ entered,gate,closed chan struct{}
+ first,closing sync.Once
+}
+func(l *queuedSinkListener) Accept()(net.Conn,error){
+ l.first.Do(func(){close(l.entered)})
+ select{case <-l.gate:case <-l.closed:return nil,net.ErrClosed}
+ return l.Listener.Accept()
+}
+func(l *queuedSinkListener) Close()error{
+ l.closing.Do(func(){close(l.closed)})
+ return l.Listener.Close()
+}
+func TestLiveSinkDrainsQueuedConnections(t *testing.T){
+ ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
+ raw,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{t.Fatal(e)}
+ listener:=&queuedSinkListener{Listener:raw,entered:make(chan struct{}),gate:make(chan struct{}),closed:make(chan struct{})}
+ defer listener.Close()
+ l:=newLiveRemux()
+ gen,_,ok:=l.beginRun();if !ok{t.Fatal("begin")}
+ const token="test-private-sink"
+ _,closeSink:=l.startSink(ctx,gen,listener,token)
+ defer func(){cancel();closeSink()}()
+ var opened sync.Once
+ open:=func(){opened.Do(func(){close(listener.gate)})}
+ defer open()
+ select{case <-listener.entered:case <-ctx.Done():t.Fatal("accept loop did not start")}
+ put:=func(name,body string){
+  t.Helper()
+  c,e:=net.DialTimeout("tcp",raw.Addr().String(),time.Second);if e!=nil{t.Fatal(e)}
+  defer c.Close()
+  _=c.SetWriteDeadline(time.Now().Add(time.Second))
+  _,e=fmt.Fprintf(c,"PUT /%s/%s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",token,name,raw.Addr(),len(body),body)
+  if e!=nil{t.Fatal(e)}
+  if e=c.(*net.TCPConn).CloseWrite();e!=nil{t.Fatal(e)}
+ }
+ put("seg000000000.ts","queued-complete")
+ put("index.m3u8","#EXTM3U\n#EXTINF:2,\nseg000000000.ts\n")
+ done:=make(chan struct{})
+ go func(){closeSink();close(done)}()
+ // No legitimate drain can finish or close the listener before the
+ // gate opens: both uploads and the barrier still need acceptance.
+ select{
+ case <-listener.closed:t.Fatal("listener closed with completed uploads still queued")
+ case <-done:t.Fatal("drain returned before queued connections were accepted")
+ case <-time.After(30*time.Millisecond):
+ }
+ open()
+ select{case <-done:case <-ctx.Done():t.Fatal("drain did not complete")}
+ l.mu.Lock();defer l.mu.Unlock()
+ if string(l.segments["seg000000000.ts"])!="queued-complete"||l.published==nil||l.published.last!=0||l.pending!=nil{t.Fatal("queued PUTs were lost during drain")}
+}
+func TestLiveSinkCancelledDrainDoesNotWaitForBarrier(t *testing.T){
+ ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+ raw,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{t.Fatal(e)}
+ listener:=&queuedSinkListener{Listener:raw,entered:make(chan struct{}),gate:make(chan struct{}),closed:make(chan struct{})}
+ defer listener.Close()
+ l:=newLiveRemux()
+ gen,_,ok:=l.beginRun();if !ok{t.Fatal("begin")}
+ _,closeSink:=l.startSink(ctx,gen,listener,"cancel-test")
+ defer closeSink()
+ select{case <-listener.entered:case <-time.After(time.Second):t.Fatal("accept loop did not start")}
+ cancel()
+ done:=make(chan struct{})
+ go func(){closeSink();close(done)}()
+ select{case <-done:case <-time.After(time.Second):t.Fatal("cancelled drain waited for barrier")}
+}
+
 
 
 // Reproduce the full-ring deadlock independently of FFmpeg scheduling:

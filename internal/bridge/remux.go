@@ -522,6 +522,10 @@ func(l *liveRemux) store(ctx context.Context,generation uint64,name string,data 
 func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),error){
  listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return "",nil,ErrOrigin}
  token,e:=randomToken();if e!=nil{listener.Close();return "",nil,ErrOrigin}
+ base,closeSink:=l.startSink(ctx,generation,listener,token)
+ return base,closeSink,nil
+}
+func(l *liveRemux) startSink(ctx context.Context,generation uint64,listener net.Listener,token string)(string,func()){
  base:="http://"+listener.Addr().String()+"/"+token+"/"
  srv:=&http.Server{ReadHeaderTimeout:3*time.Second,ReadTimeout:15*time.Second,WriteTimeout:5*time.Second,IdleTimeout:5*time.Second,MaxHeaderBytes:8192}
  // At most one media upload waits for ring space; allow the small
@@ -529,8 +533,13 @@ func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),err
  uploading:=make(chan struct{},1)
  initUpload:=make(chan struct{},1)
  srv.Handler=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-  if ctx.Err()!=nil||r.Host!=listener.Addr().String()||r.Method!="PUT"||!strings.HasPrefix(r.URL.Path,"/"+token+"/")||r.URL.RawQuery!=""{w.WriteHeader(403);return}
+  if ctx.Err()!=nil||r.Host!=listener.Addr().String()||!strings.HasPrefix(r.URL.Path,"/"+token+"/")||r.URL.RawQuery!=""{w.WriteHeader(403);return}
   name:=strings.TrimPrefix(r.URL.Path,"/"+token+"/")
+  // The muxer never requests this private barrier. The closing side
+  // uses it after the child exits, to pass the completed PUT connections
+  // already waiting in the same listener's accept queue.
+  if name=="drain"&&r.Method==http.MethodHead{w.WriteHeader(204);return}
+  if r.Method!="PUT"{w.WriteHeader(403);return}
   limit:=remuxSegmentMax
   if name=="index.m3u8"{limit=65536}else if !segmentName.MatchString(name)&&!liveInitPattern.MatchString(name){w.WriteHeader(404);return}
   if r.ContentLength>limit{w.WriteHeader(413);return}
@@ -560,12 +569,27 @@ func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),err
  })
  go func(){_ = srv.Serve(listener)}()
  var once sync.Once
- return base,func(){once.Do(func(){
-  // Drain completed uploads before marking the run finished. On Stop the
-  // parent context is cancelled, so Shutdown immediately falls back to Close.
-  drain,stop:=context.WithTimeout(ctx,3*time.Second);defer stop()
-  if srv.Shutdown(drain)!=nil{_=srv.Close()}
- })},nil
+ return base,func(){once.Do(func(){drainLiveSink(ctx,srv,base)})}
+}
+
+// FFmpeg's nonpersistent HTTP PUT connections can finish writing and
+// close before the Go accept loop has accepted the final sockets.
+// Server.Shutdown alone closes the listener first and discards that
+// backlog. Establish one later connection on the private loopback
+// listener, then wait for its response: earlier queued sockets have
+// been accepted and registered with net/http. Shutdown now drains
+// those handlers, rather than losing their completed bodies.
+// Keep the original three-second total drain deadline. On Stop or
+// timeout, close immediately; never extend a cancelled grant.
+func drainLiveSink(ctx context.Context,srv *http.Server,base string){
+ drain,stop:=context.WithTimeout(ctx,3*time.Second);defer stop()
+ if drain.Err()==nil{
+  transport:=&http.Transport{DisableKeepAlives:true}
+  req,e:=http.NewRequestWithContext(drain,http.MethodHead,base+"drain",nil)
+  if e==nil{if res,e:=transport.RoundTrip(req);e==nil{_=res.Body.Close()}}
+  transport.CloseIdleConnections()
+ }
+ if srv.Shutdown(drain)!=nil{_=srv.Close()}
 }
 func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.inits=nil;l.segmentInits=nil;l.runInit="";l.order=nil;l.published=nil;l.pending=nil;l.offered=nil;l.unread=nil;l.bytes=0;l.notify()}
 func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pending=nil;l.notify()}
