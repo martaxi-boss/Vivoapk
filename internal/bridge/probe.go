@@ -67,6 +67,7 @@ type condition struct{Condition,Property string;Value wireText;IsRequired bool}
 type codecProfile struct{Type,Codec,Container,SubContainer string;Conditions,ApplyConditions []condition}
 type containerProfile struct{Type,Container string;Conditions []condition}
 type deviceProfile struct{
+ Name string
  DirectPlayProfiles []directProfile
  TranscodingProfiles []transcodeProfile
  CodecProfiles []codecProfile
@@ -169,7 +170,7 @@ func containerAllows(list,ext string)bool{
  return ext=="m3u8"&&containsCSV(list,"hls")
 }
 func profileBounded(p *deviceProfile)bool{
- if p==nil||len(p.DirectPlayProfiles)>256||len(p.CodecProfiles)>256||len(p.ContainerProfiles)>256||len(p.TranscodingProfiles)>256||len(p.SubtitleProfiles)>256{return false}
+ if p==nil||len(p.Name)>256||len(p.DirectPlayProfiles)>256||len(p.CodecProfiles)>256||len(p.ContainerProfiles)>256||len(p.TranscodingProfiles)>256||len(p.SubtitleProfiles)>256{return false}
  for _,c:=range p.TranscodingProfiles{if len(c.Conditions)>64{return false}}
  for _,c:=range p.CodecProfiles{if len(c.Conditions)>64||len(c.ApplyConditions)>64{return false}}
  for _,c:=range p.ContainerProfiles{if len(c.Conditions)>64{return false}}
@@ -349,14 +350,16 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  if b.media.probePath==""{w.WriteHeader(501);return}
  v,e:=bindPlaybackRequest(w,r)
  if e!=nil{w.WriteHeader(400);return}
- if v.UserId!=""&&!strings.EqualFold(v.UserId,s.uid){w.WriteHeader(403);return}
- if v.MediaSourceId!=""&&!strings.EqualFold(v.MediaSourceId,id){w.WriteHeader(404);return}
+ if v.UserId!=""&&!strings.EqualFold(clientGUID(v.UserId),s.uid){w.WriteHeader(403);return}
+ if v.MediaSourceId!=""&&!strings.EqualFold(clientGUID(v.MediaSourceId),id){w.WriteHeader(404);return}
  if v.SecondarySubtitleStreamIndex!=nil&&*v.SecondarySubtitleStreamIndex>=0{mediaFailure(w,errMediaFormat);return}
  if v.DeviceProfile!=nil{
   if !profileBounded(v.DeviceProfile){w.WriteHeader(400);return}
   s.mu.Lock();s.profile=v.DeviceProfile;s.mu.Unlock()
  }else{s.mu.Lock();v.DeviceProfile=s.profile;s.mu.Unlock()}
  if !profileBounded(v.DeviceProfile){mediaFailure(w,errMediaFormat);return}
+ nativeIOS:=nativeIOSPlayer(r,v.DeviceProfile)
+ if nativeIOS{v.DeviceProfile=iosNativeHLSProfile(v.DeviceProfile)}
  allowDirect:=enabled(v.EnableDirectPlay)&&enabled(v.AllowAudioStreamCopy)&&enabled(v.AllowVideoStreamCopy)
  // An HLS fallback is advertised as Transcoding, not DirectStream.
  // The original Polyfin can choose HLS with both direct flags disabled.
@@ -396,6 +399,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if v.AudioStreamIndex!=nil&&*v.AudioStreamIndex>=0{audio=*v.AudioStreamIndex}
   path:=b.publicURL+"/Videos/"+id+"/stream."+ext+"?PlaySessionId="+g.id
   source:=map[string]any{"Id":id,"Name":x.name,"Path":path,"Protocol":"Http","Type":"Default","Container":containerFor(ext),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":true,"SupportsDirectStream":enabled(v.EnableDirectStream),"SupportsTranscoding":false,"SupportsProbing":true,"RequiresOpening":false,"RequiresClosing":false,"MediaStreams":streams,"DefaultAudioStreamIndex":audio,"DefaultSubtitleStreamIndex":selectedSubtitleIndex(v.SubtitleStreamIndex),"MediaAttachments":fontDTOs(g),"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile"}
+  source["Protocol"]=nativeDirectProtocol(r,v.DeviceProfile,x.kind,ext,a.fileSize,runtime)
   if n:=positive(a.Format.BitRate);n>0{source["Bitrate"]=n}
   if a.fileSize>0{source["Size"]=a.fileSize}
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{source["RunTimeTicks"]=int64(n*10000000)}}
@@ -424,11 +428,9 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
    burn,burns:=subs.burnOffer(v.SubtitleStreamIndex)
    if !burns&&(live||!gridFileExtension(ext)){
-    plan,ok=copyVideoPlan(v.DeviceProfile,a,av,cap)
-    if !ok{plan,ok=hlsTrackPlan(v.DeviceProfile,a,av,cap,false,b.media.videoCaps,"mp4")}
+    plan,ok=phase3PreferredHLS(v.DeviceProfile,a,av,cap,false,b.media.videoCaps,nativeIOS)
    }
-   if !ok{plan,ok=convertVideoPlan(v.DeviceProfile,a,av,cap,b.media.videoCaps)}
-   if !ok{plan,ok=hlsTrackPlan(v.DeviceProfile,a,av,cap,true,b.media.videoCaps,"mp4")}
+   if !ok{plan,ok=phase3PreferredHLS(v.DeviceProfile,a,av,cap,true,b.media.videoCaps,nativeIOS)}
    if !ok{continue}
    if burns{if plan.encode==nil{continue};index:=burn.index;plan.burn=&index}
    meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs,generation:a.generation}
@@ -448,11 +450,16 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
      subs.variant=variant
     }
    }
+   // AVPlayer gets the original single-variant master shape even
+   // without HLS subtitles, when the negotiated bitrate is known.
+   if nativeIOS&&!subs.hasHLS(){
+    if variant,ok:=vodHLSVariant(a,plan,meta.vod);ok{meta.master=&variant}
+   }
    g,e:=b.media.issue(s,id,"m3u8",u,b.now(),meta);if e!=nil{mediaFailure(w,e);return}
    streams:=[]map[string]any{};for _,st:=range a.Streams{if (st.Type=="video"||st.Type=="audio")&&st.Disposition.Attached==0{streams=append(streams,st.dto())}}
    streams=appendSubtitleDTOs(streams,g)
    path:="/Videos/"+id+"/stream.m3u8?PlaySessionId="+g.id
-   if subs.hasHLS(){path=vodHLSURL(g,"master.m3u8")}
+   if subs.hasHLS()||meta.master!=nil{path=vodHLSURL(g,"master.m3u8")}
    source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":containerFor(plan.outputContainer()),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":plan.outputContainer(),"MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":selectedSubtitleIndex(v.SubtitleStreamIndex),"MediaAttachments":fontDTOs(g),"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
    if meta.vod!=nil{source["RunTimeTicks"]=meta.runtime;source["Size"]=meta.size}
    writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
@@ -461,10 +468,4 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  mediaFailure(w,last)
 }
 
-func(b *Bridge) capabilities(w http.ResponseWriter,r *http.Request,s *session){
- var v struct{DeviceProfile *deviceProfile}
- if r.ContentLength!=0{if e:=decodeRequest(w,r,&v,256<<10);e!=nil{w.WriteHeader(400);return}}
- if v.DeviceProfile!=nil{if !profileBounded(v.DeviceProfile){w.WriteHeader(400);return};s.mu.Lock();s.profile=v.DeviceProfile;s.mu.Unlock()}
- // No remote-control or other unsupported capability is advertised.
- w.WriteHeader(204)
-}
+

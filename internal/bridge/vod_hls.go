@@ -1,7 +1,8 @@
 // Finite HLS subtitle renditions, adapted from Polyfin v0.100.1
 // internal/hls/{playlist,subtitles}.go and internal/jellyfin/hls.go.
 // MIT, third_party/polyfin/LICENSE. Reuses the verified indexed text cache
-// and finite A/V plan. No adaptive ladder, live subtitles or source fill.
+// and finite A/V plan; single-variant master can also describe live A/V.
+// No adaptive ladder, live subtitles or source fill.
 package bridge
 
 import(
@@ -34,7 +35,7 @@ func vodHLSVariant(a *analysis,plan remuxPlan,p *vodPlan)(hlsVariant,bool){
   if st.Index==plan.audio&&st.Type=="audio"{au=st}
  }
  rate:=positive(a.Format.BitRate)
- if rate<=0&&a.fileSize>0&&p.duration>0{
+ if rate<=0&&a.fileSize>0&&p!=nil&&p.duration>0{
   estimate:=float64(a.fileSize)*8/p.duration.Seconds()
   if estimate>0&&estimate<float64(math.MaxInt64/2){rate=int64(estimate)}
  }
@@ -66,8 +67,8 @@ func parseVODHLSRoute(parts []string)(*vodHLSRoute,bool){
  return &vodHLSRoute{index:index,segment:n},true
 }
 func(r *vodHLSRoute) valid(g *playGrant)bool{
+ if r.master{return g.meta.master!=nil||g.meta.vod!=nil&&g.meta.subtitles.hasHLS()}
  if g.meta.vod==nil||!g.meta.subtitles.hasHLS(){return false}
- if r.master{return true}
  o,ok:=g.meta.subtitles.offer(r.index)
  return ok&&o.method=="Hls"&&r.segment>=-1&&r.segment<len(g.meta.vod.starts)
 }
@@ -129,27 +130,31 @@ func hlsLanguage(raw string)string{
 // upstream WriteMaster, omit CODECS when not all entries are known.
 func writeVODMaster(w io.Writer,g *playGrant)error{
  s:=g.meta.subtitles
+ var offers []subtitleOffer
+ var v hlsVariant
+ shown:=-1
+ hasSubs:=s.hasHLS()
+ if hasSubs{offers=s.offers;v=s.variant;shown=s.shown}else if g.meta.master!=nil{v=*g.meta.master}else{return errMediaFormat}
  var b strings.Builder
  b.WriteString("#EXTM3U\n")
  seen:=map[string]bool{}
- for _,o:=range s.offers{
+ for _,o:=range offers{
   if o.method!="Hls"{continue}
   name:=subtitleDisplayTitle(o);if name==""{name="Subtitle "+strconv.Itoa(o.index)}
   quoted:=hlsQuoted(name)
   for n:=2;seen[quoted];n++{quoted=hlsQuoted(name+" "+strconv.Itoa(n))}
   seen[quoted]=true
-  selected:=o.index==s.shown
+  selected:=o.index==shown
   attrs:=[]string{"TYPE=SUBTITLES",`GROUP-ID="subs"`,"NAME="+quoted}
   if lang:=hlsLanguage(o.language);lang!=""{attrs=append(attrs,"LANGUAGE="+hlsQuoted(lang))}
   attrs=append(attrs,"DEFAULT="+hlsYes(selected),"AUTOSELECT="+hlsYes(selected||o.forced),"FORCED="+hlsYes(o.forced),"URI="+hlsQuoted(renditionURL(g,o.index,"main.m3u8")))
   b.WriteString("#EXT-X-MEDIA:"+strings.Join(attrs,",")+"\n")
  }
- v:=s.variant
  attrs:=[]string{"BANDWIDTH="+strconv.FormatInt(v.bandwidth,10),"AVERAGE-BANDWIDTH="+strconv.FormatInt(v.average,10)}
  if v.videoRange!=""{attrs=append(attrs,"VIDEO-RANGE="+v.videoRange)}
  if v.width>0&&v.height>0{attrs=append(attrs,fmt.Sprintf("RESOLUTION=%dx%d",v.width,v.height))}
  if v.fps>0{attrs=append(attrs,"FRAME-RATE="+strconv.FormatFloat(v.fps,'f',3,64))}
- attrs=append(attrs,`SUBTITLES="subs"`)
+ if hasSubs{attrs=append(attrs,`SUBTITLES="subs"`)}
  fmt.Fprintf(&b,"#EXT-X-STREAM-INF:%s\n%s\n",strings.Join(attrs,","),vodHLSURL(g,"stream.m3u8"))
  _,e:=io.WriteString(w,b.String());return e
 }

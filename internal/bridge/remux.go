@@ -126,6 +126,9 @@ func hlsOutputProfile(p *deviceProfile,output string)*deviceProfile{
 // Keep the same track selection, audio conversion and profile checks for
 // copied and converted video, for both finite VOD and Live TV.
 func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool,caps videoConversionCaps,output string)(remuxPlan,bool){
+ return hlsTrackPlanMode(p,a,req,cap,encode,caps,output,false)
+}
+func hlsTrackPlanMode(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool,caps videoConversionCaps,output string,copyAudioOnly bool)(remuxPlan,bool){
  if output!="ts"&&(output!="mp4"||!caps.fmp4){return remuxPlan{},false}
  if !profileBounded(p)||!encode&&req.AllowVideoStreamCopy!=nil&&!*req.AllowVideoStreamCopy||req.SubtitleStreamIndex!=nil&&*req.SubtitleStreamIndex>=0{return remuxPlan{},false}
  var video,audio probeStream;haveV,haveA:=false,false
@@ -152,7 +155,7 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
   // it, try the already supported AAC conversion within the same profile.
   // Never interpret an unknown or failed condition as permission to copy.
   for _,conversion:=range []bool{false,true}{
-   if !conversion&&!canCopy||conversion&&!csvAllows(pr.AudioCodec,"aac"){continue}
+   if !conversion&&!canCopy||conversion&&(copyAudioOnly||!csvAllows(pr.AudioCodec,"aac")){continue}
    outAudio:=audio
    plan:=remuxPlan{video:video.Index,audio:audio.Index,channels:channels,audioCodec:audio.Codec,container:output,videoCodec:outputCodec}
    if conversion{

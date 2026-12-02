@@ -67,7 +67,7 @@ func(m *mediaManager) revoke(scope string){
  for _,g:=range m.grants{if g.owner.scope==scope{m.remove(g)}}
  for k:=range m.analysis{if k.scope==scope{delete(m.analysis,k)}}
 }
-type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *vodPlan;subtitles *subtitleSet;fonts *fontSet;generation *byte}
+type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *vodPlan;subtitles *subtitleSet;fonts *fontSet;generation *byte;master *hlsVariant}
 type playReport struct{item string;meta playMeta;position int64;save bool}
 func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time,metadata ...playMeta)(*playGrant,error){
  token,e:=randomToken();if e!=nil{return nil,ErrOrigin}
@@ -315,9 +315,12 @@ func(b *Bridge) streamRoute(w http.ResponseWriter,r *http.Request,item,target st
  rg:=r.Header.Get("Range");if len(rg)>256||rg!=""&&!byteRange.MatchString(rg){w.WriteHeader(416);return}
  s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
  if e=b.media.admit(g,limit,b.now());e!=nil{w.WriteHeader(429);return}
+ if hls!=nil{
+  ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
+  b.vodHLS(ctx,w,r,g,limit,hls);return
+ }
  if g.live!=nil{if target!=""{w.WriteHeader(404);return};b.remuxStream(w,r,g,limit);return}
  ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
- if hls!=nil{b.vodHLS(ctx,w,r,g,limit,hls);return}
  if g.meta.vod!=nil{if target!=""{w.WriteHeader(404);return};b.vodStream(ctx,w,r,g,limit);return}
  if g.meta.size>0&&target==""{b.streamFile(ctx,w,r,g,s);return}
  // An analyzed live TS feed has no seekable byte range or fixed length.

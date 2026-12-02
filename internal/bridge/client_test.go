@@ -46,6 +46,9 @@ func TestClientIdentityPolicyAndBitrate(t *testing.T){
  f.b.media.probePath="/fixture/ffprobe";f.b.media.remuxPath="/fixture/ffmpeg"
  w=call(f.b,"GET","/Users/Me","","",a.AccessToken)
  if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&doc)!=nil||doc.Policy["EnableMediaPlayback"]!=true||doc.Policy["EnableAudioPlaybackTranscoding"]!=true||doc.Policy["EnablePlaybackRemuxing"]!=true||doc.Policy["EnableVideoPlaybackTranscoding"]!=false{t.Fatal("wrong configured policy")}
+ f.b.media.videoCaps.h264=true
+ w=call(f.b,"GET","/Users/Me","","",a.AccessToken)
+ if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&doc)!=nil||doc.Policy["EnableVideoPlaybackTranscoding"]!=true{t.Fatal("verified video conversion not advertised")}
  if w=call(f.b,"POST","/Items/"+strings.Repeat("1",32)+"/PlaybackInfo","{\"UserId\":\""+other.User.Id+"\"}","",a.AccessToken);w.Code!=403{t.Fatalf("foreign body UserId: %d",w.Code)}
  if w=call(f.b,"GET","/System/Endpoint","","",a.AccessToken);w.Code!=200||!strings.Contains(w.Body.String(),"\"IsInNetwork\":false"){t.Fatal("public proxy claimed local")}
  if call(f.b,"GET","/Playback/BitrateTest?Size=500000","","","").Code!=401{t.Fatal("anonymous bitrate test")}

@@ -35,14 +35,23 @@ func parseParameters(input string) credentials {
   switch strings.ToLower(strings.TrimSpace(key)){
    case "client":c.Client=atMost(value,256)
    case "device":c.Device=atMost(value,256)
-   case "deviceid":c.DeviceID=atMost(value,256)
-   case "version":c.Version=atMost(value,128)
+   case "deviceid":c.DeviceID=atMost(value,1024)
+   case "version":c.Version=atMost(value,256)
    case "token":c.Token=atMost(value,128)
   }
  }
  return c
 }
-func query(r *http.Request,name string)string{for k,v:=range r.URL.Query(){if strings.EqualFold(k,name)&&len(v)==1{return v[0]}};return ""}
+func query(r *http.Request,name string)string{
+ for k,v:=range r.URL.Query(){if strings.EqualFold(k,name)&&len(v)==1{
+  switch strings.ToLower(name){
+  case "userid","parentid","mediasourceid","seriesid","seasonid","channelid":return clientGUID(v[0])
+  case "ids","genreids":return clientGUIDList(v[0])
+  }
+  return v[0]
+ }}
+ return ""
+}
 func readCredentials(r *http.Request) credentials {
  var c credentials
  header:=r.Header.Get("Authorization")
@@ -75,7 +84,8 @@ type session struct {
  tokenHash [32]byte
  auth entitlement
  profile *deviceProfile
- checked,created time.Time
+ caps *sessionCapabilities
+ checked,created,lastActivity time.Time
  ctx context.Context
  cancel context.CancelFunc
 }
@@ -116,5 +126,6 @@ func(b *Bridge) validateSession(ctx context.Context,s *session)(*session,error){
   s.auth=a;s.checked=b.now()
  }
  if s.expired(b.now()){b.deleteSession(s);return nil,ErrDenied}
+ s.lastActivity=b.now()
  return s,nil
 }

@@ -53,9 +53,15 @@ func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
 func (b *Bridge) publicInfo()map[string]any{return map[string]any{"LocalAddress":b.publicURL,"ServerName":"VivoAPK","Version":"12.4.0","ProductName":jellyfinProduct,"OperatingSystem":"Linux","Id":b.serverID,"StartupWizardCompleted":true}}
-func (b *Bridge) user(s *session)map[string]any{return map[string]any{"Name":s.account.name,"Id":s.uid,"ServerId":b.serverID,"HasPassword":true,"HasConfiguredPassword":true,"Configuration":map[string]any{"GroupedFolders":[]string{},"LatestItemsExcludes":[]string{},"MyMediaExcludes":[]string{},"OrderedViews":[]string{},"SubtitleMode":"Default"},"Policy":map[string]any{"IsAdministrator":false,"IsDisabled":false,"IsHidden":true,"EnableRemoteAccess":true,"EnableAllDevices":true,"EnableAllFolders":true,"EnableAllChannels":true,"EnableLiveTvAccess":true,"EnableMediaPlayback":b.media.probePath!="","EnablePlaybackRemuxing":b.media.remuxPath!="","EnableAudioPlaybackTranscoding":b.media.remuxPath!="","EnableVideoPlaybackTranscoding":false,"EnableContentDownloading":false,"EnableMediaConversion":false,"EnableContentDeletion":false,"EnableLiveTvManagement":false,"EnableRemoteControlOfOtherUsers":false,"EnableSharedDeviceControl":false,"EnableCollectionManagement":false,"EnableSubtitleManagement":false,"EnablePublicSharing":false,"SyncPlayAccess":"None"}}}
+func (b *Bridge) user(s *session)map[string]any{return map[string]any{"Name":s.account.name,"Id":s.uid,"ServerId":b.serverID,"HasPassword":true,"HasConfiguredPassword":true,"Configuration":map[string]any{"GroupedFolders":[]string{},"LatestItemsExcludes":[]string{},"MyMediaExcludes":[]string{},"OrderedViews":[]string{},"SubtitleMode":"Default"},"Policy":map[string]any{"IsAdministrator":false,"IsDisabled":false,"IsHidden":true,"EnableRemoteAccess":true,"EnableAllDevices":true,"EnableAllFolders":true,"EnableAllChannels":true,"EnableLiveTvAccess":true,"EnableMediaPlayback":b.media.probePath!="","EnablePlaybackRemuxing":b.media.remuxPath!="","EnableAudioPlaybackTranscoding":b.media.remuxPath!="","EnableVideoPlaybackTranscoding":b.media.probePath!=""&&b.media.remuxPath!=""&&b.media.videoCaps.h264,"EnableContentDownloading":false,"EnableMediaConversion":false,"EnableContentDeletion":false,"EnableLiveTvManagement":false,"EnableRemoteControlOfOtherUsers":false,"EnableSharedDeviceControl":false,"EnableCollectionManagement":false,"EnableSubtitleManagement":false,"EnablePublicSharing":false,"SyncPlayAccess":"None"}}}
 func (b *Bridge) sessionInfo(s *session)map[string]any{
- return map[string]any{"Id":s.id,"UserId":s.uid,"UserName":s.account.name,"ServerId":b.serverID,"Client":s.device.Client,"DeviceId":s.device.DeviceID,"DeviceName":s.device.Device,"ApplicationVersion":s.device.Version,"IsActive":true,"LastActivityDate":s.created.UTC(),"PlayableMediaTypes":[]string{},"Capabilities":map[string]any{"PlayableMediaTypes":[]string{},"SupportedCommands":[]string{}},"PlayState":map[string]any{"CanSeek":false,"IsPaused":false,"RepeatMode":"RepeatNone","PlaybackOrder":"Default"},"AdditionalUsers":[]string{},"NowPlayingQueue":[]string{},"SupportedCommands":[]string{}}
+ s.mu.Lock();defer s.mu.Unlock()
+ return b.sessionInfoLocked(s)
+}
+func (b *Bridge) sessionInfoLocked(s *session)map[string]any{
+ mediaTypes:=[]string{};persistent:=true
+ if s.caps!=nil{mediaTypes=append(mediaTypes,s.caps.mediaTypes...);persistent=s.caps.persistent}
+ return map[string]any{"Id":s.id,"UserId":s.uid,"UserName":s.account.name,"ServerId":b.serverID,"Client":s.device.Client,"DeviceId":s.device.DeviceID,"DeviceName":s.device.Device,"ApplicationVersion":s.device.Version,"IsActive":true,"LastActivityDate":s.lastActivity.UTC(),"PlayableMediaTypes":mediaTypes,"SupportsRemoteControl":false,"Capabilities":map[string]any{"PlayableMediaTypes":mediaTypes,"SupportedCommands":[]string{},"SupportsMediaControl":false,"SupportsPersistentIdentifier":persistent},"PlayState":map[string]any{"CanSeek":false,"IsPaused":false,"RepeatMode":"RepeatNone","PlaybackOrder":"Default"},"AdditionalUsers":[]string{},"NowPlayingQueue":[]string{},"SupportedCommands":[]string{}}
 }
 func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
  c:=readCredentials(r)
@@ -78,7 +84,7 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
  id,e:=randomToken();if e!=nil{w.WriteHeader(503);return}
  c.Token=""
  ctx,cancel:=context.WithCancel(context.Background())
- s:=&session{account:a,device:c,scope:stableID(b.key,"catalog-scope",b.provider.base.String(),a.name,a.password),uid:stableID(b.key,"user",b.provider.base.String(),a.name),id:id[:32],tokenHash:sha256.Sum256([]byte(token)),auth:ent,checked:now,created:now,ctx:ctx,cancel:cancel}
+ s:=&session{account:a,device:c,scope:stableID(b.key,"catalog-scope",b.provider.base.String(),a.name,a.password),uid:stableID(b.key,"user",b.provider.base.String(),a.name),id:id[:32],tokenHash:sha256.Sum256([]byte(token)),auth:ent,checked:now,created:now,lastActivity:now,ctx:ctx,cancel:cancel}
  if e=b.state.load(s.scope);e!=nil{cancel();failure(w,e);return}
  b.mu.Lock()
  var retired []*session
@@ -194,7 +200,7 @@ func (b *Bridge) views(s *session)[]map[string]any{
   name:=[]string{"Filmes","Séries","TV em direto"}[i]
   typ:=[]string{"movies","tvshows","livetv"}[i]
   itemType:="CollectionFolder";if k=="TvChannel"{itemType="UserView"}
-  v=append(v,map[string]any{"Id":b.viewID(s,k),"ServerId":b.serverID,"Name":name,"Type":itemType,"CollectionType":typ,"IsFolder":true})
+  v=append(v,map[string]any{"Id":b.viewID(s,k),"ServerId":b.serverID,"Name":name,"Type":itemType,"CollectionType":typ,"ParentId":b.rootID(),"IsFolder":true})
  }
  return v
 }
@@ -370,11 +376,14 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if b.webRoute(w,r){return}
  path:=strings.Trim(r.URL.Path,"/");parts:=strings.Split(path,"/")
  if len(parts)>0&&strings.EqualFold(parts[0],"jellyfin"){parts=parts[1:]}
+ for i,part:=range parts{parts[i]=clientGUID(part)}
  p:=strings.ToLower(strings.Join(parts,"/"))
  get:=r.Method=="GET"||r.Method=="HEAD"
  if b.guideRoute(w,r,p){return}
  switch p{
  case "system/info/public":if get{writeJSON(w,200,b.publicInfo());return}
+ case "branding/configuration":if get{writeJSON(w,200,map[string]bool{"SplashscreenEnabled":false});return}
+ case "branding/css","branding/css.css":if get{w.Header().Set("Content-Type","text/css; charset=utf-8");w.WriteHeader(200);return}
  case "system/ping":if get||r.Method=="POST"{writeJSON(w,200,jellyfinProduct);return}
  case "users/public":if get{writeJSON(w,200,[]any{});return}
  case "quickconnect/enabled":if get{writeJSON(w,200,false);return}
@@ -419,6 +428,9 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if b.fallbackFontRoute(w,r,parts){return}
  switch {
  case get&&(p=="users/me"||p=="users/"+s.uid):writeJSON(w,200,b.user(s))
+ case get&&p=="sessions":b.listSessions(w,r,s)
+ case get&&(p=="items/root"||p=="items/"+b.rootID()):writeJSON(w,200,b.rootDTO())
+ case get&&p=="items"&&query(r,"ParentId")==b.rootID():b.rootChildren(w,r,s)
  case get&&p=="system/info":writeJSON(w,200,b.publicInfo())
  case get&&p=="system/endpoint":writeJSON(w,200,map[string]bool{"IsLocal":false,"IsInNetwork":false})
  case get&&p=="playback/bitratetest":bitrateTest(w,r)
