@@ -50,7 +50,7 @@ func(b *Bridge) ConfigureRemux(path string)error{
  return nil
 }
 func liveRemuxPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(remuxPlan,bool){
- if !profileBounded(p)||req.EnableDirectStream!=nil&&!*req.EnableDirectStream||req.AllowVideoStreamCopy!=nil&&!*req.AllowVideoStreamCopy||req.SubtitleStreamIndex!=nil&&*req.SubtitleStreamIndex>=0{return remuxPlan{},false}
+ if !profileBounded(p)||req.AllowVideoStreamCopy!=nil&&!*req.AllowVideoStreamCopy||req.SubtitleStreamIndex!=nil&&*req.SubtitleStreamIndex>=0{return remuxPlan{},false}
  var video,audio probeStream;haveV,haveA:=false,false
  for _,s:=range a.Streams{
   if s.Type=="video"&&s.Disposition.Attached==0&&!haveV{video=s;haveV=true}

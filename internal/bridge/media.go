@@ -156,6 +156,23 @@ func(m *mediaManager) report(s *session,id,item string,stop,failed bool,position
  if stop{m.remove(g)}else{g.touched=now}
  return out,true
 }
+// An explicit keepalive or encoder stop is scoped to the authenticated
+// device and opaque grant. A stop for a direct file is a no-op, as in
+// Polyfin's StopRemux; the normal Stopped report records playback history.
+func(m *mediaManager) ping(s *session,id string,now time.Time)bool{
+ m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
+ g:=m.grants[id];if g==nil||g.owner!=s||g.ctx.Err()!=nil{return false}
+ g.touched=now
+ if g.live!=nil{g.live.mu.Lock();g.live.last=time.Now();g.live.mu.Unlock()}
+ return true
+}
+func(m *mediaManager) stopEncoding(s *session,id string,now time.Time)bool{
+ if id==""{return true}
+ m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
+ g:=m.grants[id];if g==nil||g.owner!=s{return false}
+ if g.live!=nil{m.remove(g)}
+ return true
+}
 func(m *mediaManager) target(g *playGrant,id string)*url.URL{
  m.mu.Lock();defer m.mu.Unlock();v,ok:=g.targets[id];if !ok{return nil};v.last=time.Now();g.targets[id]=v;return v.u
 }

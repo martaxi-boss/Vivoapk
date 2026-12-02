@@ -38,7 +38,7 @@ func inspectTS(t *testing.T,fp string,data []byte)(string,string,int,int){
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec string;fallback bool}{{"direct_h264_aac","aac",false},{"remux_h264_aac","aac",true},{"audio_only_conversion","ac3",true}}{
+ for _,tc:=range []struct{name,codec string;fallback,forceAudio bool}{{"direct_h264_aac","aac",false,false},{"remux_h264_aac","aac",true,false},{"audio_only_conversion","ac3",true,false},{"requested_audio_conversion","aac",true,true}}{
   t.Run(tc.name,func(t *testing.T){
    original:=generatedTS(t,ff,tc.codec)
    var streamRequests atomic.Int32
@@ -71,7 +71,10 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    if tc.fallback&&tc.codec=="aac"{profile.DirectPlayProfiles[0].Container="mp4"}
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&profile,IsPlayback:true})
    started:=time.Now()
-   w=call(f.b,"POST","/Items/"+id+"/PlaybackInfo",string(body),"",a.AccessToken)
+   endpoint:="/Items/"+id+"/PlaybackInfo"
+   if tc.fallback{endpoint+="?EnableDirectStream=false"}
+   if tc.forceAudio{endpoint+="&AllowAudioStreamCopy=false"}
+   w=call(f.b,"POST",endpoint,string(body),"",a.AccessToken)
    var reply struct{PlaySessionId string;MediaSources []struct{Path,TranscodingUrl string;SupportsDirectPlay,SupportsTranscoding bool}}
    if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{t.Fatalf("real analysis rejected %d: %s",w.Code,w.Body.String())}
    src:=reply.MediaSources[0];if strings.Contains(w.Body.String(),"correct-password")||strings.Contains(w.Body.String(),f.server.URL){t.Fatal("source credential leak")}
@@ -83,6 +86,8 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     if v!="h264"||c!="aac"||width!=320||height!=180{t.Fatal("direct codec/dimensions")}
    }else{
     if src.SupportsDirectPlay||!src.SupportsTranscoding||src.TranscodingUrl==""{t.Fatal("fallback negotiation")}
+    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
+    if g==nil||g.remux.convertAudio!=(tc.forceAudio||tc.codec!="aac"){t.Fatal("requested audio-copy behavior was ignored")}
     w=call(f.b,"GET",src.TranscodingUrl,"","","")
     if w.Code!=200{
      f.b.media.mu.Lock();grant:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()

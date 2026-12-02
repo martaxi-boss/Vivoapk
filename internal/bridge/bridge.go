@@ -51,8 +51,8 @@ func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
-func (b *Bridge) publicInfo()map[string]any{return map[string]any{"LocalAddress":b.publicURL,"ServerName":"VivoAPK","Version":"12.4.0","ProductName":"VivoAPK","OperatingSystem":"Linux","Id":b.serverID,"StartupWizardCompleted":true}}
-func (b *Bridge) user(s *session)map[string]any{return map[string]any{"Name":s.account.name,"Id":s.uid,"ServerId":b.serverID,"HasPassword":true,"HasConfiguredPassword":true,"Configuration":map[string]any{"GroupedFolders":[]string{},"LatestItemsExcludes":[]string{},"MyMediaExcludes":[]string{},"OrderedViews":[]string{},"SubtitleMode":"Default"},"Policy":map[string]any{"IsAdministrator":false,"IsDisabled":false,"IsHidden":true,"EnableRemoteAccess":true,"EnableAllDevices":true,"EnableAllFolders":true,"EnableAllChannels":true,"EnableLiveTvAccess":true,"EnableMediaPlayback":b.media.probePath!="","EnableContentDownloading":false}}}
+func (b *Bridge) publicInfo()map[string]any{return map[string]any{"LocalAddress":b.publicURL,"ServerName":"VivoAPK","Version":"12.4.0","ProductName":jellyfinProduct,"OperatingSystem":"Linux","Id":b.serverID,"StartupWizardCompleted":true}}
+func (b *Bridge) user(s *session)map[string]any{return map[string]any{"Name":s.account.name,"Id":s.uid,"ServerId":b.serverID,"HasPassword":true,"HasConfiguredPassword":true,"Configuration":map[string]any{"GroupedFolders":[]string{},"LatestItemsExcludes":[]string{},"MyMediaExcludes":[]string{},"OrderedViews":[]string{},"SubtitleMode":"Default"},"Policy":map[string]any{"IsAdministrator":false,"IsDisabled":false,"IsHidden":true,"EnableRemoteAccess":true,"EnableAllDevices":true,"EnableAllFolders":true,"EnableAllChannels":true,"EnableLiveTvAccess":true,"EnableMediaPlayback":b.media.probePath!="","EnablePlaybackRemuxing":b.media.remuxPath!="","EnableAudioPlaybackTranscoding":b.media.remuxPath!="","EnableVideoPlaybackTranscoding":false,"EnableContentDownloading":false,"EnableMediaConversion":false,"EnableContentDeletion":false,"EnableLiveTvManagement":false,"EnableRemoteControlOfOtherUsers":false,"EnableSharedDeviceControl":false,"EnableCollectionManagement":false,"EnableSubtitleManagement":false,"EnablePublicSharing":false,"SyncPlayAccess":"None"}}}
 func (b *Bridge) sessionInfo(s *session)map[string]any{
  return map[string]any{"Id":s.id,"UserId":s.uid,"UserName":s.account.name,"ServerId":b.serverID,"Client":s.device.Client,"DeviceId":s.device.DeviceID,"DeviceName":s.device.Device,"ApplicationVersion":s.device.Version,"IsActive":true,"LastActivityDate":s.created.UTC(),"PlayableMediaTypes":[]string{},"Capabilities":map[string]any{"PlayableMediaTypes":[]string{},"SupportedCommands":[]string{}},"PlayState":map[string]any{"CanSeek":false,"IsPaused":false,"RepeatMode":"RepeatNone","PlaybackOrder":"Default"},"AdditionalUsers":[]string{},"NowPlayingQueue":[]string{},"SupportedCommands":[]string{}}
 }
@@ -374,7 +374,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if b.guideRoute(w,r,p){return}
  switch p{
  case "system/info/public":if get{writeJSON(w,200,b.publicInfo());return}
- case "system/ping":if get||r.Method=="POST"{writeJSON(w,200,"VivoAPK");return}
+ case "system/ping":if get||r.Method=="POST"{writeJSON(w,200,jellyfinProduct);return}
  case "users/public":if get{writeJSON(w,200,[]any{});return}
  case "quickconnect/enabled":if get{writeJSON(w,200,false);return}
  case "users/authenticatebyname":if r.Method=="POST"{b.login(w,r);return}
@@ -404,6 +404,10 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  switch {
  case get&&(p=="users/me"||p=="users/"+s.uid):writeJSON(w,200,b.user(s))
  case get&&p=="system/info":writeJSON(w,200,b.publicInfo())
+ case get&&p=="system/endpoint":writeJSON(w,200,map[string]bool{"IsLocal":false,"IsInNetwork":false})
+ case get&&p=="playback/bitratetest":bitrateTest(w,r)
+ case r.Method=="POST"&&p=="sessions/playing/ping":b.pingPlay(w,r,s)
+ case r.Method=="DELETE"&&p=="videos/activeencodings":b.stopEncoding(w,r,s)
  case r.Method=="POST"&&p=="sessions/logout":b.deleteSession(s);w.WriteHeader(204)
  case (get||r.Method=="POST")&&len(parts)==3&&p=="items/"+strings.ToLower(parts[1])+"/playbackinfo":b.playbackInfo(w,r,s,strings.ToLower(parts[1]))
  case r.Method=="POST"&&(p=="sessions/capabilities"||p=="sessions/capabilities/full"):b.capabilities(w,r,s)

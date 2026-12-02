@@ -61,11 +61,12 @@ type deviceProfile struct{
 }
 type playbackRequest struct{
  DeviceProfile *deviceProfile
- MediaSourceId string
+ MediaSourceId,UserId string
  EnableDirectPlay,EnableDirectStream,EnableTranscoding,AllowAudioStreamCopy,AllowVideoStreamCopy *bool
  IsPlayback bool
  MaxStreamingBitrate wireText
- AudioStreamIndex,SubtitleStreamIndex *int
+ AudioStreamIndex,SubtitleStreamIndex,SecondarySubtitleStreamIndex *int
+ StartTimeTicks *int64
 }
 func decodeRequest(w http.ResponseWriter,r *http.Request,v any,max int64)error{
  d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,max))
@@ -284,17 +285,20 @@ func(b *Bridge) playable(r *http.Request,s *session,id string)(catalogItem,error
 }
 func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id string){
  if b.media.probePath==""{w.WriteHeader(501);return}
- var v playbackRequest
- if r.Method=="POST"{if e:=decodeRequest(w,r,&v,256<<10);e!=nil{w.WriteHeader(400);return}}
- if query(r,"MediaSourceId")!=""{v.MediaSourceId=query(r,"MediaSourceId")}
+ v,e:=bindPlaybackRequest(w,r)
+ if e!=nil{w.WriteHeader(400);return}
+ if v.UserId!=""&&!strings.EqualFold(v.UserId,s.uid){w.WriteHeader(403);return}
  if v.MediaSourceId!=""&&!strings.EqualFold(v.MediaSourceId,id){w.WriteHeader(404);return}
+ if v.SecondarySubtitleStreamIndex!=nil&&*v.SecondarySubtitleStreamIndex>=0{mediaFailure(w,errMediaFormat);return}
  if v.DeviceProfile!=nil{
   if !profileBounded(v.DeviceProfile){w.WriteHeader(400);return}
   s.mu.Lock();s.profile=v.DeviceProfile;s.mu.Unlock()
  }else{s.mu.Lock();v.DeviceProfile=s.profile;s.mu.Unlock()}
  if !profileBounded(v.DeviceProfile){mediaFailure(w,errMediaFormat);return}
- allowDirect:=(v.EnableDirectPlay==nil||*v.EnableDirectPlay)&&!strings.EqualFold(query(r,"EnableDirectPlay"),"false")&&(v.AllowAudioStreamCopy==nil||*v.AllowAudioStreamCopy)&&(v.AllowVideoStreamCopy==nil||*v.AllowVideoStreamCopy)
- allowRemux:=b.media.remuxPath!=""&&(v.EnableTranscoding==nil||*v.EnableTranscoding)&&!strings.EqualFold(query(r,"EnableTranscoding"),"false")&&!strings.EqualFold(query(r,"EnableDirectStream"),"false")&&!strings.EqualFold(query(r,"AllowVideoStreamCopy"),"false")
+ allowDirect:=enabled(v.EnableDirectPlay)&&enabled(v.AllowAudioStreamCopy)&&enabled(v.AllowVideoStreamCopy)
+ // An HLS fallback is advertised as Transcoding, not DirectStream.
+ // The original Polyfin can choose HLS with both direct flags disabled.
+ allowRemux:=b.media.remuxPath!=""&&enabled(v.EnableTranscoding)&&enabled(v.AllowVideoStreamCopy)
  x,e:=b.playable(r,s,id);if e!=nil{mediaFailure(w,e);return}
  s.mu.Lock();limit:=s.auth.connections;formats:=append([]string(nil),s.auth.formats...);s.mu.Unlock()
  if limit<=0{mediaFailure(w,errMediaLimit);return}
@@ -304,8 +308,8 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if len(formats)==0||containsCSV(strings.Join(formats,","),"ts"){exts=append(exts,"ts")}
   if containsCSV(strings.Join(formats,","),"m3u8"){exts=append(exts,"m3u8")}
  }
- cap:=positive(string(v.MaxStreamingBitrate));if q:=positive(query(r,"MaxStreamingBitrate"));q>0&&(cap==0||q<cap){cap=q}
- if v.IsPlayback||strings.EqualFold(query(r,"IsPlayback"),"true"){b.media.stopOther(s,id)}
+ cap:=positive(string(v.MaxStreamingBitrate))
+ if v.IsPlayback{b.media.stopOther(s,id)}
  last:=errMediaFormat
  // Always try all direct provider formats before considering remux.
  for _,ext:=range exts{
@@ -320,8 +324,9 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize});if e!=nil{mediaFailure(w,e);return}
   streams:=[]map[string]any{};audio:=-1
   for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"&&st.Type!="subtitle"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
+  if v.AudioStreamIndex!=nil&&*v.AudioStreamIndex>=0{audio=*v.AudioStreamIndex}
   path:=b.publicURL+"/Videos/"+id+"/stream."+ext+"?PlaySessionId="+g.id
-  source:=map[string]any{"Id":id,"Name":x.name,"Path":path,"Protocol":"Http","Type":"Default","Container":containerFor(ext),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":true,"SupportsDirectStream":true,"SupportsTranscoding":false,"SupportsProbing":true,"RequiresOpening":false,"RequiresClosing":false,"MediaStreams":streams,"DefaultAudioStreamIndex":audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile"}
+  source:=map[string]any{"Id":id,"Name":x.name,"Path":path,"Protocol":"Http","Type":"Default","Container":containerFor(ext),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":true,"SupportsDirectStream":enabled(v.EnableDirectStream),"SupportsTranscoding":false,"SupportsProbing":true,"RequiresOpening":false,"RequiresClosing":false,"MediaStreams":streams,"DefaultAudioStreamIndex":audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile"}
   if n:=positive(a.Format.BitRate);n>0{source["Bitrate"]=n}
   if a.fileSize>0{source["Size"]=a.fileSize}
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{source["RunTimeTicks"]=int64(n*10000000)}}
