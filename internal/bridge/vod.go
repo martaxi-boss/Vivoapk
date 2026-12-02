@@ -114,6 +114,7 @@ func(b *Bridge) makeIndexedSegment(parent context.Context,g *playGrant,n,limit i
  ff=append(ff,args...)
  ff=append(ff,"-copyts","-i",input.address())
  ff=append(ff,remuxOutputArgs(g.remux)...)
+ if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n)...)}
  ff=append(ff,"-map_metadata","-1","-map_chapters","-1","-avoid_negative_ts","disabled","-output_ts_offset",strconv.FormatFloat(timestampOffset.Seconds(),'f',-1,64),"-muxdelay","0","-muxpreload","0","-f","mpegts","pipe:1")
  cmd:=exec.CommandContext(child,b.media.remuxPath,ff...)
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
@@ -122,6 +123,8 @@ func(b *Bridge) makeIndexedSegment(parent context.Context,g *playGrant,n,limit i
  if e=cmd.Start();e!=nil{return nil,errMediaFormat}
  start,end:=p.starts[n],p.end(n)
  expected:=start;if n==0{expected=p.firstKey}
+ tolerance:=vodTolerance
+ if g.remux.encode!=nil{tolerance+=g.remux.encode.keyframeLead()}
  last:=n==len(p.starts)-1
  var data []byte
  started:=false
@@ -130,17 +133,17 @@ func(b *Bridge) makeIndexedSegment(parent context.Context,g *playGrant,n,limit i
   if !v.keyframe{return nil}
   at:=vodPTS(v.at,start)
   if !started{
-   if at<expected-vodTolerance{return nil}
-   if at>expected+vodTolerance{return errMediaFormat}
+   if at<expected-tolerance{return nil}
+   if at>expected+tolerance{return errMediaFormat}
    started=true
   }
-  if !last&&at>=end-vodTolerance{return errMediaFormat}
+  if !last&&at>=end-tolerance{return errMediaFormat}
   if int64(len(data))+int64(len(v.data))>remuxSegmentMax{return ErrLimit}
   data=append(data,v.data...)
   if !last&&v.ends{
    next:=vodPTS(v.end,end)
-   if next>=end-vodTolerance{
-    if next>end+vodTolerance{return errMediaFormat}
+   if next>=end-tolerance{
+    if next>end+tolerance{return errMediaFormat}
     return errSegmentDone
    }
   }

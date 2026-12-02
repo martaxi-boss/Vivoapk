@@ -298,7 +298,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  allowDirect:=enabled(v.EnableDirectPlay)&&enabled(v.AllowAudioStreamCopy)&&enabled(v.AllowVideoStreamCopy)
  // An HLS fallback is advertised as Transcoding, not DirectStream.
  // The original Polyfin can choose HLS with both direct flags disabled.
- allowRemux:=b.media.remuxPath!=""&&enabled(v.EnableTranscoding)&&enabled(v.AllowVideoStreamCopy)
+ allowRemux:=b.media.remuxPath!=""&&enabled(v.EnableTranscoding)
  x,e:=b.playable(r,s,id);if e!=nil{mediaFailure(w,e);return}
  s.mu.Lock();limit:=s.auth.connections;formats:=append([]string(nil),s.auth.formats...);s.mu.Unlock()
  if limit<=0{mediaFailure(w,errMediaLimit);return}
@@ -337,7 +337,9 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    if x.kind=="TvChannel"&&ext!="ts"||x.kind!="TvChannel"&&!indexedFileExtension(ext){continue}
    u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
    a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
-   plan,ok:=copyVideoPlan(v.DeviceProfile,a,v,cap);if !ok{continue}
+   plan,ok:=copyVideoPlan(v.DeviceProfile,a,v,cap)
+   if !ok&&x.kind!="TvChannel"{plan,ok=convertVODVideoPlan(v.DeviceProfile,a,v,cap)}
+   if !ok{continue}
    meta:=playMeta{kind:x.kind,remux:&plan}
    if x.kind!="TvChannel"{
     vod,e:=b.indexedVOD(r.Context(),s,u,ext,a,limit)

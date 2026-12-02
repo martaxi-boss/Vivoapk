@@ -28,7 +28,7 @@ type transcodeProfile struct{
  MaxAudioChannels wireText
  Conditions []condition
 }
-type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string}
+type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;encode *vodVideoEncoding}
 type liveRemux struct{
  mu sync.Mutex
  segments map[string][]byte
@@ -50,7 +50,15 @@ func(b *Bridge) ConfigureRemux(path string)error{
  return nil
 }
 func copyVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(remuxPlan,bool){
- if !profileBounded(p)||req.AllowVideoStreamCopy!=nil&&!*req.AllowVideoStreamCopy||req.SubtitleStreamIndex!=nil&&*req.SubtitleStreamIndex>=0{return remuxPlan{},false}
+ return hlsTrackPlan(p,a,req,cap,false)
+}
+func convertVODVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(remuxPlan,bool){
+ return hlsTrackPlan(p,a,req,cap,true)
+}
+// Keep the same track selection, audio conversion and profile checks for
+// copied and converted video. Only indexed VOD can request encode=true.
+func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool)(remuxPlan,bool){
+ if !profileBounded(p)||!encode&&req.AllowVideoStreamCopy!=nil&&!*req.AllowVideoStreamCopy||req.SubtitleStreamIndex!=nil&&*req.SubtitleStreamIndex>=0{return remuxPlan{},false}
  var video,audio probeStream;haveV,haveA:=false,false
  for _,s:=range a.Streams{
   if s.Type=="video"&&s.Disposition.Attached==0&&!haveV{video=s;haveV=true}
@@ -58,14 +66,15 @@ func copyVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(r
    if req.AudioStreamIndex!=nil&&*req.AudioStreamIndex>=0{if s.Index==*req.AudioStreamIndex{audio=s;haveA=true}}else if !haveA||s.Disposition.Default==1{audio=s;haveA=true}
   }
  }
- if !haveV||!haveA||video.Codec!="h264"||video.Width<=0||video.Height<=0||audio.Channels<=0{return remuxPlan{},false}
+ if !haveV||!haveA||!encode&&video.Codec!="h264"||video.Width<=0||video.Height<=0||audio.Channels<=0{return remuxPlan{},false}
  if req.AudioStreamIndex!=nil&&*req.AudioStreamIndex>=0&&audio.Index!=*req.AudioStreamIndex{return remuxPlan{},false}
  overall:=positive(a.Format.BitRate)
  for _,n:=range []int64{positive(string(p.MaxStreamingBitrate)),positive(string(p.MaxStaticBitrate))}{if n>0&&(cap==0||n<cap){cap=n}}
  // No claim that an unknown input rate satisfies a finite bitrate cap.
- if cap>0&&(overall<=0||overall>cap){return remuxPlan{},false}
+ if !encode&&cap>0&&(overall<=0||overall>cap){return remuxPlan{},false}
+ outputCodec:=video.Codec;if encode{outputCodec="h264"}
  for _,pr:=range p.TranscodingProfiles{
-  if !strings.EqualFold(pr.Type,"Video")||!strings.EqualFold(pr.Protocol,"hls")||pr.Context!=""&&!strings.EqualFold(pr.Context,"Streaming")||!containerAllows(pr.Container,"ts")||!csvAllows(pr.VideoCodec,video.Codec){continue}
+  if !strings.EqualFold(pr.Type,"Video")||!strings.EqualFold(pr.Protocol,"hls")||pr.Context!=""&&!strings.EqualFold(pr.Context,"Streaming")||!containerAllows(pr.Container,"ts")||!csvAllows(pr.VideoCodec,outputCodec){continue}
   channels:=audio.Channels
   maxCh:=positive(string(pr.MaxAudioChannels))
   canCopy:=audio.Codec=="aac"&&csvAllows(pr.AudioCodec,audio.Codec)&&(maxCh==0||int64(channels)<=maxCh)&&(req.AllowAudioStreamCopy==nil||*req.AllowAudioStreamCopy)
@@ -78,12 +87,19 @@ func copyVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(r
    if plan.channels<=0{continue}
    outAudio.Codec="aac";outAudio.Profile="LC";outAudio.Channels=plan.channels;outAudio.SampleRate="48000";outAudio.BitRate="128000"
    // Include the new audio bitrate conservatively in the limit.
-   if cap>0&&overall>cap-128000{continue}
+   if !encode&&cap>0&&overall>cap-128000{continue}
   }
-  if ok,_:=conditions(pr.Conditions,video,outAudio,overall);!ok{continue}
-  // Reuse device restrictions with the actual output track selection.
-  candidate:=*a;candidate.Streams=[]probeStream{video,outAudio};candidate.Format.Name="mpegts"
-  profile:=*p;profile.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:"ts",VideoCodec:video.Codec,AudioCodec:outAudio.Codec}}
+  outVideo,outputRate:=video,overall
+  if encode{
+   var ok bool
+   plan.encode,outVideo,outputRate,ok=newVODVideoEncoding(video,outAudio,cap)
+   if !ok{continue}
+  }
+  if ok,_:=conditions(pr.Conditions,outVideo,outAudio,outputRate);!ok{continue}
+  // Reuse device restrictions with the negotiated output track selection.
+  candidate:=*a;candidate.Streams=[]probeStream{outVideo,outAudio};candidate.Format.Name="mpegts"
+  if encode{candidate.Format.BitRate=strconv.FormatInt(outputRate,10)}
+  profile:=*p;profile.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:"ts",VideoCodec:outVideo.Codec,AudioCodec:outAudio.Codec}}
   profile.MaxStaticBitrate=""
   if !profileAccepts(&profile,&candidate,"ts",cap,nil,nil){continue}
   return plan,true
@@ -192,10 +208,11 @@ func(l *liveRemux) sink(ctx context.Context)(string,func(),error){
 }
 func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.order=nil;l.published=nil;l.pending=nil;l.bytes=0;l.notify()}
 func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pending=nil;l.notify()}
-// Shared track mapping: the only conversion in this plan is AAC audio
-// when the selected device profile does not accept a copy.
+// Shared track mapping and audio options. Indexed VOD supplies its own
+// video encoder options only when the negotiated plan requires conversion.
 func remuxOutputArgs(plan remuxPlan)[]string{
- args:=[]string{"-map","0:"+strconv.Itoa(plan.video),"-map","0:"+strconv.Itoa(plan.audio),"-c:v","copy","-sn","-dn"}
+ args:=[]string{"-map","0:"+strconv.Itoa(plan.video),"-map","0:"+strconv.Itoa(plan.audio),"-sn","-dn"}
+ if plan.encode==nil{args=append(args,"-c:v","copy")}
  if plan.convertAudio{args=append(args,"-c:a","aac","-b:a","128k","-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
  return args
 }
