@@ -78,8 +78,8 @@ func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Ti
  for _,old:=range m.grants{if old.owner==s&&!old.active{m.remove(old)}}
  if s.ctx.Err()!=nil||len(m.grants)>=maxGrants{cancel();return nil,ErrLimit}
  if g.live!=nil{
-  // Remux is not a video conversion. Admit by reserved retained bytes and
-  // the existing per-subscription source limits, not a fixed two-job cap.
+  // Both copying and encoding live streams share the existing retained
+  // bytes and per-subscription source limits. These are not CPU limits.
   for _,old:=range m.grants{if old.owner==s&&old.live!=nil{m.remove(old)}}
   if !m.budget.reserve(remuxBudget){cancel();return nil,ErrLimit}
  }

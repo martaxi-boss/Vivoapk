@@ -367,7 +367,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    // A grid needs encoded video even when the codec itself could be
    // copied. Direct Play was already attempted above.
    if x.kind=="TvChannel"||!gridFileExtension(ext){plan,ok=copyVideoPlan(v.DeviceProfile,a,v,cap)}
-   if !ok&&x.kind!="TvChannel"{plan,ok=convertVODVideoPlan(v.DeviceProfile,a,v,cap,b.media.videoCaps)}
+   if !ok{plan,ok=convertVideoPlan(v.DeviceProfile,a,v,cap,b.media.videoCaps)}
    if !ok{continue}
    meta:=playMeta{kind:x.kind,remux:&plan}
    if x.kind!="TvChannel"{

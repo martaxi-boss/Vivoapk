@@ -1,5 +1,5 @@
-// Optional, bounded live HLS fallback. Polyfin v0.100.1 remux.go,
-// profile.go and docs/playback.md motivate selection only after Direct Play
+// Shared HLS negotiation and bounded live HLS output. Polyfin v0.100.1
+// playback/remux.go, profile.go and hls/live.go: use only after Direct Play
 // fails. FFmpeg reads only authorized MPEG-TS bytes on stdin and writes
 // only to its own private loopback HLS sink. No media files on disk.
 package bridge
@@ -23,12 +23,13 @@ const remuxSegmentMax int64=12<<20
 const remuxBudget int64=32<<20
 const remuxRing=8
 const remuxIdle=30*time.Second
+const liveEncodeSegment=3 // Polyfin hls/live.go liveSegment
 type transcodeProfile struct{
  Container,Type,VideoCodec,AudioCodec,Protocol,Context string
  MaxAudioChannels wireText
  Conditions []condition
 }
-type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;encode *vodVideoEncoding}
+type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;encode *videoEncoding}
 type liveRemux struct{
  mu sync.Mutex
  segments map[string][]byte
@@ -53,11 +54,11 @@ func(b *Bridge) ConfigureRemux(path string)error{
 func copyVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(remuxPlan,bool){
  return hlsTrackPlan(p,a,req,cap,false,videoConversionCaps{})
 }
-func convertVODVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,caps videoConversionCaps)(remuxPlan,bool){
+func convertVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,caps videoConversionCaps)(remuxPlan,bool){
  return hlsTrackPlan(p,a,req,cap,true,caps)
 }
 // Keep the same track selection, audio conversion and profile checks for
-// copied and converted video. Only indexed VOD can request encode=true.
+// copied and converted video, for both finite VOD and Live TV.
 func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool,caps videoConversionCaps)(remuxPlan,bool){
  if !profileBounded(p)||!encode&&req.AllowVideoStreamCopy!=nil&&!*req.AllowVideoStreamCopy||req.SubtitleStreamIndex!=nil&&*req.SubtitleStreamIndex>=0{return remuxPlan{},false}
  var video,audio probeStream;haveV,haveA:=false,false
@@ -93,7 +94,7 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
   outVideo,outputRate:=video,overall
   if encode{
    var ok bool
-   plan.encode,outVideo,outputRate,ok=newVODVideoEncoding(video,outAudio,cap,caps)
+   plan.encode,outVideo,outputRate,ok=newVideoEncoding(video,outAudio,cap,caps)
    if !ok{continue}
   }
   if ok,_:=conditions(pr.Conditions,outVideo,outAudio,outputRate);!ok{continue}
@@ -209,8 +210,8 @@ func(l *liveRemux) sink(ctx context.Context)(string,func(),error){
 }
 func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.order=nil;l.published=nil;l.pending=nil;l.bytes=0;l.notify()}
 func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pending=nil;l.notify()}
-// Shared track mapping and audio options. Indexed VOD supplies its own
-// video encoder options only when the negotiated plan requires conversion.
+// Shared track mapping and audio options. VOD and Live TV supply their
+// timing-specific video arguments through the same encoder.
 func remuxOutputArgs(plan remuxPlan)[]string{
  args:=[]string{"-map","0:"+strconv.Itoa(plan.video),"-map","0:"+strconv.Itoa(plan.audio),"-sn","-dn"}
  if plan.encode==nil{args=append(args,"-c:v","copy")}
@@ -228,7 +229,16 @@ func(b *Bridge) runRemux(g *playGrant,l *liveRemux,limit int){
  // No provider URL, credentials or user-controlled arguments enter argv.
  args:=[]string{"-hide_banner","-loglevel","error","-nostdin","-protocol_whitelist","pipe","-f","mpegts","-probesize","2000000","-analyzeduration","3000000","-i","pipe:0"}
  args=append(args,remuxOutputArgs(g.remux)...)
- args=append(args,"-f","hls","-hls_time","2","-hls_list_size","4","-hls_segment_type","mpegts","-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d.ts",base+"index.m3u8")
+ segmentSeconds:="2" // retain the validated copied-video path
+ if g.remux.encode!=nil{
+  args=append(args,g.remux.encode.liveArgs()...)
+  segmentSeconds=strconv.Itoa(liveEncodeSegment)
+  // Match the source implementation's first-segment request and
+  // independently decodable converted segments. The existing bounded
+  // RAM sink takes the place of temp_file, not an extra relay.
+  args=append(args,"-hls_init_time","1","-hls_flags","independent_segments")
+ }
+ args=append(args,"-map_metadata","-1","-map_chapters","-1","-f","hls","-hls_time",segmentSeconds,"-hls_list_size","4","-hls_segment_type","mpegts","-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d.ts",base+"index.m3u8")
  cmd:=exec.CommandContext(ctx,b.media.remuxPath,args...)
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  stdin,e:=cmd.StdinPipe();if e!=nil{return}

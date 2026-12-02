@@ -21,20 +21,20 @@ func TestVODVideoConversionNegotiation(t *testing.T){
  a.Streams=[]probeStream{{Index:0,Type:"video",Codec:"hevc",Width:1920,Height:1080,Pixel:"yuv420p",FPS:"25/1",FieldOrder:"progressive",Transfer:"bt709",BitRate:"4500000"},{Index:1,Type:"audio",Codec:"aac",Channels:2,BitRate:"128000"}}
  p:=&deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}}}
  if _,ok:=copyVideoPlan(p,&a,playbackRequest{},0);ok{t.Fatal("HEVC copied to H.264-only profile")}
- plan,ok:=convertVODVideoPlan(p,&a,playbackRequest{},8000000,caps)
+ plan,ok:=convertVideoPlan(p,&a,playbackRequest{},8000000,caps)
  if !ok||plan.encode==nil||plan.encode.width!=1920||plan.encode.height!=1080||plan.encode.peak+128000>8000000||plan.convertAudio{t.Fatal("incorrect video conversion")}
- if _,ok=convertVODVideoPlan(p,&a,playbackRequest{},200000,caps);ok{t.Fatal("impossible bitrate accepted")}
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},200000,caps);ok{t.Fatal("impossible bitrate accepted")}
  v:=&a.Streams[0]
  v.Transfer="smpte2084";v.ColorPrimaries="bt2020";v.ColorSpace="bt2020nc";v.ColorRange="tv";v.Pixel="yuv420p10le"
- if _,ok=convertVODVideoPlan(p,&a,playbackRequest{},0,videoConversionCaps{h264:true});ok{t.Fatal("HDR advertised without tone mapping")}
- hdr,ok:=convertVODVideoPlan(p,&a,playbackRequest{},0,caps)
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,videoConversionCaps{h264:true});ok{t.Fatal("HDR advertised without tone mapping")}
+ hdr,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
  if !ok||!hdr.encode.toneMap||hdr.encode.width!=1280||hdr.encode.height!=720||!strings.Contains(hdr.encode.filters(),"tonemap=tonemap=hable"){t.Fatal("CPU HDR rung or filter not inherited")}
  v.Transfer="bt709";v.ColorPrimaries="bt709";v.ColorSpace="bt709";v.Pixel="yuv420p";v.FieldOrder="tt"
- if _,ok=convertVODVideoPlan(p,&a,playbackRequest{},0,videoConversionCaps{h264:true,setParams:true});ok{t.Fatal("interlace advertised without deinterlacing")}
- interlaced,ok:=convertVODVideoPlan(p,&a,playbackRequest{},0,caps)
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,videoConversionCaps{h264:true,setParams:true});ok{t.Fatal("interlace advertised without deinterlacing")}
+ interlaced,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
  if !ok||!interlaced.encode.deinterlace||!strings.HasPrefix(interlaced.encode.filters(),"yadif,"){t.Fatal("YADIF not selected")}
  v.ColorSpace="bt709,maliciousfilter"
- if strings.Contains(vodColorTags(*v),"maliciousfilter"){t.Fatal("untrusted color metadata entered filtergraph")}
+ if strings.Contains(videoColorTags(*v),"maliciousfilter"){t.Fatal("untrusted color metadata entered filtergraph")}
 }
 
 func TestRealMediaIndexedVODVideoConversion(t *testing.T){testIndexedVODConversion(t,"hevc")}
