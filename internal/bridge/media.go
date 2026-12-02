@@ -50,6 +50,7 @@ type mediaManager struct{
  changed chan struct{}
  probeGate chan struct{}
  probePath,remuxPath string
+ videoCaps videoConversionCaps
  budget *resourceBudget
  analysis map[analysisKey]cachedAnalysis
 }

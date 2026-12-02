@@ -46,18 +46,19 @@ func(b *Bridge) ConfigureRemux(path string)error{
  if !filepath.IsAbs(path)||b.media.probePath==""{return ErrOrigin}
  real,e:=filepath.EvalSymlinks(path);if e!=nil{return ErrOrigin}
  st,e:=os.Stat(real);if e!=nil||!st.Mode().IsRegular()||st.Mode().Perm()&0111==0{return ErrOrigin}
+ b.media.videoCaps=probeVideoConversionCaps(real)
  b.media.remuxPath=real
  return nil
 }
 func copyVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(remuxPlan,bool){
- return hlsTrackPlan(p,a,req,cap,false)
+ return hlsTrackPlan(p,a,req,cap,false,videoConversionCaps{})
 }
-func convertVODVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(remuxPlan,bool){
- return hlsTrackPlan(p,a,req,cap,true)
+func convertVODVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,caps videoConversionCaps)(remuxPlan,bool){
+ return hlsTrackPlan(p,a,req,cap,true,caps)
 }
 // Keep the same track selection, audio conversion and profile checks for
 // copied and converted video. Only indexed VOD can request encode=true.
-func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool)(remuxPlan,bool){
+func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool,caps videoConversionCaps)(remuxPlan,bool){
  if !profileBounded(p)||!encode&&req.AllowVideoStreamCopy!=nil&&!*req.AllowVideoStreamCopy||req.SubtitleStreamIndex!=nil&&*req.SubtitleStreamIndex>=0{return remuxPlan{},false}
  var video,audio probeStream;haveV,haveA:=false,false
  for _,s:=range a.Streams{
@@ -92,7 +93,7 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
   outVideo,outputRate:=video,overall
   if encode{
    var ok bool
-   plan.encode,outVideo,outputRate,ok=newVODVideoEncoding(video,outAudio,cap)
+   plan.encode,outVideo,outputRate,ok=newVODVideoEncoding(video,outAudio,cap,caps)
    if !ok{continue}
   }
   if ok,_:=conditions(pr.Conditions,outVideo,outAudio,outputRate);!ok{continue}

@@ -1,38 +1,93 @@
 // H.264 software encoding for indexed VOD, adapted from Polyfin v0.100.1
 // internal/playback/convert.go and internal/hls/manager.go (MIT;
-// third_party/polyfin/LICENSE). No HDR, interlace, grid seek or quality
-// ladder is advertised by this first, same-resolution SDR subset.
+// third_party/polyfin/LICENSE). CPU SDR/HDR conversion and deinterlacing
+// are restricted to indexed VOD; no GPU or grid seek yet.
 package bridge
 
 import (
+ "context"
+ "io"
  "math"
+ "os/exec"
  "strconv"
  "strings"
  "time"
 )
 
+// Polyfin internal/hls/capabilities.go: inspect the actual FFmpeg build.
+// Failure to enumerate components leaves conversion disabled, not remux.
+type videoConversionCaps struct{h264,toneMap,deinterlace,setParams bool}
+func probeVideoConversionCaps(ff string)videoConversionCaps{
+ list:=func(option string)map[string]bool{
+  ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+  cmd:=exec.CommandContext(ctx,ff,"-hide_banner",option)
+  cmd.Env=[]string{"LANG=C","LC_ALL=C"};cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
+  out:=&limitedOutput{left:512<<10};cmd.Stdout=out
+  names:=map[string]bool{}
+  if cmd.Run()!=nil{return names}
+  for _,line:=range strings.Split(out.buf.String(),"\n"){
+   fields:=strings.Fields(line)
+   if len(fields)>=3&&strings.Trim(fields[0],".|ABCDEFGHIJKLMNOPQRSTUVWXYZ")==""{names[fields[1]]=true}
+  }
+  return names
+ }
+ enc,filters:=list("-encoders"),list("-filters")
+ return videoConversionCaps{h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"]}
+}
 type vodVideoEncoding struct{
  width,height,level int
  bitrate,peak,buffer int64
  fps float64
+ toneMap,deinterlace bool
+ colorTags string
 }
 
-// The original software rungs and source bitrate compensation, specialized
-// to unchanged 8-bit dimensions and H.264 output. Retain the source's
-// resolution when it fits the 1080p software frame; do not silently resize.
-func vodConversionBitrate(s probeStream)int64{
+// Polyfin frame(): fit the full picture in a 16:9 rung without
+// upscaling. The initial CPU tone-mapping rung is 720p.
+func vodConversionFrame(rung,width,height int)(int,int){
+ h,w:=rung,(rung*16+8)/9
+ if float64(width)*float64(h)>float64(w)*float64(height){
+  w=min(w,width);h=int(float64(height)*float64(w)/float64(width))
+ }else{
+  h=min(h,height);w=int(float64(width)*float64(h)/float64(height))
+ }
+ return w/2*2,h/2*2
+}
+
+// Original taggedColors whitelist. Never interpolate raw metadata.
+func vodColorTags(s probeStream)string{
+ var tags []string
+ for _,c:=range []struct{key,value,allowed string}{
+  {"range",s.ColorRange,"tv,pc"},
+  {"colorspace",s.ColorSpace,"bt709,fcc,bt470bg,smpte170m,smpte240m,bt2020nc,bt2020c"},
+  {"color_trc",s.Transfer,"bt709,bt470m,bt470bg,smpte170m,smpte240m,linear,iec61966-2-1,bt2020-10,bt2020-12,smpte2084,arib-std-b67"},
+  {"color_primaries",s.ColorPrimaries,"bt709,bt470m,bt470bg,smpte170m,smpte240m,film,bt2020"},
+ }{
+  for _,name:=range strings.Split(c.allowed,","){if c.value==name{tags=append(tags,c.key+"="+name);break}}
+ }
+ if len(tags)==0{return ""}
+ return "setparams="+strings.Join(tags,":")
+}
+
+// Original software rungs, source-size and bit-depth compensation.
+func vodConversionBitrate(s probeStream,width,height int)int64{
  source:=positive(s.BitRate)
  if source==0{
   usual:=int64(10000000)
   for _,r:=range []struct{height int;usual int64}{{1080,10000000},{720,5000000},{540,3000000},{480,2000000},{360,1000000}}{
-   if s.Width<=(r.height*16+8)/9&&s.Height<=r.height{usual=r.usual}
+   if width<=(r.height*16+8)/9&&height<=r.height{usual=r.usual}
   }
   return usual
  }
- bitrate:=float64(source)
+ bitrate:=float64(source)*min(float64(width)*float64(height)/(float64(s.Width)*float64(s.Height)),1)
  switch{
  case bitrate<=2000000:bitrate=math.RoundToEven(bitrate*2.5)
  case bitrate<=3000000:bitrate*=2
+ }
+ if bitDepth(s)==0||bitDepth(s)>8{
+  factor:=1.05
+  switch{case source<=4000000:factor=1.5;case source<=8000000:factor=1.2;case source<=12000000:factor=1.1}
+  bitrate=math.RoundToEven(bitrate*factor)
  }
  factor:=1.0
  switch strings.ToLower(s.Codec){
@@ -53,19 +108,38 @@ func vodConversionBitrate(s probeStream)int64{
 
 // Original H.264 level table, High profile factor 1250, minimum 4.1
 // (4.2 above 30 fps). Select a level holding the frame and peak.
-func newVODVideoEncoding(v,a probeStream,cap int64)(*vodVideoEncoding,probeStream,int64,bool){
+func newVODVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps)(*vodVideoEncoding,probeStream,int64,bool){
  fps:=frameRate(v.FPS)
- if v.Codec==""||v.Width<=0||v.Height<=0||v.Width>1920||v.Height>1080||v.Width%2!=0||v.Height%2!=0||!(fps>0&&fps<=240)||v.FieldOrder!="progressive"||bitDepth(v)!=8||(v.Pixel!="yuv420p"&&v.Pixel!="yuvj420p"){return nil,v,0,false}
- if v.Transfer!=""&&v.Transfer!="unknown"&&v.Transfer!="unspecified"&&rangeType(v)!="SDR"{return nil,v,0,false}
+ if !caps.h264||v.Codec==""||v.Width<=0||v.Height<=0||!(fps>0&&fps<=240)||v.dolbyVision(){return nil,v,0,false}
+ deinterlace:=false
+ switch v.FieldOrder{
+ case "progressive":
+ case "tt","bb","tb","bt":if !caps.deinterlace{return nil,v,0,false};deinterlace=true
+ default:return nil,v,0,false
+ }
+ hdr:=v.Transfer=="smpte2084"||v.Transfer=="arib-std-b67"
+ width,height:=v.Width,v.Height
+ tags:=vodColorTags(v)
+ if hdr{
+  // CPU tone mapping requires a known base-layer color description.
+  // Dolby Vision is not converted here.
+  if !caps.toneMap||!caps.setParams||v.ColorPrimaries!="bt2020"||(v.ColorSpace!="bt2020nc"&&v.ColorSpace!="bt2020c")||(v.ColorRange!="tv"&&v.ColorRange!="pc")||bitDepth(v)!=10||v.Pixel!="yuv420p10le"{return nil,v,0,false}
+  width,height=vodConversionFrame(720,width,height)
+ }else{
+  if v.Width>1920||v.Height>1080||v.Width%2!=0||v.Height%2!=0||bitDepth(v)!=8||(v.Pixel!="yuv420p"&&v.Pixel!="yuvj420p"){return nil,v,0,false}
+  if v.Transfer!=""&&v.Transfer!="unknown"&&v.Transfer!="unspecified"&&rangeType(v)!="SDR"{return nil,v,0,false}
+  if tags!=""&&!caps.setParams{return nil,v,0,false}
+ }
+ if width<=0||height<=0{return nil,v,0,false}
  audioRate:=positive(a.BitRate)
- bitrate:=vodConversionBitrate(v)
+ bitrate:=vodConversionBitrate(v,width,height)
  peak:=bitrate*3/2
  if cap>0{
   if audioRate<=0||audioRate>=cap||cap-audioRate<300000{return nil,v,0,false}
   bitrate=min(bitrate,cap-audioRate)
   peak=min(bitrate*3/2,cap-audioRate)
  }
- frames:=int64((v.Width+15)/16)*int64((v.Height+15)/16)
+ frames:=int64((width+15)/16)*int64((height+15)/16)
  least:=41;if fps>30{least=42}
  for _,l:=range []struct{level int;frame,second,rate,buffer int64}{
   {41,8192,245760,50000,62500},{42,8704,522240,50000,62500},
@@ -75,12 +149,29 @@ func newVODVideoEncoding(v,a probeStream,cap int64)(*vodVideoEncoding,probeStrea
   if l.level<least||frames>l.frame||float64(frames)*fps>float64(l.second){continue}
   if peak>l.rate*1250&&l.level!=61{continue}
   rate:=min(peak,l.rate*1250)
-  enc:=&vodVideoEncoding{width:v.Width,height:v.Height,level:l.level,bitrate:min(bitrate,rate),peak:rate,buffer:min(bitrate*2,l.buffer*1250),fps:fps}
+  enc:=&vodVideoEncoding{width:width,height:height,level:l.level,bitrate:min(bitrate,rate),peak:rate,buffer:min(bitrate*2,l.buffer*1250),fps:fps,toneMap:hdr,deinterlace:deinterlace,colorTags:tags}
   v.Codec="h264";v.Profile="High";v.Level=l.level;v.Pixel="yuv420p";v.Bits="8";v.IsAVC="false";v.BitRate=strconv.FormatInt(rate,10)
+  v.Width,v.Height=width,height;v.FieldOrder="progressive";v.SideData=nil
+  if hdr{v.Transfer="bt709";v.ColorPrimaries="bt709";v.ColorSpace="bt709";v.ColorRange="tv"}
   overall:=int64(0);if audioRate>0&&audioRate<=math.MaxInt64-rate{overall=rate+audioRate}
   return enc,v,overall,true
  }
  return nil,v,0,false
+}
+
+// CPU subset of original convert(), deinterlacer() and tags(). YADIF
+// outputs one frame per frame, keeping the indexed timeline.
+func(e *vodVideoEncoding) filters()string{
+ var filters []string
+ if e.deinterlace{filters=append(filters,"yadif")}
+ // Apply verified source color tags before zscale, including metadata
+ // held only in the container; preserve SDR source tags otherwise.
+ if e.toneMap&&e.colorTags!=""{filters=append(filters,e.colorTags)}
+ filters=append(filters,"scale=w="+strconv.Itoa(e.width)+":h="+strconv.Itoa(e.height))
+ if e.toneMap{filters=append(filters,"zscale=t=linear:npl=100","format=gbrpf32le","zscale=p=bt709","tonemap=tonemap=hable:desat=0","zscale=t=bt709:m=bt709:r=tv")}
+ filters=append(filters,"format=yuv420p")
+ if !e.toneMap&&e.colorTags!=""{filters=append(filters,e.colorTags)}
+ return strings.Join(filters,",")
 }
 
 func(e *vodVideoEncoding) keyframeLead()time.Duration{return time.Duration(0.4*float64(time.Second)/e.fps)}
@@ -94,5 +185,5 @@ func(e *vodVideoEncoding) args(p *indexedVODPlan,n int)[]string{
  if n+1<len(p.starts){keys+=","+seconds(p.end(n))}
  level:=strconv.Itoa(e.level/10);if e.level%10!=0{level+="."+strconv.Itoa(e.level%10)}
  return []string{"-c:v","libx264","-b:v",strconv.FormatInt(e.bitrate,10),"-maxrate",strconv.FormatInt(e.peak,10),"-bufsize",strconv.FormatInt(e.buffer,10),"-force_key_frames",keys,
-  "-vf","scale="+strconv.Itoa(e.width)+":"+strconv.Itoa(e.height)+",format=yuv420p","-r",strconv.FormatFloat(e.fps,'f',-1,64),"-preset","veryfast","-sc_threshold","0","-profile:v","high","-level:v",level}
+  "-vf",e.filters(),"-r",strconv.FormatFloat(e.fps,'f',-1,64),"-preset","veryfast","-sc_threshold","0","-profile:v","high","-level:v",level}
 }

@@ -19,7 +19,7 @@ import(
  "time"
 )
 const maxLiveProbeBytes int64=8<<20
-const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,pix_fmt,field_order,color_transfer,is_avc:stream_disposition=default,attached_pic"
+const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,pix_fmt,field_order,color_transfer,color_range,color_space,color_primaries,is_avc:stream_disposition=default,attached_pic:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
 type probeStream struct{
  Index int
  Type string `json:"codec_type"`
@@ -33,6 +33,14 @@ type probeStream struct{
  Pixel string `json:"pix_fmt"`
  FieldOrder string `json:"field_order"`
  Transfer string `json:"color_transfer"`
+ ColorRange string `json:"color_range"`
+ ColorSpace string `json:"color_space"`
+ ColorPrimaries string `json:"color_primaries"`
+ SideData []struct{
+  Type string `json:"side_data_type"`
+  DVProfile int `json:"dv_profile"`
+  DVCompatibility int `json:"dv_bl_signal_compatibility_id"`
+ } `json:"side_data_list"`
  IsAVC string `json:"is_avc"`
  Disposition struct{Default int;Attached int `json:"attached_pic"`}
 }
@@ -94,7 +102,24 @@ func bitDepth(s probeStream)int64{
  switch s.Pixel{case "yuv420p","yuvj420p","yuv422p","yuv444p","nv12":return 8;case "yuv420p10le","yuv422p10le","yuv444p10le","p010le":return 10;case "yuv420p12le","yuv422p12le","yuv444p12le":return 12}
  return 0
 }
-func rangeType(s probeStream)string{switch s.Transfer{case "bt709","smpte170m","bt470bg","iec61966-2-1":return "SDR";case "arib-std-b67":return "HLG"};return ""}
+func(s probeStream) dolbyVision()bool{
+ for _,side:=range s.SideData{if side.Type=="DOVI configuration record"{return true}}
+ return false
+}
+func rangeType(s probeStream)string{
+ for _,side:=range s.SideData{
+  if side.Type=="DOVI configuration record"{
+   switch side.DVCompatibility{case 1:return "DOVIWithHDR10";case 2:return "DOVIWithSDR";case 4:return "DOVIWithHLG"}
+   return "DOVI"
+  }
+ }
+ switch s.Transfer{
+ case "bt709","smpte170m","bt470bg","iec61966-2-1","smpte240m","bt2020-10","bt2020-12":return "SDR"
+ case "arib-std-b67":return "HLG"
+ case "smpte2084":return "HDR10"
+ }
+ return ""
+}
 func(s probeStream) dto()map[string]any{
  typ:=strings.ToUpper(s.Type[:1])+s.Type[1:]
  v:=map[string]any{"Index":s.Index,"Type":typ,"Codec":s.Codec,"IsDefault":s.Disposition.Default==1,"IsExternal":false}
@@ -147,7 +172,7 @@ func property(name string,v,a probeStream,overall int64)(string,bool){
  case "audiocodec":return a.Codec,a.Codec!=""
  case "bitrate":return num(overall)
  case "videorangetype":r:=rangeType(v);return r,r!=""
- case "videorange":r:=rangeType(v);if r=="SDR"{return "SDR",true};if r=="HLG"{return "HDR",true}
+ case "videorange":r:=rangeType(v);if r=="SDR"{return "SDR",true};if r!=""{return "HDR",true}
  case "isinterlaced":
   switch v.FieldOrder{case "progressive":return "false",true;case "tt","bb","tb","bt":return "true",true}
  case "isavc":if v.IsAVC=="true"||v.IsAVC=="false"{return v.IsAVC,true}
@@ -338,7 +363,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
    a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
    plan,ok:=copyVideoPlan(v.DeviceProfile,a,v,cap)
-   if !ok&&x.kind!="TvChannel"{plan,ok=convertVODVideoPlan(v.DeviceProfile,a,v,cap)}
+   if !ok&&x.kind!="TvChannel"{plan,ok=convertVODVideoPlan(v.DeviceProfile,a,v,cap,b.media.videoCaps)}
    if !ok{continue}
    meta:=playMeta{kind:x.kind,remux:&plan}
    if x.kind!="TvChannel"{
