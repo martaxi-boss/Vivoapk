@@ -71,3 +71,14 @@ Os módulos de recuperação que a instalação atual importa permanecem; não a
 ## Arquitetura do plugin congelada em 01/12/2026
 
 O [contrato anterior](https://github.com/martaxi-boss/Vivoapk/blob/9c9e6ef4bc3ae831d709453092123210e5636b87/BOOTSTRAP.md) e a árvore correspondente permanecem disponíveis apenas como evidência e recuperação necessária. A r542 mantém-se ativa; r545 não instalada. Não retomar a integração do plugin nem os planos antigos. O código ativo ainda dependente da instalação não foi removido. Ver a nova ordem no BOOTSTRAP.
+
+
+## Desinstalação executada — 02/12/2026
+
+Evidência: captura do ConnectBot apresentada pelo proprietário após execução do bloco de desinstalação às 00:12 (hora mostrada no telefone). O script, com interrupção em caso de erro, desativou e parou `jellyfin-pink.service` e `vivoapk-backend.service`, eliminou `/srv/projects/Vivoapk` e os conteúdos de `/srv/projects/jellyfin-server` exceto `acme` e `secrets`, removeu as duas unidades dedicadas e efetuou daemon-reload. O terminal confirmou a remoção dos dois links de arranque, `nginx -t` bem-sucedido e Nginx e PostgreSQL ativos. O disco mostrou 72G totais, 43G usados, 29G livres, 60% de ocupação (valores arredondados de df -h); no início da limpeza eram 16G livres e 78%. Antes desta desinstalação o proprietário já tinha retirado a cópia r539, libertando 3,28 GiB.
+
+A arquitetura r542 deixou de estar instalada no âmbito removido. Catálogo nativo, backups, pré-restauro, staging, binários, plugin e backend existentes nos diretórios retirados deixam de ser recursos de recuperação. Não restaurar nem reativar. A nova interface ainda não foi implementada nem instalada.
+
+**Limites da prova:** resultado apresentado pelo proprietário, não execução REA nem auditoria independente posterior. Não foi feita inspeção exaustiva de todo o host, de bases de dados individuais no PostgreSQL partilhado, nem de resíduos fora dos dois diretórios. Foram deliberadamente preservados ACME, secrets, infraestrutura partilhada e configuração Nginx. A rota antiga pode continuar a apontar para um socket já inexistente; só deverá ser ligada ao conector novo quando este estiver pronto, preservando DuckDNS e TLS. O IPTV está temporariamente indisponível. Não apagar bases de dados, credenciais ou configurações partilhadas sem prova de propriedade exclusiva. Não alegar que a VPS inteira está livre de resíduos ou que a nova solução funciona.
+
+**Higiene GitHub:** a árvore de trabalho deixa de conter os 139 ficheiros exclusivos dos workflows, backend, infra de implantação antiga e plugin Jellyfin (`.github/`, `backend/`, `infra/`, `jellyfin-auth/`). Permanecem no histórico Git, na [revisão imediatamente anterior](https://github.com/martaxi-boss/Vivoapk/tree/2efca370648dbbff129f3adaf1debd12523e8327), apenas como evidência; não são ponto de partida para a nova implementação. Nenhum novo backup de disco criado. As duas branches devem partilhar a mesma árvore.
