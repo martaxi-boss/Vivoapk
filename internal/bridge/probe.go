@@ -404,11 +404,11 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    // A/V planning must not mistake an unverified selected subtitle for
    // a deliverable one. Check its actual delivery before issuing a grant.
    av:=v;av.SubtitleStreamIndex=nil
-   // A grid or selected picture burn-in requires encoded video.
+   // A grid or selected subtitle burn-in requires encoded video.
    // First verify subtitle delivery, then choose the single A/V plan.
    live:=x.kind=="TvChannel"
    var burnIndex *int
-   if !live&&b.media.videoCaps.pgsBurn&&b.media.videoCaps.h264{burnIndex=v.SubtitleStreamIndex}
+   if !live&&b.media.videoCaps.h264{burnIndex=v.SubtitleStreamIndex}
    subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,true,!live,limit,burnIndex)
    if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
    burn,burns:=subs.burnOffer(v.SubtitleStreamIndex)

@@ -5,26 +5,31 @@ import(
  "context"
  "encoding/json"
  "math"
+ "net/http/httptest"
+ "os"
  "os/exec"
+ "path/filepath"
  "strconv"
  "strings"
  "testing"
  "time"
+
+ "github.com/martaxi-boss/Vivoapk/internal/subtitles"
 )
 
 func TestPGSBurnGraph(t *testing.T){
  enc:=&videoEncoding{width:160,height:90,level:30,profile:"high",fps:24,bitrate:1000000,peak:1500000,buffer:1500000}
- graph:=enc.burnGraph(0,"")
+ graph:=enc.burnGraph(0,"","")
  if !strings.Contains(graph,"[1:0]scale=160:-2[subtitle]")||!strings.Contains(graph,"overlay=x=0:y=main_h-overlay_h:eof_action=pass[video]"){t.Fatal("picture graph")}
  index:=2
  plan:=remuxPlan{video:0,audio:1,encode:enc,burn:&index}
  args:=remuxTrackArgs(plan,true)
  if len(args)<4||args[1]!="[video]"||args[3]!="0:1"{t.Fatal("burned video not mapped")}
  p:=&vodPlan{starts:[]time.Duration{0,2*time.Second},duration:6*time.Second}
- normal:=strings.Join(enc.args(p,0,0,-1)," ")
- burned:=strings.Join(enc.args(p,0,0,0)," ")
+ normal:=strings.Join(enc.args(p,0,0,-1,"")," ")
+ burned:=strings.Join(enc.args(p,0,0,0,"")," ")
  if !strings.Contains(normal,"-vf ")||strings.Contains(normal,"-filter_complex")||!strings.Contains(burned,"-filter_complex ")||strings.Contains(burned,"-vf "){t.Fatal("duplicate/incorrect encoding filters")}
- subs:=&subtitleSet{offers:[]subtitleOffer{{index:2,codec:"pgssub",method:"External",containerCodec:"S_HDMV/PGS"}}}
+ subs:=&subtitleSet{offers:[]subtitleOffer{{index:2,codec:"pgssub",method:"External",format:"sup",containerCodec:"S_HDMV/PGS"}}}
  if _,ok:=subs.burnOffer(&index);ok{t.Fatal("external track burned")}
  subs.offers[0].method="Encode"
  if _,ok:=subs.burnOffer(&index);!ok{t.Fatal("selected picture burn lost")}
@@ -48,9 +53,44 @@ func TestRealMediaIndexedPGSBurn(t *testing.T){
   seconds,e:=strconv.ParseFloat(stamp,64)
   if e!=nil||math.IsNaN(seconds)||math.Abs(seconds-want[i])>0.05{t.Fatalf("fixture display set %d: %s, expected %.3f",i,stamp,want[i])}
  }
+ testRealMediaIndexedBurn(t,ff,fp,media,"pgssub","sup")
+}
+
+// Test both text and ASS using the exact same playback/segment/cleanup
+// assertions as the previously green PGS burn path.
+func TestRealMediaIndexedTextBurn(t *testing.T){testTextBurn(t,"srt","subrip")}
+func TestRealMediaIndexedASSBurn(t *testing.T){testTextBurn(t,"ass","ass")}
+func testTextBurn(t *testing.T,format,codec string){
+ ff,fp:=realTools(t)
+ fixture:="1\n00:00:00,500 --> 00:00:01,500\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n"
+ if format=="ass"{
+  fixture=strings.NewReplacer("0:00:02.00","0:00:01.50","0:00:05.00","0:00:04.00","Ola, mundo.\\Nlinha dois","Hello","Segunda legenda.","World").Replace(styledASSFixture)
+ }
+ dir:=t.TempDir();trackPath:=filepath.Join(dir,"fixture."+format);path:=filepath.Join(dir,"movie.mkv")
+ if e:=os.WriteFile(trackPath,[]byte(fixture),0600);e!=nil{t.Fatal(e)}
+ ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
+ cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","color=black:size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",trackPath,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","copy","-metadata:s:s:0","language=por","-t","6",path)
+ raw,e:=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("text burn fixture: %v %s",e,raw)}
+ media,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
+ // Unlike SUP, these demuxers retain their original initial delay.
+ ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
+ cmd=exec.CommandContext(ctx,fp,"-v","error","-select_streams","s:0","-show_entries","packet=pts_time,duration_time","-of","csv=p=0",path)
+ raw,e=cmd.Output();cancel();if e!=nil{t.Fatal("probe text clock",e)}
+ stamps:=strings.Fields(string(raw))
+ if len(stamps)!=2{t.Fatalf("expected two text events: %q",raw)}
+ for i,stamp:=range stamps{
+  parts:=strings.Split(stamp,",");if len(parts)!=2{t.Fatal("text timestamp",stamp)}
+  start,e1:=strconv.ParseFloat(parts[0],64);duration,e2:=strconv.ParseFloat(parts[1],64)
+  want:=[]float64{0.5,3}[i]
+  if e1!=nil||e2!=nil||math.IsNaN(start)||math.IsNaN(duration)||math.Abs(start-want)>0.05||math.Abs(duration-1)>0.05{t.Fatal("unexpected muxed text timing",stamp)}
+ }
+ testRealMediaIndexedBurn(t,ff,fp,media,codec,format)
+}
+func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,codec,burnFormat string){
+ t.Helper()
  f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,"mkv","mkv",nil)
  if e:=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
- if !f.b.media.videoCaps.pgsBurn{t.Fatal("required FFmpeg PGS capability unavailable")}
+ if burnFormat=="sup"&&!f.b.media.videoCaps.pgsBurn||burnFormat!="sup"&&!f.b.media.videoCaps.textBurn{t.Fatal("required FFmpeg subtitle capability unavailable")}
  for _,tc:=range []struct{kind,id,output string}{
   {"Movie",movie,"ts"},{"Episode",episode,"ts"},{"Movie",movie,"mp4"},{"Episode",episode,"mp4"},
  }{
@@ -58,7 +98,7 @@ func TestRealMediaIndexedPGSBurn(t *testing.T){
    p:=deviceProfile{
     DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"mkv",VideoCodec:"h264",AudioCodec:"aac"}},
     TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Context:"Streaming",Container:tc.output,VideoCodec:"h264",AudioCodec:"aac"}},
-    SubtitleProfiles:[]subtitleProfile{{Format:"pgssub",Method:"Encode"}},
+    SubtitleProfiles:[]subtitleProfile{{Format:codec,Method:"Encode"}},
    }
    index:=2
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,IsPlayback:true,SubtitleStreamIndex:&index})
@@ -80,6 +120,8 @@ func TestRealMediaIndexedPGSBurn(t *testing.T){
    if !found{t.Fatal("burn subtitle absent")}
    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
    if g==nil||g.remux.burn==nil||g.remux.encode==nil{t.Fatal("missing burn plan")}
+   offer,ok:=g.meta.subtitles.burnOffer(&index)
+   if !ok||offer.burnFormat()!=burnFormat{t.Fatal("wrong burn format")}
    w=call(f.b,"GET",src.TranscodingUrl,"","","")
    if w.Code!=200{t.Fatal("burn playlist",w.Code)}
    init,_:=vodTestInit(t,f,w.Body.String(),tc.output)
@@ -110,7 +152,11 @@ func TestRealMediaIndexedPGSBurn(t *testing.T){
      if frame>=len(frames)/(160*90){t.Fatal("missing timed frame")}
      pixels:=frames[frame*160*90:(frame+1)*160*90]
      visible:=false;for _,y:=range pixels{if y>100{visible=true;break}}
-     if visible!=check.visible{t.Fatalf("PGS pixels at %v visible=%v wanted=%v",check.at,visible,check.visible)}
+     if visible!=check.visible{t.Fatalf("%s pixels at %v visible=%v wanted=%v",codec,check.at,visible,check.visible)}
+     if burnFormat=="ass"&&check.at==750*time.Millisecond{
+      upper:=false;for _,y:=range pixels[:160*45]{if y>100{upper=true;break}}
+      if !upper{t.Fatal("ASS positioned style lost")}
+     }
      check.seen=true
     }
     ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
@@ -119,8 +165,13 @@ func TestRealMediaIndexedPGSBurn(t *testing.T){
    }
    for _,check:=range checks{if !check.seen{t.Fatal("missing subtitle timing check",check.at)}}
    cached,ok,e:=g.meta.subtitles.cached(index)
-   if e!=nil||!ok||len(cached.sup)==0{t.Fatal("burn did not reuse authorized subtitle cache")}
-   forbidden:="/Videos/"+tc.id+"/"+tc.id+"/Subtitles/2/0/Stream.sup?PlaySessionId="+reply.PlaySessionId
+   if e!=nil||!ok{t.Fatal("burn did not reuse authorized subtitle cache")}
+   switch burnFormat{
+   case "sup":if len(cached.sup)==0||len(cached.cues)!=0||cached.script!=nil{t.Fatal("picture cache representation")}
+   case "ass":if cached.script==nil||len(cached.cues)!=0||len(cached.sup)!=0{t.Fatal("styled cache representation")}
+   case "srt":if len(cached.cues)!=2||cached.script!=nil||len(cached.sup)!=0{t.Fatal("text cache representation")}
+   }
+   forbidden:="/Videos/"+tc.id+"/"+tc.id+"/Subtitles/2/0/Stream."+burnFormat+"?PlaySessionId="+reply.PlaySessionId
    if call(f.b,"GET",forbidden,"","","").Code!=404{t.Fatal("burn track exposed externally")}
    stopped,_:=json.Marshal(map[string]string{"PlaySessionId":reply.PlaySessionId,"ItemId":tc.id})
    if call(f.b,"POST","/Sessions/Playing/Stopped",string(stopped),"",a.AccessToken).Code!=204{t.Fatal("burn stop")}
@@ -128,7 +179,51 @@ func TestRealMediaIndexedPGSBurn(t *testing.T){
    g.meta.subtitles.mu.Lock();closed:=g.meta.subtitles.closed&&g.meta.subtitles.cachedBytes==0;g.meta.subtitles.mu.Unlock()
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if !closed||active!=0{t.Fatal("burn cache or origin slot leaked")}
-   t.Logf("PGS_BURN_CHECK kind=%s output=%s pixels=true seek=true audio=true stop=true",tc.kind,tc.output)
+   if burnFormat=="sup"{t.Logf("PGS_BURN_CHECK kind=%s output=%s pixels=true seek=true audio=true stop=true",tc.kind,tc.output)}else{t.Logf("TEXT_BURN_CHECK codec=%s kind=%s output=%s pixels=true seek=true audio=true stop=true",codec,tc.kind,tc.output)}
   })
  }
+}
+
+func TestIndexedTextBurnInput(t *testing.T){
+ caps:=videoConversionCaps{h264:true,textBurn:true}
+ for _,tc:=range []struct{codec,format string}{{"subrip","srt"},{"text","srt"},{"webvtt","srt"},{"ass","ass"},{"ssa","ass"},{"pgssub",""},{"mov_text",""}}{
+  stream:=probeStream{Type:"subtitle",Codec:tc.codec}
+  if got:=indexedBurnFormat(stream,caps);got!=tc.format{t.Fatal("burn capability",tc.codec,got)}
+  if got:=indexedBurnFormat(stream,videoConversionCaps{h264:true});got!=""{t.Fatal("text burn without libass",got)}
+ }
+ o:=subtitleOffer{method:"Encode",codec:"subrip",format:"srt",containerCodec:"S_TEXT/UTF8"}
+ input,e:=subtitleBurnInput(o,subtitleData{cues:[]subtitleCue{{500*time.Millisecond,1500*time.Millisecond,"Hello"}}})
+ if e!=nil||input.format!="srt"||!strings.Contains(string(input.data),"00:00:00,500 --> 00:00:01,500"){t.Fatal("text burn source clock",e)}
+ script,e:=subtitles.ParseScript([]byte(styledASSFixture));if e!=nil{t.Fatal(e)}
+ o.codec="ass";o.format="ass";o.containerCodec="S_TEXT/ASS"
+ input,e=subtitleBurnInput(o,subtitleData{script:script})
+ if e!=nil||input.format!="ass"||!bytes.Equal(input.data,script.Bytes()){t.Fatal("styled burn altered original script",e)}
+ o.method="External"
+ if _,e=subtitleBurnInput(o,subtitleData{script:script});e==nil{t.Fatal("external track burned")}
+ enc:=&videoEncoding{width:160,height:90,fps:24,level:30}
+ graph:=enc.burnGraph(0,"","http://127.0.0.1:12345/token/media.mkv/subtitle.ass")
+ if !strings.Contains(graph,"subtitles=filename='http\\://127.0.0.1\\:12345/token/media.mkv/subtitle.ass'[video]")||strings.Contains(graph,"overlay=")||strings.Contains(graph,"[1:0]"){t.Fatal("text burn graph",graph)}
+}
+
+func TestPrivateBurnText(t *testing.T){
+ ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+ p:=&rangeProbe{ctx:ctx,host:"127.0.0.1:12345",path:"/token/media.mkv"}
+ data:=[]byte("1\n00:00:00,500 --> 00:00:01,500\nHello\n\n")
+ if _,e:=p.setBurnText(burnInput{format:"m3u8",data:data});e==nil{t.Fatal("unsafe burn input format")}
+ address,e:=p.setBurnText(burnInput{format:"srt",data:data})
+ if e!=nil||address!="http://127.0.0.1:12345/token/media.mkv/subtitle.srt"{t.Fatal("private subtitle path",address,e)}
+ if _,e=p.setBurnText(burnInput{format:"srt",data:data});e==nil{t.Fatal("mutable burn input")}
+ for range 2{
+  w:=httptest.NewRecorder();p.ServeHTTP(w,httptest.NewRequest("GET",address,nil))
+  if w.Code!=200||!bytes.Equal(w.Body.Bytes(),data)||w.Header().Get("Content-Type")!="application/x-subrip"{t.Fatal("subtitle reread",w.Code)}
+ }
+ req:=httptest.NewRequest("GET",address,nil);req.Header.Set("Range","bytes=0-4")
+ w:=httptest.NewRecorder();p.ServeHTTP(w,req)
+ if w.Code!=206||!bytes.Equal(w.Body.Bytes(),data[:5]){t.Fatal("private subtitle range")}
+ for _,bad:=range []string{address+"?q=1",strings.Replace(address,"/token/","/other/",1),strings.Replace(address,"127.0.0.1","example.invalid",1),strings.Replace(address,".srt",".ass",1)}{
+  w=httptest.NewRecorder();p.ServeHTTP(w,httptest.NewRequest("GET",bad,nil))
+  if w.Code!=403{t.Fatal("private subtitle route accepted",bad,w.Code)}
+ }
+ cancel();w=httptest.NewRecorder();p.ServeHTTP(w,httptest.NewRequest("GET",address,nil))
+ if w.Code!=403{t.Fatal("private subtitle survived cancellation")}
 }

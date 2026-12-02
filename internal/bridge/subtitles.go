@@ -1,7 +1,7 @@
 // Embedded and indexed text/ASS/PGS subtitle delivery, based on Polyfin v0.100.1
 // internal/playback/{decide,indexed,streams}.go and
 // internal/jellyfin/{playback,subtitletext}.go. MIT, third_party/polyfin/LICENSE.
-// No full-file fill, external search or OCR. Selected indexed PGS can be burned in.
+// No full-file fill, external search or OCR. Selected indexed tracks can be burned in.
 package bridge
 
 import (
@@ -115,6 +115,18 @@ func indexedSubtitleDelivery(p *deviceProfile,st probeStream,transcode bool)(str
  }
  return "",""
 }
+// Encode is the last choice, after Embed/External/Hls. Unlike Polyfin's
+// picture-only burn, libass can also render our existing indexed text
+// representations. Never advertise codecs we cannot reconstruct.
+func indexedBurnFormat(st probeStream,caps videoConversionCaps)string{
+ if st.Type!="subtitle"||!caps.h264{return ""}
+ if subtitleCodec(st.Codec)=="pgssub"&&caps.pgsBurn{return "sup"}
+ if caps.textBurn{
+  if styledSubtitle(st.Codec){return "ass"}
+  if indexedTextFormat(st)!=""{return "srt"}
+ }
+ return ""
+}
 func offerOf(st probeStream,method,format string)subtitleOffer{
  title:=strings.ToValidUTF8(strings.TrimSpace(st.Tags.Title),"")
  if len(title)>1024{title=strings.ToValidUTF8(title[:1024],"")}
@@ -200,10 +212,8 @@ func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ex
   if finite&&a.fileSize>0&&(ext=="mkv"||ext=="webm"){
    if method,format:=indexedSubtitleDelivery(p,st,transcode);method!=""{
     candidates=append(candidates,offerOf(st,method,format))
-   }else if transcode&&selectedSubtitleIndex(burnIndex)==st.Index&&subtitleCodec(st.Codec)=="pgssub"{
-    // Polyfin subtitleDelivery falls back to Encode. Only indexed PGS
-    // has a proven, bounded picture input in this connector.
-    candidates=append(candidates,offerOf(st,"Encode","sup"))
+   }else if transcode&&selectedSubtitleIndex(burnIndex)==st.Index{
+    if format:=indexedBurnFormat(st,b.media.videoCaps);format!=""{candidates=append(candidates,offerOf(st,"Encode",format))}
    }
   }
  }
@@ -241,10 +251,27 @@ func subtitleSelected(s *subtitleSet,index *int)bool{
  if s==nil{return false}
  _,ok:=s.offer(*index);return ok
 }
+// Match the located container codec as well as the intended representation.
+func(o subtitleOffer) burnFormat()string{
+ if o.method!="Encode"{return ""}
+ switch o.containerCodec{
+ case "S_HDMV/PGS":
+  if o.codec=="pgssub"&&o.format=="sup"{return "sup"}
+ case "S_TEXT/ASS","S_TEXT/SSA","S_ASS","S_SSA":
+  if styledSubtitle(o.codec)&&o.format=="ass"{return "ass"}
+ case "S_TEXT/UTF8":
+  if o.codec=="subrip"&&o.format=="srt"{return "srt"}
+ case "S_TEXT/ASCII":
+  if o.codec=="text"&&o.format=="srt"{return "srt"}
+ case "D_WEBVTT/SUBTITLES","D_WEBVTT/CAPTIONS":
+  if o.codec=="webvtt"&&o.format=="srt"{return "srt"}
+ }
+ return ""
+}
 func(s *subtitleSet) burnOffer(index *int)(subtitleOffer,bool){
  if s==nil||selectedSubtitleIndex(index)<0{return subtitleOffer{},false}
  o,ok:=s.offer(*index)
- return o,ok&&o.method=="Encode"&&o.codec=="pgssub"&&o.containerCodec=="S_HDMV/PGS"
+ return o,ok&&o.burnFormat()!=""
 }
 
 // Immutable per-grant subtitle data. Serialize cache misses without a lock over
@@ -302,7 +329,7 @@ func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleO
 type subtitleData struct{cues []subtitleCue;sup []byte;script *subtitles.Script}
 type subtitleCue struct{start,end time.Duration;text string}
 func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitleOffer,limit int)(subtitleData,error){
- if (o.method!="External"&&o.method!="Hls"&&(o.method!="Encode"||o.containerCodec!="S_HDMV/PGS"))||o.number==0||g.meta.size<=0{return subtitleData{},errMediaFormat}
+ if (o.method!="External"&&o.method!="Hls"&&o.burnFormat()=="")||o.number==0||g.meta.size<=0{return subtitleData{},errMediaFormat}
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return subtitleData{},ctx.Err()}
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return subtitleData{},e};defer release()
  reader:=&subtitleReader{index:indexReader{b.provider,g.source,g.meta.size},left:subtitleRequests}
@@ -448,6 +475,25 @@ func renderSubtitleCues(cues []subtitleCue,format string,start time.Duration,hea
   if e!=nil{return nil,e};if len(data)>subtitleMaxBytes{return nil,ErrLimit};return data,nil
  }
  return out.Bytes(),nil
+}
+// Per-segment serialization of the one retained subtitle representation.
+// Preserve source times (the encoder uses -copyts); do not retime on seek.
+type burnInput struct{format string;data []byte}
+func subtitleBurnInput(o subtitleOffer,track subtitleData)(burnInput,error){
+ input:=burnInput{format:o.burnFormat()}
+ switch input.format{
+ case "sup":input.data=track.sup
+ case "ass":
+  if track.script==nil{return burnInput{},errMediaFormat}
+  input.data=track.script.Bytes()
+ case "srt":
+  var e error
+  input.data,e=renderSubtitleCues(track.cues,"srt",0);if e!=nil{return burnInput{},e}
+ default:return burnInput{},errMediaFormat
+ }
+ if len(input.data)==0{return burnInput{},errMediaFormat}
+ if len(input.data)>subtitleMaxBytes{return burnInput{},ErrLimit}
+ return input,nil
 }
 func subtitleDisplayTitle(o subtitleOffer)string{
  title:=o.title

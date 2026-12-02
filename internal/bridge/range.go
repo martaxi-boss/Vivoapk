@@ -4,6 +4,7 @@
 package bridge
 
 import (
+ "bytes"
  "context"
  "encoding/json"
  "errors"
@@ -94,12 +95,36 @@ type rangeProbe struct{
  host,path string
  total int64
  bad bool
+ // At most one authorized serialized text track for this FFmpeg job.
+ // Set once before the child starts, read under mu, no second relay.
+ burnPath string
+ burn burnInput
+}
+func(p *rangeProbe) setBurnText(input burnInput)(string,error){
+ if (input.format!="srt"&&input.format!="ass")||len(input.data)==0{return "",errMediaFormat}
+ if len(input.data)>subtitleMaxBytes{return "",ErrLimit}
+ p.mu.Lock();defer p.mu.Unlock()
+ if p.burnPath!=""||p.ctx==nil||p.ctx.Err()!=nil||p.bad{return "",errMediaFormat}
+ p.burnPath=p.path+"/subtitle."+input.format
+ p.burn=input
+ return "http://"+p.host+p.burnPath,nil
 }
 func(p *rangeProbe) ServeHTTP(w http.ResponseWriter,r *http.Request){
  // FFmpeg uses this interface as its HTTP proxy. Other hosts, protocols,
  // paths, query strings, and methods are refused without opening the origin.
- if r.Method!="GET"||r.Host!=p.host||r.URL.EscapedPath()!=p.path||r.URL.RawQuery!=""||r.URL.ForceQuery||r.URL.User!=nil||r.URL.Fragment!=""||(r.URL.Host!=""&&r.URL.Host!=p.host)||(r.URL.Scheme!=""&&r.URL.Scheme!="http"){
+ if r.Method!="GET"||r.Host!=p.host||r.URL.RawQuery!=""||r.URL.ForceQuery||r.URL.User!=nil||r.URL.Fragment!=""||(r.URL.Host!=""&&r.URL.Host!=p.host)||(r.URL.Scheme!=""&&r.URL.Scheme!="http"){
   w.WriteHeader(403);return
+ }
+ if r.URL.EscapedPath()!=p.path{
+  // The only non-media path is the immutable RAM subtitle of this job.
+  // It can be opened repeatedly by FFmpeg without contacting the source.
+  p.mu.Lock()
+  ok:=p.burnPath!=""&&r.URL.EscapedPath()==p.burnPath&&p.ctx!=nil&&p.ctx.Err()==nil&&!p.bad
+  input:=p.burn
+  p.mu.Unlock()
+  if !ok{w.WriteHeader(403);return}
+  sandbox(w);w.Header().Set("Content-Type",subtitleContentType(input.format))
+  http.ServeContent(w,r,"",time.Time{},bytes.NewReader(input.data));return
  }
  rg:=r.Header.Get("Range")
  // The exact Polyfin request_size and initial_request_size options are

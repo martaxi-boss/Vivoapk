@@ -16,7 +16,7 @@ import (
 
 // Polyfin internal/hls/capabilities.go: inspect the actual FFmpeg build.
 // Failure to enumerate components leaves conversion disabled, not remux.
-type videoConversionCaps struct{h264,toneMap,deinterlace,setParams,fpsFilter,fmp4,pgsBurn bool}
+type videoConversionCaps struct{h264,toneMap,deinterlace,setParams,fpsFilter,fmp4,pgsBurn,textBurn bool}
 func probeVideoConversionCaps(ff string)videoConversionCaps{
  list:=func(option string)map[string]bool{
   ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
@@ -33,7 +33,7 @@ func probeVideoConversionCaps(ff string)videoConversionCaps{
  }
  enc,filters,muxers:=list("-encoders"),list("-filters"),list("-muxers")
  dec,demux:=list("-decoders"),list("-demuxers")
- return videoConversionCaps{pgsBurn:dec["pgssub"]&&demux["sup"]&&filters["overlay"]&&filters["scale"],fmp4:muxers["hls"]&&muxers["mp4"],h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"],fpsFilter:filters["fps"]}
+ return videoConversionCaps{textBurn:filters["subtitles"]&&demux["srt"]&&demux["ass"]&&dec["subrip"]&&dec["ass"],pgsBurn:dec["pgssub"]&&demux["sup"]&&filters["overlay"]&&filters["scale"],fmp4:muxers["hls"]&&muxers["mp4"],h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"],fpsFilter:filters["fps"]}
 }
 type videoEncoding struct{
  width,height,level int
@@ -389,31 +389,38 @@ func(e *videoEncoding) skip(p *vodPlan,n int,from time.Duration)string{
 // Original shiftedArgs/encoderArgs: force the planned keyframes a
 // fraction of a frame early, disable scene cuts and pin the source rate.
 // The one-segment RAM job needs only this segment's start and end.
-func(e *videoEncoding) args(p *vodPlan,n int,from time.Duration,burnVideo int)[]string{
+func(e *videoEncoding) args(p *vodPlan,n int,from time.Duration,burnVideo int,burnTextURL string)[]string{
  seconds:=func(at time.Duration)string{return strconv.FormatFloat(max((at-e.keyframeLead()).Seconds(),0),'f',4,64)}
  keys:=seconds(p.starts[n])
  if n+1<len(p.starts){keys+=","+seconds(p.end(n))}
- return e.encoderArgs(keys,e.skip(p,n,from),burnVideo)
+ return e.encoderArgs(keys,e.skip(p,n,from),burnVideo,burnTextURL)
 }
 
 // The original live.go runArgs forces a keyframe on each 3-second cut.
 // A live stream does not use a VOD grid, a seek or a finite keyframe list.
 func(e *videoEncoding) liveArgs()[]string{
- return e.encoderArgs("expr:gte(t,n_forced*"+strconv.Itoa(liveEncodeSegment)+")","",-1)
+ return e.encoderArgs("expr:gte(t,n_forced*"+strconv.Itoa(liveEncodeSegment)+")","",-1,"")
 }
 // Polyfin v0.100.1 hls/manager.go VideoEncoding.burnGraph, CPU
 // path with a picture file as the second input. Our indexed SUP is
 // bounded and kept in RAM. Read all its display sets, including those
 // preceding the seek, so a long-lived picture is not lost.
-func(e *videoEncoding) burnGraph(video int,skip string)string{
+func(e *videoEncoding) burnGraph(video int,skip,burnTextURL string)string{
+ if burnTextURL!=""{
+  // FFmpeg subtitles/libass can reopen the already-authorized text.
+  // The URL comes ONLY from rangeProbe.setBurnText (loopback, opaque
+  // token, fixed suffix), never a client/origin URL or subtitle contents.
+  address:=strings.ReplaceAll(burnTextURL,":","\\:")
+  return "[0:"+strconv.Itoa(video)+"]"+skip+e.filters()+",subtitles=filename='"+address+"'[video]"
+ }
  return "[0:"+strconv.Itoa(video)+"]"+skip+e.filters()+"[converted];"+
   "[1:0]scale="+strconv.Itoa(e.width)+":-2[subtitle];"+
   "[converted][subtitle]overlay=x=0:y=main_h-overlay_h:eof_action=pass[video]"
 }
-func(e *videoEncoding) encoderArgs(keys,skip string,burnVideo int)[]string{
+func(e *videoEncoding) encoderArgs(keys,skip string,burnVideo int,burnTextURL string)[]string{
  level:=strconv.Itoa(e.level/10);if e.level%10!=0{level+="."+strconv.Itoa(e.level%10)}
  profile:=e.profile;if profile==""{profile="high"}
  args:=[]string{"-c:v","libx264","-b:v",strconv.FormatInt(e.bitrate,10),"-maxrate",strconv.FormatInt(e.peak,10),"-bufsize",strconv.FormatInt(e.buffer,10),"-force_key_frames",keys}
- if burnVideo>=0{args=append(args,"-filter_complex",e.burnGraph(burnVideo,skip))}else{args=append(args,"-vf",skip+e.filters())}
+ if burnVideo>=0{args=append(args,"-filter_complex",e.burnGraph(burnVideo,skip,burnTextURL))}else{args=append(args,"-vf",skip+e.filters())}
  return append(args,"-r",strconv.FormatFloat(e.fps,'f',-1,64),"-preset","veryfast","-sc_threshold","0","-profile:v",profile,"-level:v",level)
 }

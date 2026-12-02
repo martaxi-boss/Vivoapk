@@ -173,14 +173,20 @@ func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)(
  if n==-1{if data:=p.getInit();len(data)>0{return data,nil}}
  ctx,cancel:=context.WithTimeout(parent,vodStall);defer cancel()
  if p.grid&&g.remux.encode==nil{return nil,errMediaFormat}
- var burn []byte
+ var burn burnInput
  if g.remux.burn!=nil{
-  // Resolve the indexed picture track BEFORE acquiring the video
+  // Resolve the indexed subtitle track BEFORE acquiring the video
   // connection. Its own load uses the same subscription slot.
   offer,ok:=g.meta.subtitles.burnOffer(g.remux.burn)
   if !ok||g.remux.encode==nil{return nil,errMediaFormat}
   track,e:=g.meta.subtitles.load(ctx,b,g,offer,limit);if e!=nil{return nil,e}
-  if len(track.sup)==0{return nil,errMediaFormat};burn=track.sup
+  // Charge the temporary serialized text separately from the retained
+  // subtitle cache and the existing VOD segment reservation.
+  if offer.burnFormat()!="sup"{
+   if !b.budget.reserve(remuxBudget){return nil,ErrLimit}
+   defer b.budget.release(remuxBudget)
+  }
+  burn,e=subtitleBurnInput(offer,track);if e!=nil{return nil,e}
  }
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
  for{
@@ -195,7 +201,7 @@ func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)(
 // Reuse private input, track mapping, timestamped splitter and limits.
 // No intermediate media files. Unlike original 120s lookahead, only one
 // segment is retained. Real origin latency still needs validation.
-func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from time.Duration,burn []byte)([]byte,error){
+func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from time.Duration,burn burnInput)([]byte,error){
  p:=g.meta.vod
  fragmented:=g.remux.outputContainer()=="mp4"
  initOnly:=n==-1
@@ -215,15 +221,23 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  if p.grid{ff=append(ff,"-start_at_zero")}
  ff=append(ff,"-i",input.address())
  burnVideo:=-1
+ burnTextURL:=""
  if g.remux.burn!=nil{
-  if len(burn)==0||g.remux.encode==nil{return nil,errMediaFormat}
-  // Only the private, already authorized SUP bytes are available on
-  // stdin. No second upstream URL, file protocol or media file.
-  ff=append(ff,"-protocol_whitelist","pipe","-format_whitelist","sup","-f","sup","-i","pipe:0")
+  if len(burn.data)==0||g.remux.encode==nil{return nil,errMediaFormat}
+  switch burn.format{
+  case "sup":
+   // Only the authorized SUP bytes are available on stdin.
+   ff=append(ff,"-protocol_whitelist","pipe","-format_whitelist","sup","-f","sup","-i","pipe:0")
+  case "srt","ass":
+   // libass's filter may read the same subtitle twice. Reuse the
+   // existing private listener with a bounded immutable RAM response.
+   burnTextURL,e=input.setBurnText(burn);if e!=nil{return nil,e}
+  default:return nil,errMediaFormat
+  }
   burnVideo=g.remux.video
  }
  ff=append(ff,remuxTrackArgs(g.remux,true)...)
- if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from,burnVideo)...)}
+ if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from,burnVideo,burnTextURL)...)}
  ff=append(ff,"-map_metadata","-1","-map_chapters","-1","-avoid_negative_ts","disabled","-output_ts_offset",strconv.FormatFloat(timestampOffset.Seconds(),'f',-1,64))
  if fragmented{
   // Original Polyfin Remux.args: independent fMP4 fragments with
@@ -231,7 +245,7 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
   ff=append(ff,"-use_editlist","0","-video_track_timescale",strconv.Itoa(vodVideoTimescale),"-f","mp4","-movflags","+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont","pipe:1")
  }else{ff=append(ff,"-muxdelay","0","-muxpreload","0","-f","mpegts","pipe:1")}
  cmd:=exec.CommandContext(child,b.media.remuxPath,ff...)
- if burnVideo>=0{cmd.Stdin=bytes.NewReader(burn)}
+ if burnVideo>=0&&burn.format=="sup"{cmd.Stdin=bytes.NewReader(burn.data)}
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
  stdout,e:=cmd.StdoutPipe();if e!=nil{return nil,ErrOrigin}
