@@ -186,10 +186,11 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  tolerance:=vodTolerance
  if g.remux.encode!=nil{tolerance+=g.remux.encode.keyframeLead()}
  upper:=tolerance
- // A grid cut can lie between source frames, particularly when the
- // container's first audio and video timestamps differ. Allow at most
- // one output frame after the grid boundary, not a whole missed GOP.
- if p.grid{upper+=g.remux.encode.frameDuration()}
+ // A searched grid cut, or an indexed cut after a required cadence
+ // reduction, can lie between output frames. Bound rounding to one
+ // output frame, never a whole missed GOP. Unchanged indexed rates
+ // retain their original tighter check.
+ if g.remux.encode!=nil&&(p.grid||g.remux.encode.rateReduced){upper+=g.remux.encode.frameDuration()}
  last:=n==len(p.starts)-1
  var data []byte
  started:=false

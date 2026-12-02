@@ -54,6 +54,7 @@ func TestRealMediaIndexedVODDeinterlace(t *testing.T){testIndexedVODConversion(t
 func TestRealMediaIndexedVODFrameCaps(t *testing.T){testIndexedVODConversion(t,"frame")}
 func TestRealMediaIndexedVODMain(t *testing.T){testIndexedVODConversion(t,"main")}
 func TestRealMediaIndexedVODBaseline(t *testing.T){testIndexedVODConversion(t,"baseline")}
+func TestRealMediaIndexedVODFPSCap(t *testing.T){testIndexedVODConversion(t,"fps")}
 // Reuse the same end-to-end fixture and seek assertions for CPU modes.
 func testIndexedVODConversion(t *testing.T,mode string){
  t.Helper()
@@ -95,6 +96,13 @@ func testIndexedVODConversion(t *testing.T,mode string){
      {Property:"VideoLevel",Condition:"Equals",Value:wireText(strconv.Itoa(wantLevel)),IsRequired:true},
     }}}
    }
+   wantFPS:=float64(24)
+   if mode=="fps"{
+    wantFPS=12
+    p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
+     {Property:"VideoFramerate",Condition:"LessThanEqual",Value:"12",IsRequired:true},
+    }}}
+   }
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,IsPlayback:true})
    w:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
    var reply struct{PlaySessionId string;MediaSources []struct{TranscodingUrl string;SupportsTranscoding,SupportsDirectPlay bool}}
@@ -103,6 +111,7 @@ func testIndexedVODConversion(t *testing.T,mode string){
    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
    if g==nil||g.meta.vod==nil||g.remux.encode==nil||g.remux.convertAudio!=tc.audio||g.remux.encode.toneMap!=(mode=="hdr")||g.remux.encode.deinterlace!=(mode=="interlace"){t.Fatal("missing conversion plan")}
    if g.remux.encode.width!=wantW||g.remux.encode.height!=wantH{t.Fatal("wrong negotiated frame")}
+   if mode=="fps"&&(g.remux.encode.fps!=wantFPS||!g.remux.encode.rateReduced){t.Fatal("frame rate cap not negotiated")}
    plan:=g.meta.vod
    w=call(f.b,"GET",src.TranscodingUrl,"","","")
    if w.Code!=200||!strings.HasSuffix(w.Body.String(),"#EXT-X-ENDLIST\n"){t.Fatal("not finite HLS")}
@@ -120,12 +129,27 @@ func testIndexedVODConversion(t *testing.T,mode string){
      st:=info.Streams[0]
      if st.FieldOrder!="progressive"||bitDepth(st)!=8{t.Fatal("output not progressive 8-bit")}
      if wantProfile!=""&&(st.Profile!=wantProfile||st.Level!=wantLevel){t.Fatalf("VOD profile/level mismatch: %s/%d",st.Profile,st.Level)}
+     if mode=="fps"&&st.sourceFrameRate()!=wantFPS{t.Fatalf("VOD FPS mismatch: %v",st.sourceFrameRate())}
      if mode=="hdr"&&(st.Transfer!="bt709"||st.ColorPrimaries!="bt709"||st.ColorSpace!="bt709"||st.ColorRange!="tv"){t.Fatal("HDR not tagged SDR BT.709")}
     }
     got:=videoHashes(t,ff,"",segment)
     first:=0;if n>0{first=int(math.Round((plan.starts[n]-plan.firstKey).Seconds()*24))}
     end:=len(reference);if n+1<len(plan.starts){end=int(math.Round((plan.end(n)-plan.firstKey).Seconds()*24))}
-    if len(got)!=end-first{t.Fatalf("converted segment %d frames=%d expected=%d",n,len(got),end-first)}
+    if mode=="fps"{
+     // CFR resampling rounds at segment/file boundaries. Verify the
+     // actual decoded frame count within one output frame and the
+     // independently decodable first keyframe at the planned time.
+     expected:=int(math.Round(float64(end-first)*wantFPS/24))
+     if expected<=0||math.Abs(float64(len(got)-expected))>1{t.Fatalf("FPS segment %d frames=%d expected=%d",n,len(got),expected)}
+     ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
+     probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_packets","-show_entries","packet=pts_time,flags","-of","json","-i","pipe:0")
+     probe.Stdin=bytes.NewReader(segment);raw,err:=probe.Output();cancel()
+     var packets struct{Packets []struct{PTS string `json:"pts_time"`;Flags string}}
+     if err!=nil||json.Unmarshal(raw,&packets)!=nil||len(packets.Packets)==0||!strings.Contains(packets.Packets[0].Flags,"K"){t.Fatal("FPS segment missing start keyframe")}
+     pts,err:=strconv.ParseFloat(packets.Packets[0].PTS,64)
+     start:=plan.starts[n];if n==0{start=plan.firstKey}
+     if err!=nil||math.Abs(pts-timestampOffset.Seconds()-start.Seconds())>1/wantFPS+0.02{t.Fatalf("FPS segment timestamp %f at %v",pts,start)}
+    }else if len(got)!=end-first{t.Fatalf("converted segment %d frames=%d expected=%d",n,len(got),end-first)}
     ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
     decode:=exec.CommandContext(ctx,ff,"-v","error","-xerror","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
     decode.Stdin=bytes.NewReader(segment);decode.Stdout=io.Discard;e:=decode.Run();cancel();if e!=nil{t.Fatalf("converted decode: %v",e)}
@@ -134,6 +158,7 @@ func testIndexedVODConversion(t *testing.T,mode string){
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock();if active!=0{t.Fatal("origin slot leaked")}
    t.Logf("INDEXED_VOD_CONVERSION kind=%s mode=%s output=h264 size=%dx%d frame_counts=verified seek=true audio_conversion=%t",tc.kind,mode,wantW,wantH,tc.audio)
    if wantProfile!=""{t.Logf("VOD_H264_PROFILE_CHECK kind=%s profile=%s level=%d seek=true decoded_video_audio=true",tc.kind,wantProfile,wantLevel)}
+   if mode=="fps"{t.Logf("VOD_FPS_CAP_CHECK kind=%s source=24 output=%g seek=true frame_counts=true decoded_video_audio=true",tc.kind,wantFPS)}
   })
  }
 }
@@ -236,4 +261,51 @@ func TestH264ProfileAndLevelNegotiation(t *testing.T){
  a.Streams[0].Profile="Baseline"
  p.TranscodingProfiles[0].Conditions[0].Value="Constrained Baseline"
  if _,ok=copyVideoPlan(p,&a,playbackRequest{},0);ok{t.Fatal("unconstrained baseline treated as constrained")}
+}
+
+
+func TestVideoFrameRateNegotiation(t *testing.T){
+ caps:=videoConversionCaps{h264:true,toneMap:true,deinterlace:true,setParams:true}
+ var a analysis
+ a.Format.Name="mpegts";a.Format.BitRate="5000000"
+ a.Streams=[]probeStream{
+  {Index:0,Type:"video",Codec:"h264",Width:1920,Height:1080,Pixel:"yuv420p",FPS:"50/1",RealFPS:"50/1",FieldOrder:"progressive",Transfer:"bt709",BitRate:"4500000"},
+  {Index:1,Type:"audio",Codec:"aac",Channels:2,BitRate:"128000"},
+ }
+ p:=&deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}}}
+ plan,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
+ if !ok||plan.encode.fps!=50||plan.encode.rateReduced{t.Fatal("original cadence lost")}
+ if _,ok=copyVideoPlan(p,&a,playbackRequest{},0);!ok{t.Fatal("compatible original copy lost")}
+ p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
+  {Property:"VideoFramerate",Condition:"LessThanEqual",Value:"30",IsRequired:true},
+  {Property:"VideoLevel",Condition:"LessThanEqual",Value:"41",IsRequired:true},
+ }}}
+ p.TranscodingProfiles[0].Conditions=[]condition{{Property:"VideoFramerate",Condition:"LessThanEqual",Value:"25",IsRequired:true}}
+ if profileAccepts(p,&a,"ts",0,nil,nil){t.Fatal("over-rate direct play accepted")}
+ if _,ok=copyVideoPlan(p,&a,playbackRequest{},0);ok{t.Fatal("over-rate remux accepted")}
+ plan,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps)
+ if !ok||plan.encode.fps!=25||!plan.encode.rateReduced||plan.encode.width!=1920||plan.encode.height!=1080||plan.encode.level>41||!strings.Contains(strings.Join(plan.encode.liveArgs()," "),"-r 25 "){t.Fatal("frame rate and level constraints not combined")}
+ p.TranscodingProfiles[0].Conditions[0].Condition="Equals"
+ p.TranscodingProfiles[0].Conditions[0].Value="12.5"
+ plan,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps)
+ if !ok||plan.encode.fps!=12.5{t.Fatal("fractional FPS equality rejected")}
+ p.TranscodingProfiles[0].Conditions[0].Value="60"
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatal("conflicting cadence constraints accepted")}
+ p.CodecProfiles=nil
+ p.TranscodingProfiles[0].Conditions[0].Value="60"
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatal("cadence unnecessarily increased")}
+ p.TranscodingProfiles[0].Conditions=nil
+ v:=&a.Streams[0]
+ v.FPS="0/0";v.RealFPS="30000/1001"
+ plan,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps)
+ if !ok||math.Abs(plan.encode.fps-30000.0/1001)>0.000001{t.Fatal("reference rate not used")}
+ if _,exists:=v.dto()["AverageFrameRate"];exists{t.Fatal("unknown average was invented")}
+ if v.dto()["RealFrameRate"]!=30000.0/1001{t.Fatal("reference rate not reported")}
+ for _,bad:=range []string{"0/0","90000/1","NaN/1","1/NaN","Inf/1","1/0"}{
+  v.FPS=bad;v.RealFPS=bad
+  if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatalf("unknown cadence accepted: %s",bad)}
+ }
+ v.FPS="50/1";v.RealFPS="50/1"
+ p.TranscodingProfiles[0].Conditions=[]condition{{Property:"VideoFramerate",Condition:"LessThanEqual",Value:"0.1",IsRequired:true}}
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatal("impossible cadence for HLS accepted")}
 }

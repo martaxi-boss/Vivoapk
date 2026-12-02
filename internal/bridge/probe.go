@@ -9,6 +9,7 @@ import(
  "encoding/json"
  "errors"
  "io"
+ "math"
  "net/http"
  "net/url"
  "os"
@@ -19,7 +20,7 @@ import(
  "time"
 )
 const maxLiveProbeBytes int64=8<<20
-const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,pix_fmt,field_order,color_transfer,color_range,color_space,color_primaries,is_avc:stream_disposition=default,attached_pic:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
+const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,r_frame_rate,pix_fmt,field_order,color_transfer,color_range,color_space,color_primaries,is_avc:stream_disposition=default,attached_pic:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
 type probeStream struct{
  Index int
  Type string `json:"codec_type"`
@@ -30,6 +31,7 @@ type probeStream struct{
  BitRate string `json:"bit_rate"`
  Bits string `json:"bits_per_raw_sample"`
  FPS string `json:"avg_frame_rate"`
+ RealFPS string `json:"r_frame_rate"`
  Pixel string `json:"pix_fmt"`
  FieldOrder string `json:"field_order"`
  Transfer string `json:"color_transfer"`
@@ -95,7 +97,21 @@ func(l *limitedOutput) Write(p []byte)(int,error){if len(p)>l.left{return 0,ErrL
 func positive(s string)int64{n,e:=strconv.ParseInt(s,10,64);if e!=nil||n<=0{return 0};return n}
 func frameRate(s string)float64{
  x,y,ok:=strings.Cut(s,"/");if !ok{return 0}
- a,e:=strconv.ParseFloat(x,64);b,e2:=strconv.ParseFloat(y,64);if e!=nil||e2!=nil||a<=0||b<=0{return 0};return a/b
+ a,e:=strconv.ParseFloat(x,64);b,e2:=strconv.ParseFloat(y,64)
+ if e!=nil||e2!=nil||!(a>0&&a<=math.MaxFloat64&&b>0&&b<=math.MaxFloat64){return 0}
+ rate:=a/b
+ if !(rate>0&&rate<=math.MaxFloat64){return 0}
+ return rate
+}
+// Polyfin playback/convert.go knownRate: prefer the average, then the
+// reference rate. A time-base reciprocal is not a usable frame rate.
+// Unlike the original conversion default of 30, retain the connector's
+// conservative refusal when neither rate can be analyzed.
+func(s probeStream) sourceFrameRate()float64{
+ for _,raw:=range []string{s.FPS,s.RealFPS}{
+  if rate:=frameRate(raw);rate>0&&rate<=240{return rate}
+ }
+ return 0
 }
 func bitDepth(s probeStream)int64{
  if n:=positive(s.Bits);n>0{return n}
@@ -125,7 +141,7 @@ func(s probeStream) dto()map[string]any{
  v:=map[string]any{"Index":s.Index,"Type":typ,"Codec":s.Codec,"IsDefault":s.Disposition.Default==1,"IsExternal":false}
  if s.Profile!=""{v["Profile"]=s.Profile};if s.Level>0{v["Level"]=s.Level};if s.Width>0{v["Width"]=s.Width};if s.Height>0{v["Height"]=s.Height}
  if s.Channels>0{v["Channels"]=s.Channels};if n:=positive(s.SampleRate);n>0{v["SampleRate"]=n}
- if n:=positive(s.BitRate);n>0{v["BitRate"]=n};if n:=bitDepth(s);n>0{v["BitDepth"]=n};if n:=frameRate(s.FPS);n>0{v["AverageFrameRate"]=n}
+ if n:=positive(s.BitRate);n>0{v["BitRate"]=n};if n:=bitDepth(s);n>0{v["BitDepth"]=n};if n:=frameRate(s.FPS);n>0&&n<=240{v["AverageFrameRate"]=n};if n:=frameRate(s.RealFPS);n>0&&n<=240{v["RealFrameRate"]=n}
  if s.Pixel!=""{v["PixelFormat"]=s.Pixel}
  if r:=rangeType(s);r!=""{v["VideoRangeType"]=r;if r=="SDR"{v["VideoRange"]="SDR"}else{v["VideoRange"]="HDR"}}
  return v
@@ -163,7 +179,7 @@ func property(name string,v,a probeStream,overall int64)(string,bool){
  case "videolevel":return num(int64(v.Level))
  case "videoprofile":return v.Profile,v.Profile!=""
  case "videocodec":return v.Codec,v.Codec!=""
- case "videoframerate":if n:=frameRate(v.FPS);n>0{return strconv.FormatFloat(n,'f',3,64),true}
+ case "videoframerate":if n:=v.sourceFrameRate();n>0{return strconv.FormatFloat(n,'f',3,64),true}
  case "videobitrate":return num(positive(v.BitRate))
  case "audiobitrate":return num(positive(a.BitRate))
  case "audiochannels":return num(int64(a.Channels))
@@ -186,6 +202,14 @@ func conditions(cs []condition,v,a probeStream,overall int64)(bool,bool){
   want:=string(c.Value);ok:=false
   equal:=strings.EqualFold
   if strings.EqualFold(c.Property,"VideoProfile")&&strings.EqualFold(v.Codec,"h264"){equal=h264ProfileMatches}
+  // FPS is a number, including when a client sends Equals rather than
+  // LessThanEqual. Do not reject 25.000 merely because it is written 25.
+  if strings.EqualFold(c.Property,"VideoFramerate"){
+   equal=func(x,y string)bool{
+    a,e:=strconv.ParseFloat(strings.TrimSpace(x),64);b,e2:=strconv.ParseFloat(strings.TrimSpace(y),64)
+    return e==nil&&e2==nil&&a>0&&a<=240&&a==b
+   }
+  }
   switch c.Condition{
   case "Equals":ok=equal(val,want)
   case "NotEquals":ok=!equal(val,want)

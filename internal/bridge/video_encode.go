@@ -39,6 +39,7 @@ type videoEncoding struct{
  profile string
  bitrate,peak,buffer int64
  fps float64
+ rateReduced bool
  toneMap,deinterlace,autoDeinterlace bool
  colorTags string
 }
@@ -54,6 +55,7 @@ var cpuVideoRungs=[]struct{height int;least,usual int64}{
 type videoAppCaps struct{
  width,height,minLevel,maxLevel int
  bitrate int64
+ fps float64
  profiles []string // nil means unrestricted; an empty intersection is a refusal
 }
 
@@ -76,7 +78,7 @@ func(c videoAppCaps) preferredProfile()(encoder,label string){
  return "",""
 }
 
-// Apply the frame, bitrate, H.264 profile and level subset of
+// Apply the frame, bitrate, frame rate, H.264 profile and level subset of
 // Polyfin's AppCaps.apply. Keep the final full condition validation;
 // never invent an accepted profile or relax a required restriction.
 func(c *videoAppCaps) apply(cs []condition){
@@ -97,6 +99,11 @@ func(c *videoAppCaps) apply(cs []condition){
    continue
   }
   if cond.Condition!="LessThanEqual"&&cond.Condition!="Equals"{continue}
+  if strings.EqualFold(cond.Property,"VideoFramerate"){
+   rate,e:=strconv.ParseFloat(strings.TrimSpace(string(cond.Value)),64)
+   if e==nil&&rate>0&&rate<=240&&(c.fps==0||rate<c.fps){c.fps=rate}
+   continue
+  }
   n,e:=strconv.ParseInt(strings.TrimSpace(string(cond.Value)),10,64)
   if e!=nil||n<=0{continue}
   switch strings.ToLower(cond.Property){
@@ -254,13 +261,18 @@ func h264LevelFor(width,height int,fps float64,peak,factor int64,app videoAppCap
  return top,top.level>0
 }
 
-// Prefer the largest permitted frame and original cadence. If the
-// selected frame cannot fit the app's level, descend the same CPU
-// rungs used by Polyfin. Do not silently drop frames or advertise a
-// level whose macroblock limits cannot contain the actual video.
+// Prefer the largest permitted frame and original cadence, reducing
+// frame rate only under a device cap (Polyfin encodedRate/PinRate).
+// If the resulting frame cannot fit the app's level, descend the
+// original CPU rungs. Do not advertise a level that cannot hold it.
 func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps,app videoAppCaps)(*videoEncoding,probeStream,int64,bool){
- fps:=frameRate(v.FPS)
- if !caps.h264||v.Codec==""||v.Width<=0||v.Height<=0||!(fps>0&&fps<=240)||v.dolbyVision(){return nil,v,0,false}
+ sourceFPS:=v.sourceFrameRate()
+ if !caps.h264||v.Codec==""||v.Width<=0||v.Height<=0||sourceFPS<=0||v.dolbyVision(){return nil,v,0,false}
+ fps:=sourceFPS
+ if app.fps>0{fps=min(fps,app.fps)}
+ // One frame must fit the first two-second HLS interval. Refuse an
+ // impossible cadence instead of making a fictitious segment boundary.
+ if fps<1.0/2.0{return nil,v,0,false}
  deinterlace,autoDeinterlace:=false,false
  switch v.FieldOrder{
  case "progressive":
@@ -323,9 +335,12 @@ func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps,app vid
  }
  if !ok{return nil,v,0,false}
  rate:=min(peak,l.rate*factor)
- enc:=&videoEncoding{width:width,height:height,level:l.level,profile:profile,bitrate:min(bitrate,rate),peak:rate,buffer:min(bitrate*2,l.buffer*factor),fps:fps,toneMap:hdr,deinterlace:deinterlace,autoDeinterlace:autoDeinterlace,colorTags:tags}
+ enc:=&videoEncoding{width:width,height:height,level:l.level,profile:profile,bitrate:min(bitrate,rate),peak:rate,buffer:min(bitrate*2,l.buffer*factor),fps:fps,rateReduced:fps<sourceFPS,toneMap:hdr,deinterlace:deinterlace,autoDeinterlace:autoDeinterlace,colorTags:tags}
  v.Codec="h264";v.Profile=label;v.Level=l.level;v.Pixel="yuv420p";v.Bits="8";v.IsAVC="false";v.BitRate=strconv.FormatInt(rate,10)
  v.Width,v.Height=width,height;v.FieldOrder="progressive";v.SideData=nil
+ // The planned output cadence, not the input's, must satisfy the
+ // final profile check and level's macroblocks-per-second budget.
+ v.FPS=strconv.FormatFloat(fps,'f',-1,64)+"/1";v.RealFPS=v.FPS
  if hdr{v.Transfer="bt709";v.ColorPrimaries="bt709";v.ColorSpace="bt709";v.ColorRange="tv"}
  overall:=int64(0);if audioRate>0&&audioRate<=math.MaxInt64-rate{overall=rate+audioRate}
  return enc,v,overall,true
