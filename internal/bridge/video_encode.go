@@ -38,7 +38,7 @@ type videoEncoding struct{
  width,height,level int
  bitrate,peak,buffer int64
  fps float64
- toneMap,deinterlace bool
+ toneMap,deinterlace,autoDeinterlace bool
  colorTags string
 }
 
@@ -111,10 +111,17 @@ func videoConversionBitrate(s probeStream,width,height int)int64{
 func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps)(*videoEncoding,probeStream,int64,bool){
  fps:=frameRate(v.FPS)
  if !caps.h264||v.Codec==""||v.Width<=0||v.Height<=0||!(fps>0&&fps<=240)||v.dolbyVision(){return nil,v,0,false}
- deinterlace:=false
+ deinterlace,autoDeinterlace:=false,false
  switch v.FieldOrder{
  case "progressive":
  case "tt","bb","tb","bt":if !caps.deinterlace{return nil,v,0,false};deinterlace=true
+ case "","unknown":
+  // HEVC carried by MPEG-TS may omit stream-level field_order even
+  // with a valid picture cadence. Preserve the unknown input metadata;
+  // use the decoded frame's interlace flag rather than reject the
+  // entire stream or guess that its video is progressive.
+  if !caps.deinterlace{return nil,v,0,false}
+  deinterlace,autoDeinterlace=true,true
  default:return nil,v,0,false
  }
  hdr:=v.Transfer=="smpte2084"||v.Transfer=="arib-std-b67"
@@ -149,7 +156,7 @@ func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps)(*video
   if l.level<least||frames>l.frame||float64(frames)*fps>float64(l.second){continue}
   if peak>l.rate*1250&&l.level!=61{continue}
   rate:=min(peak,l.rate*1250)
-  enc:=&videoEncoding{width:width,height:height,level:l.level,bitrate:min(bitrate,rate),peak:rate,buffer:min(bitrate*2,l.buffer*1250),fps:fps,toneMap:hdr,deinterlace:deinterlace,colorTags:tags}
+  enc:=&videoEncoding{width:width,height:height,level:l.level,bitrate:min(bitrate,rate),peak:rate,buffer:min(bitrate*2,l.buffer*1250),fps:fps,toneMap:hdr,deinterlace:deinterlace,autoDeinterlace:autoDeinterlace,colorTags:tags}
   v.Codec="h264";v.Profile="High";v.Level=l.level;v.Pixel="yuv420p";v.Bits="8";v.IsAVC="false";v.BitRate=strconv.FormatInt(rate,10)
   v.Width,v.Height=width,height;v.FieldOrder="progressive";v.SideData=nil
   if hdr{v.Transfer="bt709";v.ColorPrimaries="bt709";v.ColorSpace="bt709";v.ColorRange="tv"}
@@ -163,7 +170,11 @@ func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps)(*video
 // outputs one frame per frame, keeping the source cadence.
 func(e *videoEncoding) filters()string{
  var filters []string
- if e.deinterlace{filters=append(filters,"yadif")}
+ if e.deinterlace{
+  filter:="yadif"
+  if e.autoDeinterlace{filter="yadif=deint=interlaced"}
+  filters=append(filters,filter)
+ }
  // Apply verified source color tags before zscale, including metadata
  // held only in the container; preserve SDR source tags otherwise.
  if e.toneMap&&e.colorTags!=""{filters=append(filters,e.colorTags)}

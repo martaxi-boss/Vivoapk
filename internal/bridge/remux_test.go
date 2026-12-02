@@ -167,7 +167,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
      cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-xerror","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
      cmd.Stdin=bytes.NewReader(data);cmd.Stdout=bytes.NewBuffer(nil);e=cmd.Run();cancel()
      if e!=nil{t.Fatal("HLS video/audio decode failed")}
-     if tc.video=="interlaced"{
+     if tc.convertVideo{
       ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
       probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_entries","stream=field_order","-of","json","-i","pipe:0")
       probe.Stdin=bytes.NewReader(data);raw,err:=probe.Output();cancel()

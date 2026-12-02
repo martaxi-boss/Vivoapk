@@ -33,6 +33,16 @@ func TestVODVideoConversionNegotiation(t *testing.T){
  if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,videoConversionCaps{h264:true,setParams:true});ok{t.Fatal("interlace advertised without deinterlacing")}
  interlaced,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
  if !ok||!interlaced.encode.deinterlace||!strings.HasPrefix(interlaced.encode.filters(),"yadif,"){t.Fatal("YADIF not selected")}
+ // Regression: the stream-level field order may be missing in HEVC TS.
+ // Do not falsely classify the input as progressive; negotiate a
+ // progressive output by checking the decoded frames.
+ for _,order:=range []string{"","unknown"}{
+  v.FieldOrder=order
+  if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,videoConversionCaps{h264:true,setParams:true});ok{t.Fatal("unknown field order without frame-aware deinterlacer accepted")}
+  automatic,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
+  if !ok||automatic.encode==nil||!automatic.encode.autoDeinterlace||!strings.HasPrefix(automatic.encode.filters(),"yadif=deint=interlaced,"){t.Fatal("missing frame-aware deinterlacer")}
+  if _,known:=property("IsInterlaced",*v,a.Streams[1],0);known{t.Fatal("unknown source order was guessed")}
+ }
  v.ColorSpace="bt709,maliciousfilter"
  if strings.Contains(videoColorTags(*v),"maliciousfilter"){t.Fatal("untrusted color metadata entered filtergraph")}
 }
