@@ -421,11 +421,18 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
     vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)
     if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
     meta.vod=vod;meta.runtime=int64(vod.duration/100);meta.size=a.fileSize
+    if subs.hasHLS(){
+     subs.shown=selectedSubtitleIndex(v.SubtitleStreamIndex)
+     variant,ok:=vodHLSVariant(a,plan,vod)
+     if !ok{continue}
+     subs.variant=variant
+    }
    }
    g,e:=b.media.issue(s,id,"m3u8",u,b.now(),meta);if e!=nil{mediaFailure(w,e);return}
    streams:=[]map[string]any{};for _,st:=range a.Streams{if (st.Type=="video"||st.Type=="audio")&&st.Disposition.Attached==0{streams=append(streams,st.dto())}}
    streams=appendSubtitleDTOs(streams,g)
    path:="/Videos/"+id+"/stream.m3u8?PlaySessionId="+g.id
+   if subs.hasHLS(){path=vodHLSURL(g,"master.m3u8")}
    source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":containerFor(plan.outputContainer()),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":plan.outputContainer(),"MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":selectedSubtitleIndex(v.SubtitleStreamIndex),"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
    if meta.vod!=nil{source["RunTimeTicks"]=meta.runtime;source["Size"]=meta.size}
    writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return

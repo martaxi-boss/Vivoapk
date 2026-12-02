@@ -19,14 +19,18 @@ func TestSubtitleProfilesAndCueFormats(t *testing.T){
  st:=probeStream{Index:2,Type:"subtitle",Codec:"subrip"}
  st.Tags.Language="por"
  p:=&deviceProfile{SubtitleProfiles:[]subtitleProfile{{Format:"srt",Method:"Embed",Container:"mkv",Language:"por"},{Format:"vtt",Method:"External"}}}
- if !embeddedSubtitle(p,st,"mkv")||embeddedSubtitle(p,st,"mp4")||externalSubtitle(p,st)!="vtt"{t.Fatal("incorrect subtitle profile scope")}
+ method,format:=indexedSubtitleDelivery(p,st,false)
+ if !embeddedSubtitle(p,st,"mkv")||embeddedSubtitle(p,st,"mp4")||method!="External"||format!="vtt"{t.Fatal("incorrect subtitle profile scope")}
  st.Tags.Language="eng"
  if embeddedSubtitle(p,st,"mkv"){t.Fatal("language condition ignored")}
  st.Codec="ass"
- if externalSubtitle(p,st)!=""{t.Fatal("styled ASS silently converted")}
+ if method,_:=indexedSubtitleDelivery(p,st,true);method!=""{t.Fatal("styled ASS silently converted")}
  p.SubtitleProfiles=[]subtitleProfile{{Format:"vtt",Method:"Hls"}}
  st.Codec="subrip"
- if externalSubtitle(p,st)!=""||embeddedSubtitle(p,st,"mkv"){t.Fatal("unimplemented HLS delivery advertised")}
+ if method,_:=indexedSubtitleDelivery(p,st,false);method!=""||embeddedSubtitle(p,st,"mkv"){t.Fatal("HLS delivery advertised for Direct Play")}
+ if method,format:=indexedSubtitleDelivery(p,st,true);method!="Hls"||format!="vtt"{t.Fatal("HLS WebVTT not negotiated")}
+ p.SubtitleProfiles=[]subtitleProfile{{Format:"srt",Method:"Hls"}}
+ if method,_:=indexedSubtitleDelivery(p,st,true);method!=""{t.Fatal("unsupported HLS SRT advertised")}
  if subtitleSelected(nil,&st.Index){t.Fatal("unavailable selected subtitle accepted")}
  blocks:=[]container.Block{{Start:time.Second,Duration:2*time.Second,Data:[]byte("Português")},{Start:4*time.Second,Duration:time.Second,Data:[]byte("Segunda linha")}}
  cues,e:=blockSubtitleCues(blocks,"S_TEXT/UTF8");if e!=nil||len(cues)!=2{t.Fatal("block cues",e)}
@@ -87,6 +91,8 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
   {"Movie",movie,"direct","External"},{"Episode",episode,"direct","External"},
   {"Movie",movie,"ts","External"},{"Episode",episode,"ts","External"},
   {"Movie",movie,"mp4","External"},{"Episode",episode,"mp4","External"},
+  {"Movie",movie,"ts","Hls"},{"Episode",episode,"ts","Hls"},
+  {"Movie",movie,"mp4","Hls"},{"Episode",episode,"mp4","Hls"},
  }{
   t.Run(tc.kind+"_"+tc.output+"_"+tc.method,func(t *testing.T){
    profile:=deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Context:"Streaming",Container:tc.output,VideoCodec:"h264",AudioCodec:"aac"}}}
@@ -106,7 +112,11 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
    if selected.Codec!="subrip"||selected.Language!="por"||!selected.IsDefault||!selected.IsForced||!selected.IsTextSubtitleStream||selected.DeliveryMethod!=tc.method||second.Language!="eng"||second.DeliveryMethod!=tc.method||second.IsForced{t.Fatal("real subtitle metadata lost")}
    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
    if g==nil||g.meta.subtitles==nil{t.Fatal("missing subtitle grant")}
-   if tc.method=="Embed"{
+   revoked:=""
+   if tc.method=="Hls"{
+    if selected.DeliveryUrl!=""||!selected.SupportsExternalStream||second.DeliveryUrl!=""{t.Fatal("incorrect HLS subtitle DTO")}
+    revoked=testHLSSubtitleRenditions(t,f,a,other,g,src.TranscodingUrl,tc.output,ff,fp)
+   }else if tc.method=="Embed"{
     if selected.DeliveryUrl!=""||selected.SupportsExternalStream{t.Fatal("invented external delivery")}
     mediaPath:=strings.TrimPrefix(src.Path,"https://bridge.invalid")
     w=call(f.b,"GET",mediaPath,"","","")
@@ -155,6 +165,7 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
    stopped,_:=json.Marshal(map[string]string{"PlaySessionId":reply.PlaySessionId,"ItemId":tc.id})
    if call(f.b,"POST","/Sessions/Playing/Stopped",string(stopped),"",a.AccessToken).Code!=204{t.Fatal("Stop")}
    if selected.DeliveryUrl!=""&&call(f.b,"GET",selected.DeliveryUrl,"","","").Code!=401{t.Fatal("subtitle grant not revoked")}
+   if revoked!=""&&(call(f.b,"GET",revoked,"","","").Code!=401||call(f.b,"GET",src.TranscodingUrl,"","","").Code!=401){t.Fatal("HLS rendition or master not revoked")}
    g.meta.subtitles.mu.Lock();closed:=g.meta.subtitles.closed&&g.meta.subtitles.cachedBytes==0;g.meta.subtitles.mu.Unlock()
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if !closed||active!=0{t.Fatal("subtitle cache or origin slot leaked")}
@@ -162,8 +173,8 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
   })
  }
  index:=2
- p:=deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"mp4",VideoCodec:"h264",AudioCodec:"aac"}},SubtitleProfiles:[]subtitleProfile{{Format:"vtt",Method:"Hls"}}}
+ p:=deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"mp4",VideoCodec:"h264",AudioCodec:"aac"}},SubtitleProfiles:[]subtitleProfile{{Format:"pgssub",Method:"Encode"}}}
  body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,SubtitleStreamIndex:&index,IsPlayback:true})
  w:=call(f.b,"POST","/Items/"+movie+"/PlaybackInfo",string(body),"",a.AccessToken)
- if w.Code!=200||!strings.Contains(w.Body.String(),"NoCompatibleStream"){t.Fatal("unsupported HLS subtitle silently discarded")}
+ if w.Code!=200||!strings.Contains(w.Body.String(),"NoCompatibleStream"){t.Fatal("unsupported burn-in subtitle silently discarded")}
 }

@@ -82,16 +82,21 @@ func indexedTextFormat(st probeStream)string{
  return ""
 }
 // Styled ASS stays embedded, not converted to plain text.
-func externalSubtitle(p *deviceProfile,st probeStream)string{
- original:=indexedTextFormat(st);if original==""||st.Type!="subtitle"{return ""}
+func indexedSubtitleDelivery(p *deviceProfile,st probeStream,transcode bool)(string,string){
+ original:=indexedTextFormat(st);if original==""||st.Type!="subtitle"{return "",""}
  for _,convert:=range []bool{false,true}{
   for _,pr:=range p.SubtitleProfiles{
-   if !strings.EqualFold(pr.Method,"External")||!subtitleLanguageMatches(pr,st){continue}
+   if !subtitleLanguageMatches(pr,st){continue}
    format:=textFileFormat(pr.Format)
-   if format!=""&&(convert||format==original){return format}
+   method:=""
+   switch{
+   case strings.EqualFold(pr.Method,"External"):method="External"
+   case transcode&&strings.EqualFold(pr.Method,"Hls")&&format=="vtt":method="Hls"
+   }
+   if method!=""&&format!=""&&(convert||format==original){return method,format}
   }
  }
- return ""
+ return "",""
 }
 func offerOf(st probeStream,method,format string)subtitleOffer{
  title:=strings.ToValidUTF8(strings.TrimSpace(st.Tags.Title),"")
@@ -174,7 +179,7 @@ func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ex
   if st.Type!="subtitle"||st.Index<0{continue}
   if !transcode&&embeddedSubtitle(p,st,ext){offers=append(offers,offerOf(st,"Embed",""));continue}
   if finite&&a.fileSize>0&&(ext=="mkv"||ext=="webm"){
-   if format:=externalSubtitle(p,st);format!=""{candidates=append(candidates,offerOf(st,"External",format))}
+   if method,format:=indexedSubtitleDelivery(p,st,transcode);method!=""{candidates=append(candidates,offerOf(st,method,format))}
   }
  }
  if len(candidates)>0{offers=append(offers,b.locateSubtitles(parent,s,u,a,candidates,limit)...)}
@@ -215,6 +220,9 @@ func subtitleSelected(s *subtitleSet,index *int)bool{
 // source I/O; Stop closes the cache and releases its retained bytes.
 type subtitleSet struct{
  offers []subtitleOffer
+ // Set before the grant is issued; immutable thereafter.
+ shown int
+ variant hlsVariant
  mu sync.Mutex
  cache map[int][]subtitleCue
  cachedBytes int64
@@ -222,7 +230,7 @@ type subtitleSet struct{
  gate chan struct{}
 }
 func(s *subtitleSet) cost()int64{
- size:=int64(128+cap(s.offers)*256)
+ size:=int64(224+cap(s.offers)*256)
  for _,o:=range s.offers{size+=int64(len(o.codec)+len(o.method)+len(o.format)+len(o.language)+len(o.title)+len(o.containerCodec))}
  return size
 }
@@ -260,7 +268,7 @@ func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleO
 }
 type subtitleCue struct{start,end time.Duration;text string}
 func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitleOffer,limit int)([]subtitleCue,error){
- if o.method!="External"||o.number==0||g.meta.size<=0{return nil,errMediaFormat}
+ if (o.method!="External"&&o.method!="Hls")||o.number==0||g.meta.size<=0{return nil,errMediaFormat}
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return nil,ctx.Err()}
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
  reader:=&subtitleReader{index:indexReader{b.provider,g.source,g.meta.size},left:subtitleRequests}
@@ -302,10 +310,14 @@ func subtitleContentType(format string)string{
  switch format{case "vtt":return "text/vtt; charset=utf-8";case "srt":return "application/x-subrip";case "js":return "application/json"}
  return ""
 }
-func renderSubtitleCues(cues []subtitleCue,format string,start time.Duration)([]byte,error){
+func renderSubtitleCues(cues []subtitleCue,format string,start time.Duration,headers ...string)([]byte,error){
  if subtitleContentType(format)==""||start<0||start>vodMaxDuration{return nil,errMediaFormat}
  var out bytes.Buffer
- if format=="vtt"{out.WriteString("WEBVTT\n\n")}
+ if format=="vtt"{
+  out.WriteString("WEBVTT\n")
+  for _,header:=range headers{out.WriteString(header);out.WriteByte('\n')}
+  out.WriteByte('\n')
+ }
  type event struct{Id,Text string;StartPositionTicks,EndPositionTicks int64}
  events:=make([]event,0)
  n:=0
@@ -328,14 +340,18 @@ func renderSubtitleCues(cues []subtitleCue,format string,start time.Duration)([]
  }
  return out.Bytes(),nil
 }
+func subtitleDisplayTitle(o subtitleOffer)string{
+ title:=o.title
+ for _,part:=range []string{o.language,strings.ToUpper(o.codec)}{
+  if part!=""&&!strings.Contains(strings.ToLower(title),strings.ToLower(part)){if title!=""{title+=" - "};title+=part}
+ }
+ return title
+}
 func appendSubtitleDTOs(streams []map[string]any,g *playGrant)[]map[string]any{
  if g.meta.subtitles==nil{return streams}
  for _,o:=range g.meta.subtitles.offers{
-  title:=o.title
-  for _,part:=range []string{o.language,strings.ToUpper(o.codec)}{
-   if part!=""&&!strings.Contains(strings.ToLower(title),strings.ToLower(part)){if title!=""{title+=" - "};title+=part}
-  }
-  dto:=map[string]any{"Index":o.index,"Type":"Subtitle","Codec":o.codec,"Language":o.language,"Title":o.title,"DisplayTitle":title,"IsDefault":o.isDefault,"IsForced":o.forced,"IsHearingImpaired":o.hearingImpaired,"IsTextSubtitleStream":o.text,"IsExternal":false,"DeliveryMethod":o.method,"SupportsExternalStream":o.method=="External"}
+  title:=subtitleDisplayTitle(o)
+  dto:=map[string]any{"Index":o.index,"Type":"Subtitle","Codec":o.codec,"Language":o.language,"Title":o.title,"DisplayTitle":title,"IsDefault":o.isDefault,"IsForced":o.forced,"IsHearingImpaired":o.hearingImpaired,"IsTextSubtitleStream":o.text,"IsExternal":false,"DeliveryMethod":o.method,"SupportsExternalStream":o.method=="External"||o.method=="Hls"}
   if o.method=="External"{
    dto["DeliveryUrl"]=fmt.Sprintf("/Videos/%s/%s/Subtitles/%d/0/Stream.%s?PlaySessionId=%s",g.item,g.item,o.index,o.format,g.id)
    dto["IsExternalUrl"]=false
@@ -368,7 +384,7 @@ func(b *Bridge) subtitleStream(w http.ResponseWriter,r *http.Request,parts []str
  s,e:=b.validateSession(r.Context(),g.owner);if e!=nil{failure(w,e);return}
  if uid:=query(r,"UserId");uid!=""&&!strings.EqualFold(uid,s.uid){w.WriteHeader(403);return}
  if g.meta.subtitles==nil{w.WriteHeader(404);return}
- o,ok:=g.meta.subtitles.offer(index);if !ok||o.method!="External"{w.WriteHeader(404);return}
+ o,ok:=g.meta.subtitles.offer(index);if !ok||(o.method!="External"&&o.method!="Hls"){w.WriteHeader(404);return}
  s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
  if limit<=0{w.WriteHeader(429);return}
  if r.Method=="HEAD"{sandbox(w);w.Header().Set("Content-Type",subtitleContentType(format));w.WriteHeader(200);return}
@@ -376,17 +392,18 @@ func(b *Bridge) subtitleStream(w http.ResponseWriter,r *http.Request,parts []str
  ctx,timeout:=context.WithTimeout(ctx,subtitleReadTime);defer timeout()
  _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(subtitleReadTime+time.Second))
  cues,e:=g.meta.subtitles.load(ctx,b,g,o,limit)
- if e!=nil{
-  switch{case g.ctx.Err()!=nil||errors.Is(e,ErrDenied):w.WriteHeader(401)
-  case errors.Is(e,errMediaLimit):w.WriteHeader(429)
-  case errors.Is(e,ErrLimit):w.WriteHeader(503)
-  default:w.WriteHeader(502)}
-  return
- }
+ if e!=nil{subtitleReadFailure(w,g,e);return}
  if !b.budget.reserve(remuxBudget){w.WriteHeader(503);return}
  defer b.budget.release(remuxBudget)
  data,e:=renderSubtitleCues(cues,format,start);if e!=nil{w.WriteHeader(502);return}
  if ctx.Err()!=nil{if g.ctx.Err()!=nil{w.WriteHeader(401)};return}
  sandbox(w);w.Header().Set("Content-Type",subtitleContentType(format));w.Header().Set("Content-Length",strconv.Itoa(len(data)))
  w.WriteHeader(200);_,_=w.Write(data)
+}
+
+func subtitleReadFailure(w http.ResponseWriter,g *playGrant,e error){
+ switch{case g.ctx.Err()!=nil||errors.Is(e,ErrDenied)||errors.Is(e,errMediaGrant):w.WriteHeader(401)
+ case errors.Is(e,errMediaLimit):w.WriteHeader(429)
+ case errors.Is(e,ErrLimit):w.WriteHeader(503)
+ default:w.WriteHeader(502)}
 }

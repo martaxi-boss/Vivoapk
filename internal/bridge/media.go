@@ -294,18 +294,27 @@ func(b *Bridge) watchMediaSession(ctx context.Context,cancel context.CancelFunc,
  }()
  return func(){cancel();<-done}
 }
-func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string){
+func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string){b.streamRoute(w,r,item,target,nil)}
+func(b *Bridge) streamRoute(w http.ResponseWriter,r *http.Request,item,target string,hls *vodHLSRoute){
  id:=query(r,"PlaySessionId");if id!=""&&len(id)!=64{w.WriteHeader(401);return}
+ if hls!=nil{
+  var e error;id,_,e=singleParam(r,"PlaySessionId");if e!=nil||id!=""&&len(id)!=64{w.WriteHeader(401);return}
+ }
  var owner *session
  if readCredentials(r).Token!=""{var e error;owner,e=b.lookup(r);if e!=nil{failure(w,e);return}}
  g:=b.media.get(id,item,owner,b.now());if g==nil{w.WriteHeader(401);return}
  s,e:=b.validateSession(r.Context(),g.owner);if e!=nil{failure(w,e);return}
+ if hls!=nil{
+  if uid:=query(r,"UserId");uid!=""&&!strings.EqualFold(uid,s.uid){w.WriteHeader(403);return}
+  if !hls.valid(g){w.WriteHeader(404);return}
+ }
  address:=g.source;if target!=""{address=b.media.target(g,target);if address==nil{w.WriteHeader(404);return}}
  rg:=r.Header.Get("Range");if len(rg)>256||rg!=""&&!byteRange.MatchString(rg){w.WriteHeader(416);return}
  s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
  if e=b.media.admit(g,limit,b.now());e!=nil{w.WriteHeader(429);return}
  if g.live!=nil{if target!=""{w.WriteHeader(404);return};b.remuxStream(w,r,g,limit);return}
  ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
+ if hls!=nil{b.vodHLS(ctx,w,r,g,limit,hls);return}
  if g.meta.vod!=nil{if target!=""{w.WriteHeader(404);return};b.vodStream(ctx,w,r,g,limit);return}
  if g.meta.size>0&&target==""{b.streamFile(ctx,w,r,g,s);return}
  // An analyzed live TS feed has no seekable byte range or fixed length.
