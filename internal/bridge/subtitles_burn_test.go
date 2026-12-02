@@ -67,7 +67,11 @@ func TestRealMediaCompletedSSABurn(t *testing.T){testTextBurn(t,"mkv","ssa","ass
 func TestRealMediaAttachedFontASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",false,true)}
 func TestRealMediaAttachedFontSSABurn(t *testing.T){testTextBurn(t,"mkv","ssa","ass",false,true)}
 func TestRealMediaCompletedAttachedFontASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",true,true)}
-func testTextBurn(t *testing.T,ext,format,codec string,completed,withFont bool){
+func TestRealMediaFirstAccessTextBurn(t *testing.T){testTextBurn(t,"mkv","srt","subrip",true,false,true)}
+func TestRealMediaFirstAccessASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",true,false,true)}
+func TestRealMediaFirstAccessSSABurn(t *testing.T){testTextBurn(t,"mkv","ssa","ass",true,false,true)}
+func TestRealMediaFirstAccessAttachedFontBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",true,true,true)}
+func testTextBurn(t *testing.T,ext,format,codec string,completed,withFont bool,firstAccess ...bool){
  ff,fp:=realTools(t)
  fixture:="1\n00:00:00,500 --> 00:00:01,500\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n"
  if styledSubtitle(format){
@@ -109,11 +113,12 @@ func testTextBurn(t *testing.T,ext,format,codec string,completed,withFont bool){
  if fontRef!=nil{fontRef.prepare(t,ff,path,trackPath)}
  if completed{media=removeSubtitleFixtureCues(t,media,3)}
  burnFormat:=format;if styledSubtitle(format){burnFormat="ass"}
- testRealMediaBurn(t,ff,fp,media,ext,codec,burnFormat,nil,completed,fontRef)
+ testRealMediaBurn(t,ff,fp,media,ext,codec,burnFormat,nil,completed,fontRef,firstAccess...)
 }
 type burnCheck struct{at time.Duration;visible,seen bool}
-func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnFormat string,checks []burnCheck,completed bool,fontRef *attachedBurnReference){
+func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnFormat string,checks []burnCheck,completed bool,fontRef *attachedBurnReference,firstAccess ...bool){
  t.Helper()
+ freshScan:=len(firstAccess)>0&&firstAccess[0]
  f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,ext,ext,nil)
  if e:=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
  caps:=f.b.media.videoCaps
@@ -137,9 +142,7 @@ func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnForm
    }
    index:=2
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,IsPlayback:true,SubtitleStreamIndex:&index})
-   if completed{
-    blocked:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
-    if blocked.Code!=200||!strings.Contains(blocked.Body.String(),"NoCompatibleStream"){t.Fatal("burn advertised without complete coverage",blocked.Code,blocked.Body.String())}
+   if completed&&!freshScan{
     prime:=p;prime.SubtitleProfiles=[]subtitleProfile{{Format:"vtt",Method:"Hls"}}
     request,_:=json.Marshal(playbackRequest{DeviceProfile:&prime,IsPlayback:true,SubtitleStreamIndex:&index})
     w:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(request),"",a.AccessToken)
@@ -246,7 +249,8 @@ func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnForm
     if !closed{t.Fatal("burn font cache leaked")}
     t.Logf("ATTACHED_FONT_BURN_CHECK dialect=%s kind=%s output=%s completed=%t native_pixels=true seek=true stop=true",sourceStyleFormat(cached.script),tc.kind,tc.output,completed)
    }
-   if completed{
+   if freshScan{t.Logf("FIRST_ACCESS_BURN_CHECK codec=%s kind=%s output=%s complete=true pixels=true seek=true stop=true",codec,tc.kind,tc.output)}
+   if completed&&!freshScan{
     if cached.script!=nil{t.Logf("WHOLE_STYLED_BURN_CHECK dialect=%s kind=%s output=%s coverage=true pixels=true seek=true stop=true",sourceStyleFormat(cached.script),tc.kind,tc.output)}else{t.Logf("WHOLE_TEXT_BURN_CHECK kind=%s output=%s coverage=true pixels=true seek=true stop=true",tc.kind,tc.output)}
    }
    if burnFormat=="inband"{t.Logf("INBAND_BURN_CHECK codec=%s kind=%s output=%s pixels=true seek=true audio=true stop=true cache=false",codec,tc.kind,tc.output)}else if burnFormat=="sup"{t.Logf("PGS_BURN_CHECK kind=%s output=%s pixels=true seek=true audio=true stop=true",tc.kind,tc.output)}else{t.Logf("TEXT_BURN_CHECK codec=%s kind=%s output=%s pixels=true seek=true audio=true stop=true",codec,tc.kind,tc.output)}

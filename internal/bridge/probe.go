@@ -382,7 +382,10 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
   if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,nil){continue}
   subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,false,x.kind!="TvChannel",limit,nil)
-  if x.kind!="TvChannel"{subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,false,nil)}
+  if x.kind!="TvChannel"{
+   subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,false,nil)
+   subs=b.scanSelectedText(r.Context(),s,u,ext,a,v.DeviceProfile,subs,false,limit,v.SubtitleStreamIndex,nil)
+  }
   if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
   var runtime int64
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}}
@@ -414,7 +417,10 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    var burnIndex *int
    if !live&&b.media.videoCaps.h264{burnIndex=v.SubtitleStreamIndex}
    subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,true,!live,limit,burnIndex)
-   if !live{subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,true,burnIndex)}
+   if !live{
+    subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,true,burnIndex)
+    subs=b.scanSelectedText(r.Context(),s,u,ext,a,v.DeviceProfile,subs,true,limit,v.SubtitleStreamIndex,burnIndex)
+   }
    if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
    burn,burns:=subs.burnOffer(v.SubtitleStreamIndex)
    if !burns&&(live||!gridFileExtension(ext)){

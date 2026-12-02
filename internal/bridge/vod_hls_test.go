@@ -53,15 +53,16 @@ func TestVODHLSMasterNamesAndSelection(t *testing.T){
  if len(names)!=4||strings.Count(out.String(),"DEFAULT=YES")!=1||strings.Count(out.String(),"FORCED=YES")!=1||strings.Count(out.String(),"#EXT-X-STREAM-INF:")!=1||!strings.Contains(out.String(),"SUBTITLES=\"subs\"")||strings.Contains(out.String(),"not a rendition"){t.Fatal("master selection",out.String())}
 }
 
-func testHLSSubtitleRenditions(t *testing.T,f *fixture,a,other loginReply,g *playGrant,master,output,ff,fp string)string{
+func testHLSSubtitleRenditions(t *testing.T,f *fixture,a,other loginReply,g *playGrant,master,output,ff,fp string,forced ...bool)string{
  t.Helper()
+ expectedForced:="YES";if len(forced)>0&&!forced[0]{expectedForced="NO"}
  if master!=vodHLSURL(g,"master.m3u8"){t.Fatal("not a native master URL")}
  if w:=call(f.b,"GET",master,"","",other.AccessToken);w.Code!=401{t.Fatal("other device accessed master")}
  if w:=call(f.b,"HEAD",master,"","","");w.Code!=200||w.Body.Len()!=0||w.Header().Get("Content-Type")!="application/vnd.apple.mpegurl"{t.Fatal("master HEAD")}
  w:=call(f.b,"GET",master,"","","")
  if w.Code!=200{t.Fatalf("master HTTP %d",w.Code)}
  manifest:=w.Body.String()
- if strings.Count(manifest,"#EXT-X-MEDIA:")!=2||strings.Count(manifest,"DEFAULT=YES")!=1||!strings.Contains(manifest,"LANGUAGE=\"pt\",DEFAULT=YES,AUTOSELECT=YES,FORCED=YES")||!strings.Contains(manifest,"LANGUAGE=\"en\",DEFAULT=NO")||!strings.Contains(manifest,"SUBTITLES=\"subs\"")||strings.Contains(manifest,"correct-password")||strings.Contains(manifest,f.server.URL){t.Fatal("invalid master",manifest)}
+ if strings.Count(manifest,"#EXT-X-MEDIA:")!=2||strings.Count(manifest,"DEFAULT=YES")!=1||!strings.Contains(manifest,"LANGUAGE=\"pt\",DEFAULT=YES,AUTOSELECT=YES,FORCED="+expectedForced)||!strings.Contains(manifest,"LANGUAGE=\"en\",DEFAULT=NO")||!strings.Contains(manifest,"SUBTITLES=\"subs\"")||strings.Contains(manifest,"correct-password")||strings.Contains(manifest,f.server.URL){t.Fatal("invalid master",manifest)}
  mediaURL:=vodHLSURL(g,"stream.m3u8")
  if !strings.Contains(manifest,"\n"+mediaURL+"\n"){t.Fatal("video variant absent")}
  w=call(f.b,"GET",mediaURL,"","","");if w.Code!=200{t.Fatal("video playlist")}

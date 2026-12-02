@@ -224,7 +224,15 @@ func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ex
   if st.Type!="subtitle"||st.Index<0{continue}
   if !transcode&&embeddedSubtitle(p,st,ext){offers=append(offers,offerOf(st,"Embed",""));continue}
   if finite&&a.fileSize>0&&(ext=="mkv"||ext=="webm"||((ext=="mp4"||ext=="mov")&&mp4SubtitleID(st)!=0)){
-   if method,format:=indexedSubtitleDelivery(p,st,transcode);method!=""{
+   method,format:=indexedSubtitleDelivery(p,st,transcode)
+   if method==""&&styledSubtitle(st.Codec){
+    // ffprobe labels native SSA as ass. Try an SSA-only external
+    // profile, but require the actual dialect in CodecPrivate below.
+    for _,pr:=range p.SubtitleProfiles{
+     if strings.EqualFold(pr.Method,"External")&&strings.EqualFold(pr.Format,"ssa")&&subtitleLanguageMatches(pr,st){method,format="External","ssa";break}
+    }
+   }
+   if method!=""{
     candidates=append(candidates,offerOf(st,method,format))
    }else if transcode&&selectedSubtitleIndex(burnIndex)==st.Index{
     if format:=indexedBurnFormat(st,b.media.videoCaps);format!=""{candidates=append(candidates,offerOf(st,"Encode",format))}
@@ -275,7 +283,13 @@ func(b *Bridge) locateSubtitles(parent context.Context,s *session,u *url.URL,ext
   var stream probeStream
   for _,st:=range a.Streams{if st.Index==offer.index{stream=st;break}}
   if !indexedTrackMatches(track,stream)||locations[track.Number]<=0||locations[track.Number]>subtitleMaxCues{continue}
-  if styledSubtitle(offer.codec)&&len(track.CodecPrivate)==0{continue}
+  if styledSubtitle(offer.codec){
+   if len(track.CodecPrivate)==0{continue}
+   if offer.method=="External"&&offer.format=="ssa"{
+    script,e:=subtitles.ParseScript(track.CodecPrivate)
+    if e!=nil||sourceStyleFormat(script)!="ssa"{continue}
+   }
+  }
   needed,e:=m.SingleRangeRequests(ctx,track.Number,func(_, _ int64)bool{return false})
   if e!=nil||needed<=0||needed>reader.left{continue}
   offer.number=track.Number;offer.containerCodec=track.CodecID
@@ -285,7 +299,7 @@ func(b *Bridge) locateSubtitles(parent context.Context,s *session,u *url.URL,ext
 }
 // The ffprobe ID is a hex/decimal tkhd identifier, not the stream index.
 func mp4SubtitleID(st probeStream)uint32{
- if st.Type!="subtitle"||st.Codec!="mov_text"||st.CodecTag!="tx3g"{return 0}
+ if st.Type!="subtitle"||st.Codec!="mov_text"||(st.CodecTag!="tx3g"&&st.CodecTag!="text"){return 0}
  id,e:=strconv.ParseUint(st.TrackID,0,32);if e!=nil{return 0}
  return uint32(id)
 }

@@ -452,6 +452,18 @@ func MatroskaScript(codecPrivate []byte, events []MatroskaEvent) (*Script, error
 		if !ok1 || !ok2 || err != nil || strings.Count(rest, ",") < len(eventFields)-4 {
 			continue
 		}
+        // Matroska stores the numeric layer even for SSA v4. Its
+        // native Dialogue Format uses Marked=, not an ASS Layer field.
+        if ssa {
+            marked := strings.TrimSpace(layer)
+            if hasPrefixFold(marked, "marked=") {
+                marked = strings.TrimSpace(marked[len("marked="):])
+            }
+            if _, err := strconv.ParseInt(marked, 10, 64); err != nil {
+                continue
+            }
+            layer = "Marked=" + marked
+        }
 		start := max(block.Start, 0)
 		list = append(list, ordered{order, Event{Start: start, End: start + max(block.Duration, 0), Layer: layer, Rest: rest}})
 	}

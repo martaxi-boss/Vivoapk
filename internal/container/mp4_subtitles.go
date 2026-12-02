@@ -1,6 +1,7 @@
-// Indexed MP4 Timed Text (tx3g), extending Polyfin's MP4 box, track and
-// time-table reader. Reuses its bounded range grouping/Block contract.
-// Nonfragmented, single sample description, unit-rate simple edit lists.
+// Indexed MP4/QuickTime text (tx3g/text), extending Polyfin's MP4 box,
+// track and time-table reader. Reuses its bounded range grouping/Block
+// contract. Conventional or finite self-contained fragments, a single
+// local sample description, and unit-rate simple edit lists.
 package container
 
 import (
@@ -43,7 +44,7 @@ func OpenMP4TextTrack(ctx context.Context,r Reader,size int64,id uint32,maxSampl
   switch b.typ{
   case "moov":if moov.typ!=""{return nil,errInvalid};moov=b
   case "mdat":mdats=append(mdats,b)
-  case "moof":return nil,ErrNoIndex
+  case "moof":return readFragmentedTextTrack(f,id,maxSamples,maxTime)
   }
   pos=b.end
  }
@@ -135,8 +136,8 @@ func readMP4TextSamples(f *file,tr track,movieScale uint32,mdats []box,maxSample
   return nil
  });if e!=nil{return nil,e}
  sd:=tables["stsd"]
- // One tx3g SampleEntry; reserved bytes followed by data_reference_index.
- if len(sd)<24||binary.BigEndian.Uint32(sd)!=0||binary.BigEndian.Uint32(sd[4:])!=1||uint64(binary.BigEndian.Uint32(sd[8:]))!=uint64(len(sd)-8)||string(sd[12:16])!="tx3g"||binary.BigEndian.Uint16(sd[22:24])!=1{return nil,ErrNoIndex}
+ // tx3g or QuickTime text SampleEntry; reserved bytes and local reference.
+ if !mp4TextDescription(sd){return nil,ErrNoIndex}
  sz:=tables["stsz"]
  if len(sz)<12||binary.BigEndian.Uint32(sz)!=0{return nil,errInvalid}
  fixed,count:=binary.BigEndian.Uint32(sz[4:]),binary.BigEndian.Uint32(sz[8:])
@@ -201,7 +202,15 @@ func readMP4TextSamples(f *file,tr track,movieScale uint32,mdats []box,maxSample
    off+=bytes;index++
   }
  }
- if index!=len(sizes)||len(result.samples)==0{return nil,ErrNoIndex}
+ if index!=len(sizes){return nil,ErrNoIndex}
+ return finishMP4TextTrack(result)
+}
+
+func mp4TextDescription(sd []byte)bool{
+ return len(sd)>=24&&binary.BigEndian.Uint32(sd)==0&&binary.BigEndian.Uint32(sd[4:])==1&&uint64(binary.BigEndian.Uint32(sd[8:]))==uint64(len(sd)-8)&&(string(sd[12:16])=="tx3g"||string(sd[12:16])=="text")&&binary.BigEndian.Uint16(sd[22:24])==1
+}
+func finishMP4TextTrack(result *MP4TextTrack)(*MP4TextTrack,error){
+ if len(result.samples)==0{return nil,ErrNoIndex}
  slices.SortFunc(result.samples,func(a,b mp4TextSample)int{return cmp.Compare(a.at,b.at)})
  var fetched int64
  for i,s:=range result.samples{

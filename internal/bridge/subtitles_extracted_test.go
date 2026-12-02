@@ -76,6 +76,26 @@ func testUnindexedTextHLS(t *testing.T,codec string){
   reference,e=parseExtractedASS(ref)
   if e!=nil||len(reference.Events)!=2||sourceStyleFormat(reference)!=codec{t.Fatal("native reference",e)}
  }
+ // Independently obtain the actual subtitle packet clock before
+ // removing Cues. The first-access reader must preserve that clock,
+ // not just agree with the HLS extraction's centisecond rounding.
+ ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
+ clockProbe:=exec.CommandContext(ctx,fp,"-v","error","-select_streams","s:0","-show_packets","-show_entries","packet=pts_time,duration_time","-of","json",path)
+ clockRaw,clockErr:=clockProbe.Output();cancel()
+ var sourceClock struct{Packets []struct{PTS string `json:"pts_time"`;Duration string `json:"duration_time"`}}
+ if clockErr!=nil||json.Unmarshal(clockRaw,&sourceClock)!=nil||len(sourceClock.Packets)!=2{t.Fatal("source subtitle clock",clockErr,string(clockRaw))}
+ type cueClock struct{start,end time.Duration}
+ sourceTimes:=make([]cueClock,2)
+ for i,p:=range sourceClock.Packets{
+  start,e1:=strconv.ParseFloat(p.PTS,64);duration,e2:=strconv.ParseFloat(p.Duration,64)
+  if e1!=nil||e2!=nil||!(start>=0&&duration>0&&start+duration<20){t.Fatal("invalid source subtitle clock",p)}
+  from:=time.Duration(start*float64(time.Second))
+  sourceTimes[i]=cueClock{from,from+time.Duration(duration*float64(time.Second))}
+ }
+ matchesClock:=func(i int,start,end time.Duration)bool{
+  a,b:=start-sourceTimes[i].start,end-sourceTimes[i].end
+  return a>=-time.Millisecond&&a<=time.Millisecond&&b>=-time.Millisecond&&b<=time.Millisecond
+ }
  media,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
  media=removeSubtitleFixtureCues(t,media,3,4)
  var mu sync.Mutex;reads:=0
@@ -183,14 +203,43 @@ func testUnindexedTextHLS(t *testing.T,codec string){
     // external-only profile. The original source can now Direct Play.
     profile.SubtitleProfiles=[]subtitleProfile{{Format:externalFormat,Method:"External"}}
     body,_=json.Marshal(playbackRequest{DeviceProfile:&profile,IsPlayback:true,SubtitleStreamIndex:&index})
-    blocked:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",other.AccessToken)
-    if blocked.Code!=200||!strings.Contains(blocked.Body.String(),"NoCompatibleStream"){t.Fatal("another device inherited full track",blocked.Code,blocked.Body.String())}
-    w=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
-    var next struct{PlaySessionId string;MediaSources []struct{
+    type completeReply struct{PlaySessionId string;MediaSources []struct{
      Path string
      SupportsDirectPlay bool
      MediaStreams []struct{Index int;DeliveryMethod,DeliveryUrl string}
     }}
+    before=readCount()
+    freshResponse:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",other.AccessToken)
+    var fresh completeReply
+    if freshResponse.Code!=200||json.Unmarshal(freshResponse.Body.Bytes(),&fresh)!=nil||len(fresh.MediaSources)!=1||!fresh.MediaSources[0].SupportsDirectPlay||fresh.PlaySessionId==activeID||readCount()<=before{t.Fatal("first access did not read its own track",freshResponse.Code,freshResponse.Body.String())}
+    f.b.media.mu.Lock();freshGrant:=f.b.media.grants[fresh.PlaySessionId];f.b.media.mu.Unlock()
+    if freshGrant==nil||freshGrant.meta.subtitles==nil{t.Fatal("fresh subtitle grant missing")}
+    independent,ok,e:=freshGrant.meta.subtitles.cached(index)
+    original,e2:=x.wholeTrack(index)
+    if !ok||e!=nil||e2!=nil{t.Fatal("fresh subtitle cache missing",e,e2)}
+    if original.script!=nil{
+     if independent.script==nil||independent.script==original.script||len(independent.script.Events)!=2||len(original.script.Events)!=2||sourceStyleFormat(independent.script)!=codec{t.Fatal("styled first access was not an independent complete read")}
+     for j,event:=range independent.script.Events{
+      want:=original.script.Events[j]
+      if event.Layer!=want.Layer||event.Rest!=want.Rest||!matchesClock(j,event.Start,event.End){t.Fatal("native source styles or packet timing changed",event,want,sourceTimes[j])}
+     }
+    }else{
+     if len(independent.cues)!=2||len(original.cues)!=2||&independent.cues[0]==&original.cues[0]{t.Fatal("plain first access was not an independent complete read")}
+     for j,cue:=range independent.cues{
+      if cue.text!=original.cues[j].text||!matchesClock(j,cue.start,cue.end){t.Fatal("source subtitle packet timing changed",cue,sourceTimes[j])}
+     }
+    }
+    freshURL:=""
+    for _,st:=range fresh.MediaSources[0].MediaStreams{if st.Index==index&&st.DeliveryMethod=="External"{freshURL=st.DeliveryUrl}}
+    if freshURL==""||call(f.b,"GET",freshURL,"","",a.AccessToken).Code!=401{t.Fatal("fresh external authorization")}
+    before=readCount()
+    rendered:=call(f.b,"GET",freshURL,"","",other.AccessToken)
+    if rendered.Code!=200||strings.Count(rendered.Body.String(),"Cross first")!=1||strings.Count(rendered.Body.String(),"Cross later")!=1||readCount()!=before{t.Fatal("fresh external file incomplete",rendered.Code,rendered.Body.String())}
+    freshStop,_:=json.Marshal(map[string]string{"PlaySessionId":fresh.PlaySessionId,"ItemId":tc.id})
+    if call(f.b,"POST","/Sessions/Playing/Stopped",string(freshStop),"",other.AccessToken).Code!=204||call(f.b,"GET",freshURL,"","","").Code!=401{t.Fatal("fresh grant survived stop")}
+    t.Logf("FIRST_ACCESS_EXTERNAL_CHECK codec=%s kind=%s output=%s complete=true independent=true",codec,tc.kind,tc.output)
+    w=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
+    var next completeReply
     if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&next)!=nil||len(next.MediaSources)!=1||!next.MediaSources[0].SupportsDirectPlay{t.Fatalf("complete track renegotiation %d %s",w.Code,w.Body.String())}
     url:=""
     for _,st:=range next.MediaSources[0].MediaStreams{if st.Index==2&&st.DeliveryMethod=="External"{url=st.DeliveryUrl}}
@@ -220,8 +269,12 @@ func testUnindexedTextHLS(t *testing.T,codec string){
    if !closed||active!=0{t.Fatal("extraction resources leaked")}
    {
     if call(f.b,"GET","/Videos/"+tc.id+"/"+tc.id+"/Subtitles/2/0/Stream."+externalFormat+"?PlaySessionId="+activeID,"","","").Code!=401{t.Fatal("complete track survived Stop")}
+    before:=readCount()
     w=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
-    if w.Code!=200||!strings.Contains(w.Body.String(),"NoCompatibleStream"){t.Fatal("complete track retained after Stop",w.Code,w.Body.String())}
+    var fresh struct{PlaySessionId string;MediaSources []struct{SupportsDirectPlay bool}}
+    if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&fresh)!=nil||len(fresh.MediaSources)!=1||!fresh.MediaSources[0].SupportsDirectPlay||fresh.PlaySessionId==activeID||readCount()<=before{t.Fatal("fresh scan after Stop not independent",w.Code,w.Body.String())}
+    stopped,_:=json.Marshal(map[string]string{"PlaySessionId":fresh.PlaySessionId,"ItemId":tc.id})
+    if call(f.b,"POST","/Sessions/Playing/Stopped",string(stopped),"",a.AccessToken).Code!=204{t.Fatal("fresh scan cleanup")}
    }
    t.Logf("UNINDEXED_TEXT_HLS_CHECK codec=%s kind=%s output=%s shared=true overlap=true seek=true stop=true",codec,tc.kind,tc.output)
   })

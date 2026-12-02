@@ -91,13 +91,20 @@ func mp4Video(f *file) (track, uint32, error) {
 
 // mp4MovieTracks is shared by the sync-sample and timed-text readers.
 func mp4MovieTracks(f *file, moov box) (uint32, []box, error) {
+ return mp4MovieTracksMode(f,moov,false)
+}
+
+// The old nonfragmented reader still rejects mvex. The fragmented
+// reader verifies its own sample tables and trex/traf metadata.
+func mp4MovieTracksMode(f *file, moov box, fragments bool) (uint32, []box, error) {
 	var movieTimescale uint32
 	var traks []box
 	err := f.boxes(moov, func(b box) error {
 		switch b.typ {
 		case "mvex":
-			return ErrNoIndex
+			if !fragments{return ErrNoIndex}
 		case "mvhd":
+            if movieTimescale!=0{return errInvalid}
 			data, err := f.boxData(b, maxHeaderBox)
 			if err != nil {
 				return err

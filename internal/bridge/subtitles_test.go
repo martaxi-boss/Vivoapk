@@ -67,23 +67,35 @@ func TestSubtitleGrantAccounting(t *testing.T){
 
 func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){testIndexedTextDelivery(t,"mkv")}
 func TestRealMediaIndexedMP4Subtitles(t *testing.T){testIndexedTextDelivery(t,"mp4")}
-func testIndexedTextDelivery(t *testing.T,ext string){
+func TestRealMediaIndexedMOVSubtitles(t *testing.T){testIndexedTextDelivery(t,"mov")}
+func TestRealMediaFragmentedMP4Subtitles(t *testing.T){testIndexedTextDelivery(t,"mp4",true)}
+func testIndexedTextDelivery(t *testing.T,ext string,fragmented ...bool){
  t.Helper()
  ff,fp:=realTools(t)
+ frag:=len(fragmented)>0&&fragmented[0]
  codec,encoder,embed:="subrip","srt","srt"
- if ext=="mp4"{codec,encoder,embed="mov_text","mov_text","mov_text"}
+ if ext=="mp4"||ext=="mov"{codec,encoder,embed="mov_text","mov_text","mov_text"}
+ forced:=ext!="mov"
  dir:=t.TempDir();pt:=filepath.Join(dir,"pt.srt");en:=filepath.Join(dir,"en.srt");path:=filepath.Join(dir,"movie."+ext)
- if e:=os.WriteFile(pt,[]byte("1\n00:00:00,500 --> 00:00:02,000\nOlá, mundo.\n\n2\n00:00:03,000 --> 00:00:05,000\nSegunda legenda.\n"),0600);e!=nil{t.Fatal(e)}
+ ptText:="1\n00:00:00,500 --> 00:00:02,000\nOlá, mundo.\n\n2\n00:00:03,000 --> 00:00:05,000\nSegunda legenda.\n"
+ // Contiguous cues in fragmented input avoid a muxer-dependent
+ // empty clear packet at the fragment boundary.
+ if frag{ptText=strings.Replace(ptText,"00:00:02,000","00:00:03,000",1)}
+ if e:=os.WriteFile(pt,[]byte(ptText),0600);e!=nil{t.Fatal(e)}
  if e:=os.WriteFile(en,[]byte("1\n00:00:01,000 --> 00:00:03,000\nEnglish track.\n"),0600);e!=nil{t.Fatal(e)}
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
- cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","testsrc2=size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",pt,"-i",en,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-map","3:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s",encoder,"-metadata:s:s:0","language=por","-metadata:s:s:0","title=Portuguese","-metadata:s:s:1","language=eng","-disposition:s:0","default+forced","-disposition:s:1","0","-t","6",path)
+ args:=[]string{"-v","error","-f","lavfi","-i","testsrc2=size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",pt,"-i",en,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-map","3:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s",encoder,"-metadata:s:s:0","language=por","-metadata:s:s:0","title=Portuguese","-metadata:s:s:1","language=eng","-disposition:s:0","default+forced","-disposition:s:1","0","-t","6"}
+ if frag{args=append(args,"-af","asetpts=PTS+1024/SR/TB","-use_editlist","0","-movflags","+empty_moov+frag_keyframe+default_base_moof")}
+ cmd:=exec.CommandContext(ctx,ff,append(args,path)...)
  raw,e:=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("fixture %v %s",e,raw)}
  data,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
  episodeData:=data
- if ext=="mp4"{
-  fast:=filepath.Join(dir,"episode.mp4")
+ if !frag&&(ext=="mp4"||ext=="mov"){
+  fast:=filepath.Join(dir,"episode."+ext)
   ctx,cancel=context.WithTimeout(context.Background(),20*time.Second)
-  cmd=exec.CommandContext(ctx,ff,"-v","error","-i",path,"-map","0","-c","copy","-movflags","+faststart",fast)
+  args:=[]string{"-v","error","-i",path,"-map","0","-c","copy","-movflags","+faststart"}
+  if ext=="mov"{args=append(args,"-tag:s","tx3g")}
+  cmd=exec.CommandContext(ctx,ff,append(args,fast)...)
   raw,e=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("faststart fixture: %v %s",e,raw)}
   episodeData,e=os.ReadFile(fast);if e!=nil{t.Fatal(e)}
  }
@@ -125,13 +137,13 @@ func testIndexedTextDelivery(t *testing.T,ext string){
    if tc.output!="direct"&&src.TranscodingContainer!=tc.output{t.Fatal("wrong HLS container")}
    var selected,second subDTO
    for _,st:=range src.MediaStreams{if st.Type=="Subtitle"&&st.Index==2{selected=st};if st.Type=="Subtitle"&&st.Index==3{second=st}}
-   if selected.Codec!=codec||selected.Language!="por"||!selected.IsDefault||!selected.IsForced||!selected.IsTextSubtitleStream||selected.DeliveryMethod!=tc.method||second.Language!="eng"||second.DeliveryMethod!=tc.method||second.IsForced{t.Fatal("real subtitle metadata lost")}
+   if selected.Codec!=codec||selected.Language!="por"||!selected.IsDefault||selected.IsForced!=forced||!selected.IsTextSubtitleStream||selected.DeliveryMethod!=tc.method||second.Language!="eng"||second.DeliveryMethod!=tc.method||second.IsForced{t.Fatal("real subtitle metadata lost")}
    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
    if g==nil||g.meta.subtitles==nil{t.Fatal("missing subtitle grant")}
    revoked:=""
    if tc.method=="Hls"{
     if selected.DeliveryUrl!=""||!selected.SupportsExternalStream||second.DeliveryUrl!=""{t.Fatal("incorrect HLS subtitle DTO")}
-    revoked=testHLSSubtitleRenditions(t,f,a,other,g,src.TranscodingUrl,tc.output,ff,fp)
+    revoked=testHLSSubtitleRenditions(t,f,a,other,g,src.TranscodingUrl,tc.output,ff,fp,forced)
    }else if tc.method=="Embed"{
     if selected.DeliveryUrl!=""||selected.SupportsExternalStream{t.Fatal("invented external delivery")}
     mediaPath:=strings.TrimPrefix(src.Path,"https://bridge.invalid")
@@ -155,7 +167,10 @@ func testIndexedTextDelivery(t *testing.T,ext string){
     var events struct{TrackEvents []struct{Text string;StartPositionTicks,EndPositionTicks int64}}
     if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&events)!=nil||len(events.TrackEvents)!=2{t.Fatalf("subtitle JSON %d %s",w.Code,w.Body.String())}
     first:=events.TrackEvents[0];secondCue:=events.TrackEvents[1]
-    if first.Text!="Olá, mundo."||first.EndPositionTicks-first.StartPositionTicks!=15000000||secondCue.StartPositionTicks-first.StartPositionTicks!=25000000{t.Fatal("incorrect source cue times")}
+    firstDuration:=int64(15000000)
+    // The fragmented fixture explicitly has contiguous cues.
+    if frag{firstDuration=25000000}
+    if first.Text!="Olá, mundo."||first.EndPositionTicks-first.StartPositionTicks!=firstDuration||secondCue.StartPositionTicks-first.StartPositionTicks!=25000000{t.Fatal("incorrect source cue times",first,secondCue)}
     shifted:=strings.Replace(original,"/2/0/","/2/10000000/",1)
     w=call(f.b,"GET",shifted,"","","")
     if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&events)!=nil||len(events.TrackEvents)!=2||events.TrackEvents[0].StartPositionTicks!=0||events.TrackEvents[0].EndPositionTicks!=first.EndPositionTicks-10000000{t.Fatal("subtitle seek not clipped and shifted")}
@@ -186,7 +201,7 @@ func testIndexedTextDelivery(t *testing.T,ext string){
    g.meta.subtitles.mu.Lock();closed:=g.meta.subtitles.closed&&g.meta.subtitles.cachedBytes==0;g.meta.subtitles.mu.Unlock()
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if !closed||active!=0{t.Fatal("subtitle cache or origin slot leaked")}
-   t.Logf("SUBTITLE_DELIVERY_CHECK kind=%s output=%s method=%s selected=true metadata=true stop=true input=%s",tc.kind,tc.output,tc.method,ext)
+   t.Logf("SUBTITLE_DELIVERY_CHECK kind=%s output=%s method=%s selected=true metadata=true stop=true input=%s fragmented=%t",tc.kind,tc.output,tc.method,ext,frag)
   })
  }
  // Burn-in is now a valid fallback for indexed text when libass is
