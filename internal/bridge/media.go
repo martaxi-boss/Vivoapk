@@ -56,7 +56,7 @@ type mediaManager struct{
 }
 func newMediaManager(budget *resourceBudget)*mediaManager{return &mediaManager{budget:budget,grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
 func(m *mediaManager) signal(){close(m.changed);m.changed=make(chan struct{})}
-func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{m.budget.release(g.meta.vod.cost())}};g.cancel();m.signal()}
+func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{g.meta.vod.closeInit(m.budget);m.budget.release(g.meta.vod.cost())}};g.cancel();m.signal()}
 func(m *mediaManager) pruneLocked(now time.Time){
  for _,g:=range m.grants{if g.ctx.Err()!=nil||g.inFlight==0&&now.Sub(g.touched)>mediaIdle{m.remove(g)}}
  for k,v:=range m.analysis{if !now.Before(v.until){delete(m.analysis,k)}}

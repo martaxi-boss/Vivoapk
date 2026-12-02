@@ -13,6 +13,7 @@ import (
  "net/url"
  "os/exec"
  "strconv"
+ "sync"
  "sync/atomic"
  "time"
 
@@ -35,8 +36,34 @@ type vodPlan struct{
  ext string
  grid bool
  lookback atomic.Int64 // per grant, learned seek distance; no persistent catalog
+ initMu sync.Mutex
+ initData []byte // one immutable fMP4 init, charged by actual bytes
+ initDigest [32]byte
+ initClosed bool
 }
-func(p *vodPlan) cost()int64{return int64(cap(p.starts))*8+128}
+func(p *vodPlan) cost()int64{return int64(cap(p.starts))*8+192}
+func(p *vodPlan) getInit()[]byte{
+ p.initMu.Lock();defer p.initMu.Unlock()
+ return p.initData
+}
+func(p *vodPlan) keepInit(data []byte,budget *resourceBudget)([]byte,error){
+ if len(data)==0||int64(len(data))>remuxSegmentMax||!validLiveInit(data){return nil,errMediaFormat}
+ digest:=mp4InitDigest(data)
+ p.initMu.Lock();defer p.initMu.Unlock()
+ if p.initClosed{return nil,ErrDenied}
+ if p.initData!=nil{
+  if p.initDigest!=digest{return nil,errMediaFormat}
+  return p.initData,nil
+ }
+ if !budget.reserve(int64(len(data))){return nil,ErrLimit}
+ p.initData=make([]byte,len(data));copy(p.initData,data);p.initDigest=digest
+ return p.initData,nil
+}
+func(p *vodPlan) closeInit(budget *resourceBudget){
+ p.initMu.Lock();defer p.initMu.Unlock()
+ p.initClosed=true
+ if p.initData!=nil{budget.release(int64(len(p.initData)));p.initData=nil}
+}
 func(p *vodPlan) end(n int)time.Duration{if n+1<len(p.starts){return p.starts[n+1]};return p.duration}
 func(p *vodPlan) target()int{
  var longest time.Duration
@@ -141,16 +168,17 @@ func vodPTS(at,reference time.Duration)time.Duration{
 // lookback retry inside the same time and subscription-slot budget.
 func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)([]byte,error){
  p:=g.meta.vod
- if p==nil||n<0||n>=len(p.starts){return nil,errNotFound}
+ if p==nil||n< -1||n>=len(p.starts)||n==-1&&g.remux.outputContainer()!="mp4"{return nil,errNotFound}
+ if n==-1{if data:=p.getInit();len(data)>0{return data,nil}}
  ctx,cancel:=context.WithTimeout(parent,vodStall);defer cancel()
  if p.grid&&g.remux.encode==nil{return nil,errMediaFormat}
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
  for{
   if ctx.Err()!=nil{return nil,errMediaFormat}
-  from:=p.seekTime(n)
+  from:=p.seekTime(max(n,0))
   data,e:=b.encodeVODSegment(ctx,g,n,from)
   var late *vodSeekLate
-  if !errors.As(e,&late)||ctx.Err()!=nil||!p.learnLookback(n,from,late.at){return data,e}
+  if n<0||!errors.As(e,&late)||ctx.Err()!=nil||!p.learnLookback(n,from,late.at){return data,e}
  }
 }
 
@@ -159,6 +187,9 @@ func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)(
 // segment is retained. Real origin latency still needs validation.
 func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from time.Duration)([]byte,error){
  p:=g.meta.vod
+ fragmented:=g.remux.outputContainer()=="mp4"
+ initOnly:=n==-1
+ if initOnly{n=0}
  child,stopChild:=context.WithCancel(ctx);defer stopChild()
  input,args,closeInput,e:=b.openPrivateFile(child,g.source,p.ext,g.meta.size)
  if e!=nil{return nil,e};defer closeInput()
@@ -173,9 +204,14 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  // to the analysed file's start, not its transport clock.
  if p.grid{ff=append(ff,"-start_at_zero")}
  ff=append(ff,"-i",input.address())
- ff=append(ff,remuxOutputArgs(g.remux)...)
+ ff=append(ff,remuxTrackArgs(g.remux,true)...)
  if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from)...)}
- ff=append(ff,"-map_metadata","-1","-map_chapters","-1","-avoid_negative_ts","disabled","-output_ts_offset",strconv.FormatFloat(timestampOffset.Seconds(),'f',-1,64),"-muxdelay","0","-muxpreload","0","-f","mpegts","pipe:1")
+ ff=append(ff,"-map_metadata","-1","-map_chapters","-1","-avoid_negative_ts","disabled","-output_ts_offset",strconv.FormatFloat(timestampOffset.Seconds(),'f',-1,64))
+ if fragmented{
+  // Original Polyfin Remux.args: independent fMP4 fragments with
+  // source timestamps. Pin one video timescale for all seek jobs.
+  ff=append(ff,"-use_editlist","0","-video_track_timescale",strconv.Itoa(vodVideoTimescale),"-f","mp4","-movflags","+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont","pipe:1")
+ }else{ff=append(ff,"-muxdelay","0","-muxpreload","0","-f","mpegts","pipe:1")}
  cmd:=exec.CommandContext(child,b.media.remuxPath,ff...)
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
@@ -192,12 +228,35 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  // retain their original tighter check.
  if g.remux.encode!=nil&&(p.grid||g.remux.encode.rateReduced){upper+=g.remux.encode.frameDuration()}
  last:=n==len(p.starts)-1
- var data []byte
+ var data,initData []byte
  started:=false
- splitErr:=splitTS(stdout,func(v piece)error{
+ split:=splitTS;if fragmented{split=splitMP4}
+ appendPiece:=func(v piece)error{
+  if int64(len(data))+int64(len(v.data))>remuxSegmentMax{return ErrLimit}
+  data=append(data,v.data...);return nil
+ }
+ clock:=func(at,reference time.Duration)time.Duration{
+  if fragmented{return at};return vodPTS(at,reference)
+ }
+ splitErr:=split(stdout,func(v piece)error{
   if ctx.Err()!=nil{return ctx.Err()}
-  if !v.keyframe{return nil}
-  at:=vodPTS(v.at,start)
+  if v.init{
+   if !fragmented||initData!=nil{return errMediaFormat}
+   initData=v.data
+   if initOnly{data=initData;started=true;return errSegmentDone}
+   return nil
+  }
+  if fragmented&&initData==nil{return errMediaFormat}
+  if !v.keyframe{
+   // Polyfin splitMP4 may deliver continuation fragments (including
+   // the audio tail). Only retain them after the selected keyframe.
+   if fragmented&&started{return appendPiece(v)}
+   return nil
+  }
+  at:=clock(v.at,start)
+  if fragmented&&started&&!last&&at>=end-tolerance{
+   if at>end+upper{return errMediaFormat};return errSegmentDone
+  }
   if !started{
    if at<expected-tolerance{return nil}
    if at>expected+upper{
@@ -207,10 +266,9 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
    started=true
   }
   if !last&&at>=end-tolerance{return errMediaFormat}
-  if int64(len(data))+int64(len(v.data))>remuxSegmentMax{return ErrLimit}
-  data=append(data,v.data...)
+  if e:=appendPiece(v);e!=nil{return e}
   if !last&&v.ends{
-   next:=vodPTS(v.end,end)
+   next:=clock(v.end,end)
    if next>=end-tolerance{
     if next>end+upper{return errMediaFormat}
     return errSegmentDone
@@ -226,13 +284,21 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  if errors.As(splitErr,&late){return nil,late}
  if !started&&p.grid&&from>0&&splitErr==nil&&waitErr==nil{return nil,&vodSeekLate{at:p.duration}}
  if !started||len(data)==0{return nil,errMediaFormat}
- if errors.Is(splitErr,errSegmentDone){return data,nil}
- if last&&splitErr==nil&&waitErr==nil{return data,nil}
- return nil,errMediaFormat
+ if !errors.Is(splitErr,errSegmentDone)&&!(last&&splitErr==nil&&waitErr==nil){return nil,errMediaFormat}
+ if fragmented{
+  // Commit an init only after a successful job, never after a failed
+  // late seek. Reject incompatible configurations on later jobs.
+  init,e:=p.keepInit(initData,b.budget);if e!=nil{return nil,e}
+  if initOnly{return init,nil}
+ }
+ return data,nil
 }
 func(b *Bridge) vodStream(ctx context.Context,w http.ResponseWriter,r *http.Request,g *playGrant,limit int){
  if r.Header.Get("Range")!=""{w.WriteHeader(416);return}
  p:=g.meta.vod
+ fragmented:=g.remux.outputContainer()=="mp4"
+ typ:="video/mp2t";version:=3
+ if fragmented{typ="video/mp4";version=7}
  raw,present,e:=singleParam(r,"segment")
  if e!=nil{w.WriteHeader(400);return}
  if !present||raw==""{
@@ -240,25 +306,35 @@ func(b *Bridge) vodStream(ctx context.Context,w http.ResponseWriter,r *http.Requ
   if r.Method=="HEAD"{return}
   // Finite playlist from the verified index or analysed duration grid,
   // not a live ring or a guessed catalogue runtime.
-  if _,e=fmt.Fprintf(w,"#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n",p.target());e!=nil{return}
+  if _,e=fmt.Fprintf(w,"#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:%d\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n",version,p.target());e!=nil{return}
+  if fragmented{
+   if _,e=fmt.Fprintf(w,"#EXT-X-MAP:URI=\"/Videos/%s/stream.m3u8?PlaySessionId=%s&segment=init\"\n",g.item,g.id);e!=nil{return}
+  }
   for n,start:=range p.starts{
    if ctx.Err()!=nil{return}
    if _,e=fmt.Fprintf(w,"#EXTINF:%.6f, nodesc\n/Videos/%s/stream.m3u8?PlaySessionId=%s&segment=%d\n",(p.end(n)-start).Seconds(),g.item,g.id,n);e!=nil{return}
   }
   _,_=io.WriteString(w,"#EXT-X-ENDLIST\n");return
  }
- n,e:=strconv.Atoi(raw);if e!=nil||n<0||n>=len(p.starts)||strconv.Itoa(n)!=raw{w.WriteHeader(404);return}
- if r.Method=="HEAD"{w.Header().Set("Content-Type","video/mp2t");w.WriteHeader(200);return}
- // Charge bounded temporary media to the existing shared pool.
- if !b.budget.reserve(remuxBudget){w.WriteHeader(503);return}
- defer b.budget.release(remuxBudget)
- data,e:=b.makeVODSegment(ctx,g,n,limit)
+ n:=-1
+ if raw!="init"||!fragmented{
+  n,e=strconv.Atoi(raw);if e!=nil||n<0||n>=len(p.starts)||strconv.Itoa(n)!=raw{w.WriteHeader(404);return}
+ }
+ if r.Method=="HEAD"{w.Header().Set("Content-Type",typ);w.WriteHeader(200);return}
+ var data []byte
+ if n==-1{data=p.getInit()}
+ if len(data)==0{
+  // Charge bounded temporary media to the existing shared pool.
+  if !b.budget.reserve(remuxBudget){w.WriteHeader(503);return}
+  defer b.budget.release(remuxBudget)
+  data,e=b.makeVODSegment(ctx,g,n,limit)
+ }
  if e!=nil{
-  if errors.Is(e,errMediaLimit){w.WriteHeader(429)}else if g.ctx.Err()!=nil{w.WriteHeader(401)}else{w.WriteHeader(502)}
+  if errors.Is(e,errMediaLimit){w.WriteHeader(429)}else if g.ctx.Err()!=nil{w.WriteHeader(401)}else if errors.Is(e,ErrLimit){w.WriteHeader(503)}else{w.WriteHeader(502)}
   return
  }
  if ctx.Err()!=nil{return}
- sandbox(w);w.Header().Set("Content-Type","video/mp2t");w.Header().Set("Content-Length",strconv.Itoa(len(data)))
+ sandbox(w);w.Header().Set("Content-Type",typ);w.Header().Set("Content-Length",strconv.Itoa(len(data)))
  _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30*time.Second))
  w.WriteHeader(200);_,_=w.Write(data)
 }

@@ -571,15 +571,20 @@ func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segme
 func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pending=nil;l.notify()}
 // Shared track mapping and audio options. VOD and Live TV supply their
 // timing-specific video arguments through the same encoder.
-func remuxOutputArgs(plan remuxPlan)[]string{
+func remuxOutputArgs(plan remuxPlan)[]string{return remuxTrackArgs(plan,false)}
+func remuxTrackArgs(plan remuxPlan,finite bool)[]string{
  args:=[]string{"-map","0:"+strconv.Itoa(plan.video),"-map","0:"+strconv.Itoa(plan.audio),"-sn","-dn"}
  if plan.encode==nil{args=append(args,"-c:v","copy")}
  if plan.convertAudio{args=append(args,"-c:a",plan.audioCodec,"-b:a",strconv.FormatInt(plan.audioBitrate,10),"-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
  if plan.outputContainer()=="mp4"{
   tag:="avc1";if plan.videoCodec=="hevc"{tag="hvc1"}
   args=append(args,"-tag:v",tag)
-  // Live TS AAC framing changes, not its encoded audio samples.
-  if !plan.convertAudio&&plan.audioCodec=="aac"{args=append(args,"-bsf:a","aac_adtstoasc")}
+  // Polyfin audioFilters: AAC framing changes, not its samples.
+  // A finite job also removes audio priming before source time zero.
+  var filters []string
+  if !plan.convertAudio&&plan.audioCodec=="aac"{filters=append(filters,"aac_adtstoasc")}
+  if finite{filters=append(filters,"noise=drop=lt(pts\\,0)")}
+  if len(filters)>0{args=append(args,"-bsf:a",strings.Join(filters,","))}
  }
  return args
 }

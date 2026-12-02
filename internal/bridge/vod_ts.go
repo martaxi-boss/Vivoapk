@@ -14,6 +14,8 @@ import (
 )
 type piece struct{
  data []byte
+ init bool
+ timescale uint64
  keyframe bool
  at,end time.Duration
  ends bool

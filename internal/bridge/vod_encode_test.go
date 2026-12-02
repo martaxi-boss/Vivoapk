@@ -56,8 +56,15 @@ func TestRealMediaIndexedVODMain(t *testing.T){testIndexedVODConversion(t,"main"
 func TestRealMediaIndexedVODBaseline(t *testing.T){testIndexedVODConversion(t,"baseline")}
 func TestRealMediaIndexedVODFPSCap(t *testing.T){testIndexedVODConversion(t,"fps")}
 // Reuse the same end-to-end fixture and seek assertions for CPU modes.
-func testIndexedVODConversion(t *testing.T,mode string){
+func TestRealMediaIndexedVODFMP4Conversion(t *testing.T){testIndexedVODConversionFormat(t,"hevc","mp4")}
+func TestRealMediaIndexedVODFMP4HEVCCopy(t *testing.T){testIndexedVODConversionFormat(t,"copy","mp4")}
+func TestRealMediaIndexedVODFMP4FPSCap(t *testing.T){testIndexedVODConversionFormat(t,"fps","mp4")}
+func testIndexedVODConversion(t *testing.T,mode string){testIndexedVODConversionFormat(t,mode,"ts")}
+func testIndexedVODConversionFormat(t *testing.T,mode,output string){
  t.Helper()
+ format,wantVideo:="mpegts","h264"
+ if output=="mp4"{format="mp4"}
+ copyVideo:=mode=="copy";if copyVideo{wantVideo="hevc"}
  ff,fp:=realTools(t)
  dir:=t.TempDir();mp4:=filepath.Join(dir,"movie.mp4");mkv:=filepath.Join(dir,"episode.mkv")
  run:=func(args ...string){t.Helper();ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second);defer cancel();cmd:=exec.CommandContext(ctx,ff,args...);if raw,e:=cmd.CombinedOutput();e!=nil{t.Fatalf("fixture: %v %s",e,raw)}}
@@ -76,7 +83,7 @@ func testIndexedVODConversion(t *testing.T,mode string){
  for _,tc:=range []struct{kind,id,path string;audio bool}{{"Movie",movieID,mp4,false},{"Episode",episodeID,mkv,true}}{
   t.Run(tc.kind,func(t *testing.T){
    reference:=videoHashes(t,ff,tc.path,nil)
-   p:=deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"webm",VideoCodec:"vp9",AudioCodec:"opus"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Container:"ts",Protocol:"hls",Context:"Streaming",VideoCodec:"h264",AudioCodec:"aac",MaxAudioChannels:"2"}}}
+   p:=deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"webm",VideoCodec:"vp9",AudioCodec:"opus"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Container:output,Protocol:"hls",Context:"Streaming",VideoCodec:wantVideo,AudioCodec:"aac",MaxAudioChannels:"2"}}}
    if mode=="interlace"{p.TranscodingProfiles[0].Conditions=[]condition{{Property:"IsInterlaced",Condition:"Equals",Value:"false",IsRequired:true}}}
    if mode=="hdr"{p.TranscodingProfiles[0].Conditions=[]condition{{Property:"VideoRange",Condition:"Equals",Value:"SDR",IsRequired:true}}}
    wantW,wantH:=320,240
@@ -109,42 +116,49 @@ func testIndexedVODConversion(t *testing.T,mode string){
    if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{t.Fatalf("HEVC conversion negotiation %d %s",w.Code,w.Body.String())}
    src:=reply.MediaSources[0];if !src.SupportsTranscoding||src.SupportsDirectPlay{t.Fatal("incorrect playback decision")}
    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
-   if g==nil||g.meta.vod==nil||g.remux.encode==nil||g.remux.convertAudio!=tc.audio||g.remux.encode.toneMap!=(mode=="hdr")||g.remux.encode.deinterlace!=(mode=="interlace"){t.Fatal("missing conversion plan")}
-   if g.remux.encode.width!=wantW||g.remux.encode.height!=wantH{t.Fatal("wrong negotiated frame")}
-   if mode=="fps"&&(g.remux.encode.fps!=wantFPS||!g.remux.encode.rateReduced){t.Fatal("frame rate cap not negotiated")}
+   if g==nil||g.meta.vod==nil||(g.remux.encode==nil)!=copyVideo||g.remux.convertAudio!=tc.audio||g.remux.outputContainer()!=output{t.Fatal("missing conversion/copy plan")}
+   if !copyVideo{
+    if g.remux.encode.toneMap!=(mode=="hdr")||g.remux.encode.deinterlace!=(mode=="interlace"){t.Fatal("wrong conversion filters")}
+    if g.remux.encode.width!=wantW||g.remux.encode.height!=wantH{t.Fatal("wrong negotiated frame")}
+    if mode=="fps"&&(g.remux.encode.fps!=wantFPS||!g.remux.encode.rateReduced){t.Fatal("frame rate cap not negotiated")}
+   }
    plan:=g.meta.vod
    w=call(f.b,"GET",src.TranscodingUrl,"","","")
    if w.Code!=200||!strings.HasSuffix(w.Body.String(),"#EXT-X-ENDLIST\n"){t.Fatal("not finite HLS")}
+   init,initURL:=vodTestInit(t,f,w.Body.String(),output)
    var urls []string;for _,line:=range strings.Split(w.Body.String(),"\n"){if strings.HasPrefix(line,"/Videos/"){urls=append(urls,line)}}
    if len(urls)!=len(plan.starts)||len(urls)<3{t.Fatal("incorrect playlist")}
    order:=[]int{0,len(urls)-1,1}
-   if mode=="fps"{for n:=2;n<len(urls)-1;n++{order=append(order,n)}}
+   if mode=="fps"||output=="mp4"{for n:=2;n<len(urls)-1;n++{order=append(order,n)}}
    for _,n:=range order{
-    w=call(f.b,"GET",urls[n],"","","");if w.Code!=200{t.Fatalf("converted segment %d HTTP %d",n,w.Code)}
-    segment:=w.Body.Bytes()
-    v,c,width,height:=inspectTS(t,fp,segment);if v!="h264"||c!="aac"||width!=wantW||height!=wantH{t.Fatal("incorrect converted codec or size")}
-    if mode!="hevc"{
+    segment:=vodTestMedia(t,f,urls[n],output,init)
+    v,c,width,height:=inspectRemuxMedia(t,fp,segment,format);if v!=wantVideo||c!="aac"||width!=wantW||height!=wantH{t.Fatal("incorrect converted codec or size")}
+    if mode!="hevc"||output=="mp4"{
      ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
-     cmd:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_entries",probeEntries,"-of","json","-i","pipe:0");cmd.Stdin=bytes.NewReader(segment)
+     cmd:=exec.CommandContext(ctx,fp,"-v","error","-f",format,"-select_streams","v:0","-show_entries",probeEntries,"-of","json","-i","pipe:0");cmd.Stdin=bytes.NewReader(segment)
      raw,e:=cmd.Output();cancel();var info analysis
      if e!=nil||json.Unmarshal(raw,&info)!=nil||len(info.Streams)!=1{t.Fatal("could not inspect output")}
      st:=info.Streams[0]
-     if st.FieldOrder!="progressive"||bitDepth(st)!=8{t.Fatal("output not progressive 8-bit")}
+     if !copyVideo&&(st.FieldOrder!="progressive"||bitDepth(st)!=8){t.Fatal("output not progressive 8-bit")}
+     if output=="mp4"{tag:="avc1";if copyVideo{tag="hvc1"};if st.CodecTag!=tag{t.Fatal("incorrect fMP4 video tag")}}
      if wantProfile!=""&&(st.Profile!=wantProfile||st.Level!=wantLevel){t.Fatalf("VOD profile/level mismatch: %s/%d",st.Profile,st.Level)}
      if mode=="fps"&&st.sourceFrameRate()!=wantFPS{t.Fatalf("VOD FPS mismatch: %v",st.sourceFrameRate())}
      if mode=="hdr"&&(st.Transfer!="bt709"||st.ColorPrimaries!="bt709"||st.ColorSpace!="bt709"||st.ColorRange!="tv"){t.Fatal("HDR not tagged SDR BT.709")}
     }
-    got:=videoHashes(t,ff,"",segment)
+    got:=videoHashesFormat(t,ff,"",segment,format)
     first:=0;if n>0{first=int(math.Round((plan.starts[n]-plan.firstKey).Seconds()*24))}
     end:=len(reference);if n+1<len(plan.starts){end=int(math.Round((plan.end(n)-plan.firstKey).Seconds()*24))}
-    if mode=="fps"{
+    if mode=="fps"||output=="mp4"{
      // CFR resampling rounds at segment/file boundaries. Verify the
      // actual decoded frame count within one output frame and the
      // independently decodable first keyframe at the planned time.
      expected:=int(math.Round(float64(end-first)*wantFPS/24))
-     if expected<=0||math.Abs(float64(len(got)-expected))>1{t.Fatalf("FPS segment %d frames=%d expected=%d",n,len(got),expected)}
+     if expected<=0||math.Abs(float64(len(got)-expected))>1||mode!="fps"&&len(got)!=expected{t.Fatalf("segment %d frames=%d expected=%d",n,len(got),expected)}
+     if copyVideo{
+      for i,hash:=range got{if first+i>=len(reference)||hash!=reference[first+i]{t.Fatal("original HEVC image changed")}}
+     }
      ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
-     probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_packets","-show_entries","packet=pts_time,flags","-of","json","-i","pipe:0")
+     probe:=exec.CommandContext(ctx,fp,"-v","error","-f",format,"-select_streams","v:0","-show_packets","-show_entries","packet=pts_time,flags","-of","json","-i","pipe:0")
      probe.Stdin=bytes.NewReader(segment);raw,err:=probe.Output();cancel()
      var packets struct{Packets []struct{PTS string `json:"pts_time"`;Flags string}}
      if err!=nil||json.Unmarshal(raw,&packets)!=nil||len(packets.Packets)==0||!strings.Contains(packets.Packets[0].Flags,"K"){t.Fatal("FPS segment missing start keyframe")}
@@ -164,12 +178,16 @@ func testIndexedVODConversion(t *testing.T,mode string){
      }
     }else if len(got)!=end-first{t.Fatalf("converted segment %d frames=%d expected=%d",n,len(got),end-first)}
     ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
-    decode:=exec.CommandContext(ctx,ff,"-v","error","-xerror","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
+    decode:=exec.CommandContext(ctx,ff,"-v","error","-xerror","-f",format,"-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
     decode.Stdin=bytes.NewReader(segment);decode.Stdout=io.Discard;e:=decode.Run();cancel();if e!=nil{t.Fatalf("converted decode: %v",e)}
    }
    if call(f.b,"DELETE","/Videos/ActiveEncodings?PlaySessionId="+reply.PlaySessionId,"","",a.AccessToken).Code!=204||call(f.b,"GET",urls[0],"","","").Code!=401{t.Fatal("conversion not revoked")}
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock();if active!=0{t.Fatal("origin slot leaked")}
-   t.Logf("INDEXED_VOD_CONVERSION kind=%s mode=%s output=h264 size=%dx%d frame_counts=verified seek=true audio_conversion=%t",tc.kind,mode,wantW,wantH,tc.audio)
+   if initURL!=""{
+    if call(f.b,"GET",initURL,"","","").Code!=401||g.meta.vod.getInit()!=nil{t.Fatal("fMP4 init not released")}
+    t.Logf("VOD_FMP4_CHECK kind=%s mode=%s video=%s seek=true frame_counts=true decoded_video_audio=true",tc.kind,mode,wantVideo)
+   }
+   t.Logf("INDEXED_VOD_CONVERSION kind=%s mode=%s output=%s size=%dx%d frame_counts=verified seek=true audio_conversion=%t",tc.kind,mode,wantVideo,wantW,wantH,tc.audio)
    if wantProfile!=""{t.Logf("VOD_H264_PROFILE_CHECK kind=%s profile=%s level=%d seek=true decoded_video_audio=true",tc.kind,wantProfile,wantLevel)}
    if mode=="fps"{t.Logf("VOD_FPS_CAP_CHECK kind=%s source=24 output=%g seek=true frame_counts=true decoded_video_audio=true",tc.kind,wantFPS)}
   })

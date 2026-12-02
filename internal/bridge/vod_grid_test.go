@@ -28,8 +28,11 @@ func TestGridVODPlanAndLookback(t *testing.T){
  if _,e=newGridVODPlan(vodMaxDuration+time.Second,"ts");e==nil{t.Fatal("unbounded duration")}
 }
 
-func TestRealMediaGridVOD(t *testing.T){
+func TestRealMediaGridVOD(t *testing.T){testGridVOD(t,"ts")}
+func TestRealMediaGridVODFMP4(t *testing.T){testGridVOD(t,"mp4")}
+func testGridVOD(t *testing.T,output string){
  ff,fp:=realTools(t)
+ format:="mpegts";if output=="mp4"{format="mp4"}
  for _,tc:=range []struct{ext,rate string;encoder []string;audio string;fps float64}{
   {"ts","24",[]string{"-c:v","libx264","-preset","ultrafast","-g","144","-sc_threshold","0"},"aac",24},
   {"mpg","25",[]string{"-c:v","mpeg2video","-g","150","-bf","0"},"mp2",25},
@@ -49,7 +52,7 @@ func TestRealMediaGridVOD(t *testing.T){
     t.Run(item.kind,func(t *testing.T){
      // An H.264-compatible HLS profile still needs video conversion for
      // a grid. Direct Play on the original file has priority when offered.
-     profile:=deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"mp4",VideoCodec:"h264",AudioCodec:"aac"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Container:"ts",Protocol:"hls",Context:"Streaming",VideoCodec:"h264",AudioCodec:"aac",MaxAudioChannels:"2"}}}
+     profile:=deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"mp4",VideoCodec:"h264",AudioCodec:"aac"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Container:output,Protocol:"hls",Context:"Streaming",VideoCodec:"h264",AudioCodec:"aac",MaxAudioChannels:"2"}}}
      // MPEG-TS is not MP4; no original container is accepted here.
      body,_:=json.Marshal(playbackRequest{DeviceProfile:&profile,IsPlayback:true})
      w:=call(f.b,"POST","/Items/"+item.id+"/PlaybackInfo",string(body),"",a.AccessToken)
@@ -57,35 +60,44 @@ func TestRealMediaGridVOD(t *testing.T){
      if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{t.Fatalf("grid negotiation %d %s",w.Code,w.Body.String())}
      src:=reply.MediaSources[0];if !src.SupportsTranscoding||src.SupportsDirectPlay||src.IsInfiniteStream||src.RunTimeTicks<150000000{t.Fatal("not finite HLS")}
      f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
-     if g==nil||g.meta.vod==nil||!g.meta.vod.grid||g.remux.encode==nil||g.live!=nil{t.Fatal("grid must convert video")}
+     if g==nil||g.meta.vod==nil||!g.meta.vod.grid||g.remux.encode==nil||g.live!=nil||g.remux.outputContainer()!=output{t.Fatal("grid must convert video")}
      p:=g.meta.vod
      w=call(f.b,"GET",src.TranscodingUrl,"","","")
      if w.Code!=200||!strings.HasSuffix(w.Body.String(),"#EXT-X-ENDLIST\n"){t.Fatal("finite playlist missing")}
+     init,initURL:=vodTestInit(t,f,w.Body.String(),output)
      var urls []string;for _,line:=range strings.Split(w.Body.String(),"\n"){if strings.HasPrefix(line,"/Videos/"){urls=append(urls,line)}}
      if len(urls)!=5||len(urls)!=len(p.starts){t.Fatalf("unexpected grid count %d",len(urls))}
      for _,n:=range []int{0,3,1,4,2}{
       w=call(f.b,"GET",urls[n],"","","");if w.Code!=200{t.Fatalf("grid segment %d HTTP %d lookback=%v",n,w.Code,time.Duration(p.lookback.Load()))}
       segment:=w.Body.Bytes()
-      v,c,width,height:=inspectTS(t,fp,segment)
+      if output=="mp4"{
+       if w.Header().Get("Content-Type")!="video/mp4"{t.Fatal("wrong grid fragment MIME")}
+       segment=append(append([]byte(nil),init...),segment...)
+      }
+      v,c,width,height:=inspectRemuxMedia(t,fp,segment,format)
       if v!="h264"||c!="aac"||width!=320||height!=240{t.Fatal("wrong converted format")}
-      hashes:=videoHashes(t,ff,"",segment)
+      hashes:=videoHashesFormat(t,ff,"",segment,format)
       expected:=int(math.Round((p.end(n)-p.starts[n]).Seconds()*tc.fps))
       if math.Abs(float64(len(hashes)-expected))>2{t.Fatalf("grid segment %d frames=%d expected about %d",n,len(hashes),expected)}
       ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
-      probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_packets","-show_entries","packet=pts_time,flags","-of","json","-i","pipe:0")
+      probe:=exec.CommandContext(ctx,fp,"-v","error","-f",format,"-select_streams","v:0","-show_packets","-show_entries","packet=pts_time,flags","-of","json","-i","pipe:0")
       probe.Stdin=bytes.NewReader(segment);raw,e:=probe.Output();cancel()
       var packets struct{Packets []struct{PTS string `json:"pts_time"`;Flags string}}
       if e!=nil||json.Unmarshal(raw,&packets)!=nil||len(packets.Packets)==0||!strings.Contains(packets.Packets[0].Flags,"K"){t.Fatal("segment must start on independently decodable keyframe")}
       pts,e:=strconv.ParseFloat(packets.Packets[0].PTS,64)
       if e!=nil||math.Abs(pts-timestampOffset.Seconds()-p.starts[n].Seconds())>1/tc.fps+0.02{t.Fatalf("incorrect grid timestamp %f at %v",pts,p.starts[n])}
       ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
-      decode:=exec.CommandContext(ctx,ff,"-v","error","-xerror","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
+      decode:=exec.CommandContext(ctx,ff,"-v","error","-xerror","-f",format,"-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
       decode.Stdin=bytes.NewReader(segment);decode.Stdout=io.Discard;e=decode.Run();cancel()
       if e!=nil{t.Fatalf("audio/video decode: %v",e)}
      }
      if call(f.b,"DELETE","/Videos/ActiveEncodings?PlaySessionId="+reply.PlaySessionId,"","",a.AccessToken).Code!=204||call(f.b,"GET",urls[0],"","","").Code!=401{t.Fatal("grid stop not revoked")}
      f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock();if active!=0{t.Fatal("origin slot leaked")}
      mu.Lock();asked:=append([]string(nil),ranges...);mu.Unlock();for _,r:=range asked{if r==""||strings.HasSuffix(r,"-"){t.Fatal("unbounded origin Range")}}
+     if initURL!=""{
+      if call(f.b,"GET",initURL,"","","").Code!=401||p.getInit()!=nil{t.Fatal("grid init not released")}
+      t.Logf("GRID_VOD_FMP4_CHECK ext=%s kind=%s decoded_seek=true bounded_range=true",tc.ext,item.kind)
+     }
      t.Logf("GRID_VOD_CHECK ext=%s kind=%s segments=%d decoded_seek=true lookback=%s bounded_range=true",tc.ext,item.kind,len(urls),time.Duration(p.lookback.Load()))
     })
    }
