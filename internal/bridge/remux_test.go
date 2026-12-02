@@ -53,7 +53,7 @@ func inspectTS(t *testing.T,fp string,data []byte)(string,string,int,int){
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held bool}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery bool}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
@@ -63,22 +63,27 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
   {name:"live_hevc_ac3_held_open",codec:"ac3",video:"hevc",fallback:true,convertVideo:true,held:true},
   {name:"live_interlaced_conversion",codec:"aac",video:"interlaced",fallback:true,convertVideo:true},
   {name:"requested_video_conversion",codec:"aac",video:"h264",fallback:true,forceVideo:true,convertVideo:true},
+  {name:"live_copy_recovery",codec:"aac",video:"h264",fallback:true,held:true,recovery:true},
+  {name:"live_conversion_recovery",codec:"ac3",video:"hevc",fallback:true,convertVideo:true,held:true,recovery:true},
  }{
   t.Run(tc.name,func(t *testing.T){
    duration:=10;if tc.held{duration=16}
    original:=generatedLiveTS(t,ff,tc.codec,tc.video,duration)
    var streamRequests atomic.Int32
+   var originClosedOnce atomic.Bool
    releaseFixture:=make(chan struct{})
    originClosed:=make(chan struct{})
    f:=&fixture{}
    f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
     if r.URL.Path=="/live/alice/correct-password/1.ts"{
-     n:=streamRequests.Add(1);w.Header().Set("Content-Type","video/mp2t");_,_=w.Write(original)
-     // The first request is analysis. For the actual playback leave
-     // the source open after enough media for several segments.
-     if tc.held&&n>1{
+     n:=streamRequests.Add(1)
+     // Recovery fixture: analysis, first live run ends at EOF, a
+     // temporary 503, then a new feed which remains open until Stop.
+     if tc.recovery&&n==3{w.WriteHeader(http.StatusServiceUnavailable);return}
+     w.Header().Set("Content-Type","video/mp2t");_,_=w.Write(original)
+     if tc.held&&(!tc.recovery&&n>1||tc.recovery&&n>=4){
       w.(http.Flusher).Flush()
-      select{case <-r.Context().Done():close(originClosed);case <-releaseFixture:}
+      select{case <-r.Context().Done():if originClosedOnce.CompareAndSwap(false,true){close(originClosed)};case <-releaseFixture:}
      }
      return
     }
@@ -140,15 +145,23 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     // For the held-open channel require several published segments
     // while the same origin connection is still open, not just EOF.
     var segments []string
+    g.live.mu.Lock();initialLast:=g.live.published.last;g.live.mu.Unlock()
     deadline:=time.Now().Add(10*time.Second)
     for{
      segments=nil
      for _,line:=range strings.Split(w.Body.String(),"\n"){if strings.HasPrefix(line,"/Videos/"){segments=append(segments,line)}}
      if strings.Contains(w.Body.String(),"127.0.0.1")||strings.Contains(w.Body.String(),"correct-password"){t.Fatal("invalid private HLS playlist")}
-     if !tc.held&&len(segments)>0||tc.held&&len(segments)>=3{break}
+     if strings.Contains(w.Body.String(),"#EXT-X-ENDLIST"){t.Fatal("interrupted live stream advertised as finite")}
+     recovered:=!tc.recovery||streamRequests.Load()>=4&&strings.Contains(w.Body.String(),"#EXT-X-DISCONTINUITY")
+     if recovered&&(!tc.held&&len(segments)>0||tc.held&&len(segments)>=3){break}
      if time.Now().After(deadline)||w.Code!=200{t.Fatal("no complete live segment window")}
      time.Sleep(20*time.Millisecond)
      w=call(f.b,"GET",src.TranscodingUrl,"","","")
+    }
+    if tc.recovery{
+     g.live.mu.Lock();last,discontinuities:=g.live.published.last,g.live.discontinuities;g.live.mu.Unlock()
+     if last<=initialLast||discontinuities!=1||streamRequests.Load()!=4{t.Fatal("recovery reset sequence, lost discontinuity or retried unnecessarily")}
+     t.Logf("LIVE_RECOVERY_CHECK video=%s initial_last=%d recovered_last=%d requests=%d discontinuities=%d",tc.video,initialLast,last,streamRequests.Load(),discontinuities)
     }
     if tc.held{
      g.live.mu.Lock();running:=g.live.running&&!g.live.finished&&!g.live.closed;g.live.mu.Unlock()
@@ -199,29 +212,78 @@ func TestLiveRemuxProfileAndBoundedRing(t *testing.T){
  l:=newLiveRemux()
  for i:=0;i<20;i++{
   name:=fmt.Sprintf("seg%09d.ts",i)
-  if !l.store(name,[]byte("synthetic segment")){t.Fatal("ring refused valid segment")}
-  if !l.store("index.m3u8",[]byte("#EXTM3U\n#EXTINF:2,\n"+name+"\n")){t.Fatal("ring refused valid playlist")}
+  if !l.store(0,name,[]byte("synthetic segment")){t.Fatal("ring refused valid segment")}
+  if !l.store(0,"index.m3u8",[]byte("#EXTM3U\n#EXTINF:2,\n"+name+"\n")){t.Fatal("ring refused valid playlist")}
  }
  if len(l.segments)!=remuxRing||l.bytes>remuxBudget{t.Fatal("ring unbounded")}
- if l.store("../outside",[]byte("x"))||l.store("index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n")){t.Fatal("unsafe output")}
+ if l.store(0,"../outside",[]byte("x"))||l.store(0,"index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n")){t.Fatal("unsafe output")}
 }
 
 func TestLiveRemuxPublishesOnlyCompleteWindows(t *testing.T){
  l:=newLiveRemux()
  manifest:=func(names ...string)[]byte{
-  return []byte("#EXTM3U\n"+strings.Join(names,"\n")+"\n")
+  return []byte("#EXTM3U\n#EXTINF:2,\n"+strings.Join(names,"\n#EXTINF:2,\n")+"\n")
  }
  s0,s1,s2:="seg000000000.ts","seg000000001.ts","seg000000002.ts"
- if !l.store("index.m3u8",manifest(s0,s1)){t.Fatal("valid pending playlist refused")}
+ if !l.store(0,"index.m3u8",manifest(s0,s1)){t.Fatal("valid pending playlist refused")}
  if l.published!=nil||l.pending==nil{t.Fatal("incomplete playlist published")}
- if !l.store(s1,[]byte("second"))||l.published!=nil{t.Fatal("partial window published")}
- if !l.store(s0,[]byte("first"))||l.published==nil||l.pending!=nil||l.published.last!=1{t.Fatal("complete out-of-order window not published")}
- if !l.store("index.m3u8",manifest(s1,s2))||l.published.last!=1||l.pending==nil{t.Fatal("previous complete window lost")}
- if !l.store("index.m3u8",manifest(s0))||l.pending.last!=2{t.Fatal("delayed old playlist replaced newer window")}
- if !l.store(s2,[]byte("third"))||l.published.last!=2||l.pending!=nil{t.Fatal("next complete window not published")}
- if !l.store("index.m3u8",[]byte("#EXTM3U\n"+s1+"\n"+s2+"\n#EXT-X-ENDLIST\n"))||!l.published.end{t.Fatal("final playlist lost")}
- if !l.store("index.m3u8",manifest(s1,s2))||!l.published.end{t.Fatal("stale update removed ENDLIST")}
- if l.store("index.m3u8",manifest(s0,s2))||l.store("index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n"+s2+"\n")){t.Fatal("unsafe or discontinuous manifest accepted")}
+ if !l.store(0,s1,[]byte("second"))||l.published!=nil{t.Fatal("partial window published")}
+ if !l.store(0,s0,[]byte("first"))||l.published==nil||l.pending!=nil||l.published.last!=1{t.Fatal("complete out-of-order window not published")}
+ if !l.store(0,"index.m3u8",manifest(s1,s2))||l.published.last!=1||l.pending==nil{t.Fatal("previous complete window lost")}
+ if !l.store(0,"index.m3u8",manifest(s0))||l.pending.last!=2{t.Fatal("delayed old playlist replaced newer window")}
+ if !l.store(0,s2,[]byte("third"))||l.published.last!=2||l.pending!=nil{t.Fatal("next complete window not published")}
+ if !l.store(0,"index.m3u8",append(manifest(s1,s2),[]byte("#EXT-X-ENDLIST\n")...))||!l.published.end{t.Fatal("final playlist lost")}
+ if !l.store(0,"index.m3u8",manifest(s1,s2))||!l.published.end{t.Fatal("stale update removed ENDLIST")}
+ if l.store(0,"index.m3u8",manifest(s0,s2))||l.store(0,"index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n"+s2+"\n")){t.Fatal("unsafe or discontinuous manifest accepted")}
  l.finish()
  if l.pending!=nil||!l.finished||l.published.last!=2{t.Fatal("finish discarded completed media")}
+}
+
+
+func TestLiveRecoveryBackoffAndRefusal(t *testing.T){
+ var s liveRetryState
+ now:=time.Unix(1000,0)
+ for i,want:=range []time.Duration{time.Second,2*time.Second,4*time.Second,4*time.Second,4*time.Second}{
+  delay,ok:=s.next(now,now.Add(time.Second))
+  if !ok||delay!=want{t.Fatalf("restart %d: %v %t",i,delay,ok)}
+  now=now.Add(6*time.Second)
+ }
+ if _,ok:=s.next(now,now.Add(time.Second));ok{t.Fatal("unbounded retry")}
+ now=now.Add(3*time.Minute)
+ if delay,ok:=s.next(now,now.Add(11*time.Second));!ok||delay!=0{t.Fatal("old restart budget did not expire")}
+ for _,status:=range []int{401,403,404,429}{
+  if retryLiveStatus(status){t.Fatalf("retried refused status %d",status)}
+ }
+ if !retryLiveStatus(503)||!retryLiveStatus(408){t.Fatal("transient response not retryable")}
+ ctx,cancel:=context.WithCancel(context.Background());cancel()
+ if waitLiveRestart(ctx,time.Hour){t.Fatal("Stop did not cancel retry")}
+}
+
+func TestLiveRecoveryPublication(t *testing.T){
+ l:=newLiveRemux()
+ manifest:=func(first,last int)[]byte{
+  var out strings.Builder;out.WriteString("#EXTM3U\n#EXT-X-TARGETDURATION:3\n")
+  for i:=first;i<=last;i++{fmt.Fprintf(&out,"#EXTINF:3,\nseg%09d.ts\n",i)}
+  return []byte(out.String())
+ }
+ name:=func(n int)string{return fmt.Sprintf("seg%09d.ts",n)}
+ gen,start,ok:=l.beginRun()
+ if !ok||start!=0{t.Fatal("initial run")}
+ for i:=0;i<4;i++{if !l.store(gen,name(i),[]byte("complete")){t.Fatal("segment")}}
+ if !l.store(gen,"index.m3u8",manifest(0,3)){t.Fatal("publication")}
+ if !l.store(gen,name(4),[]byte("unpublished")){t.Fatal("unpublished fixture")}
+ l.endRun(gen)
+ if l.segments[name(4)]!=nil||l.segments[name(3)]==nil||l.published.last!=3{t.Fatal("cleanup removed published media or retained orphan")}
+ next,start,ok:=l.beginRun()
+ if !ok||start!=4||l.store(gen,name(4),[]byte("stale upload")){t.Fatal("restart reused stale child or sequence")}
+ if !l.store(next,"index.m3u8",manifest(4,4))||l.published.last!=3{t.Fatal("incomplete restart published")}
+ if !l.store(next,name(4),[]byte("new"))||l.published.last!=4||l.published.first!=1||!strings.Contains(string(l.published.data),"#EXT-X-DISCONTINUITY\n#EXTINF:3.000000,\n"+name(4)){t.Fatal("restart boundary or old window lost")}
+ for i:=5;i<=8;i++{
+  if !l.store(next,name(i),[]byte("new"))||!l.store(next,"index.m3u8",manifest(max(4,i-3),i)){t.Fatal("recovered slide")}
+ }
+ data:=string(l.published.data)
+ if l.published.first!=5||l.published.last!=8||!strings.Contains(data,"#EXT-X-DISCONTINUITY-SEQUENCE:1\n")||strings.Contains(data,"#EXT-X-DISCONTINUITY\n")||strings.Contains(data,"#EXT-X-ENDLIST"){t.Fatal("discontinuity count lost after boundary slides")}
+ if l.bytes>remuxBudget||len(l.segments)>remuxRing{t.Fatal("recovery exceeded retained budget")}
+ l.clear()
+ if l.store(next,name(9),[]byte("after Stop"))||len(l.segments)!=0||l.bytes!=0{t.Fatal("Stop retained media")}
 }

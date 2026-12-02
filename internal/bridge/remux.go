@@ -6,7 +6,9 @@ package bridge
 
 import(
  "context"
+ "fmt"
  "io"
+ "math"
  "net"
  "net/http"
  "os"
@@ -24,6 +26,15 @@ const remuxBudget int64=32<<20
 const remuxRing=8
 const remuxIdle=30*time.Second
 const liveEncodeSegment=3 // Polyfin hls/live.go liveSegment
+const livePlaylistWindow=4 // existing RAM window; no disk buffer
+// Polyfin v0.100.1 hls/live.go: bounded recovery, independent of the
+// transport's global slot and the account's own connection limit.
+const (
+ liveQuickRun=10*time.Second
+ liveRestarts=5
+ liveRestartWindow=2*time.Minute
+ liveStall=20*time.Second
+)
 type transcodeProfile struct{
  Container,Type,VideoCodec,AudioCodec,Protocol,Context string
  MaxAudioChannels wireText
@@ -38,6 +49,9 @@ type liveRemux struct{
  published,pending *remuxPlaylist
  changed chan struct{}
  running,finished,closed bool
+ generation uint64
+ restartBoundary bool
+ discontinuities int
  last,lastOutput time.Time
 }
 func newLiveRemux()*liveRemux{return &liveRemux{segments:map[string][]byte{},changed:make(chan struct{}),last:time.Now(),lastOutput:time.Now()}}
@@ -114,40 +128,69 @@ var segmentName=regexp.MustCompile("^seg[0-9]{9,12}\\.ts$")
 // takes in only segments already present. Our existing HTTP PUT sink needs
 // the same publication invariant: independent HTTP requests may complete
 // in a different order than the muxer sends them. Never publish partial media.
+// Track the original Polyfin livebuffer.go discontinuity accounting in
+// the same bounded RAM window. A child process may reset its timestamps,
+// but a client must never see its advertised sequence number go backwards.
+type livePlaylistSegment struct{
+ name string
+ number int64
+ duration float64
+ discontinuity bool
+ discontinuities int
+}
 type remuxPlaylist struct{
  data []byte
- names []string
+ items []livePlaylistSegment
  first,last int64
- end bool
+ target int
+ independent,end bool
+}
+func liveSegmentNumber(name string)(int64,bool){
+ if !segmentName.MatchString(name){return 0,false}
+ n,e:=strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(name,"seg"),".ts"),10,64)
+ return n,e==nil
 }
 func parseRemuxPlaylist(data []byte)*remuxPlaylist{
  if len(data)>65536||!strings.HasPrefix(string(data),"#EXTM3U\n"){return nil}
  p:=&remuxPlaylist{first:-1,last:-1}
- var clean strings.Builder
+ var duration float64
  for _,line:=range strings.Split(strings.TrimSpace(string(data)),"\n"){
   line=strings.TrimSpace(line)
   if line==""{continue}
   if strings.HasPrefix(line,"#"){
    if strings.Contains(line,"URI=")||strings.Contains(line,"://"){return nil}
-   if line=="#EXT-X-ENDLIST"{p.end=true}
-  }else{
-   // Only the strictly named segments of this private muxer are eligible.
-   line=filepath.Base(line)
-   if !segmentName.MatchString(line){return nil}
-   n,e:=strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(line,"seg"),".ts"),10,64)
-   if e!=nil||p.last>=0&&n!=p.last+1{return nil}
-   if p.first<0{p.first=n};p.last=n
-   p.names=append(p.names,line)
-   if len(p.names)>remuxRing{return nil}
+   switch{
+   case strings.HasPrefix(line,"#EXTINF:"):
+    value,_,_:=strings.Cut(strings.TrimPrefix(line,"#EXTINF:"),",")
+    n,e:=strconv.ParseFloat(value,64)
+    if e!=nil||!(n>0&&n<=float64(math.MaxInt32)){return nil}
+    duration=n
+   case strings.HasPrefix(line,"#EXT-X-TARGETDURATION:"):
+    n,e:=strconv.Atoi(strings.TrimPrefix(line,"#EXT-X-TARGETDURATION:"))
+    if e!=nil||n<1||int64(n)>math.MaxInt32{return nil}
+    p.target=max(p.target,n)
+   case line=="#EXT-X-INDEPENDENT-SEGMENTS":p.independent=true
+   case line=="#EXT-X-ENDLIST":p.end=true
+   case line=="#EXTM3U",strings.HasPrefix(line,"#EXT-X-VERSION:"),strings.HasPrefix(line,"#EXT-X-MEDIA-SEQUENCE:"),line=="#EXT-X-DISCONTINUITY":
+   default:return nil
+   }
+   continue
   }
-  clean.WriteString(line);clean.WriteByte('\n')
+  // FFmpeg can use absolute loopback paths in its own manifest.
+  name:=filepath.Base(line)
+  n,ok:=liveSegmentNumber(name)
+  if !ok||duration<=0||p.last>=0&&n!=p.last+1{return nil}
+  if p.first<0{p.first=n};p.last=n
+  p.items=append(p.items,livePlaylistSegment{name:name,number:n,duration:duration})
+  p.target=max(p.target,int(math.Round(duration)),1)
+  duration=0
+  if len(p.items)>remuxRing{return nil}
  }
- if len(p.names)==0{return nil}
- p.data=[]byte(clean.String())
+ if len(p.items)==0||duration!=0{return nil}
  return p
 }
 func(p *remuxPlaylist) contains(name string)bool{
- if p!=nil{for _,n:=range p.names{if n==name{return true}}};return false
+ if p!=nil{for _,s:=range p.items{if s.name==name{return true}}};return false
 }
 func(p *remuxPlaylist) newerThan(old *remuxPlaylist)bool{
  if old==nil{return true}
@@ -155,23 +198,90 @@ func(p *remuxPlaylist) newerThan(old *remuxPlaylist)bool{
  if p.end!=old.end{return p.end}
  return p.first>=old.first
 }
+// Original livebuffer.go playlist(): preserve the discontinuity count
+// after the boundary segment slides out, and never decrease target duration.
+func(p *remuxPlaylist) render()[]byte{
+ var out strings.Builder
+ fmt.Fprintf(&out,"#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n",p.target,p.first)
+ first:=p.items[0];before:=first.discontinuities
+ if first.discontinuity{before--}
+ if before>0{fmt.Fprintf(&out,"#EXT-X-DISCONTINUITY-SEQUENCE:%d\n",before)}
+ if p.independent{out.WriteString("#EXT-X-INDEPENDENT-SEGMENTS\n")}
+ for _,s:=range p.items{
+  if s.discontinuity{out.WriteString("#EXT-X-DISCONTINUITY\n")}
+  fmt.Fprintf(&out,"#EXTINF:%.6f,\n%s\n",s.duration,s.name)
+ }
+ if p.end{out.WriteString("#EXT-X-ENDLIST\n")}
+ return []byte(out.String())
+}
 func(l *liveRemux) publishPendingLocked(){
  p:=l.pending;if p==nil{return}
- for _,name:=range p.names{if l.segments[name]==nil{return}}
+ for _,s:=range p.items{if l.segments[s.name]==nil{return}}
+ old:=l.published
+ var items []livePlaylistSegment
+ if old!=nil{
+  p.target=max(p.target,old.target)
+  // Carry the previous complete window across a restart. If a
+  // delayed muxer playlist actually skipped media, mark the gap too.
+  if p.first<=old.last+1{
+   items=append(items,old.items...)
+   p.independent=p.independent&&old.independent
+  }else{l.restartBoundary=true}
+ }
+ for _,s:=range p.items{
+  if old!=nil&&s.number<=old.last{continue}
+  if l.restartBoundary{
+   s.discontinuity=true;l.discontinuities++;l.restartBoundary=false
+  }
+  s.discontinuities=l.discontinuities
+  items=append(items,s)
+ }
+ if len(items)==0{return}
+ // Keep the existing advertised window size and immutable publication.
+ if len(items)>livePlaylistWindow{items=items[len(items)-livePlaylistWindow:]}
+ p.items=append([]livePlaylistSegment(nil),items...)
+ p.first=p.items[0].number;p.last=p.items[len(p.items)-1].number
+ p.data=p.render()
+ if old==nil||p.last>old.last{l.lastOutput=time.Now()}
  l.published=p;l.pending=nil;l.notify()
 }
-func(l *liveRemux) store(name string,data []byte)bool{
+// The generation token invalidates in-flight PUTs from a terminated child.
+// Restart only after its sink/source/slot have been closed.
+func(l *liveRemux) beginRun()(uint64,int64,bool){
  l.mu.Lock();defer l.mu.Unlock()
- if l.closed{return false}
+ if l.closed{return 0,0,false}
+ l.generation++
+ start:=int64(0)
+ if l.published!=nil{start=l.published.last+1;l.restartBoundary=true}
+ l.lastOutput=time.Now()
+ return l.generation,start,true
+}
+func(l *liveRemux) endRun(generation uint64){
+ l.mu.Lock();defer l.mu.Unlock()
+ if l.generation!=generation||l.closed{return}
+ l.generation++
+ l.pending=nil
+ last:=int64(-1);if l.published!=nil{last=l.published.last}
+ // The next child can reuse only unadvertised numbers. Already published
+ // data and still-retained old segments remain available during recovery.
+ kept:=l.order[:0]
+ for _,name:=range l.order{
+  n,_:=liveSegmentNumber(name)
+  if n>last{l.bytes-=int64(len(l.segments[name]));delete(l.segments,name)}else{kept=append(kept,name)}
+ }
+ l.order=kept;l.notify()
+}
+func(l *liveRemux) store(generation uint64,name string,data []byte)bool{
+ l.mu.Lock();defer l.mu.Unlock()
+ if l.closed||l.finished||l.generation!=generation{return false}
  if name=="index.m3u8"{
   p:=parseRemuxPlaylist(data);if p==nil{return false}
-  // Ignore delayed older playlists rather than rolling the live window back.
+  // Ignore delayed older playlists rather than rolling the window back.
   if !p.newerThan(l.published)||!p.newerThan(l.pending){return true}
-  l.pending=p;l.lastOutput=time.Now();l.publishPendingLocked();return true
+  l.pending=p;l.publishPendingLocked();return true
  }
  if !segmentName.MatchString(name)||len(data)==0||int64(len(data))>remuxSegmentMax||l.segments[name]!=nil{return false}
  // Protect both the current advertised window and any pending window.
- // A complete, unrelated old segment is the only eligible eviction.
  for len(l.order)>=remuxRing||l.bytes+int64(len(data))>remuxBudget{
   victim:=-1
   for i,old:=range l.order{
@@ -181,10 +291,10 @@ func(l *liveRemux) store(name string,data []byte)bool{
   old:=l.order[victim];l.order=append(l.order[:victim],l.order[victim+1:]...)
   l.bytes-=int64(len(l.segments[old]));delete(l.segments,old)
  }
- l.order=append(l.order,name);l.segments[name]=data;l.bytes+=int64(len(data));l.lastOutput=time.Now()
+ l.order=append(l.order,name);l.segments[name]=data;l.bytes+=int64(len(data))
  l.publishPendingLocked();l.notify();return true
 }
-func(l *liveRemux) sink(ctx context.Context)(string,func(),error){
+func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),error){
  listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return "",nil,ErrOrigin}
  token,e:=randomToken();if e!=nil{listener.Close();return "",nil,ErrOrigin}
  base:="http://"+listener.Addr().String()+"/"+token+"/"
@@ -196,7 +306,7 @@ func(l *liveRemux) sink(ctx context.Context)(string,func(),error){
   if name=="index.m3u8"{limit=65536}else if !segmentName.MatchString(name){w.WriteHeader(404);return}
   if r.ContentLength>limit{w.WriteHeader(413);return}
   data,e:=io.ReadAll(io.LimitReader(r.Body,limit+1))
-  if e!=nil||int64(len(data))>limit||!l.store(name,data){w.WriteHeader(413);return}
+  if e!=nil||int64(len(data))>limit||!l.store(generation,name,data){w.WriteHeader(413);return}
   w.WriteHeader(200)
  })
  go func(){_ = srv.Serve(listener)}()
@@ -218,45 +328,95 @@ func remuxOutputArgs(plan remuxPlan)[]string{
  if plan.convertAudio{args=append(args,"-c:a","aac","-b:a","128k","-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
  return args
 }
-func(b *Bridge) runRemux(g *playGrant,l *liveRemux,limit int){
+// Same rolling retry budget and quick-run backoff as Polyfin ensure().
+// A failed authorization or subscription limit is not a retryable outage.
+type liveRetryState struct{quick int;restarts []time.Time}
+func(s *liveRetryState) next(started,ended time.Time)(time.Duration,bool){
+ if ended.Sub(started)<liveQuickRun{s.quick++}else{s.quick=0}
+ kept:=s.restarts[:0]
+ for _,at:=range s.restarts{if ended.Sub(at)<=liveRestartWindow{kept=append(kept,at)}}
+ s.restarts=kept
+ if len(s.restarts)>=liveRestarts{return 0,false}
+ s.restarts=append(s.restarts,ended)
+ if s.quick==0{return 0,true}
+ return time.Second<<min(s.quick-1,2),true
+}
+func waitLiveRestart(ctx context.Context,delay time.Duration)bool{
+ if ctx.Err()!=nil{return false}
+ timer:=time.NewTimer(delay);defer timer.Stop()
+ select{case <-ctx.Done():return false;case <-timer.C:return ctx.Err()==nil}
+}
+func(l *liveRemux) watched()bool{
+ l.mu.Lock();defer l.mu.Unlock()
+ return !l.closed&&time.Since(l.last)<=remuxIdle
+}
+func retryLiveStatus(status int)bool{return status==http.StatusRequestTimeout||status>=500&&status<600}
+func(b *Bridge) runRemux(g *playGrant,l *liveRemux){
  defer l.finish()
+ var retry liveRetryState
+ for g.ctx.Err()==nil&&l.watched(){
+  // Reuse the normal authenticated session check (including TTL/expiry)
+  // and current subscription limit before every new origin connection.
+  check,stop:=context.WithTimeout(g.ctx,25*time.Second)
+  _,e:=b.validateSession(check,g.owner);stop()
+  if e!=nil{return}
+  g.owner.mu.Lock();limit:=g.owner.auth.connections;g.owner.mu.Unlock()
+  if limit<=0||b.media.overLimit(g.owner.uid,limit){return}
+  generation,start,ok:=l.beginRun();if !ok{return}
+  started:=time.Now()
+  again:=b.runRemuxAttempt(g,l,limit,generation,start)
+  l.endRun(generation)
+  if !again||g.ctx.Err()!=nil||!l.watched(){return}
+  delay,ok:=retry.next(started,time.Now())
+  if !ok||!waitLiveRestart(g.ctx,delay){return}
+ }
+}
+// One child and one authorized source at a time; the deferred cleanup
+// completes before the retry loop can acquire another slot.
+func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation uint64,start int64)bool{
  ctx,cancel:=context.WithCancel(g.ctx);defer cancel()
- release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return};defer release()
- res,e:=b.provider.openMedia(ctx,"GET",g.source,"");if e!=nil{return};defer res.Body.Close()
- if res.StatusCode!=200||res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{return}
- base,closeSink,e:=l.sink(ctx);if e!=nil{return};defer closeSink()
+ release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return false};defer release()
+ res,e:=b.provider.openMedia(ctx,"GET",g.source,"");if e!=nil{return true};defer res.Body.Close()
+ if res.StatusCode!=200{return retryLiveStatus(res.StatusCode)}
+ if res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{return false}
+ if typ:=res.Header.Get("Content-Type");typ!=""&&(validMediaType(typ)==""||manifestType(validMediaType(typ))){return false}
+ base,closeSink,e:=l.sink(ctx,generation);if e!=nil{return false};defer closeSink()
  // Kill the child and close source immediately on session cancellation.
  // No provider URL, credentials or user-controlled arguments enter argv.
  args:=[]string{"-hide_banner","-loglevel","error","-nostdin","-protocol_whitelist","pipe","-f","mpegts","-probesize","2000000","-analyzeduration","3000000","-i","pipe:0"}
  args=append(args,remuxOutputArgs(g.remux)...)
  segmentSeconds:="2" // retain the validated copied-video path
+ flags:="omit_endlist" // a live interruption is never a finite VOD end
  if g.remux.encode!=nil{
   args=append(args,g.remux.encode.liveArgs()...)
   segmentSeconds=strconv.Itoa(liveEncodeSegment)
   // Match the source implementation's first-segment request and
   // independently decodable converted segments. The existing bounded
   // RAM sink takes the place of temp_file, not an extra relay.
-  args=append(args,"-hls_init_time","1","-hls_flags","independent_segments")
+  args=append(args,"-hls_init_time","1")
+  flags+="+independent_segments"
  }
- args=append(args,"-map_metadata","-1","-map_chapters","-1","-f","hls","-hls_time",segmentSeconds,"-hls_list_size","4","-hls_segment_type","mpegts","-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d.ts",base+"index.m3u8")
+ args=append(args,"-map_metadata","-1","-map_chapters","-1","-f","hls","-hls_time",segmentSeconds,"-hls_list_size",strconv.Itoa(livePlaylistWindow),"-hls_flags",flags,"-start_number",strconv.FormatInt(start,10),"-hls_segment_type","mpegts","-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d.ts",base+"index.m3u8")
  cmd:=exec.CommandContext(ctx,b.media.remuxPath,args...)
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
- stdin,e:=cmd.StdinPipe();if e!=nil{return}
+ stdin,e:=cmd.StdinPipe();if e!=nil{return false}
  cmd.Stdout=io.Discard;cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
- if e=cmd.Start();e!=nil{stdin.Close();return}
+ if e=cmd.Start();e!=nil{stdin.Close();return false}
  inputDone:=make(chan struct{})
  go func(){defer close(inputDone);defer stdin.Close();_,_=io.CopyBuffer(stdin,res.Body,make([]byte,64<<10))}()
  watchdog:=make(chan struct{})
+ retryable:=true // only the watchdog writes; read after its completion
  go func(){
   defer close(watchdog)
   t:=time.NewTicker(5*time.Second);defer t.Stop()
   for{select{case <-ctx.Done():return;case <-t.C:
-   l.mu.Lock();idle:=time.Since(l.last)>remuxIdle||time.Since(l.lastOutput)>mediaStall;l.mu.Unlock()
-   if idle{cancel();return}
+   l.mu.Lock();idle:=time.Since(l.last)>remuxIdle||l.closed;stalled:=time.Since(l.lastOutput)>liveStall;l.mu.Unlock()
+   if idle{retryable=false;cancel();return}
+   if stalled{cancel();return}
    check,stop:=context.WithTimeout(ctx,25*time.Second);_,e:=b.validateSession(check,g.owner);stop()
-   if e!=nil{cancel();return}
+   if e!=nil{retryable=false;cancel();return}
    g.owner.mu.Lock();n:=g.owner.auth.connections;g.owner.mu.Unlock()
-   if n<=0||b.media.overLimit(g.owner.uid,n){cancel();return}
+   if n<=0||b.media.overLimit(g.owner.uid,n){retryable=false;cancel();return}
   }}
  }()
  e=cmd.Wait()
@@ -265,7 +425,9 @@ func(b *Bridge) runRemux(g *playGrant,l *liveRemux,limit int){
  if e==nil{closeSink()}
  cancel();_=res.Body.Close();_=stdin.Close()
  <-inputDone;<-watchdog
- if e!=nil{l.clear()}
+ // Both EOF and a stalled/failed child can be transient. Never discard
+ // the last completed window just because the current child exited.
+ return retryable&&g.ctx.Err()==nil
 }
 func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,limit int){
  file:=query(r,"segment")
@@ -277,7 +439,7 @@ func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,l
  l.last=time.Now()
  if !l.running{
   if file!=""||r.Method=="HEAD"{l.mu.Unlock();w.WriteHeader(404);return}
-  l.running=true;go b.runRemux(g,l,limit)
+  l.running=true;go b.runRemux(g,l)
  }
  l.mu.Unlock()
  // Wait for the first actual segment, not a fictional placeholder.
@@ -287,6 +449,9 @@ func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,l
   l.mu.Lock();var data []byte
   if file==""{if l.published!=nil{data=l.published.data}}else{data=l.segments[file]}
   finished,changed:=l.finished||l.closed,l.changed;l.mu.Unlock()
+  // Once the bounded retry budget is exhausted, do not serve an
+  // eternally frozen live manifest. A new play creates a new grant.
+  if file==""&&finished{w.WriteHeader(502);return}
   if len(data)>0{
    if file==""{
     var out strings.Builder
