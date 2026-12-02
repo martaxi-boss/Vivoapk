@@ -62,11 +62,14 @@ func TestRealMediaIndexedTextBurn(t *testing.T){testTextBurn(t,"mkv","srt","subr
 func TestRealMediaIndexedASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",false)}
 func TestRealMediaIndexedMP4Burn(t *testing.T){testTextBurn(t,"mp4","srt","mov_text",false)}
 func TestRealMediaCompletedTextBurn(t *testing.T){testTextBurn(t,"mkv","srt","subrip",true)}
+func TestRealMediaCompletedASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",true)}
+func TestRealMediaCompletedSSABurn(t *testing.T){testTextBurn(t,"mkv","ssa","ass",true)}
 func testTextBurn(t *testing.T,ext,format,codec string,completed bool){
  ff,fp:=realTools(t)
  fixture:="1\n00:00:00,500 --> 00:00:01,500\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n"
- if format=="ass"{
-  fixture=strings.NewReplacer("0:00:02.00","0:00:01.50","0:00:05.00","0:00:04.00","Ola, mundo.\\Nlinha dois","Hello","Segunda legenda.","World").Replace(styledASSFixture)
+ if styledSubtitle(format){
+  native:=styledASSFixture;if format=="ssa"{native=styledSSAFixture}
+  fixture=strings.NewReplacer("0:00:02.00","0:00:01.50","0:00:05.00","0:00:04.00","Ola, mundo.\\Nlinha dois","Hello","Segunda legenda.","World").Replace(native)
  }
  dir:=t.TempDir();trackPath:=filepath.Join(dir,"fixture."+format);path:=filepath.Join(dir,"movie."+ext)
  encoder:="copy";if ext=="mp4"{encoder="mov_text"}
@@ -93,7 +96,8 @@ func testTextBurn(t *testing.T,ext,format,codec string,completed bool){
   if e1!=nil||e2!=nil||math.IsNaN(start)||math.IsNaN(duration)||math.Abs(start-want)>0.05||math.Abs(duration-1)>0.05{t.Fatal("unexpected muxed text timing",stamp)}
  }
  if completed{media=removeSubtitleFixtureCues(t,media,3)}
- testRealMediaBurn(t,ff,fp,media,ext,codec,format,nil,completed)
+ burnFormat:=format;if styledSubtitle(format){burnFormat="ass"}
+ testRealMediaBurn(t,ff,fp,media,ext,codec,burnFormat,nil,completed)
 }
 type burnCheck struct{at time.Duration;visible,seen bool}
 func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnFormat string,checks []burnCheck,completed bool){
@@ -136,7 +140,7 @@ func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnForm
      if w.Code!=200{t.Fatal("HLS primer cut",n,w.Code)}
     }
     data,e:=old.meta.vod.extraction.wholeTrack(index)
-    if e!=nil||len(data.cues)!=2{t.Fatal("HLS primer incomplete",e)}
+    if e!=nil||burnFormat=="srt"&&len(data.cues)!=2||burnFormat=="ass"&&(data.script==nil||len(data.script.Events)!=2){t.Fatal("HLS primer incomplete",e)}
    }
    w:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
    var reply struct{PlaySessionId string;MediaSources []struct{
@@ -160,7 +164,7 @@ func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnForm
    if !ok||offer.burnFormat()!=burnFormat||offer.complete!=completed{t.Fatal("wrong burn format")}
    if completed{
     data,ok,e:=g.meta.subtitles.cached(index)
-    if e!=nil||!ok||len(data.cues)!=2{t.Fatal("completed burn not seeded before media",e)}
+    if e!=nil||!ok||burnFormat=="srt"&&len(data.cues)!=2||burnFormat=="ass"&&(data.script==nil||len(data.script.Events)!=2){t.Fatal("completed burn not seeded before media",e)}
    }
    w=call(f.b,"GET",src.TranscodingUrl,"","","")
    if w.Code!=200{t.Fatal("burn playlist",w.Code)}
@@ -218,7 +222,9 @@ func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnForm
    g.meta.subtitles.mu.Lock();closed:=g.meta.subtitles.closed&&g.meta.subtitles.cachedBytes==0;g.meta.subtitles.mu.Unlock()
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if !closed||active!=0{t.Fatal("burn cache or origin slot leaked")}
-   if completed{t.Logf("WHOLE_TEXT_BURN_CHECK kind=%s output=%s coverage=true pixels=true seek=true stop=true",tc.kind,tc.output)}
+   if completed{
+    if cached.script!=nil{t.Logf("WHOLE_STYLED_BURN_CHECK dialect=%s kind=%s output=%s coverage=true pixels=true seek=true stop=true",sourceStyleFormat(cached.script),tc.kind,tc.output)}else{t.Logf("WHOLE_TEXT_BURN_CHECK kind=%s output=%s coverage=true pixels=true seek=true stop=true",tc.kind,tc.output)}
+   }
    if burnFormat=="inband"{t.Logf("INBAND_BURN_CHECK codec=%s kind=%s output=%s pixels=true seek=true audio=true stop=true cache=false",codec,tc.kind,tc.output)}else if burnFormat=="sup"{t.Logf("PGS_BURN_CHECK kind=%s output=%s pixels=true seek=true audio=true stop=true",tc.kind,tc.output)}else{t.Logf("TEXT_BURN_CHECK codec=%s kind=%s output=%s pixels=true seek=true audio=true stop=true",codec,tc.kind,tc.output)}
   })
  }

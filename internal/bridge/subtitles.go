@@ -312,7 +312,10 @@ func subtitleSelected(s *subtitleSet,index *int)bool{
 // Match the located container codec as well as the intended representation.
 func(o subtitleOffer) burnFormat()string{
  if o.method!="Encode"{return ""}
- if o.complete&&o.format=="srt"&&o.number==0&&o.text&&plainExtractable(o.codec){return "srt"}
+ if o.complete&&o.number==0&&o.text{
+  if o.format=="srt"&&plainExtractable(o.codec){return "srt"}
+  if o.format=="ass"&&styledSubtitle(o.codec){return "ass"}
+ }
  if o.format=="inband"&&o.number==0&&o.containerCodec==""&&o.index>=0&&!o.text{
   switch o.codec{case "pgssub","dvdsub","dvbsub":return "inband"}
   return ""
@@ -624,7 +627,7 @@ func(b *Bridge) subtitleStream(w http.ResponseWriter,r *http.Request,parts []str
  if g.meta.subtitles==nil{w.WriteHeader(404);return}
  o,ok:=g.meta.subtitles.offer(index);if !ok||(o.method!="External"&&o.method!="Hls"){w.WriteHeader(404);return}
  // Native formats stay native: no lossy text/picture/style reinterpretation.
- if (format=="sup")!=(o.codec=="pgssub")||styledSubtitle(format)!=styledSubtitle(o.codec)||(format=="sup"||styledSubtitle(format))&&o.method!="External"{w.WriteHeader(404);return}
+ if (format=="sup")!=(o.codec=="pgssub")||styledSubtitle(format)!=styledSubtitle(o.codec)||(format=="sup"||styledSubtitle(format))&&o.method!="External"&&!o.extracted(){w.WriteHeader(404);return}
  // Do not advertise a whole external file (including via HEAD) until
  // every source interval has actually been covered.
  if o.extracted(){

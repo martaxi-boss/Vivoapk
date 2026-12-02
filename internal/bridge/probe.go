@@ -432,7 +432,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
     meta.vod=vod;meta.runtime=int64(vod.duration/100);meta.size=a.fileSize
     if indices:=subs.extractedIndices();len(indices)>0{
      if vod.grid{continue}
-     vod.extraction=newVODExtraction(indices,subs.extractedPlainIndices(),len(vod.starts))
+     vod.extraction=newVODExtraction(indices,subs.extractedPlainIndices(),subs.extractedStyledIndices(b.media.videoCaps),len(vod.starts))
     }
     if subs.hasHLS(){
      subs.shown=selectedSubtitleIndex(v.SubtitleStreamIndex)

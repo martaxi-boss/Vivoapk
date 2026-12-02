@@ -15,6 +15,8 @@ import(
  "sync"
  "time"
  "unicode/utf8"
+
+ "github.com/martaxi-boss/Vivoapk/internal/subtitles"
 )
 
 // Same upper bound as the original indexed block reader (maxFetched).
@@ -43,9 +45,10 @@ func(s *subtitleSet) extractedIndices()[]int{
 // Immutable output of one successful segment job. Render the current cut
 // and retain its original cue times for optional whole-track coverage.
 type vodExtractedResult struct{
- indices []int
+ indices,styled []int
  renditions map[int][]byte
  cues map[int][]subtitleCue
+ scripts map[int]*subtitles.Script
  covered bool
 }
 type vodExtractedBundle struct{
@@ -71,9 +74,9 @@ type vodExtraction struct{
  bytes int64
  whole wholeTextCoverage
 }
-func newVODExtraction(indices []int,plain []int,segments int)*vodExtraction{
+func newVODExtraction(indices,plain,styled []int,segments int)*vodExtraction{
  x:=&vodExtraction{indices:slices.Clone(indices),gate:make(chan struct{},1),entries:map[int]*vodExtractedBundle{},order:make([]int,0,remuxRing)}
- if len(plain)>0{x.whole=newWholeTextCoverage(plain,segments)}
+ if len(plain)>0||len(styled)>0{x.whole=newWholeTextCoverage(plain,styled,segments)}
  return x
 }
 func(x *vodExtraction) get(n int)(*vodExtractedBundle,error){
@@ -121,7 +124,16 @@ func(b *Bridge) extractedVODSegment(ctx context.Context,g *playGrant,n,limit int
  // reservation accounts for pipe data, parsed cues and rendition output.
  if !b.budget.reserve(remuxBudget){return nil,ErrLimit}
  defer b.budget.release(remuxBudget)
+ // Native ASS/SSA is optional and has a separate transient reservation.
+ // Keep the original WebVTT pipe limits even for many styled tracks.
  result:=vodExtractedResult{indices:x.indices}
+ x.mu.Lock()
+ styled:=x.whole.nativeFor(n)
+ x.mu.Unlock()
+ if len(styled)>0&&b.budget.reserve(remuxBudget){
+  defer b.budget.release(remuxBudget)
+  result.styled=styled
+ }
  video,e:=b.runVODSegment(ctx,g,n,limit,&result)
  if e!=nil{return nil,e}
  if len(video)==0||len(result.renditions)!=len(x.indices){return nil,errMediaFormat}
@@ -129,21 +141,27 @@ func(b *Bridge) extractedVODSegment(ctx context.Context,g *playGrant,n,limit int
  if e=x.keep(ctx,n,bundle,b.budget);e!=nil{return nil,e}
  if result.covered{
   x.mu.Lock()
-  if !x.closed&&ctx.Err()==nil&&g.ctx.Err()==nil{x.whole.add(n,p.starts[n],p.end(n),result.cues,remuxBudget-x.bytes,b.budget)}
+  if !x.closed&&ctx.Err()==nil&&g.ctx.Err()==nil{x.whole.add(n,p.starts[n],p.end(n),result.cues,result.scripts,remuxBudget-x.bytes,b.budget)}
   x.mu.Unlock()
  }
  return bundle,nil
 }
 
-type vodTextPipe struct{index int;r,w *os.File;raw []byte;err error}
+type vodTextPipe struct{index int;native bool;r,w *os.File;raw []byte;err error}
 type vodTextOutputs struct{pipes []*vodTextPipe;done sync.WaitGroup}
-func newVODTextOutputs(indices []int)(*vodTextOutputs,error){
- if len(indices)==0||len(indices)>64{return nil,ErrLimit}
+func newVODTextOutputs(indices,styled []int)(*vodTextOutputs,error){
+ if len(indices)==0||len(indices)>64||len(styled)>len(indices){return nil,ErrLimit}
  x:=&vodTextOutputs{}
  for _,index:=range indices{
   if index<0{x.close();return nil,errMediaFormat}
   r,w,e:=os.Pipe();if e!=nil{x.close();return nil,ErrOrigin}
   x.pipes=append(x.pipes,&vodTextPipe{index:index,r:r,w:w})
+ }
+ for _,index:=range styled{
+  if !slices.Contains(indices,index){x.close();return nil,errMediaFormat}
+  r,w,e:=os.Pipe()
+  if e!=nil{continue} // optional native extraction must not prevent VTT
+  x.pipes=append(x.pipes,&vodTextPipe{index:index,native:true,r:r,w:w})
  }
  return x,nil
 }
@@ -157,42 +175,66 @@ func(x *vodTextOutputs) files()[]*os.File{
 func(x *vodTextOutputs) args()[]string{
  var result []string
  for i,pipe:=range x.pipes{
-  result=append(result,"-map","0:"+strconv.Itoa(pipe.index),"-c:s","webvtt","-map_metadata","-1","-map_chapters","-1","-flush_packets","1","-f","webvtt","pipe:"+strconv.Itoa(3+i))
+  result=append(result,"-map","0:"+strconv.Itoa(pipe.index))
+  if pipe.native{
+   // Native subtitle packets and CodecPrivate, not a decode/re-encode.
+   // At a seek ReadOrder need not begin at zero: emit events immediately.
+   result=append(result,"-c:s","copy","-map_metadata","-1","-map_chapters","-1","-ignore_readorder","1","-flush_packets","1","-f","ass")
+  }else{
+   result=append(result,"-c:s","webvtt","-map_metadata","-1","-map_chapters","-1","-flush_packets","1","-f","webvtt")
+  }
+  result=append(result,"pipe:"+strconv.Itoa(3+i))
  }
  return result
 }
 func(x *vodTextOutputs) start(cancel context.CancelFunc){
  // Share one eighth of the existing transient budget among the raw
  // pipes. The rest covers scanner strings, cues, sorting and rendering.
- limit:=int64(subtitleMaxBytes)/(8*int64(len(x.pipes)))
+ native:=0
+ for _,pipe:=range x.pipes{if pipe.native{native++}}
  for _,pipe:=range x.pipes{
+  limit:=int64(subtitleMaxBytes)/(8*int64(len(x.pipes)-native))
+  if pipe.native{limit=int64(subtitleMaxBytes)/(8*int64(native))}
   _=pipe.w.Close();x.done.Add(1)
-  go func(pipe *vodTextPipe){
+  go func(pipe *vodTextPipe,limit int64){
    defer x.done.Done();defer pipe.r.Close()
    pipe.raw,pipe.err=io.ReadAll(io.LimitReader(pipe.r,limit+1))
    if int64(len(pipe.raw))>limit{pipe.err=ErrLimit}
-   if pipe.err!=nil{cancel()}
-  }(pipe)
+   if pipe.err!=nil{
+    if pipe.native{
+     // Refuse the full native script but keep draining the optional
+     // output so the primary media and VTT cannot deadlock.
+     pipe.raw=nil;_,_=io.Copy(io.Discard,pipe.r)
+    }else{cancel()}
+   }
+  }(pipe,limit)
  }
 }
 func(x *vodTextOutputs) wait(){x.done.Wait()}
 func(x *vodTextOutputs) err()error{
- for _,pipe:=range x.pipes{if pipe.err!=nil{return pipe.err}}
+ for _,pipe:=range x.pipes{if !pipe.native&&pipe.err!=nil{return pipe.err}}
  return nil
 }
 func(x *vodTextOutputs) close(){
  for _,pipe:=range x.pipes{_=pipe.r.Close();_=pipe.w.Close()}
 }
-func(x *vodTextOutputs) renditions(p *vodPlan,n int)(map[int][]byte,map[int][]subtitleCue,error){
+func(x *vodTextOutputs) renditions(p *vodPlan,n int)(map[int][]byte,map[int][]subtitleCue,map[int]*subtitles.Script,error){
  result:=make(map[int][]byte,len(x.pipes))
  whole:=make(map[int][]subtitleCue,len(x.pipes))
+ scripts:=make(map[int]*subtitles.Script)
  for _,pipe:=range x.pipes{
-  cues,e:=parseExtractedVTT(pipe.raw,p.starts[n],p.end(n));if e!=nil{return nil,nil,e}
-  data,e:=vodSubtitleSegment(cues,p,n);if e!=nil{return nil,nil,e}
+  if pipe.native{
+   if pipe.err==nil{
+    if script,e:=parseExtractedASS(pipe.raw);e==nil{scripts[pipe.index]=script}
+   }
+   continue
+  }
+  cues,e:=parseExtractedVTT(pipe.raw,p.starts[n],p.end(n));if e!=nil{return nil,nil,nil,e}
+  data,e:=vodSubtitleSegment(cues,p,n);if e!=nil{return nil,nil,nil,e}
   result[pipe.index]=data
   whole[pipe.index]=cues
  }
- return result,whole,nil
+ return result,whole,scripts,nil
 }
 
 // The original parser scans WebVTT blocks and accepts HH:MM:SS.mmm or

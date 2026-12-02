@@ -289,7 +289,7 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  }else{ff=append(ff,"-muxdelay","0","-muxpreload","0","-f","mpegts","pipe:1")}
  var outputs *vodTextOutputs
  if extracted!=nil{
-  outputs,e=newVODTextOutputs(extracted.indices);if e!=nil{return nil,e};defer outputs.close()
+  outputs,e=newVODTextOutputs(extracted.indices,extracted.styled);if e!=nil{return nil,e};defer outputs.close()
   ff=append(ff,outputs.args()...)
  }
  cmd:=exec.CommandContext(child,b.media.remuxPath,ff...)
@@ -409,8 +409,8 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  if !errors.Is(splitErr,errSegmentDone)&&!completeEOF{return nil,errMediaFormat}
  if outputs!=nil{
   if !last&&!cutReached{return nil,errMediaFormat}
-  renditions,cues,e:=outputs.renditions(p,n);if e!=nil{return nil,e}
-  extracted.renditions,extracted.cues=renditions,cues
+  renditions,cues,scripts,e:=outputs.renditions(p,n);if e!=nil{return nil,e}
+  extracted.renditions,extracted.cues,extracted.scripts=renditions,cues,scripts
   extracted.covered=completeEOF||gracefulCut
  }
  if fragmented{

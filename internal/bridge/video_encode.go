@@ -19,6 +19,7 @@ import (
 type videoConversionCaps struct{
  h264,toneMap,deinterlace,setParams,fpsFilter,fmp4,pgsBurn,textBurn,pgsTrackBurn,dvdTrackBurn,dvbTrackBurn bool
  extractText uint8
+ extractStyled bool
 }
 func probeVideoConversionCaps(ff string)videoConversionCaps{
  list:=func(option string)map[string]bool{
@@ -43,7 +44,7 @@ func probeVideoConversionCaps(ff string)videoConversionCaps{
    if dec[codec]{extract|=extractTextBit(codec)}
   }
  }
- return videoConversionCaps{extractText:extract,pgsTrackBurn:picture&&dec["pgssub"],dvdTrackBurn:picture&&dec["dvdsub"],dvbTrackBurn:picture&&dec["dvbsub"],textBurn:filters["subtitles"]&&demux["srt"]&&demux["ass"]&&dec["subrip"]&&dec["ass"],pgsBurn:dec["pgssub"]&&demux["sup"]&&filters["overlay"]&&filters["scale"],fmp4:muxers["hls"]&&muxers["mp4"],h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"],fpsFilter:filters["fps"]}
+ return videoConversionCaps{extractText:extract,extractStyled:muxers["ass"]&&dec["ass"],pgsTrackBurn:picture&&dec["pgssub"],dvdTrackBurn:picture&&dec["dvdsub"],dvbTrackBurn:picture&&dec["dvbsub"],textBurn:filters["subtitles"]&&demux["srt"]&&demux["ass"]&&dec["subrip"]&&dec["ass"],pgsBurn:dec["pgssub"]&&demux["sup"]&&filters["overlay"]&&filters["scale"],fmp4:muxers["hls"]&&muxers["mp4"],h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"],fpsFilter:filters["fps"]}
 }
 type videoEncoding struct{
  width,height,level int
