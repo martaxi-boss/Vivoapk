@@ -29,8 +29,6 @@ const guidePast=24*time.Hour
 const guideAhead=72*time.Hour
 const guideWireLimit int64=300<<20
 const guideExpandedLimit int64=4*guideWireLimit
-const guidePartLimit int64=48<<20
-const guideTotalLimit int64=64<<20
 const guideMaxRecords=500000
 const guideMaxElements=4000000
 const guideElementLimit=1<<20
@@ -53,14 +51,16 @@ type guideSnapshot struct{
 type guideCache struct{
  mu sync.Mutex
  entries map[string]*guideSnapshot
+ budget *resourceBudget
  load chan struct{}
  requests chan struct{}
 }
-func newGuideCache()*guideCache{return &guideCache{entries:map[string]*guideSnapshot{},load:make(chan struct{},1),requests:make(chan struct{},3)}}
-func(g *guideCache) pruneLocked(now time.Time){for key,v:=range g.entries{if v.refs==0&&(v.invalid||!now.Before(v.until)){delete(g.entries,key)}}}
+func newGuideCache(budget *resourceBudget)*guideCache{return &guideCache{budget:budget,entries:map[string]*guideSnapshot{},load:make(chan struct{},1),requests:make(chan struct{},3)}}
+func(g *guideCache) removeLocked(scope string){if v:=g.entries[scope];v!=nil{delete(g.entries,scope);g.budget.release(v.cost)}}
+func(g *guideCache) pruneLocked(now time.Time){for key,v:=range g.entries{if v.refs==0&&(v.invalid||!now.Before(v.until)){g.removeLocked(key)}}}
 func(g *guideCache) prune(now time.Time){g.mu.Lock();defer g.mu.Unlock();g.pruneLocked(now)}
-func(g *guideCache) invalidate(scope string){g.mu.Lock();defer g.mu.Unlock();if v:=g.entries[scope];v!=nil{v.invalid=true;if v.refs==0{delete(g.entries,scope)}}}
-func(g *guideCache) release(scope string,v *guideSnapshot){g.mu.Lock();defer g.mu.Unlock();v.refs--;if v.refs==0&&v.invalid&&g.entries[scope]==v{delete(g.entries,scope)}}
+func(g *guideCache) invalidate(scope string){g.mu.Lock();defer g.mu.Unlock();if v:=g.entries[scope];v!=nil{v.invalid=true;if v.refs==0{g.removeLocked(scope)}}}
+func(g *guideCache) release(scope string,v *guideSnapshot){g.mu.Lock();defer g.mu.Unlock();v.refs--;if v.refs==0&&v.invalid&&g.entries[scope]==v{g.removeLocked(scope)}}
 
 func guideKeys(p *part)(map[string]uint32,error){
  keys:=map[string]uint32{};var cost int64
@@ -103,7 +103,7 @@ func xmlTime(v string)(time.Time,bool){
 }
 // The response and any gzip expansion have independent limits. XML tokens
 // and children each have a separate size bound before they can allocate.
-func readGuide(ctx context.Context,body io.Reader,keys map[string]uint32,now time.Time)(*guideSnapshot,error){
+func readGuide(ctx context.Context,body io.Reader,keys map[string]uint32,now time.Time,retainedLimit int64)(*guideSnapshot,error){
  v:=&guideSnapshot{keys:keys,rows:[]guideRecord{},from:now.Add(-guidePast).UTC(),to:now.Add(guideAhead).UTC()}
  wire:=&io.LimitedReader{R:body,N:guideWireLimit+1}
  input:=bufio.NewReader(wire)
@@ -121,7 +121,7 @@ func readGuide(ctx context.Context,body io.Reader,keys map[string]uint32,now tim
  for k:=range keys{keyCost+=int64(len(k)+96)}
  cost:=func()int64{return keyCost+int64(arena.Cap())+int64(cap(v.rows))*int64(unsafe.Sizeof(guideRecord{}))}
  put:=func(s string)(textRef,error){
-  if len(s)>65536||int64(arena.Len()+len(s))>guidePartLimit{return textRef{},ErrLimit}
+  if len(s)>65536||int64(arena.Len()+len(s))>retainedLimit{return textRef{},ErrLimit}
   r:=textRef{uint32(arena.Len()),uint32(len(s))};arena.WriteString(s);return r,nil
  }
  root,closed:=false,false
@@ -162,7 +162,7 @@ func readGuide(ctx context.Context,body io.Reader,keys map[string]uint32,now tim
    if r.subtitle,e=put(guideTextValue(p.Subtitles));e!=nil{return nil,e}
    if r.description,e=put(guideTextValue(p.Descriptions));e!=nil{return nil,e}
    if r.genres,e=put(strings.Join(genres,"\x1f"));e!=nil{return nil,e}
-   v.rows=append(v.rows,r);if cost()>guidePartLimit{return nil,ErrLimit}
+   v.rows=append(v.rows,r);if cost()>retainedLimit{return nil,ErrLimit}
   case xml.EndElement:
    if !root||closed||t.Name.Local!="tv"{return nil,ErrOrigin};closed=true
   case xml.CharData:
@@ -182,10 +182,10 @@ func readGuide(ctx context.Context,body io.Reader,keys map[string]uint32,now tim
   if n>0{prev:=v.rows[n-1];if prev.start==r.start&&prev.end==r.end&&prev.channel==r.channel&&v.str(prev.title)==v.str(r.title){continue}}
   v.rows[n]=r;n++
  }
- v.rows=v.rows[:n];v.cost=cost();if v.cost>guidePartLimit{return nil,ErrLimit}
+ v.rows=v.rows[:n];v.cost=cost();if v.cost>retainedLimit{return nil,ErrLimit}
  return v,nil
 }
-func(p *Provider) xmltv(ctx context.Context,a account,keys map[string]uint32,now time.Time)(*guideSnapshot,error){
+func(p *Provider) xmltv(ctx context.Context,a account,keys map[string]uint32,now time.Time,retainedLimit int64)(*guideSnapshot,error){
  u:=*p.base;u.Path=strings.TrimRight(u.Path,"/")+"/xmltv.php";u.RawPath=""
  u.RawQuery=url.Values{"username":{a.name},"password":{a.password}}.Encode()
  r,e:=http.NewRequestWithContext(ctx,"GET",u.String(),nil);if e!=nil{return nil,ErrOrigin}
@@ -193,7 +193,7 @@ func(p *Provider) xmltv(ctx context.Context,a account,keys map[string]uint32,now
  res,e:=p.lists.Do(r);if e!=nil{return nil,ErrOrigin};defer res.Body.Close()
  switch res.StatusCode{case 404,410,204:return nil,errNoGuide;case 401,403:return nil,ErrDenied;case 200:default:return nil,ErrOrigin}
  if res.ContentLength>guideWireLimit{return nil,ErrLimit}
- return readGuide(ctx,res.Body,keys,now)
+ return readGuide(ctx,res.Body,keys,now,retainedLimit)
 }
 func(b *Bridge) guidePart(r *http.Request,s *session,p *part)(*guideSnapshot,func(),error){
  keys,e:=guideKeys(p);if e!=nil{return nil,nil,e};g:=b.guide
@@ -203,7 +203,7 @@ func(b *Bridge) guidePart(r *http.Request,s *session,p *part)(*guideSnapshot,fun
   if v:=g.entries[s.scope];v!=nil{
    if !v.invalid&&b.now().Before(v.until)&&sameGuideKeys(v.keys,keys){v.refs++;v.last=b.now();return v,func(){g.release(s.scope,v)},nil}
    if v.refs>0{return nil,nil,ErrLimit}
-   delete(g.entries,s.scope)
+   g.removeLocked(s.scope)
   }
   return nil,nil,nil
  }
@@ -215,7 +215,7 @@ func(b *Bridge) guidePart(r *http.Request,s *session,p *part)(*guideSnapshot,fun
  var v *guideSnapshot
  now:=b.now()
  ttl:=guideTTL
- if len(keys)==0{e=errNoGuide}else{v,e=b.provider.xmltv(ctx,s.account,keys,now)}
+ if len(keys)==0{e=errNoGuide}else{v,e=b.provider.xmltv(ctx,s.account,keys,now,b.budget.limit)}
  if errors.Is(e,errNoGuide){
   cost:=int64(1024);for k:=range keys{cost+=int64(len(k)+96)}
   v=&guideSnapshot{keys:keys,from:now.Add(-guidePast).UTC(),to:now.Add(guideAhead).UTC(),cost:cost};ttl=guideNoDataTTL
@@ -225,15 +225,13 @@ func(b *Bridge) guidePart(r *http.Request,s *session,p *part)(*guideSnapshot,fun
  g.mu.Lock();defer g.mu.Unlock()
  if s.ctx.Err()!=nil{return nil,nil,ErrDenied}
  g.pruneLocked(b.now())
- var total int64
- for _,x:=range g.entries{total+=x.cost}
- for total+v.cost>guideTotalLimit||len(g.entries)>=8{
+ if g.entries[s.scope]!=nil{return nil,nil,ErrLimit}
+ for !g.budget.reserve(v.cost){
   var victim *guideSnapshot;var key string
   for k,x:=range g.entries{if x.refs==0&&(victim==nil||x.last.Before(victim.last)){victim,key=x,k}}
   if victim==nil{return nil,nil,ErrLimit}
-  total-=victim.cost;delete(g.entries,key)
+  g.removeLocked(key)
  }
- if g.entries[s.scope]!=nil{return nil,nil,ErrLimit}
  v.refs=1;g.entries[s.scope]=v
  return v,func(){g.release(s.scope,v)},nil
 }

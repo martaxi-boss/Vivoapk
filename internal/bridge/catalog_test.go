@@ -53,7 +53,7 @@ func TestCatalogLeaseAndCategoryFilters(t *testing.T){
  if len(f.b.catalog)!=0{t.Fatal("released invalid lease leaked")}
 }
 func TestCompactSnapshotIntegrity(t *testing.T){
- b:=newPartBuilder("Movie")
+ b:=newPartBuilder("Movie",fullCacheBudget)
  if e:=b.addCategory("1","Filmes");e!=nil{t.Fatal(e)}
  if e:=b.addCategory("2","Categoria vazia");e!=nil{t.Fatal(e)}
  key:=[]byte(strings.Repeat("x",32))
@@ -108,7 +108,7 @@ func TestCatalogScale(t *testing.T){
  key:=[]byte(strings.Repeat("x",32));var parts []*part
  started:=time.Now()
  for _,kind:=range kinds{
-  p,e:=provider.load(context.Background(),account{"fixture","fixture"},kind,func(t,k string)string{return stableID(key,t,k)})
+  p,e:=provider.load(context.Background(),account{"fixture","fixture"},kind,func(t,k string)string{return stableID(key,t,k)},fullCacheBudget)
   if e!=nil{t.Fatalf("%s load: %v",kind,e)}
   want:=map[string]int{"Movie":180000,"Series":45000,"TvChannel":10000}[kind]
   if len(p.records)!=want||len(p.categories)!=201||p.unknownCategories!=0{t.Fatalf("%s incomplete",kind)}
@@ -117,7 +117,7 @@ func TestCatalogScale(t *testing.T){
  }
  loadMS:=time.Since(started).Milliseconds()
  var cost int64;for _,p:=range parts{cost+=p.cost}
- if cost>cacheMaxCost||wireBytes.Load()<=64<<20{t.Fatal("scale fixture did not fit cache or exceed former wire cap")}
+ if cost>fullCacheBudget||wireBytes.Load()<=64<<20{t.Fatal("scale fixture did not fit cache or exceed former wire cap")}
  runtime.GC();runtime.ReadMemStats(&after)
  heapDelta:=int64(after.HeapAlloc)-int64(before.HeapAlloc)
  // The retained capacity estimate is measurable, not a 512 B guess.

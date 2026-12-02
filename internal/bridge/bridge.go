@@ -38,16 +38,16 @@ type Bridge struct {
  webFiles fs.FS
  guide *guideCache
  state *userStateStore
+ budget *resourceBudget
 }
 type cacheKey struct{scope,kind string}
 const cacheTTL=15*time.Minute
-const cacheMaxCost int64=160<<20
-const cacheMaxParts=24
 
 func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  u,e:=url.Parse(publicURL)
  if p==nil||len(key)<32||e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""{return nil,errors.New("invalid bridge configuration")}
- return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(),artGate:make(chan struct{},4),media:newMediaManager(),guide:newGuideCache(),state:newUserState()},nil
+ budget:=newResourceBudget()
+ return &Bridge{budget:budget,provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(budget),artGate:make(chan struct{},4),media:newMediaManager(budget),guide:newGuideCache(budget),state:newUserState()},nil
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
@@ -101,10 +101,11 @@ func (b *Bridge) Sweep(){
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
  b.pruneCatalogLocked()
 }
+func(b *Bridge) removePartLocked(k cacheKey){if p:=b.catalog[k];p!=nil{delete(b.catalog,k);b.budget.release(p.cost)}}
 // Call only with catalogMu held. A leased snapshot remains accounted for
 // until its final reader releases it, even after expiry or revocation.
 func (b *Bridge) pruneCatalogLocked(){
- for k,p:=range b.catalog{if p.refs==0&&(p.invalid||!b.now().Before(p.until)){delete(b.catalog,k)}}
+ for k,p:=range b.catalog{if p.refs==0&&(p.invalid||!b.now().Before(p.until)){b.removePartLocked(k)}}
 }
 func (b *Bridge) invalidateCatalog(scope string){
  b.invalidateDetails(scope)
@@ -122,7 +123,7 @@ func (b *Bridge) dropUnusedCatalog(scope string){
 func (b *Bridge) releasePart(k cacheKey,p *part){
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
  p.refs--
- if p.refs==0&&(p.invalid||!b.now().Before(p.until))&&b.catalog[k]==p{delete(b.catalog,k)}
+ if p.refs==0&&(p.invalid||!b.now().Before(p.until))&&b.catalog[k]==p{b.removePartLocked(k)}
 }
 func (b *Bridge) cachedPart(k cacheKey)(*part,error){
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
@@ -130,7 +131,7 @@ func (b *Bridge) cachedPart(k cacheKey)(*part,error){
  if p==nil{return nil,nil}
  if p.invalid||!b.now().Before(p.until){
   if p.refs>0{return nil,ErrLimit}
-  delete(b.catalog,k);return nil,nil
+  b.removePartLocked(k);return nil,nil
  }
  p.refs++;p.lastUse=b.now()
  return p,nil
@@ -163,7 +164,7 @@ func (b *Bridge) catalogPart(r *http.Request,s *session,kind string)(*part,func(
  defer func(){b.catalogMu.Lock();delete(b.loading,k);close(flight);b.catalogMu.Unlock()}()
  ctx,cancel:=context.WithCancel(r.Context());defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
- p,e:=b.provider.load(ctx,s.account,kind,func(t,k string)string{return stableID(b.key,"item",s.uid,t,k)})
+ p,e:=b.provider.load(ctx,s.account,kind,func(t,k string)string{return stableID(b.key,"item",s.uid,t,k)},b.budget.limit)
  if e!=nil{if errors.Is(e,ErrDenied){b.revokeScope(s)};return nil,nil,e}
  if s.ctx.Err()!=nil{return nil,nil,ErrDenied}
  p.until=b.now().Add(cacheTTL);p.lastUse=b.now()
@@ -171,9 +172,7 @@ func (b *Bridge) catalogPart(r *http.Request,s *session,kind string)(*part,func(
  if s.ctx.Err()!=nil{return nil,nil,ErrDenied}
  b.pruneCatalogLocked()
  if b.catalog[k]!=nil{return nil,nil,ErrLimit}
- var total int64
- for _,v:=range b.catalog{total+=v.cost}
- for total+p.cost>cacheMaxCost||len(b.catalog)>=cacheMaxParts{
+ for !b.budget.reserve(p.cost){
   var oldest cacheKey;var victim *part
   for key,v:=range b.catalog{
    if v.refs>0{continue}
@@ -181,7 +180,7 @@ func (b *Bridge) catalogPart(r *http.Request,s *session,kind string)(*part,func(
    if victim==nil||(oldest.scope==k.scope&&key.scope!=k.scope)||((oldest.scope==k.scope)==(key.scope==k.scope)&&v.lastUse.Before(victim.lastUse)){oldest,victim=key,v}
   }
   if victim==nil{return nil,nil,ErrLimit}
-  total-=victim.cost;delete(b.catalog,oldest)
+  b.removePartLocked(oldest)
  }
  p.refs=1;b.catalog[k]=p
  return p,func(){b.releasePart(k,p)},nil

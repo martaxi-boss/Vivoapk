@@ -1,18 +1,3 @@
-# Arquitetura pretendida — Mega OTT → interface mínima → aplicação Jellyfin
+# Arquitetura vigente pretendida
 
-O [BOOTSTRAP](../BOOTSTRAP.md) é o contrato obrigatório. A nova arquitetura é pretendida, não instalada.
-
-```text
-Aplicação oficial Jellyfin (cliente)
-    HTTPS: serveriptv.duckdns.org
-    API Jellyfin compatível
-            ↕
-VivoAPK — interface autónoma mínima de tradução
-    sessão autorizada + catálogo sob pedido + passagem de media
-            ↕
-Mega OTT — Xtream Codes
-```
-
-Não existe chamada a um servidor oficial do Jellyfin nesta arquitetura. O conector responde ao protocolo público Jellyfin. A implementação independente do Polyfin é referência, não instalação obrigatória. Estudar a descoberta, autenticação, DTOs, paginação, imagens, bibliotecas, EPG e reprodução reais. A base de dados de contas e catálogo de Polyfin não constitui prova de funcionamento sem persistência. O objetivo é limitar o estado ao indispensável, manter autorização, IDs estáveis e cobertura das aplicações; informar qualquer necessidade de persistência adicional antes de introduzi-la. A passagem protege a origem e não baixa a qualidade quando o cliente suporta o formato. O custo de rede, RAM e eventuais conversões indispensáveis deve ser explicitado.
-
-**Estado efetivo:** arquitetura anterior desinstalada em 02/12 pelo proprietário, no âmbito dos diretórios dedicados. Nginx e PostgreSQL ativos. O destino Nginx antigo necessita de substituição quando o novo conector estiver pronto. Sem novo conector instalado. Ver [ESTADO_PRODUCAO.md](ESTADO_PRODUCAO.md).
+App oficial Jellyfin ↔ HTTPS / serveriptv.duckdns.org ↔ Nginx ↔ VivoAPK Go ↔ API e media Xtream autorizadas. Não é servidor Jellyfin original. Aproveitar os mecanismos Polyfin v0.100.1, mantendo exclusivamente o necessário à ligação Mega OTT. Ver [BOOTSTRAP](../BOOTSTRAP.md) e [matriz de implementação](IMPLEMENTACAO_20261202.md). A opção RAM em vez de SQL ainda requer demonstração de equivalência e capacidade. Não confundir adaptação de armazenamento com alteração dos contratos de reprodução. Sem nova instalação na VPS.

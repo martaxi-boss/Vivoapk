@@ -85,11 +85,11 @@ func TestXMLTVCompletenessGzipAndLimits(t *testing.T){
  keys:=map[string]uint32{"epg.a":1}
  var zipped bytes.Buffer
  z:=gzip.NewWriter(&zipped);if _,e:=z.Write([]byte(doc));e!=nil{t.Fatal(e)};if e:=z.Close();e!=nil{t.Fatal(e)}
- v,e:=readGuide(context.Background(),&zipped,keys,now)
+ v,e:=readGuide(context.Background(),&zipped,keys,now,fullCacheBudget)
  if e!=nil||len(v.rows)!=2||v.str(v.rows[0].title)!="Notícias"{t.Fatal("gzip guide")}
  for _,bad:=range []string{"<html/>",strings.TrimSuffix(doc,"</tv>"),doc+"<tv/>","<tv><channel>"+strings.Repeat("x",guideElementLimit+1)+"</channel></tv>"}{
-  if _,e:=readGuide(context.Background(),strings.NewReader(bad),keys,now);e==nil{t.Fatal("malformed/oversized XML accepted")}
+  if _,e:=readGuide(context.Background(),strings.NewReader(bad),keys,now,fullCacheBudget);e==nil{t.Fatal("malformed/oversized XML accepted")}
  }
  ctx,cancel:=context.WithCancel(context.Background());cancel()
- if _,e:=readGuide(ctx,strings.NewReader(doc),keys,now);e==nil{t.Fatal("canceled XML load accepted")}
+ if _,e:=readGuide(ctx,strings.NewReader(doc),keys,now,fullCacheBudget);e==nil{t.Fatal("canceled XML load accepted")}
 }

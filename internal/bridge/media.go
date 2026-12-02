@@ -50,12 +50,12 @@ type mediaManager struct{
  changed chan struct{}
  probeGate chan struct{}
  probePath,remuxPath string
- remuxGate chan struct{}
+ budget *resourceBudget
  analysis map[analysisKey]cachedAnalysis
 }
-func newMediaManager()*mediaManager{return &mediaManager{grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),remuxGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
+func newMediaManager(budget *resourceBudget)*mediaManager{return &mediaManager{budget:budget,grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
 func(m *mediaManager) signal(){close(m.changed);m.changed=make(chan struct{})}
-func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id)};g.cancel();if g.live!=nil{g.live.clear()};m.signal()}
+func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)}};g.cancel();m.signal()}
 func(m *mediaManager) pruneLocked(now time.Time){
  for _,g:=range m.grants{if g.ctx.Err()!=nil||g.inFlight==0&&now.Sub(g.touched)>mediaIdle{m.remove(g)}}
  for k,v:=range m.analysis{if !now.Before(v.until){delete(m.analysis,k)}}
@@ -77,11 +77,10 @@ func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Ti
  for _,old:=range m.grants{if old.owner==s&&!old.active{m.remove(old)}}
  if s.ctx.Err()!=nil||len(m.grants)>=maxGrants{cancel();return nil,ErrLimit}
  if g.live!=nil{
-  // Retain at most two live HLS buffers, including completed but still
-  // accessible grants. Replacing a device stops its previous encoding.
+  // Remux is not a video conversion. Admit by reserved retained bytes and
+  // the existing per-subscription source limits, not a fixed two-job cap.
   for _,old:=range m.grants{if old.owner==s&&old.live!=nil{m.remove(old)}}
-  n:=0;for _,old:=range m.grants{if old.live!=nil{n++}}
-  if n>=2{cancel();return nil,ErrLimit}
+  if !m.budget.reserve(remuxBudget){cancel();return nil,ErrLimit}
  }
  m.grants[token]=g
  return g,nil

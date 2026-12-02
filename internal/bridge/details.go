@@ -14,17 +14,15 @@ import (
  "time"
 )
 
-const detailTTL=10*time.Minute
-const maxDetailBytes int64=8<<20
-const maxDetailCost int64=12<<20
-const detailCacheBudget int64=24<<20
-const maxDetailEntries=128
-const maxEpisodes=20000
+// Exact source limits: Polyfin internal/iptv/vodserve.go.
+const detailTTL=7*24*time.Hour
+const maxDetailBytes int64=16<<20
 
 type detailKey struct{scope,id string}
 type detailCache struct{
  mu sync.Mutex
  entries map[detailKey]*detailEntry
+ budget *resourceBudget
  gate chan struct{}
  next time.Time
 }
@@ -111,7 +109,7 @@ type seasonWire struct{
  CoverBig string `json:"cover_big"`
 }
 func indexNumber(v string)(int,bool){n,e:=strconv.Atoi(v);return n,e==nil&&n>=0&&n<=100000}
-func(p *Provider) details(ctx context.Context,a account,root catalogItem,id func(...string)string)(*detailEntry,error){
+func(p *Provider) details(ctx context.Context,a account,root catalogItem,id func(...string)string,retainedLimit int64)(*detailEntry,error){
  action,extra:="get_vod_info",url.Values{"vod_id":{root.key}}
  if root.kind=="Series"{action,extra="get_series_info",url.Values{"series_id":{root.key}}}else if root.kind!="Movie"{return nil,errNotFound}
  res,e:=p.request(ctx,a,action,extra);if e!=nil{return nil,e}
@@ -147,7 +145,7 @@ func(p *Provider) details(ctx context.Context,a account,root catalogItem,id func
   out.cost+=256+int64(len(name)+len(image))
  }
  add:=func(v episodeWire,group string)error{
-  if len(out.episodes)>=maxEpisodes{return ErrLimit}
+  if len(out.episodes)>=maxTitles{return ErrLimit}
   key:=string(v.ID);if key==""||len(key)>128||strings.ContainsRune(key,0){return ErrOrigin}
   n,ok:=indexNumber(first(string(v.Season),group));if !ok{return ErrOrigin}
   if group!=""{g,ok:=indexNumber(group);if !ok||g!=n{return ErrOrigin}}
@@ -164,7 +162,7 @@ func(p *Provider) details(ctx context.Context,a account,root catalogItem,id func
   s,ok:=bySeason[n];if !ok{s=seasonItem{id:id("season",root.key,strconv.Itoa(n)),number:n,name:"Temporada "+strconv.Itoa(n)};out.cost+=256}
   s.count++;bySeason[n]=s
   out.cost+=512+int64(len(key)+len(name)+len(v.Extension)+len(d.poster)+len(d.plot)+len(d.date))
-  if out.cost>maxDetailCost{return ErrLimit}
+  if out.cost>retainedLimit{return ErrLimit}
   return nil
  }
  var groups map[string][]episodeWire
@@ -180,7 +178,7 @@ func(p *Provider) details(ctx context.Context,a account,root catalogItem,id func
    for _,ep:=range flat{if e=add(ep,"");e!=nil{return nil,e}}
   }
  }
- if out.cost>maxDetailCost{return nil,ErrLimit}
+ if out.cost>retainedLimit{return nil,ErrLimit}
  for _,s:=range bySeason{out.seasons=append(out.seasons,s)}
  sort.Slice(out.seasons,func(i,j int)bool{return out.seasons[i].number<out.seasons[j].number})
  sort.Slice(out.episodes,func(i,j int)bool{a,b:=out.episodes[i],out.episodes[j];if a.season!=b.season{return a.season<b.season};if a.number!=b.number{return a.number<b.number};return a.id<b.id})
@@ -193,21 +191,22 @@ func cloneCatalogItem(x catalogItem)catalogItem{
  x.id=strings.Clone(x.id);x.key=strings.Clone(x.key);x.name=strings.Clone(x.name);x.category=strings.Clone(x.category);x.number=strings.Clone(x.number);x.image=strings.Clone(x.image);x.extension=strings.Clone(x.extension);x.epg=strings.Clone(x.epg);x.modified=strings.Clone(x.modified)
  return x
 }
-func newDetailCache()*detailCache{return &detailCache{entries:map[detailKey]*detailEntry{},gate:make(chan struct{},1)}}
+func newDetailCache(budget *resourceBudget)*detailCache{return &detailCache{budget:budget,entries:map[detailKey]*detailEntry{},gate:make(chan struct{},1)}}
+func(d *detailCache) removeLocked(k detailKey){if v:=d.entries[k];v!=nil{delete(d.entries,k);d.budget.release(v.cost)}}
 func(b *Bridge) invalidateDetails(scope string){
  d:=b.details;d.mu.Lock();defer d.mu.Unlock()
- for k:=range d.entries{if k.scope==scope{delete(d.entries,k)}}
+ for k:=range d.entries{if k.scope==scope{d.removeLocked(k)}}
 }
 func(b *Bridge) pruneDetails(){
  d:=b.details;d.mu.Lock();defer d.mu.Unlock()
- for k,v:=range d.entries{if !b.now().Before(v.until){delete(d.entries,k)}}
+ for k,v:=range d.entries{if !b.now().Before(v.until){d.removeLocked(k)}}
 }
 func(b *Bridge) getDetails(r *http.Request,s *session,x catalogItem)(*detailEntry,error){
  d:=b.details;k:=detailKey{s.scope,x.id}
  get:=func()*detailEntry{
   d.mu.Lock();defer d.mu.Unlock()
   if v:=d.entries[k];v!=nil&&b.now().Before(v.until)&&v.root.modified==x.modified{v.last=b.now();return v}
-  delete(d.entries,k);return nil
+  d.removeLocked(k);return nil
  }
  if s.ctx.Err()!=nil{return nil,ErrDenied}
  if v:=get();v!=nil{return v,nil}
@@ -222,19 +221,18 @@ func(b *Bridge) getDetails(r *http.Request,s *session,x catalogItem)(*detailEntr
  d.next=time.Now().Add(time.Second)
  ctx,cancel:=context.WithCancel(r.Context());defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
- v,e:=b.provider.details(ctx,s.account,x,func(parts ...string)string{return b.linkedChildID(s,x.id,parts...)})
+ v,e:=b.provider.details(ctx,s.account,x,func(parts ...string)string{return b.linkedChildID(s,x.id,parts...)},b.budget.limit)
  if e!=nil{if e==ErrDenied{b.revokeScope(s)};return nil,e}
  if s.ctx.Err()!=nil{return nil,ErrDenied}
  v.until=b.now().Add(detailTTL);v.last=b.now()
  d.mu.Lock();defer d.mu.Unlock()
  if s.ctx.Err()!=nil{return nil,ErrDenied}
- var total int64
- for key,p:=range d.entries{if !b.now().Before(p.until){delete(d.entries,key)}else{total+=p.cost}}
- for total+v.cost>detailCacheBudget||len(d.entries)>=maxDetailEntries{
+ for key,p:=range d.entries{if !b.now().Before(p.until){d.removeLocked(key)}}
+ for !d.budget.reserve(v.cost){
   var oldest detailKey;var victim *detailEntry
   for key,p:=range d.entries{if victim==nil||p.last.Before(victim.last){oldest,victim=key,p}}
-  if victim==nil{return nil,ErrLimit}
-  total-=victim.cost;delete(d.entries,oldest)
+  if victim==nil{return v,nil} // valid details may be served uncached when the shared pool is full
+  d.removeLocked(oldest)
  }
  d.entries[k]=v
  return v,nil
@@ -295,7 +293,7 @@ func(b *Bridge) showChildren(w http.ResponseWriter,r *http.Request,s *session,id
  b.writeChildren(w,r,s,d,seasons,query(r,"SeasonId"),start,limit)
 }
 func(b *Bridge) writeChildren(w http.ResponseWriter,r *http.Request,s *session,d *detailEntry,seasons bool,seasonID string,start,limit int){
- if query(r,"Limit")==""{limit=maxEpisodes}
+ if query(r,"Limit")==""{limit=max(len(d.episodes),len(d.seasons))}
  m,e:=parseMarkFilter(r);if e!=nil{catalogFailure(w,e);return}
  marks,e:=b.state.snapshot(s.scope);if e!=nil{failure(w,e);return}
  out:=[]map[string]any{};total:=0;season:=-1

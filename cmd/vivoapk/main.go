@@ -11,7 +11,7 @@ import (
  "os/signal"
  "syscall"
  "time"
- "runtime/debug"
+ "log/slog"
 
  "github.com/martaxi-boss/Vivoapk/internal/bridge"
 )
@@ -27,8 +27,8 @@ func main(){
  if e=b.ConfigureRemux(os.Getenv("VIVOAPK_FFMPEG"));e!=nil{log.Fatal("invalid optional FFmpeg configuration")}
  if e=b.ConfigureWeb(os.Getenv("VIVOAPK_WEB_DIR"));e!=nil{log.Fatal("invalid official web directory")}
  if e=b.ConfigureState(os.Getenv("VIVOAPK_STATE_DIR"));e!=nil{log.Fatal("invalid private user state directory")}
- // Not a hard RSS cap. Bound process memory separately before deployment.
- debug.SetMemoryLimit(384<<20)
+ // Same cgroup/GOMEMLIMIT planning as Polyfin; its cache share governs the shared retained-data budget.
+ if e=b.ConfigureMemoryShare(limitMemory(slog.Default()));e!=nil{log.Fatal("invalid memory plan")}
  // No public listener. Existing Nginx will own HTTPS after acceptance.
  l,e:=net.Listen("tcp","127.0.0.1:18096");if e!=nil{log.Fatal("cannot bind local listener")}
  srv:=&http.Server{Handler:b,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:120*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16<<10,ErrorLog:log.New(os.Stderr,"http: ",0)}

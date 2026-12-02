@@ -158,7 +158,7 @@ func eachItem[T any](d *json.Decoder,limit int,add func(T)error) error {
 
 // Read the response incrementally. A complete, immutable snapshot is published
 // only after JSON closure, EOF, capacity and unique-ID validation.
-func (p *Provider) load(ctx context.Context,a account,kind string,id func(string,string)string)(*part,error){
+func (p *Provider) load(ctx context.Context,a account,kind string,id func(string,string)string,retainedLimit int64)(*part,error){
  var ca,li string
  limit,byteLimit:=maxTitles,maxVODListBytes
  switch kind {
@@ -167,7 +167,7 @@ func (p *Provider) load(ctx context.Context,a account,kind string,id func(string
  case "TvChannel": ca,li="get_live_categories","get_live_streams";limit,byteLimit=maxChannels,maxLiveListBytes
  default:return nil,ErrOrigin
  }
- builder:=newPartBuilder(kind)
+ builder:=newPartBuilder(kind,retainedLimit)
  res,e:=p.request(ctx,a,ca,nil);if e!=nil{return nil,e}
  _,e=decodeBounded(res,8<<20,func(d *json.Decoder)(int,error){
   return 0,eachItem(d,maxCategories,func(v categoryWire)error{return builder.addCategory(string(v.ID),v.Name)})

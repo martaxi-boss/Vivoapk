@@ -38,18 +38,18 @@ type part struct {
  refs int
  invalid bool
 }
-const maxPartCost int64=96<<20
 const catalogRecordBytes=int64(unsafe.Sizeof(catalogRecord{}))
 const categoryRecordBytes=int64(unsafe.Sizeof(categoryRecord{}))
 
 type partBuilder struct {
  p *part
+ limit int64
  arena strings.Builder
  categoryIndex map[string]uint32
  extensions map[string]textRef
 }
-func newPartBuilder(kind string)*partBuilder{
- return &partBuilder{p:&part{kind:kind,categories:[]categoryRecord{{}}},categoryIndex:map[string]uint32{},extensions:map[string]textRef{}}
+func newPartBuilder(kind string,limit int64)*partBuilder{
+ return &partBuilder{limit:limit,p:&part{kind:kind,categories:[]categoryRecord{{}}},categoryIndex:map[string]uint32{},extensions:map[string]textRef{}}
 }
 // Bound the actual capacities of the retained backing arrays, not an
 // arbitrary charge per item. Index bytes are reserved while building.
@@ -59,7 +59,7 @@ func (b *partBuilder) cost()int64{
 func (b *partBuilder) put(s string)(textRef,error){
  if len(s)>4096{return textRef{},ErrLimit}
  if s==""{return textRef{},nil}
- if int64(b.arena.Len())+int64(len(s))>maxPartCost{return textRef{},ErrLimit}
+ if int64(b.arena.Len())+int64(len(s))>b.limit{return textRef{},ErrLimit}
  r:=textRef{uint32(b.arena.Len()),uint32(len(s))}
  b.arena.WriteString(s)
  return r,nil
@@ -80,7 +80,7 @@ func (b *partBuilder) addCategory(key,name string)error{
  f,e:=b.fold(name,n);if e!=nil{return e}
  b.categoryIndex[key]=uint32(len(b.p.categories))
  b.p.categories=append(b.p.categories,categoryRecord{k,n,f})
- if b.cost()>maxPartCost{return ErrLimit}
+ if b.cost()>b.limit{return ErrLimit}
  return nil
 }
 func (b *partBuilder) add(id,key,name,category,number,image,extension,epg,modified string,added int64,year int)error{
@@ -103,7 +103,7 @@ func (b *partBuilder) add(id,key,name,category,number,image,extension,epg,modifi
  if category!=""&&category!="0"&&row.category==0{b.p.unknownCategories++}
  row.added,row.year=added,uint16(year)
  b.p.records=append(b.p.records,row)
- if b.cost()>maxPartCost{return ErrLimit}
+ if b.cost()>b.limit{return ErrLimit}
  return nil
 }
 func (b *partBuilder) finish()(*part,error){
@@ -119,7 +119,7 @@ func (b *partBuilder) finish()(*part,error){
  sort.Slice(p.byName,func(i,j int)bool{return compareRecords(p,p.byName[i],p,p.byName[j],"name")<0})
  sort.Slice(p.byAdded,func(i,j int)bool{return compareRecords(p,p.byAdded[i],p,p.byAdded[j],"added")<0})
  p.cost=b.cost()
- if p.cost>maxPartCost{return nil,ErrLimit}
+ if p.cost>b.limit{return nil,ErrLimit}
  return p,nil
 }
 func(p *part) str(r textRef)string{return p.arena[r.off:r.off+r.size]}

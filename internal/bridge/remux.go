@@ -146,7 +146,6 @@ func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.no
 func(b *Bridge) runRemux(g *playGrant,l *liveRemux,limit int){
  defer l.finish()
  ctx,cancel:=context.WithCancel(g.ctx);defer cancel()
- select{case b.media.remuxGate<-struct{}{}:defer func(){<-b.media.remuxGate}();default:return}
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return};defer release()
  res,e:=b.provider.openMedia(ctx,"GET",g.source,"");if e!=nil{return};defer res.Body.Close()
  if res.StatusCode!=200||res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{return}
