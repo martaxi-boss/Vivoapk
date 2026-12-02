@@ -27,3 +27,9 @@
 ## Gate obrigatório: produção bloqueada
 
 Ainda falta implementar e demonstrar: catálogo completo para volume real, ordenação e filtros exigidos pelos clientes, detalhes VOD, temporadas/episódios, imagens com autorização (incluindo clientes sem headers), EPG, favoritos e histórico, ficheiros web oficiais e respetivas licenças, perfil/negociação de reprodução, relay Range/HLS/TS, controlo real de conexões, cancelamento e revogação de media, suporte de sessões e variantes de API. Confirmar credenciais/configuração existente sem as expor, depois testar o contrato com conta autorizada e os cinco clientes oficiais. Não instalar esta etapa nem alterar Nginx/DuckDNS, PostgreSQL, ACME ou segredos. CI verde não é aceitação.
+
+## Prova CI efetiva — 02/12/2026 00:26 UTC
+
+[GitHub Actions #46778746410](https://github.com/martaxi-boss/Vivoapk/actions/runs/46778746410), commit `51c854a491e44345f12e80d75ffeaf90c27706f8`: sucesso, Go 1.26.11 linux/amd64, go vet, go test -count=1 -race, build CGO_ENABLED=0. Grupos: TestDiscoveryAndSessionIsolation; TestExpirationAndOriginRevocation; TestCatalogPagingAndIsolation; TestProviderValidationAndRedirect (quatro subcasos); TestArrayCompleteness. Binário 6 697 122 bytes. OFFLINE_CONTRACT_CHECK=PASS, REAL_CLIENT_ACCEPTANCE=NOT_RUN, DEPLOYMENT=NOT_AUTHORIZED_BY_CI. Os testes usam um fornecedor local controlado para verificar o contrato, não reprodução de conteúdos. Sem prova de compatibilidade de equipamentos, consumo real ou autenticação Mega OTT.
+
+A verificação de segredos da VPS foi bloqueada pelo controlo de segurança antes de submeter o pedido. Não contornar nem presumir credenciais válidas. A auditoria anterior da desinstalação (#46777424321) foi confirmada pela leitura do relatório interno REA, que não abriu segredos.

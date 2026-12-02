@@ -13,3 +13,5 @@ A branch operacional é `vivoapk/authorized-http-media-20261126`; `main` espelha
 ## Nova base do conector (não instalada)
 
 [Estudo do Polyfin, limites e gate de produção](docs/IMPLEMENTACAO_20261202.md). O código Go está em `cmd/vivoapk` e `internal/bridge`; não é ainda uma release para reprodução ou implantação. A CI verifica somente o contrato offline.
+
+**CI verificada:** [#46778746410](https://github.com/martaxi-boss/Vivoapk/actions/runs/46778746410), compilação 6 697 122 bytes e testes offline PASS. Produção bloqueada até completar e aceitar as funcionalidades reais; não alterar a VPS nesta fase.
