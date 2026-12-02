@@ -10,14 +10,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  GOTOOLCHAIN: local
+  GOPROXY: 'off'
+  GOSUMDB: 'off'
 jobs:
   contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      GOTOOLCHAIN: local
-      GOPROXY: 'off'
-      GOSUMDB: 'off'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -28,14 +28,6 @@ jobs:
           set -euo pipefail
           go version
           go vet ./...
-          if ! command -v ffmpeg || ! command -v ffprobe; then
-            # Only the disposable CI runner, never the VPS.
-            sudo apt-get update -o Acquire::Retries=3
-            sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
-          ffmpeg -version
-          ffprobe -version
-          VIVOAPK_MEDIA_TEST=1 go test -count=1 -run "^TestRealMedia" -v ./internal/bridge
           go test -count=1 -race -v ./...
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/vivoapk" ./cmd/vivoapk
           size="$(stat -c '%s' "$RUNNER_TEMP/vivoapk")"
@@ -43,5 +35,67 @@ jobs:
           VIVOAPK_SCALE_TEST=1 /usr/bin/time -v go test -count=1 -run "^TestCatalogScale$" -v ./internal/bridge
           test "$size" -lt 150000000
           echo "OFFLINE_CONTRACT_CHECK=PASS"
+          echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
+          echo "DEPLOYMENT=NOT_AUTHORIZED_BY_CI"
+  media:
+    # Same amd64 FFmpeg archive and digest as Polyfin v0.100.1's
+    # Dockerfile and scripts/ffmpeg-archives.sh. No system-wide install.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FFMPEG_URL: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz
+      FFMPEG_SHA256: 85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Restore pinned FFmpeg archive
+        id: ffmpeg-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/polyfin-ffmpeg-archive
+          key: polyfin-ffmpeg-linux-amd64-${{ env.FFMPEG_SHA256 }}
+      - name: Fetch and verify exact Polyfin FFmpeg
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/polyfin-ffmpeg-archive"
+          mkdir -p "$dir"
+          archive="$dir/ffmpeg.tar.xz"
+          check() {
+            printf '%s  %s\n' "$FFMPEG_SHA256" "$1" | sha256sum -c -
+          }
+          if ! test -f "$archive" || ! check "$archive"; then
+            rm -f "$archive" "$archive.partial"
+            trap 'rm -f "$archive.partial"' EXIT
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 15 --max-time 120 --retry-max-time 480 -o "$archive.partial" "$FFMPEG_URL"
+            check "$archive.partial"
+            mv "$archive.partial" "$archive"
+          fi
+          check "$archive"
+      - name: Cache verified archive for later runs
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/polyfin-ffmpeg-archive
+          key: polyfin-ffmpeg-linux-amd64-${{ env.FFMPEG_SHA256 }}
+      - name: Extract and validate tools locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/polyfin-ffmpeg"
+          mkdir -p "$dest"
+          tar -xJf "$RUNNER_TEMP/polyfin-ffmpeg-archive/ffmpeg.tar.xz" -C "$dest" --strip-components=1
+          test -x "$dest/bin/ffmpeg"
+          test -x "$dest/bin/ffprobe"
+          "$dest/bin/ffmpeg" -version
+          "$dest/bin/ffprobe" -version
+          echo "$dest/bin" >> "$GITHUB_PATH"
+      - name: Verify actual decoding and remux on local generated media
+        shell: bash
+        run: |
+          set -euo pipefail
+          VIVOAPK_MEDIA_TEST=1 go test -count=1 -run "^TestRealMedia" -v ./internal/bridge
+          echo "LOCAL_MEDIA_CHECK=PASS"
           echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
           echo "DEPLOYMENT=NOT_AUTHORIZED_BY_CI"
