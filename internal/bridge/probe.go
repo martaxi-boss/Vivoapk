@@ -273,20 +273,13 @@ func profileAccepts(p *deviceProfile,a *analysis,ext string,requestedCap int64,v
 // to FFmpeg. Master, encrypted, byte-range and fMP4 init playlists require
 // a more complete analysis pipeline; refuse instead of guessing.
 func(p *Provider) hlsProbeURL(ctx context.Context,u *url.URL)(*url.URL,error){
- res,e:=p.openMedia(ctx,"GET",u,"");if e!=nil{return nil,e};defer res.Body.Close()
- if res.StatusCode!=200{return nil,ErrOrigin}
- raw,e:=io.ReadAll(io.LimitReader(res.Body,maxManifest+1));if e!=nil||int64(len(raw))>maxManifest{return nil,ErrOrigin}
- lines:=strings.Split(strings.ReplaceAll(string(raw),"\r\n","\n"),"\n")
- if len(lines)==0||strings.TrimSpace(lines[0])!="#EXTM3U"{return nil,errMediaFormat}
- var segment *url.URL
- for _,line:=range lines{
-  line=strings.TrimSpace(line)
-  if strings.HasPrefix(line,"#EXT-X-STREAM-INF")||strings.HasPrefix(line,"#EXT-X-MAP")||strings.HasPrefix(line,"#EXT-X-BYTERANGE")||strings.HasPrefix(line,"#EXT-X-KEY:")&&line!="#EXT-X-KEY:METHOD=NONE"{return nil,errMediaFormat}
-  if line==""||strings.HasPrefix(line,"#"){continue}
-  next,e:=url.Parse(line);if e!=nil{return nil,errMediaFormat};next=u.ResolveReference(next)
-  if !p.allowedMedia(next){return nil,errMediaFormat};segment=next
- }
- if segment==nil{return nil,errMediaFormat};return segment,nil
+ raw,base,e:=p.readLiveSourceManifest(ctx,u)
+ if e!=nil{return nil,e}
+ var last *url.URL
+ _,e=rewriteHLS(bytes.NewReader(raw),base,p.allowedMedia,func(segment *url.URL)(string,error){last=segment;return "/segment.ts",nil})
+ if e!=nil{return nil,e}
+ if last==nil{return nil,errMediaFormat}
+ return last,nil
 }
 func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *url.URL,limit int)(*analysis,error){
  k:=analysisKey{s.scope,item,ext}
@@ -365,6 +358,8 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  // The original Polyfin can choose HLS with both direct flags disabled.
  allowRemux:=b.media.remuxPath!=""&&enabled(v.EnableTranscoding)
  x,e:=b.playable(r,s,id);if e!=nil{mediaFailure(w,e);return}
+ title:=b.trackTitle(r,s,x)
+ preferences:=b.state.trackPreferences(s.scope,title)
  s.mu.Lock();limit:=s.auth.connections;formats:=append([]string(nil),s.auth.formats...);s.mu.Unlock()
  if limit<=0{mediaFailure(w,errMediaLimit);return}
  exts:=[]string{mediaExt(x.extension)}
@@ -383,16 +378,25 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if !has{continue}
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+  // Use a fresh request for each source; a previous format's indices
+  // must never be imposed on a different stream layout.
+  v:=v
+  audioTracks:=trackStreams(a,nil)
+  if v.AudioStreamIndex==nil||*v.AudioStreamIndex<0{v.AudioStreamIndex=preferences.Audio(audioTracks)}
   if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,nil){continue}
   subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,false,x.kind!="TvChannel",limit,nil)
   if x.kind!="TvChannel"{
    subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,false,nil)
    subs=b.scanSelectedText(r.Context(),s,u,ext,a,v.DeviceProfile,subs,false,limit,v.SubtitleStreamIndex,nil)
   }
+  offered:=trackStreams(a,subs)
+  // Automatic selection considers only verified deliverable subtitles.
+  // An explicit choice still requires delivery, without silent fallback.
+  if v.SubtitleStreamIndex==nil{v.SubtitleStreamIndex=preferences.Subtitle(offered,v.AudioStreamIndex)}
   if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
   var runtime int64
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}}
-  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize,subtitles:subs,fonts:offeredFonts(a,ext,x.kind!="TvChannel"),generation:a.generation});if e!=nil{mediaFailure(w,e);return}
+  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize,subtitles:subs,fonts:offeredFonts(a,ext,x.kind!="TvChannel"),generation:a.generation,tracks:makeTrackReport(title,offered)});if e!=nil{mediaFailure(w,e);return}
   streams:=[]map[string]any{};audio:=-1
   for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
   streams=appendSubtitleDTOs(streams,g)
@@ -407,9 +411,11 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  }
  if allowRemux{
   for _,ext:=range exts{
-   if x.kind=="TvChannel"&&ext!="ts"||x.kind!="TvChannel"&&!vodFileExtension(ext){continue}
+   if x.kind=="TvChannel"&&ext!="ts"&&ext!="m3u8"||x.kind!="TvChannel"&&!vodFileExtension(ext){continue}
    u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
    a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+   v:=v
+   if v.AudioStreamIndex==nil||*v.AudioStreamIndex<0{v.AudioStreamIndex=preferences.Audio(trackStreams(a,nil))}
    var plan remuxPlan
    var ok bool
    // A/V planning must not mistake an unverified selected subtitle for
@@ -425,6 +431,8 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
     subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,true,burnIndex)
     subs=b.scanSelectedText(r.Context(),s,u,ext,a,v.DeviceProfile,subs,true,limit,v.SubtitleStreamIndex,burnIndex)
    }
+   offered:=trackStreams(a,subs)
+   if v.SubtitleStreamIndex==nil{v.SubtitleStreamIndex=preferences.Subtitle(offered,v.AudioStreamIndex)}
    if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
    burn,burns:=subs.burnOffer(v.SubtitleStreamIndex)
    if !burns&&(live||!gridFileExtension(ext)){
@@ -433,7 +441,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    if !ok{plan,ok=phase3PreferredHLS(v.DeviceProfile,a,av,cap,true,b.media.videoCaps,nativeIOS)}
    if !ok{continue}
    if burns{if plan.encode==nil{continue};index:=burn.index;plan.burn=&index}
-   meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs,generation:a.generation}
+   meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs,generation:a.generation,tracks:makeTrackReport(title,offered)}
    if x.kind!="TvChannel"{
     vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)
     if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}

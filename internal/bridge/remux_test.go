@@ -70,7 +70,7 @@ func inspectRemuxMedia(t *testing.T,fp string,data []byte,format string)(string,
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4 bool;hlsVideo string}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4,sourceHLS bool;hlsVideo string}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
@@ -98,6 +98,8 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
   {name:"live_fmp4_eac3_copy",codec:"eac3",video:"h264",fallback:true,fmp4:true,hlsVideo:"h264",copyAudio:true},
   {name:"live_fmp4_mp3_copy",codec:"mp3",video:"h264",fallback:true,fmp4:true,hlsVideo:"h264",copyAudio:true},
   {name:"live_fmp4_recovery",codec:"aac",video:"h264",fallback:true,fmp4:true,hlsVideo:"h264",held:true,recovery:true},
+  {name:"source_hls_ts_copy",codec:"aac",video:"h264",fallback:true,sourceHLS:true},
+  {name:"source_hls_ts_conversion",codec:"ac3",video:"hevc",fallback:true,sourceHLS:true,convertVideo:true},
  }{
   t.Run(tc.name,func(t *testing.T){
    duration:=10;if tc.held{duration=16}
@@ -108,7 +110,12 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    originClosed:=make(chan struct{})
    f:=&fixture{}
    f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-    if r.URL.Path=="/live/alice/correct-password/1.ts"{
+    if tc.sourceHLS&&r.URL.Path=="/live/alice/correct-password/1.m3u8"{
+     w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
+     fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10,\nsource.ts\n#EXT-X-ENDLIST\n")
+     return
+    }
+    if !tc.sourceHLS&&r.URL.Path=="/live/alice/correct-password/1.ts"||tc.sourceHLS&&r.URL.Path=="/live/alice/correct-password/source.ts"{
      n:=streamRequests.Add(1)
      // Recovery fixture: analysis, first live run ends at EOF, a
      // temporary 503, then a new feed which remains open until Stop.
@@ -123,7 +130,9 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     q:=r.URL.Query()
     if r.URL.Path!="/player_api.php"||q.Get("password")!="correct-password"{w.WriteHeader(403);return}
     switch q.Get("action"){
-    case "":fmt.Fprint(w,"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":1,\"allowed_output_formats\":[\"ts\"]}}")
+    case "":
+     format:="ts";if tc.sourceHLS{format="m3u8"}
+     fmt.Fprintf(w,"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":1,\"allowed_output_formats\":[%q]}}",format)
     case "get_live_categories":fmt.Fprint(w,"[]")
     case "get_live_streams":fmt.Fprint(w,"[{\"stream_id\":1,\"name\":\"Authorized synthetic channel\",\"num\":1}]")
     case "get_vod_categories","get_series_categories","get_vod_streams","get_series":fmt.Fprint(w,"[]")

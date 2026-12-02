@@ -43,13 +43,14 @@ type accountState struct{
  Marks markMap `json:"marks"`
  Configuration *clientprefs.UserConfiguration `json:"configuration,omitempty"`
  Displays map[string]storedDisplay `json:"displays,omitempty"`
+ Tracks map[string]clientprefs.TrackChoice `json:"tracks,omitempty"`
 }
 func emptyAccountState()accountState{return accountState{Version:1,Marks:markMap{}}}
-func(v accountState) empty()bool{return len(v.Marks)==0&&v.Configuration==nil&&len(v.Displays)==0}
+func(v accountState) empty()bool{return len(v.Marks)==0&&v.Configuration==nil&&len(v.Displays)==0&&len(v.Tracks)==0}
 func(v accountState) bytes()([]byte,error){
- if v.Version!=1||v.Marks==nil||len(v.Marks)>maxStateMarks||len(v.Displays)>maxDisplayPerUser{return nil,ErrLimit}
+ if v.Version!=1||v.Marks==nil||len(v.Marks)>maxStateMarks||len(v.Displays)>maxDisplayPerUser||len(v.Tracks)>maxStateMarks{return nil,ErrLimit}
  var data []byte;var e error
- if v.Configuration==nil&&len(v.Displays)==0{data,e=json.Marshal(v.Marks)}else{data,e=json.Marshal(v)}
+ if v.Configuration==nil&&len(v.Displays)==0&&len(v.Tracks)==0{data,e=json.Marshal(v.Marks)}else{data,e=json.Marshal(v)}
  if e!=nil{return nil,ErrOrigin};if int64(len(data))>maxStateFile{return nil,ErrLimit}
  return data,nil
 }
@@ -95,7 +96,7 @@ func(s *userStateStore) read(scope string)(accountState,error){
  if _,versioned:=shape["v"];versioned{
   if json.Unmarshal(data,&v)!=nil||v.Version!=1{return accountState{},ErrOrigin}
  }else if json.Unmarshal(data,&v.Marks)!=nil{return accountState{},ErrOrigin}
- if v.Marks==nil||len(v.Marks)>maxStateMarks||len(v.Displays)>maxDisplayPerUser{return accountState{},ErrOrigin}
+ if v.Marks==nil||len(v.Marks)>maxStateMarks||len(v.Displays)>maxDisplayPerUser||len(v.Tracks)>maxStateMarks{return accountState{},ErrOrigin}
  for id,m:=range v.Marks{if !validID(id)||id!=strings.ToLower(id)||!validMark(m){return accountState{},ErrOrigin}}
  if v.Configuration!=nil{
   raw,e:=json.Marshal(v.Configuration)
@@ -104,6 +105,7 @@ func(s *userStateStore) read(scope string)(accountState,error){
   // A persisted preference must never enable another authentication path.
   v.Configuration.EnableLocalPassword=false
  }
+ for id,choice:=range v.Tracks{if !validID(id)||id!=strings.ToLower(id)||!validTrackChoice(choice){return accountState{},ErrOrigin}}
  for id,display:=range v.Displays{
   raw,e:=json.Marshal(display.Value)
   if !validID(id)||id!=strings.ToLower(id)||display.Updated<0||e!=nil||len(raw)>maxPreferenceBytes{return accountState{},ErrOrigin}

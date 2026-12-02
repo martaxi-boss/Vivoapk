@@ -441,6 +441,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  case get&&(p=="items/root"||p=="items/"+b.rootID()):writeJSON(w,200,b.rootDTO(s))
  case get&&p=="items"&&query(r,"ParentId")==b.rootID():b.rootChildren(w,r,s)
  case get&&p=="system/info":writeJSON(w,200,b.publicInfo())
+ case get&&p=="localization/cultures":writeJSON(w,200,clientCultures())
  case get&&p=="system/endpoint":writeJSON(w,200,map[string]bool{"IsLocal":false,"IsInNetwork":false})
  case get&&p=="playback/bitratetest":bitrateTest(w,r)
  case r.Method=="POST"&&p=="sessions/playing/ping":b.pingPlay(w,r,s)

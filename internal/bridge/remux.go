@@ -1,7 +1,8 @@
 // Shared HLS negotiation and bounded live HLS output. Polyfin v0.100.1
 // playback/remux.go, profile.go and hls/live.go: use only after Direct Play
-// fails. FFmpeg reads only authorized MPEG-TS bytes on stdin and writes
-// only to its own private loopback HLS sink. No media files on disk.
+// fails. FFmpeg reads authorized MPEG-TS on stdin or a plain TS HLS
+// source through the restricted private input. Output uses the same
+// private loopback HLS sink. No media files on disk.
 package bridge
 
 import(
@@ -692,14 +693,25 @@ func(b *Bridge) runRemux(g *playGrant,l *liveRemux){
 func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation uint64,start int64)bool{
  ctx,cancel:=context.WithCancel(g.ctx);defer cancel()
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return false};defer release()
- res,e:=b.provider.openMedia(ctx,"GET",g.source,"");if e!=nil{return true};defer res.Body.Close()
- if res.StatusCode!=200{return retryLiveStatus(res.StatusCode)}
- if res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{return false}
- if typ:=res.Header.Get("Content-Type");typ!=""&&(validMediaType(typ)==""||manifestType(validMediaType(typ))){return false}
+ var source io.ReadCloser
+ var input []string
+ closeInput:=func(){}
+ if strings.HasSuffix(strings.ToLower(g.source.Path),".m3u8"){
+  input,closeInput,e=b.openPrivateLiveHLS(ctx,g.source)
+  if e!=nil{return true}
+ }else{
+  res,e:=b.provider.openMedia(ctx,"GET",g.source,"");if e!=nil{return true}
+  source=res.Body;closeInput=func(){_=source.Close()}
+  if res.StatusCode!=200{closeInput();return retryLiveStatus(res.StatusCode)}
+  if res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{closeInput();return false}
+  if typ:=res.Header.Get("Content-Type");typ!=""&&(validMediaType(typ)==""||manifestType(validMediaType(typ))){closeInput();return false}
+  input=[]string{"-protocol_whitelist","pipe","-f","mpegts","-i","pipe:0"}
+ }
+ defer closeInput()
  base,closeSink,e:=l.sink(ctx,generation);if e!=nil{return false};defer closeSink()
- // Kill the child and close source immediately on session cancellation.
  // No provider URL, credentials or user-controlled arguments enter argv.
- args:=[]string{"-hide_banner","-loglevel","error","-nostdin","-protocol_whitelist","pipe","-f","mpegts","-probesize","2000000","-analyzeduration","3000000","-i","pipe:0"}
+ args:=[]string{"-hide_banner","-loglevel","error","-nostdin","-probesize","2000000","-analyzeduration","3000000"}
+ args=append(args,input...)
  args=append(args,remuxOutputArgs(g.remux)...)
  segmentSeconds:="2" // retain the validated copied-video path
  flags:="omit_endlist" // a live interruption is never a finite VOD end
@@ -721,11 +733,12 @@ func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation u
  args=append(args,"-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d"+suffix,base+"index.m3u8")
  cmd:=exec.CommandContext(ctx,b.media.remuxPath,args...)
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
- stdin,e:=cmd.StdinPipe();if e!=nil{return false}
+ var stdin io.WriteCloser
+ if source!=nil{stdin,e=cmd.StdinPipe();if e!=nil{return false}}
  cmd.Stdout=io.Discard;cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
- if e=cmd.Start();e!=nil{stdin.Close();return false}
+ if e=cmd.Start();e!=nil{if stdin!=nil{_=stdin.Close()};return false}
  inputDone:=make(chan struct{})
- go func(){defer close(inputDone);defer stdin.Close();_,_=io.CopyBuffer(stdin,res.Body,make([]byte,64<<10))}()
+ if stdin!=nil{go func(){defer close(inputDone);defer stdin.Close();_,_=io.CopyBuffer(stdin,source,make([]byte,64<<10))}()}else{close(inputDone)}
  watchdog:=make(chan struct{})
  retryable:=true // only the watchdog writes; read after its completion
  go func(){
@@ -745,7 +758,7 @@ func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation u
  // The muxer may exit before the HTTP handlers finish processing the final
  // PUTs. Drain on success before cancelling the sink context.
  if e==nil{closeSink()}
- cancel();_=res.Body.Close();_=stdin.Close()
+ cancel();closeInput();if stdin!=nil{_=stdin.Close()}
  <-inputDone;<-watchdog
  // Both EOF and a stalled/failed child can be transient. Never discard
  // the last completed window just because the current child exited.
