@@ -184,10 +184,12 @@ func conditions(cs []condition,v,a probeStream,overall int64)(bool,bool){
   val,known:=property(c.Property,v,a,overall)
   if !known{if c.IsRequired{return false,false};continue}
   want:=string(c.Value);ok:=false
+  equal:=strings.EqualFold
+  if strings.EqualFold(c.Property,"VideoProfile")&&strings.EqualFold(v.Codec,"h264"){equal=h264ProfileMatches}
   switch c.Condition{
-  case "Equals":ok=strings.EqualFold(val,want)
-  case "NotEquals":ok=!strings.EqualFold(val,want)
-  case "EqualsAny":for _,w:=range strings.Split(want,"|"){if strings.EqualFold(val,w){ok=true}}
+  case "Equals":ok=equal(val,want)
+  case "NotEquals":ok=!equal(val,want)
+  case "EqualsAny":for _,w:=range strings.Split(want,"|"){if equal(val,w){ok=true}}
   case "LessThanEqual","GreaterThanEqual":
    x,e:=strconv.ParseFloat(val,64);y,e2:=strconv.ParseFloat(want,64);if e!=nil||e2!=nil{return false,false}
    if c.Condition=="LessThanEqual"{ok=x<=y}else{ok=x>=y}

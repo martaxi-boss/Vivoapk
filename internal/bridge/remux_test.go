@@ -65,7 +65,7 @@ func inspectTS(t *testing.T,fp string,data []byte)(string,string,int,int){
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
@@ -83,6 +83,8 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
   {name:"live_eac3_copy",codec:"eac3",video:"h264",fallback:true,copyAudio:true},
   {name:"live_mp3_copy",codec:"mp3",video:"h264",fallback:true,copyAudio:true},
   {name:"live_frame_cap",codec:"aac",video:"h264",fallback:true,convertVideo:true,frameCap:true},
+  {name:"live_main_level31",codec:"aac",video:"hevc",fallback:true,convertVideo:true,h264Profile:"Main",h264Level:31},
+  {name:"live_baseline_level30",codec:"aac",video:"hevc",fallback:true,convertVideo:true,h264Profile:"Constrained Baseline",h264Level:30},
  }{
   t.Run(tc.name,func(t *testing.T){
    duration:=10;if tc.held{duration=16}
@@ -144,6 +146,11 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
      {Property:"Width",Condition:"LessThanEqual",Value:"256",IsRequired:true},
      {Property:"Height",Condition:"LessThanEqual",Value:"144",IsRequired:true},
     }
+   }
+   if tc.h264Profile!=""{
+    profile.TranscodingProfiles[0].Conditions=append(profile.TranscodingProfiles[0].Conditions,
+     condition{Property:"VideoProfile",Condition:"Equals",Value:wireText(tc.h264Profile),IsRequired:true},
+     condition{Property:"VideoLevel",Condition:"Equals",Value:wireText(fmt.Sprint(tc.h264Level)),IsRequired:true})
    }
    req:=playbackRequest{DeviceProfile:&profile,IsPlayback:true}
    if tc.forceVideo{allowed:=false;req.AllowVideoStreamCopy=&allowed}
@@ -237,10 +244,14 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
      if tc.copyAudio{t.Logf("LIVE_AUDIO_COPY_CHECK codec=%s source_channels=%d converted=false decoded_video_audio=true",c,max(tc.sourceChannels,1))}
      if tc.convertVideo{
       ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
-      probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_entries","stream=field_order","-of","json","-i","pipe:0")
+      probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_entries","stream=field_order,profile,level","-of","json","-i","pipe:0")
       probe.Stdin=bytes.NewReader(data);raw,err:=probe.Output();cancel()
       var a analysis
       if err!=nil||json.Unmarshal(raw,&a)!=nil||len(a.Streams)!=1||a.Streams[0].FieldOrder!="progressive"{t.Fatal("live output not progressive")}
+      if tc.h264Profile!=""{
+       if a.Streams[0].Profile!=tc.h264Profile||a.Streams[0].Level!=tc.h264Level{t.Fatalf("unexpected H.264 profile/level: %s/%d",a.Streams[0].Profile,a.Streams[0].Level)}
+       t.Logf("LIVE_H264_PROFILE_CHECK profile=%s level=%d decoded_video_audio=true",a.Streams[0].Profile,a.Streams[0].Level)
+      }
      }
     }
    }

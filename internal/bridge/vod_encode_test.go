@@ -9,6 +9,7 @@ import (
  "os"
  "os/exec"
  "path/filepath"
+ "strconv"
  "strings"
  "testing"
  "time"
@@ -51,6 +52,8 @@ func TestRealMediaIndexedVODVideoConversion(t *testing.T){testIndexedVODConversi
 func TestRealMediaIndexedVODHDRConversion(t *testing.T){testIndexedVODConversion(t,"hdr")}
 func TestRealMediaIndexedVODDeinterlace(t *testing.T){testIndexedVODConversion(t,"interlace")}
 func TestRealMediaIndexedVODFrameCaps(t *testing.T){testIndexedVODConversion(t,"frame")}
+func TestRealMediaIndexedVODMain(t *testing.T){testIndexedVODConversion(t,"main")}
+func TestRealMediaIndexedVODBaseline(t *testing.T){testIndexedVODConversion(t,"baseline")}
 // Reuse the same end-to-end fixture and seek assertions for CPU modes.
 func testIndexedVODConversion(t *testing.T,mode string){
  t.Helper()
@@ -83,6 +86,15 @@ func testIndexedVODConversion(t *testing.T,mode string){
      {Property:"Height",Condition:"LessThanEqual",Value:"180",IsRequired:true},
     }}}
    }
+   wantProfile:="";wantLevel:=0
+   if mode=="main"{wantProfile,wantLevel="Main",31}
+   if mode=="baseline"{wantProfile,wantLevel="Constrained Baseline",30}
+   if wantProfile!=""{
+    p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
+     {Property:"VideoProfile",Condition:"Equals",Value:wireText(wantProfile),IsRequired:true},
+     {Property:"VideoLevel",Condition:"Equals",Value:wireText(strconv.Itoa(wantLevel)),IsRequired:true},
+    }}}
+   }
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,IsPlayback:true})
    w:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
    var reply struct{PlaySessionId string;MediaSources []struct{TranscodingUrl string;SupportsTranscoding,SupportsDirectPlay bool}}
@@ -107,6 +119,7 @@ func testIndexedVODConversion(t *testing.T,mode string){
      if e!=nil||json.Unmarshal(raw,&info)!=nil||len(info.Streams)!=1{t.Fatal("could not inspect output")}
      st:=info.Streams[0]
      if st.FieldOrder!="progressive"||bitDepth(st)!=8{t.Fatal("output not progressive 8-bit")}
+     if wantProfile!=""&&(st.Profile!=wantProfile||st.Level!=wantLevel){t.Fatalf("VOD profile/level mismatch: %s/%d",st.Profile,st.Level)}
      if mode=="hdr"&&(st.Transfer!="bt709"||st.ColorPrimaries!="bt709"||st.ColorSpace!="bt709"||st.ColorRange!="tv"){t.Fatal("HDR not tagged SDR BT.709")}
     }
     got:=videoHashes(t,ff,"",segment)
@@ -120,6 +133,7 @@ func testIndexedVODConversion(t *testing.T,mode string){
    if call(f.b,"DELETE","/Videos/ActiveEncodings?PlaySessionId="+reply.PlaySessionId,"","",a.AccessToken).Code!=204||call(f.b,"GET",urls[0],"","","").Code!=401{t.Fatal("conversion not revoked")}
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock();if active!=0{t.Fatal("origin slot leaked")}
    t.Logf("INDEXED_VOD_CONVERSION kind=%s mode=%s output=h264 size=%dx%d frame_counts=verified seek=true audio_conversion=%t",tc.kind,mode,wantW,wantH,tc.audio)
+   if wantProfile!=""{t.Logf("VOD_H264_PROFILE_CHECK kind=%s profile=%s level=%d seek=true decoded_video_audio=true",tc.kind,wantProfile,wantLevel)}
   })
  }
 }
@@ -162,4 +176,64 @@ func TestVideoConversionPolyfinFrameAndBitrateCaps(t *testing.T){
  a.Streams[0].Codec="h264";a.Streams[0].Width=3840;a.Streams[0].Height=2160
  copy,ok:=copyVideoPlan(p,&a,playbackRequest{},0)
  if !ok||copy.encode!=nil{t.Fatal("compatible 4K video unnecessarily converted")}
+}
+
+
+func TestH264ProfileAndLevelNegotiation(t *testing.T){
+ caps:=videoConversionCaps{h264:true,toneMap:true,deinterlace:true,setParams:true}
+ var a analysis
+ a.Format.Name="mov";a.Format.BitRate="16000000"
+ a.Streams=[]probeStream{
+  {Index:0,Type:"video",Codec:"hevc",Width:1920,Height:1080,Pixel:"yuv420p",FPS:"25/1",FieldOrder:"progressive",Transfer:"bt709",BitRate:"15000000"},
+  {Index:1,Type:"audio",Codec:"aac",Channels:2,BitRate:"128000"},
+ }
+ p:=&deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}}}
+ for _,tc:=range []struct{allowed,profile string;level string;wantLevel,w,h int}{
+  {"high|main|baseline","high","41",41,1920,1080},
+  {"main|baseline","main","31",31,1280,720},
+  {"baseline","baseline","30",30,852,480},
+  {"constrainedbaseline","baseline","30",30,852,480},
+ }{
+  p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
+   {Property:"VideoProfile",Condition:"EqualsAny",Value:wireText(tc.allowed),IsRequired:true},
+   {Property:"VideoLevel",Condition:"LessThanEqual",Value:wireText(tc.level),IsRequired:true},
+  }}}
+  plan,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
+  if !ok||plan.encode==nil{t.Fatalf("profile %s level %s rejected",tc.allowed,tc.level)}
+  e:=plan.encode
+  if e.profile!=tc.profile||e.level!=tc.wantLevel||e.width!=tc.w||e.height!=tc.h||e.fps!=25{t.Fatalf("profile/level %s: %+v",tc.allowed,e)}
+  if !strings.Contains(strings.Join(e.liveArgs()," "),"-profile:v "+tc.profile){t.Fatal("encoder profile ignored")}
+  var factor int64=1000;if e.profile=="high"{factor=1250}
+  for _,l:=range h264Levels{if l.level==e.level&&(e.peak>l.rate*factor||e.buffer>l.buffer*factor||e.bitrate>e.peak){t.Fatal("level rate/buffer exceeded")}}
+ }
+ // Equality pins the actual level even when a smaller one fits.
+ p.CodecProfiles=nil
+ p.TranscodingProfiles[0].Conditions=[]condition{
+  {Property:"VideoProfile",Condition:"Equals",Value:"Main",IsRequired:true},
+  {Property:"VideoLevel",Condition:"Equals",Value:"32",IsRequired:true},
+ }
+ a.Streams[0].Width=320;a.Streams[0].Height=240
+ plan,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
+ if !ok||plan.encode.profile!="main"||plan.encode.level!=32{t.Fatal("exact level condition not honored")}
+ p.TranscodingProfiles[0].Conditions[1].Value="20"
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatal("unsupported level advertised")}
+ p.TranscodingProfiles[0].Conditions[0].Value="High 10"
+ p.TranscodingProfiles[0].Conditions[1].Value="41"
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatal("unsupported profile advertised")}
+ // Conflicting conditions cannot be bypassed by choosing High.
+ p.TranscodingProfiles[0].Conditions=[]condition{{Property:"VideoProfile",Condition:"Equals",Value:"High",IsRequired:true}}
+ p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Conditions:[]condition{{Property:"VideoProfile",Condition:"Equals",Value:"Main",IsRequired:true}}}}
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatal("conflicting required profiles accepted")}
+ // The compatible original H.264 can still pass without encoding.
+ p.CodecProfiles=nil
+ p.TranscodingProfiles[0].Conditions=[]condition{
+  {Property:"VideoProfile",Condition:"Equals",Value:"baseline",IsRequired:true},
+  {Property:"VideoLevel",Condition:"LessThanEqual",Value:"30",IsRequired:true},
+ }
+ a.Streams[0].Codec="h264";a.Streams[0].Profile="Constrained Baseline";a.Streams[0].Level=30
+ plan,ok=copyVideoPlan(p,&a,playbackRequest{},0)
+ if !ok||plan.encode!=nil{t.Fatal("compatible baseline copy lost")}
+ a.Streams[0].Profile="Baseline"
+ p.TranscodingProfiles[0].Conditions[0].Value="Constrained Baseline"
+ if _,ok=copyVideoPlan(p,&a,playbackRequest{},0);ok{t.Fatal("unconstrained baseline treated as constrained")}
 }

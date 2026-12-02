@@ -36,6 +36,7 @@ func probeVideoConversionCaps(ff string)videoConversionCaps{
 }
 type videoEncoding struct{
  width,height,level int
+ profile string
  bitrate,peak,buffer int64
  fps float64
  toneMap,deinterlace,autoDeinterlace bool
@@ -50,13 +51,51 @@ var cpuVideoRungs=[]struct{height int;least,usual int64}{
  {1080,6_000_000,10_000_000},{720,3_000_000,5_000_000},
  {540,1_500_000,3_000_000},{480,900_000,2_000_000},{360,0,1_000_000},
 }
-type videoAppCaps struct{width,height int;bitrate int64}
+type videoAppCaps struct{
+ width,height,minLevel,maxLevel int
+ bitrate int64
+ profiles []string // nil means unrestricted; an empty intersection is a refusal
+}
 
-// Apply the frame/bitrate subset of Polyfin's AppCaps.apply. Actual
-// profile conditions are still checked against the selected output;
-// a cap is not permission to ignore an unknown/required condition.
+// Polyfin playback/convert.go: AppCaps.h264Profile. x264 writes
+// Baseline as Constrained Baseline; its output is a subset of Baseline.
+// Do not treat unconstrained Baseline as Constrained Baseline.
+var h264ProfileOptions=[]struct{encoder,label string}{
+ {"high","High"},{"main","Main"},{"baseline","Constrained Baseline"},
+}
+func h264ProfileMatches(actual,wanted string)bool{
+ normalize:=func(s string)string{return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s))," ","")}
+ a,w:=normalize(actual),normalize(wanted)
+ return a==w||a=="constrainedbaseline"&&w=="baseline"
+}
+func(c videoAppCaps) preferredProfile()(encoder,label string){
+ for _,choice:=range h264ProfileOptions{
+  if c.profiles==nil{return choice.encoder,choice.label}
+  for _,allowed:=range c.profiles{if choice.encoder==allowed{return choice.encoder,choice.label}}
+ }
+ return "",""
+}
+
+// Apply the frame, bitrate, H.264 profile and level subset of
+// Polyfin's AppCaps.apply. Keep the final full condition validation;
+// never invent an accepted profile or relax a required restriction.
 func(c *videoAppCaps) apply(cs []condition){
  for _,cond:=range cs{
+  if strings.EqualFold(cond.Property,"VideoProfile")&&(cond.Condition=="Equals"||cond.Condition=="EqualsAny"){
+   allowed:=make([]string,0,len(h264ProfileOptions))
+   choices:=[]string{string(cond.Value)}
+   if cond.Condition=="EqualsAny"{choices=strings.Split(string(cond.Value),"|")}
+   for _,option:=range h264ProfileOptions{
+    prior:=c.profiles==nil
+    for _,profile:=range c.profiles{if profile==option.encoder{prior=true}}
+    if !prior{continue}
+    for _,choice:=range choices{
+     if h264ProfileMatches(option.label,choice){allowed=append(allowed,option.encoder);break}
+    }
+   }
+   c.profiles=allowed
+   continue
+  }
   if cond.Condition!="LessThanEqual"&&cond.Condition!="Equals"{continue}
   n,e:=strconv.ParseInt(strings.TrimSpace(string(cond.Value)),10,64)
   if e!=nil||n<=0{continue}
@@ -67,6 +106,11 @@ func(c *videoAppCaps) apply(cs []condition){
    if n<=math.MaxInt32&&(c.height==0||n<int64(c.height)){c.height=int(n)}
   case "videobitrate":
    if c.bitrate==0||n<c.bitrate{c.bitrate=n}
+  case "videolevel":
+   if n<=math.MaxInt32{
+    if c.maxLevel==0||n<int64(c.maxLevel){c.maxLevel=int(n)}
+    if cond.Condition=="Equals"{c.minLevel=max(c.minLevel,int(n))}
+   }
   }
  }
 }
@@ -185,8 +229,35 @@ func videoConversionBitrate(s probeStream,width,height int)int64{
  return max(int64(300000),int64(math.Min(math.RoundToEven(bitrate*factor),600000000)))
 }
 
-// Original H.264 level table, High profile factor 1250, minimum 4.1
-// (4.2 above 30 fps). Select a level holding the frame and peak.
+// Polyfin playback/convert.go: H.264 levels and VideoConversion.codecLevel.
+// Main/Baseline use factor 1000, High 1250. The usual minimum is 4.1
+// (4.2 above 30 fps); lower levels are used only for a capped device.
+type h264Level struct{level int;frame,second,rate,buffer int64}
+var h264Levels=[]h264Level{
+ {30,1620,40500,10000,10000},{31,3600,108000,14000,14000},
+ {32,5120,216000,20000,20000},{40,8192,245760,20000,25000},
+ {41,8192,245760,50000,62500},{42,8704,522240,50000,62500},
+ {50,22080,589824,135000,135000},{51,36864,983040,240000,240000},
+ {52,36864,2073600,240000,240000},{61,139264,8355840,480000,480000},
+}
+func h264LevelFor(width,height int,fps float64,peak,factor int64,app videoAppCaps)(h264Level,bool){
+ frames:=int64((width+15)/16)*int64((height+15)/16)
+ least:=41;if fps>30{least=42}
+ if app.maxLevel>0&&app.maxLevel<least{least=0}
+ least=max(least,app.minLevel)
+ var top h264Level
+ for _,l:=range h264Levels{
+  if l.level<least||app.maxLevel>0&&l.level>app.maxLevel||frames>l.frame||float64(frames)*fps>float64(l.second){continue}
+  top=l
+  if peak<=l.rate*factor{break}
+ }
+ return top,top.level>0
+}
+
+// Prefer the largest permitted frame and original cadence. If the
+// selected frame cannot fit the app's level, descend the same CPU
+// rungs used by Polyfin. Do not silently drop frames or advertise a
+// level whose macroblock limits cannot contain the actual video.
 func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps,app videoAppCaps)(*videoEncoding,probeStream,int64,bool){
  fps:=frameRate(v.FPS)
  if !caps.h264||v.Codec==""||v.Width<=0||v.Height<=0||!(fps>0&&fps<=240)||v.dolbyVision(){return nil,v,0,false}
@@ -224,32 +295,40 @@ func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps,app vid
  }
  if app.bitrate>0&&(videoLimit==0||app.bitrate<videoLimit){videoLimit=app.bitrate}
  if videoLimit>0&&videoLimit<300000{return nil,v,0,false}
+ profile,label:=app.preferredProfile()
+ if profile==""{return nil,v,0,false}
+ factor:=int64(1000);if profile=="high"{factor=1250}
  width,height:=videoConversionSize(v.Width,v.Height,serverHeight,app,videoLimit)
  if width<=0||height<=0{return nil,v,0,false}
- bitrate:=videoConversionBitrate(v,width,height)
- peak:=bitrate*3/2
- if videoLimit>0{
-  bitrate=min(bitrate,videoLimit)
-  peak=min(bitrate*3/2,videoLimit)
+ rates:=func(w,h int)(int64,int64){
+  bitrate:=videoConversionBitrate(v,w,h)
+  if videoLimit>0{bitrate=min(bitrate,videoLimit)}
+  peak:=bitrate*3/2
+  if videoLimit>0{peak=min(peak,videoLimit)}
+  return bitrate,peak
  }
- frames:=int64((width+15)/16)*int64((height+15)/16)
- least:=41;if fps>30{least=42}
- for _,l:=range []struct{level int;frame,second,rate,buffer int64}{
-  {41,8192,245760,50000,62500},{42,8704,522240,50000,62500},
-  {50,22080,589824,135000,135000},{51,36864,983040,240000,240000},
-  {52,36864,2073600,240000,240000},{61,139264,8355840,480000,480000},
- }{
-  if l.level<least||frames>l.frame||float64(frames)*fps>float64(l.second){continue}
-  if peak>l.rate*1250&&l.level!=61{continue}
-  rate:=min(peak,l.rate*1250)
-  enc:=&videoEncoding{width:width,height:height,level:l.level,bitrate:min(bitrate,rate),peak:rate,buffer:min(bitrate*2,l.buffer*1250),fps:fps,toneMap:hdr,deinterlace:deinterlace,autoDeinterlace:autoDeinterlace,colorTags:tags}
-  v.Codec="h264";v.Profile="High";v.Level=l.level;v.Pixel="yuv420p";v.Bits="8";v.IsAVC="false";v.BitRate=strconv.FormatInt(rate,10)
-  v.Width,v.Height=width,height;v.FieldOrder="progressive";v.SideData=nil
-  if hdr{v.Transfer="bt709";v.ColorPrimaries="bt709";v.ColorSpace="bt709";v.ColorRange="tv"}
-  overall:=int64(0);if audioRate>0&&audioRate<=math.MaxInt64-rate{overall=rate+audioRate}
-  return enc,v,overall,true
+ bitrate,peak:=rates(width,height)
+ l,ok:=h264LevelFor(width,height,fps,peak,factor,app)
+ if !ok{
+  for _,r:=range cpuVideoRungs{
+   w,h:=videoConversionFrame(r.height,v.Width,v.Height)
+   w,h=app.fit(w,h)
+   if w<=0||h<=0||w>width||h>height||w==width&&h==height{continue}
+   candidateRate,candidatePeak:=rates(w,h)
+   if candidate,fit:=h264LevelFor(w,h,fps,candidatePeak,factor,app);fit{
+    width,height=w,h;bitrate,peak=candidateRate,candidatePeak;l,ok=candidate,true
+    break
+   }
+  }
  }
- return nil,v,0,false
+ if !ok{return nil,v,0,false}
+ rate:=min(peak,l.rate*factor)
+ enc:=&videoEncoding{width:width,height:height,level:l.level,profile:profile,bitrate:min(bitrate,rate),peak:rate,buffer:min(bitrate*2,l.buffer*factor),fps:fps,toneMap:hdr,deinterlace:deinterlace,autoDeinterlace:autoDeinterlace,colorTags:tags}
+ v.Codec="h264";v.Profile=label;v.Level=l.level;v.Pixel="yuv420p";v.Bits="8";v.IsAVC="false";v.BitRate=strconv.FormatInt(rate,10)
+ v.Width,v.Height=width,height;v.FieldOrder="progressive";v.SideData=nil
+ if hdr{v.Transfer="bt709";v.ColorPrimaries="bt709";v.ColorSpace="bt709";v.ColorRange="tv"}
+ overall:=int64(0);if audioRate>0&&audioRate<=math.MaxInt64-rate{overall=rate+audioRate}
+ return enc,v,overall,true
 }
 
 // CPU subset of original convert(), deinterlacer() and tags(). YADIF
@@ -301,6 +380,7 @@ func(e *videoEncoding) liveArgs()[]string{
 }
 func(e *videoEncoding) encoderArgs(keys,skip string)[]string{
  level:=strconv.Itoa(e.level/10);if e.level%10!=0{level+="."+strconv.Itoa(e.level%10)}
+ profile:=e.profile;if profile==""{profile="high"}
  return []string{"-c:v","libx264","-b:v",strconv.FormatInt(e.bitrate,10),"-maxrate",strconv.FormatInt(e.peak,10),"-bufsize",strconv.FormatInt(e.buffer,10),"-force_key_frames",keys,
-  "-vf",skip+e.filters(),"-r",strconv.FormatFloat(e.fps,'f',-1,64),"-preset","veryfast","-sc_threshold","0","-profile:v","high","-level:v",level}
+  "-vf",skip+e.filters(),"-r",strconv.FormatFloat(e.fps,'f',-1,64),"-preset","veryfast","-sc_threshold","0","-profile:v",profile,"-level:v",level}
 }
