@@ -4,6 +4,8 @@
 
 [Arquitetura](docs/ARQUITETURA_VIVOAPK.md) · [Implementação corrente e divergências](docs/IMPLEMENTACAO_20261202.md) · [Estado de produção](docs/ESTADO_PRODUCAO.md) · [Histórico não executável](docs/ARQUIVO.md).
 
-A arquitetura anterior foi desinstalada em 02/12/2026. Não há novo conector instalado. A CI verifica contrato offline, não compatibilidade real. Revisão atual corrige as cinco divergências de limites antes de prosseguir; produção bloqueada.
+A arquitetura anterior foi desinstalada em 02/12/2026. Não há novo conector instalado. A CI verifica contrato offline e reprodução de amostras locais, não compatibilidade real. Produção bloqueada até à aceitação definida no BOOTSTRAP.
+
+Fontes alternativas (Jellyfin): a configuração opcional `VIVOAPK_FONTS_DIR` aceita uma pasta absoluta, dedicada e só de leitura com fontes já autorizadas pelo operador. Sem essa configuração (ou se a pasta não existir), a lista é vazia. Não instala, copia nem procura automaticamente fontes no sistema. O limite original de listagem é inferior a 20 MiB.
 
 Branch operacional: vivoapk/authorized-http-media-20261126; main espelha a mesma árvore. Não recuperar instaladores antigos, nem reativar serviços históricos.

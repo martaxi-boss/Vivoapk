@@ -36,6 +36,7 @@ type Bridge struct {
  artGate chan struct{}
  media *mediaManager
  webFiles fs.FS
+ fallbackFonts *fallbackFontSet
  guide *guideCache
  state *userStateStore
  budget *resourceBudget
@@ -415,6 +416,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
   ctx,cancel:=context.WithTimeout(r.Context(),6*time.Minute);defer cancel();r=r.WithContext(ctx)
  }
  if b.userStateRoute(w,r,s,parts,p){return}
+ if b.fallbackFontRoute(w,r,parts){return}
  switch {
  case get&&(p=="users/me"||p=="users/"+s.uid):writeJSON(w,200,b.user(s))
  case get&&p=="system/info":writeJSON(w,200,b.publicInfo())
