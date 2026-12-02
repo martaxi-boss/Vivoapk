@@ -56,7 +56,7 @@ type mediaManager struct{
 }
 func newMediaManager(budget *resourceBudget)*mediaManager{return &mediaManager{budget:budget,grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
 func(m *mediaManager) signal(){close(m.changed);m.changed=make(chan struct{})}
-func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{g.meta.vod.closeInit(m.budget);m.budget.release(g.meta.vod.cost())};if g.meta.subtitles!=nil{g.meta.subtitles.close(m.budget)}};g.cancel();m.signal()}
+func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{g.meta.vod.closeInit(m.budget);m.budget.release(g.meta.vod.cost())};if g.meta.subtitles!=nil{g.meta.subtitles.close(m.budget)};if g.meta.fonts!=nil{g.meta.fonts.close(m.budget)}};g.cancel();m.signal()}
 func(m *mediaManager) pruneLocked(now time.Time){
  for _,g:=range m.grants{if g.ctx.Err()!=nil||g.inFlight==0&&now.Sub(g.touched)>mediaIdle{m.remove(g)}}
  for k,v:=range m.analysis{if !now.Before(v.until){delete(m.analysis,k)}}
@@ -67,7 +67,7 @@ func(m *mediaManager) revoke(scope string){
  for _,g:=range m.grants{if g.owner.scope==scope{m.remove(g)}}
  for k:=range m.analysis{if k.scope==scope{delete(m.analysis,k)}}
 }
-type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *vodPlan;subtitles *subtitleSet;generation *byte}
+type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *vodPlan;subtitles *subtitleSet;fonts *fontSet;generation *byte}
 type playReport struct{item string;meta playMeta;position int64;save bool}
 func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time,metadata ...playMeta)(*playGrant,error){
  token,e:=randomToken();if e!=nil{return nil,ErrOrigin}
@@ -88,6 +88,7 @@ func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Ti
  // Promoted whole tracks are immutable and may be seeded in the
  // new grant before issue. Charge them before the old grant is retired.
  if g.meta.subtitles!=nil{retained+=g.meta.subtitles.cost()+g.meta.subtitles.cachedBytes}
+ if g.meta.fonts!=nil{retained+=g.meta.fonts.cost()}
  if !m.budget.reserve(retained){cancel();return nil,ErrLimit}
  m.grants[token]=g
  return g,nil

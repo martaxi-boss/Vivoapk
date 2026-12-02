@@ -5,9 +5,11 @@ import (
  "context"
  "encoding/json"
  "net/http"
+ "net/http/httptest"
  "os"
  "os/exec"
  "path/filepath"
+ "strconv"
  "strings"
  "sync"
  "testing"
@@ -62,12 +64,32 @@ func TestIndexedASSProfileAndScript(t *testing.T){
  if _,e=renderSubtitleCues([]subtitleCue{{0,time.Second,"text"}},"ass",0);e==nil{t.Fatal("plain track silently serialized as styled")}
 }
 
-func TestRealMediaIndexedASS(t *testing.T){
+func TestRealMediaIndexedASS(t *testing.T){testIndexedASSDelivery(t,false)}
+func TestRealMediaAttachedFonts(t *testing.T){testIndexedASSDelivery(t,true)}
+func testIndexedASSDelivery(t *testing.T,withFonts bool){
  ff,fp:=realTools(t)
  dir:=t.TempDir();trackPath:=filepath.Join(dir,"fixture.ass");path:=filepath.Join(dir,"movie.mkv")
  if e:=os.WriteFile(trackPath,[]byte(styledASSFixture),0600);e!=nil{t.Fatal(e)}
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
- cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","testsrc2=size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",trackPath,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","copy","-metadata:s:s:0","language=por","-t","6",path)
+ args:=[]string{"-v","error","-f","lavfi","-i","testsrc2=size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",trackPath,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","copy","-metadata:s:s:0","language=por","-t","6"}
+ var fontBytes [][]byte
+ if withFonts{
+  // Ubuntu runner's installed DejaVu fonts, used only in the local
+  // synthetic fixture, not distributed, installed, or committed.
+  for _,name:=range []string{"DejaVuSans.ttf","DejaVuSansMono.ttf"}{
+   file:=filepath.Join("/usr/share/fonts/truetype/dejavu",name)
+   data,e:=os.ReadFile(file);if e!=nil{t.Fatal("runner font fixture",e)}
+   fontBytes=append(fontBytes,data)
+   at:=strconv.Itoa(len(fontBytes)-1)
+   mime:="application/x-font-ttf";if at=="1"{mime="application/octet-stream"}
+   args=append(args,"-attach",file,"-metadata:s:t:"+at,"mimetype="+mime,"-metadata:s:t:"+at,"filename=shared.ttf")
+  }
+  note:=filepath.Join(dir,"note.txt")
+  if e:=os.WriteFile(note,[]byte("not a font"),0600);e!=nil{t.Fatal(e)}
+  args=append(args,"-attach",note,"-metadata:s:t:2","mimetype=text/plain","-metadata:s:t:2","filename=note.txt")
+  args=append(args,"-attach",note,"-metadata:s:t:3","mimetype=font/ttf","-metadata:s:t:3","filename=invalid.ttf")
+ }
+ cmd:=exec.CommandContext(ctx,ff,append(args,path)...)
  out,e:=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("ASS fixture %v %s",e,out)}
  ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
  expected,e:=exec.CommandContext(ctx,ff,"-v","error","-i",path,"-map","0:s:0","-c","copy","-f","ass","pipe:1").Output()
@@ -94,9 +116,40 @@ func TestRealMediaIndexedASS(t *testing.T){
     SupportsDirectPlay,SupportsTranscoding bool
     DefaultSubtitleStreamIndex int
     MediaStreams []struct{Index int;Type,Codec,Language,DeliveryMethod,DeliveryUrl string;IsTextSubtitleStream,SupportsExternalStream bool}
+    MediaAttachments []mediaAttachment
    }}
    if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{t.Fatalf("ASS decision %d %s",w.Code,w.Body.String())}
    src:=reply.MediaSources[0]
+   var fontURLs []string
+   if withFonts{
+    if len(src.MediaAttachments)!=3{t.Fatalf("expected two fonts and one claimed font, got %+v",src.MediaAttachments)}
+    for j,attachment:=range src.MediaAttachments{
+     wantIndex:=3+j;if j==2{wantIndex=6}
+     if attachment.Index!=wantIndex||attachment.MimeType!="font/ttf"{t.Fatal("wrong font DTO",attachment)}
+     wantName:="shared.ttf";if j==2{wantName="invalid.ttf"}
+     if attachment.FileName!=wantName||!strings.Contains(attachment.DeliveryUrl,"?PlaySessionId="+reply.PlaySessionId)||strings.Contains(attachment.DeliveryUrl,"correct-password"){t.Fatal("wrong attachment route",attachment)}
+     fontURLs=append(fontURLs,attachment.DeliveryUrl)
+    }
+    // Never serve attachments by an unsigned URL or a different device.
+    first:=fontURLs[0];unsigned:=strings.SplitN(first,"?",2)[0]
+    if call(f.b,"GET",unsigned,"","","").Code!=401||call(f.b,"GET",first,"","",other.AccessToken).Code!=401{t.Fatal("font access without its grant")}
+    if call(f.b,"GET",strings.Replace(first,"/Attachments/3?","/Attachments/5?",1),"","","").Code!=404{t.Fatal("non-font attachment served")}
+    if call(f.b,"GET",fontURLs[2],"","","").Code!=404{t.Fatal("invalid font signature served")}
+    for j,want:=range fontBytes{
+     w=call(f.b,"GET",fontURLs[j],"","","")
+     if w.Code!=200||w.Header().Get("Content-Type")!="font/ttf"||!bytes.Equal(w.Body.Bytes(),want){t.Fatalf("font bytes %d HTTP %d length %d",j,w.Code,w.Body.Len())}
+     mu.Lock();count:=reads;mu.Unlock()
+     w=call(f.b,"HEAD",fontURLs[j],"","","")
+     if w.Code!=200||w.Body.Len()!=0||w.Header().Get("Content-Length")!=strconv.Itoa(len(want)){t.Fatal("font HEAD")}
+     request:=httptest.NewRequest("GET",fontURLs[j],nil);request.Header.Set("Range","bytes=10-19")
+     partial:=httptest.NewRecorder();f.b.ServeHTTP(partial,request)
+     if partial.Code!=206||partial.Header().Get("Content-Range")!="bytes 10-19/"+strconv.Itoa(len(want))||!bytes.Equal(partial.Body.Bytes(),want[10:20]){t.Fatal("font Range")}
+     w=call(f.b,"GET",strings.SplitN(fontURLs[j],"?",2)[0],"","",a.AccessToken)
+     if w.Code!=200||!bytes.Equal(w.Body.Bytes(),want){t.Fatal("authenticated native attachment route")}
+     mu.Lock();same:=count==reads;mu.Unlock()
+     if !same{t.Fatal("cached font re-read origin")}
+    }
+   }else if len(src.MediaAttachments)!=0{t.Fatal("invented attachment")}
    if src.DefaultSubtitleStreamIndex!=2||src.SupportsDirectPlay!=(tc.output=="direct")||src.SupportsTranscoding!=(tc.output!="direct"){t.Fatal("ASS not negotiated")}
    if tc.output!="direct"&&src.TranscodingContainer!=tc.output{t.Fatal("ASS HLS container")}
    url:=""
@@ -142,6 +195,13 @@ func TestRealMediaIndexedASS(t *testing.T){
    }
    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
    if g==nil||g.meta.subtitles==nil{t.Fatal("missing ASS grant")}
+   if withFonts{
+    if g.meta.fonts==nil{t.Fatal("missing font grant")}
+    g.meta.fonts.mu.Lock()
+    charged:=g.meta.fonts.cachedBytes;entries:=len(g.meta.fonts.cache)
+    g.meta.fonts.mu.Unlock()
+    if entries!=2||charged!=int64(len(fontBytes[0])+len(fontBytes[1])){t.Fatal("wrong font retention",charged,entries)}
+   }
    cached,ok,e:=g.meta.subtitles.cached(2)
    if e!=nil||!ok||cached.script==nil||len(cached.cues)!=0||len(cached.sup)!=0{t.Fatal("ASS cache not unified")}
    stopped,_:=json.Marshal(map[string]string{"PlaySessionId":reply.PlaySessionId,"ItemId":tc.id})
@@ -150,6 +210,12 @@ func TestRealMediaIndexedASS(t *testing.T){
    g.meta.subtitles.mu.Lock();closed:=g.meta.subtitles.closed&&g.meta.subtitles.cachedBytes==0;g.meta.subtitles.mu.Unlock()
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if !closed||active!=0{t.Fatal("ASS cache or origin slot leaked")}
+   if withFonts{
+    for _,url:=range fontURLs{if call(f.b,"GET",url,"","","").Code!=401{t.Fatal("font grant survived Stop")}}
+    g.meta.fonts.mu.Lock();closed:=g.meta.fonts.closed&&g.meta.fonts.cachedBytes==0&&len(g.meta.fonts.cache)==0&&g.meta.fonts.ranges==nil;g.meta.fonts.mu.Unlock()
+    if !closed{t.Fatal("font cache survived Stop")}
+    t.Logf("ATTACHED_FONT_CHECK kind=%s output=%s exact_bytes=true mime=true range=true duplicate_names=true isolation=true stop=true",tc.kind,tc.output)
+   }
    t.Logf("ASS_DELIVERY_CHECK kind=%s output=%s original_styles=true seek=true stop=true",tc.kind,tc.output)
   })
  }
