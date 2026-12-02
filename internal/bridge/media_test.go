@@ -9,6 +9,7 @@ import(
  "net/http/httptest"
  "net/url"
  "strings"
+ "sync/atomic"
  "testing"
  "time"
 )
@@ -78,10 +79,11 @@ func TestMediaStopClosesUpstream(t *testing.T){
  began:=make(chan struct{});closed:=make(chan struct{})
  f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
   if !strings.HasSuffix(r.URL.Path,"/1.ts"){w.WriteHeader(404);return}
-  w.Header().Set("Content-Type","video/mp2t");_,_=w.Write(bytes.Repeat([]byte{0x47},188));w.(http.Flusher).Flush()
+  w.Header().Set("Content-Type","video/mp2t");_,_=w.Write(testLivePackets(32));w.(http.Flusher).Flush()
   close(began);<-r.Context().Done();close(closed)
  })
  a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a);item:=strings.Repeat("3",32);g:=issueFixture(t,f,s,item,"TvChannel","1","ts")
+ g.meta.kind="TvChannel"
  done:=make(chan struct{})
  go func(){defer close(done);call(f.b,"GET","/Videos/"+item+"/stream.ts?PlaySessionId="+g.id,"","","")}()
  select{case <-began:case <-time.After(3*time.Second):t.Fatal("upstream not opened")}
@@ -127,4 +129,56 @@ func TestProfileDirectOnly(t *testing.T){
  if profileAccepts(p,&a,"ts",6000000,nil,nil){t.Fatal("resolution constraint ignored")}
  p.CodecProfiles[0].Conditions[0].Property="UnknownRequiredProperty"
  if profileAccepts(p,&a,"ts",6000000,nil,nil){t.Fatal("unknown required property accepted")}
+}
+
+
+// Synthetic packet framing only; real image/audio decode is in Media CI.
+func testLivePackets(count int)[]byte{
+ data:=make([]byte,count*tsPacket)
+ for i:=0;i<count;i++{data[i*tsPacket]=0x47;data[i*tsPacket+3]=0x10|byte(i%16)}
+ return data
+}
+func TestDirectLivePacketSniffAndRefusal(t *testing.T){
+ data:=testLivePackets(32)
+ if at,ok:=liveTSStart(data);!ok||at!=0{t.Fatal("aligned TS not recognized")}
+ if at,ok:=liveTSStart(append([]byte{1,2,3},data...));!ok||at!=3{t.Fatal("TS synchronization failed")}
+ if _,ok:=liveTSStart([]byte("<html>error</html>"));ok{t.Fatal("non-media recognized as TS")}
+ for _,status:=range []int{401,403,429,503,200}{
+  t.Run(fmt.Sprint(status),func(t *testing.T){
+   var requests atomic.Int32
+   f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+    requests.Add(1)
+    if status!=200{w.WriteHeader(status);return}
+    w.Header().Set("Content-Type","video/mp2t")
+    _,_=w.Write(bytes.Repeat([]byte("provider error page"),300))
+   })
+   a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a);item:=strings.Repeat("4",32);g:=issueFixture(t,f,s,item,"TvChannel","1","ts");g.meta.kind="TvChannel"
+   path:="/Videos/"+item+"/stream.ts?PlaySessionId="+g.id
+   w:=call(f.b,"GET",path,"","","")
+   want:=status;if want==401{want=403};if want==200{want=415}
+   if w.Code!=want||w.Body.Len()!=0||requests.Load()!=1{t.Fatalf("status=%d requests=%d unexpected body=%d",w.Code,requests.Load(),w.Body.Len())}
+   f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
+   if active!=0{t.Fatal("refusal leaked slot")}
+  })
+ }
+}
+func TestDirectLiveStartupCancellation(t *testing.T){
+ began,closed:=make(chan struct{}),make(chan struct{})
+ var requests atomic.Int32
+ f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+  if requests.Add(1)!=1{w.WriteHeader(502);return}
+  w.Header().Set("Content-Type","video/mp2t");w.(http.Flusher).Flush()
+  close(began);<-r.Context().Done();close(closed)
+ })
+ a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a);item:=strings.Repeat("5",32);g:=issueFixture(t,f,s,item,"TvChannel","1","ts");g.meta.kind="TvChannel"
+ done:=make(chan struct{})
+ go func(){defer close(done);call(f.b,"GET","/Videos/"+item+"/stream.ts?PlaySessionId="+g.id,"","","")}()
+ select{case <-began:case <-time.After(3*time.Second):t.Fatal("opening not started")}
+ body,_:=json.Marshal(map[string]string{"PlaySessionId":g.id,"ItemId":item})
+ if call(f.b,"POST","/Sessions/Playing/Stopped",string(body),"",a.AccessToken).Code!=204{t.Fatal("Stop")}
+ select{case <-closed:case <-time.After(3*time.Second):t.Fatal("startup source not closed")}
+ select{case <-done:case <-time.After(3*time.Second):t.Fatal("startup relay not stopped")}
+ if requests.Load()!=1{t.Fatal("retried after Stop")}
+ f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
+ if active!=0{t.Fatal("startup slot leaked")}
 }

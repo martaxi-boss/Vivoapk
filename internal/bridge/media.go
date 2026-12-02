@@ -277,6 +277,20 @@ func(b *Bridge) relayHLS(w http.ResponseWriter,r *http.Request,g *playGrant,res 
  sandbox(w);w.Header().Set("Content-Type","application/vnd.apple.mpegurl");w.Header().Set("Content-Length",strconv.Itoa(len(payload)))
  _,_=w.Write(payload)
 }
+// The same periodic authorization and connection-limit checks are used by
+// both the original byte relay and Direct Play live TS.
+func(b *Bridge) watchMediaSession(ctx context.Context,cancel context.CancelFunc,s *session)func(){
+ done:=make(chan struct{})
+ go func(){ticker:=time.NewTicker(30*time.Second);defer ticker.Stop();defer close(done)
+  for{select{case <-ctx.Done():return;case <-ticker.C:
+   check,stop:=context.WithTimeout(ctx,25*time.Second);_,e:=b.validateSession(check,s);stop()
+   if e!=nil{cancel();return}
+   s.mu.Lock();n:=s.auth.connections;s.mu.Unlock()
+   if n<=0||b.media.overLimit(s.uid,n){cancel();return}
+  }}
+ }()
+ return func(){cancel();<-done}
+}
 func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string){
  id:=query(r,"PlaySessionId");if id!=""&&len(id)!=64{w.WriteHeader(401);return}
  var owner *session
@@ -291,6 +305,11 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
  ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
  if g.meta.vod!=nil{if target!=""{w.WriteHeader(404);return};b.vodStream(ctx,w,r,g,limit);return}
  if g.meta.size>0&&target==""{b.streamFile(ctx,w,r,g,s);return}
+ // An analyzed live TS feed has no seekable byte range or fixed length.
+ // A from-start Range request is the same as a normal live GET.
+ if g.meta.kind=="TvChannel"&&g.format=="ts"&&target==""&&r.Method=="GET"&&(rg==""||rg=="bytes=0-"){
+  b.streamDirectLive(ctx,w,g);return
+ }
  release,e:=b.media.acquire(ctx,s,g,limit);if e!=nil{w.WriteHeader(429);return};defer release()
  rc:=http.NewResponseController(w);_=rc.SetWriteDeadline(time.Now().Add(60*time.Second))
  stall:=time.AfterFunc(mediaStall,cancel);defer stall.Stop()
@@ -308,16 +327,7 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
  typ:=validMediaType(res.Header.Get("Content-Type"))
  rawType,_,_:=mime.ParseMediaType(res.Header.Get("Content-Type"))
  if typ==""&&res.Header.Get("Content-Type")!=""&&rawType!="text/plain"{w.WriteHeader(415);return}
- done:=make(chan struct{})
- go func(){ticker:=time.NewTicker(30*time.Second);defer ticker.Stop();defer close(done)
-  for{select{case <-ctx.Done():return;case <-ticker.C:
-   check,stop:=context.WithTimeout(ctx,25*time.Second);_,e:=b.validateSession(check,s);stop()
-   if e!=nil{cancel();return}
-   s.mu.Lock();n:=s.auth.connections;s.mu.Unlock()
-   if n<=0||b.media.overLimit(s.uid,n){cancel();return}
-  }}
- }()
- defer func(){cancel();<-done}()
+ defer b.watchMediaSession(ctx,cancel,s)()
  var body io.Reader=res.Body
  if length>=0{body=io.LimitReader(body,length)}
  reader:=bufio.NewReaderSize(body,64<<10)

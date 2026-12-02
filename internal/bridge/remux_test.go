@@ -287,3 +287,48 @@ func TestLiveRecoveryPublication(t *testing.T){
  l.clear()
  if l.store(next,name(9),[]byte("after Stop"))||len(l.segments)!=0||l.bytes!=0{t.Fatal("Stop retained media")}
 }
+
+
+func TestRealMediaDirectLiveRecovery(t *testing.T){
+ ff,fp:=realTools(t)
+ for _,codec:=range []string{"h264","hevc"}{
+  t.Run(codec,func(t *testing.T){
+   original:=generatedLiveTS(t,ff,"aac",codec,10)
+   var requests atomic.Int32
+   f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+    n:=requests.Add(1)
+    if n==1{w.WriteHeader(http.StatusBadGateway);return}
+    w.Header().Set("Content-Type","video/mp2t")
+    if n==2{
+     // A source that closes prematurely after valid media. Do not
+     // append another transport clock to the same Direct Play response.
+     w.Header().Set("Content-Length",fmt.Sprint(len(original)+tsPacket))
+    }
+    _,_=w.Write(original)
+   })
+   a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a);item:=strings.Repeat("6",32)
+   g:=issueFixture(t,f,s,item,"TvChannel","1","ts");g.meta.kind="TvChannel"
+   path:="/Videos/"+item+"/stream.ts?PlaySessionId="+g.id
+   w:=call(f.b,"GET",path,"","","")
+   if w.Code!=200||requests.Load()!=2||!bytes.Equal(w.Body.Bytes(),original)||w.Header().Get("Content-Length")!=""{t.Fatalf("startup retry or unmodified first feed failed: %d requests=%d bytes=%d",w.Code,requests.Load(),w.Body.Len())}
+   f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
+   if active!=0{t.Fatal("interrupted feed retained source slot")}
+   // A client reconnects to the same authorized URL; this is a fresh
+   // feed with its own timestamps, not spliced bytes or transcoding.
+   r:=httptest.NewRequest("GET",path,nil);r.Header.Set("Range","bytes=0-")
+   w=httptest.NewRecorder();f.b.ServeHTTP(w,r)
+   if w.Code!=200||requests.Load()!=3||!bytes.Equal(w.Body.Bytes(),original)||w.Header().Get("Content-Range")!=""{t.Fatal("fresh direct connection did not recover original bytes")}
+   v,audio,width,height:=inspectTS(t,fp,w.Body.Bytes())
+   if v!=codec||audio!="aac"||width!=320||height!=180{t.Fatal("direct recovery changed format")}
+   ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
+   cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-xerror","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
+   cmd.Stdin=bytes.NewReader(w.Body.Bytes());e:=cmd.Run();cancel()
+   if e!=nil{t.Fatalf("recovered original media failed to decode: %v",e)}
+   stop,_:=json.Marshal(map[string]string{"PlaySessionId":g.id,"ItemId":item})
+   if call(f.b,"POST","/Sessions/Playing/Stopped",string(stop),"",a.AccessToken).Code!=204||call(f.b,"GET",path,"","","").Code!=401||requests.Load()!=3{t.Fatal("revoked direct connection reopened")}
+   f.b.media.mu.Lock();active=f.b.media.total;f.b.media.mu.Unlock()
+   if active!=0{t.Fatal("recovered feed retained source slot")}
+   t.Logf("DIRECT_LIVE_RECOVERY_CHECK video=%s requests=%d original_bytes=true decoded_video_audio=true new_request=true stop=true",codec,requests.Load())
+  })
+ }
+}

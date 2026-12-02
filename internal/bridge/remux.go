@@ -27,14 +27,7 @@ const remuxRing=8
 const remuxIdle=30*time.Second
 const liveEncodeSegment=3 // Polyfin hls/live.go liveSegment
 const livePlaylistWindow=4 // existing RAM window; no disk buffer
-// Polyfin v0.100.1 hls/live.go: bounded recovery, independent of the
-// transport's global slot and the account's own connection limit.
-const (
- liveQuickRun=10*time.Second
- liveRestarts=5
- liveRestartWindow=2*time.Minute
- liveStall=20*time.Second
-)
+const liveStall=20*time.Second // Polyfin hls/live.go
 type transcodeProfile struct{
  Container,Type,VideoCodec,AudioCodec,Protocol,Context string
  MaxAudioChannels wireText
@@ -328,29 +321,11 @@ func remuxOutputArgs(plan remuxPlan)[]string{
  if plan.convertAudio{args=append(args,"-c:a","aac","-b:a","128k","-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
  return args
 }
-// Same rolling retry budget and quick-run backoff as Polyfin ensure().
-// A failed authorization or subscription limit is not a retryable outage.
-type liveRetryState struct{quick int;restarts []time.Time}
-func(s *liveRetryState) next(started,ended time.Time)(time.Duration,bool){
- if ended.Sub(started)<liveQuickRun{s.quick++}else{s.quick=0}
- kept:=s.restarts[:0]
- for _,at:=range s.restarts{if ended.Sub(at)<=liveRestartWindow{kept=append(kept,at)}}
- s.restarts=kept
- if len(s.restarts)>=liveRestarts{return 0,false}
- s.restarts=append(s.restarts,ended)
- if s.quick==0{return 0,true}
- return time.Second<<min(s.quick-1,2),true
-}
-func waitLiveRestart(ctx context.Context,delay time.Duration)bool{
- if ctx.Err()!=nil{return false}
- timer:=time.NewTimer(delay);defer timer.Stop()
- select{case <-ctx.Done():return false;case <-timer.C:return ctx.Err()==nil}
-}
 func(l *liveRemux) watched()bool{
  l.mu.Lock();defer l.mu.Unlock()
  return !l.closed&&time.Since(l.last)<=remuxIdle
 }
-func retryLiveStatus(status int)bool{return status==http.StatusRequestTimeout||status>=500&&status<600}
+
 func(b *Bridge) runRemux(g *playGrant,l *liveRemux){
  defer l.finish()
  var retry liveRetryState
