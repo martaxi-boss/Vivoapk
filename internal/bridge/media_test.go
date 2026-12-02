@@ -182,3 +182,29 @@ func TestDirectLiveStartupCancellation(t *testing.T){
  f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
  if active!=0{t.Fatal("startup slot leaked")}
 }
+
+func TestEstimatedBitrateAndAudioDTO(t *testing.T){
+ var a analysis;a.Format.Name="mpegts"
+ a.Streams=[]probeStream{{Index:0,Type:"video",Codec:"h264",Width:1920,Height:1080},{Index:1,Type:"audio",Codec:"aac",Channels:2}}
+ a.Streams[1].Tags.Language="por";a.Streams[1].Tags.Title="Português"
+ p:=&deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}}}
+ if countedSourceBitrate(&a)!=10_000_000||!profileAccepts(p,&a,"ts",12_000_000,nil,nil)||profileAccepts(p,&a,"ts",5_000_000,nil,nil){t.Fatal("unknown bitrate limit")}
+ if plan,ok:=copyVideoPlan(p,&a,playbackRequest{},12_000_000);!ok||plan.encode!=nil{t.Fatal("unnecessary video conversion")}
+ if a.Format.BitRate!=""{t.Fatal("estimated rate advertised as measured")}
+ dto:=a.Streams[1].dto();if dto["Language"]!="por"||dto["Title"]!="Português"||dto["DisplayTitle"]!="Português"{t.Fatal("language metadata lost")}
+}
+func TestMediaRedirectOnlyAllowedOrigins(t *testing.T){
+ var hits atomic.Int32
+ target:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  hits.Add(1);if r.Header.Get("Range")!="bytes=0-9"||r.Header.Get("Referer")!=""||r.Header.Get("Authorization")!=""{t.Error("wrong redirected headers")}
+  w.Header().Set("Content-Range","bytes 0-9/20");w.Header().Set("Content-Length","10");w.WriteHeader(206);_,_=w.Write([]byte("0123456789"))
+ }));defer target.Close()
+ origin:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){http.Redirect(w,r,target.URL+"/media",302)}));defer origin.Close()
+ p,e:=NewProvider(origin.URL,true);if e!=nil{t.Fatal(e)}
+ u,_:=url.Parse(origin.URL+"/live/private")
+ if res,e:=p.openMedia(context.Background(),"GET",u,"bytes=0-9");e==nil{res.Body.Close();t.Fatal("foreign redirect accepted")}
+ if hits.Load()!=0{t.Fatal("foreign target contacted")}
+ if e=p.ConfigureMediaOrigins(target.URL);e!=nil{t.Fatal(e)}
+ res,e:=p.openMedia(context.Background(),"GET",u,"bytes=0-9");if e!=nil{t.Fatal(e)};defer res.Body.Close()
+ if _,e=verifiedPartial(res,"bytes=0-9",20);e!=nil||hits.Load()!=1||res.Request.URL.Host==u.Host{t.Fatal("authorized redirect or range invalid")}
+}

@@ -91,22 +91,27 @@ type session struct {
  cancel context.CancelFunc
 }
 const maxSessions=64
-const sessionTTL=24*time.Hour
+// As in Polyfin, expiration is based on inactivity, not time since login.
+const sessionTTL=30*24*time.Hour
 const checkTTL=60*time.Second
 
-func (s *session) expired(now time.Time)bool{return s.ctx.Err()!=nil||now.Sub(s.created)>=sessionTTL||(!s.auth.expiry.IsZero()&&!now.Before(s.auth.expiry))}
-func (b *Bridge) deleteSession(s *session){
+func (s *session) expired(now time.Time)bool{return s.ctx.Err()!=nil||now.Sub(s.lastActivity)>=sessionTTL||(!s.auth.expiry.IsZero()&&!now.Before(s.auth.expiry))}
+func (b *Bridge) deleteSession(s *session)error{
  b.mu.Lock()
- if b.sessions[s.tokenHash]==s{delete(b.sessions,s.tokenHash)}
+ var e error
+ if b.sessions[s.tokenHash]==s{e=b.removeSessionRecordsLocked([]*session{s});delete(b.sessions,s.tokenHash)}
  s.cancel()
  b.mu.Unlock()
  b.dropUnusedCatalog(s.scope)
+ return e
 }
 // A definitive provider refusal invalidates every device with the same
 // validated credentials, not just the token that happened to revalidate.
 func (b *Bridge) revokeScope(s *session){
  b.mu.Lock();defer b.mu.Unlock()
- for k,old:=range b.sessions{if old.scope==s.scope{delete(b.sessions,k);old.cancel()}}
+ var revoked []*session
+ for k,old:=range b.sessions{if old.scope==s.scope{delete(b.sessions,k);old.cancel();revoked=append(revoked,old)}}
+ _=b.removeSessionRecordsLocked(revoked)
  b.invalidateCatalog(s.scope)
 }
 func (b *Bridge) lookup(r *http.Request)(*session,error){
@@ -128,5 +133,6 @@ func(b *Bridge) validateSession(ctx context.Context,s *session)(*session,error){
  }
  if s.expired(b.now()){b.deleteSession(s);return nil,ErrDenied}
  s.lastActivity=b.now()
+ b.recordActivity(s)
  return s,nil
 }

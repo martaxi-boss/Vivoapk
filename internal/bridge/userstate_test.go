@@ -23,7 +23,7 @@ func TestUserStatePersistentIsolation(t *testing.T){
  w=call(f.b,"GET","/Items?IncludeItemTypes=Movie&Filters=IsFavorite&MediaTypes=Video","","",a.AccessToken)
  if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&page)!=nil||page.TotalRecordCount!=1||page.Items[0].Id!=id{t.Fatal("favorite listing")}
  if call(f.b,"POST","/UserFavoriteItems/"+id,"","",b.AccessToken).Code!=404{t.Fatal("foreign mark")}
- files,e:=os.ReadDir(dir);if e!=nil||len(files)!=1{t.Fatal("one private state file expected")}
+ files,e:=readMarkFiles(dir);if e!=nil||len(files)!=1{t.Fatal("one private state file expected")}
  path:=filepath.Join(dir,files[0].Name());data,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
  st,e:=os.Stat(path);if e!=nil||st.Mode().Perm()!=0600||len(data)>1024{t.Fatal("state size or mode")}
  for _,secret:=range []string{"alice","correct-password",f.server.URL,"movie","secret.invalid"}{if strings.Contains(string(data),secret){t.Fatal("state contains provider identity or content")}}
@@ -40,7 +40,7 @@ func TestUserStatePersistentIsolation(t *testing.T){
  if w=call(f.b,"GET","/Items/Resume","","",a.AccessToken);w.Code!=200||!strings.Contains(w.Body.String(),"\"TotalRecordCount\":0"){t.Fatal("played remained resumable")}
  if call(f.b,"DELETE","/UserFavoriteItems/"+id,"","",a.AccessToken).Code!=200{t.Fatal("remove favorite")}
  if call(f.b,"DELETE","/UserPlayedItems/"+id,"","",a.AccessToken).Code!=200{t.Fatal("remove played")}
- if files,e=os.ReadDir(dir);e!=nil||len(files)!=0{t.Fatal("empty state file not removed")}
+ if files,e=readMarkFiles(dir);e!=nil||len(files)!=0{t.Fatal("empty state file not removed")}
 }
 func TestPlaybackHistoryFromAuthorizedReport(t *testing.T){
  f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){w.WriteHeader(404)})
@@ -66,4 +66,13 @@ func TestStateDirectoryRefusesInsecureFiles(t *testing.T){
  if e:=os.Chmod(d,0700);e!=nil{t.Fatal(e)}
  if e:=os.Symlink("/etc/passwd",filepath.Join(d,strings.Repeat("a",32)+".json"));e!=nil{t.Fatal(e)}
  if e:=f.b.ConfigureState(d);e==nil{t.Fatal("state symlink accepted")}
+}
+
+// Keep the original assertion: exactly one account state record. The
+// independently tested encrypted device-session snapshot is not a mark file.
+func readMarkFiles(dir string)([]os.DirEntry,error){
+ files,e:=os.ReadDir(dir);if e!=nil{return nil,e}
+ out:=files[:0]
+ for _,entry:=range files{if entry.Name()!=sessionStoreName{out=append(out,entry)}}
+ return out,nil
 }

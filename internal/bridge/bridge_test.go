@@ -78,7 +78,9 @@ func TestExpirationAndOriginRevocation(t *testing.T){
  if call(f.b,"GET","/Users/Me","","",a.AccessToken).Code!=401{t.Fatal("revocation not enforced")}
  f.revoked.Store(false)
  if call(f.b,"GET","/Users/Me","","",a.AccessToken).Code!=401{t.Fatal("revoked token resurrected")}
- b:=signIn(t,f,"alice","d1");now=now.Add(25*time.Hour);f.b.Sweep()
+ b:=signIn(t,f,"alice","d1");now=now.Add(25*time.Hour)
+ if call(f.b,"GET","/Users/Me","","",b.AccessToken).Code!=200{t.Fatal("active device forced to sign in after a day")}
+ now=now.Add(sessionTTL+time.Second);f.b.Sweep()
  if call(f.b,"GET","/Users/Me","","",b.AccessToken).Code!=401{t.Fatal("expired local session accepted")}
 }
 func TestCatalogPagingAndIsolation(t *testing.T){

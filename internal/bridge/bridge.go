@@ -24,6 +24,9 @@ type Bridge struct {
  now func()time.Time
  mu sync.Mutex
  sessions map[[32]byte]*session
+ sessionFile string
+ sessionRecords map[[32]byte]sessionRecord
+ sessionLimit int
  loginWindow time.Time
  loginCount int
  loginGate chan struct{}
@@ -49,7 +52,7 @@ func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  u,e:=url.Parse(publicURL)
  if p==nil||len(key)<32||e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""{return nil,errors.New("invalid bridge configuration")}
  budget:=newResourceBudget()
- return &Bridge{budget:budget,provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),socketGate:make(chan struct{},maxSessions*clientSocketsPerSession),details:newDetailCache(budget),artGate:make(chan struct{},4),media:newMediaManager(budget),guide:newGuideCache(budget),state:newUserState()},nil
+ return &Bridge{budget:budget,provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},sessionLimit:maxSessions,loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),socketGate:make(chan struct{},maxSessions*clientSocketsPerSession),details:newDetailCache(budget),artGate:make(chan struct{},4),media:newMediaManager(budget),guide:newGuideCache(budget),state:newUserState()},nil
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
@@ -87,12 +90,16 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
  ctx,cancel:=context.WithCancel(context.Background())
  s:=&session{account:a,device:c,scope:stableID(b.key,"catalog-scope",b.provider.base.String(),a.name,a.password),uid:stableID(b.key,"user",b.provider.base.String(),a.name),id:id[:32],tokenHash:sha256.Sum256([]byte(token)),auth:ent,checked:now,created:now,lastActivity:now,ctx:ctx,cancel:cancel}
  if e=b.state.load(s.scope);e!=nil{cancel();failure(w,e);return}
+ // The periodic Sweep expires idle sessions. Do not inspect mutable
+ // activity timestamps while holding b.mu (session lock comes first).
  b.mu.Lock()
  var retired []*session
- for k,old:=range b.sessions{
-  if now.Sub(old.created)>=sessionTTL||old.uid==s.uid&&(old.device.DeviceID==s.device.DeviceID||old.scope!=s.scope) {delete(b.sessions,k);old.cancel();retired=append(retired,old)}
+ for _,old:=range b.sessions{
+  if old.uid==s.uid&&(old.device.DeviceID==s.device.DeviceID||old.scope!=s.scope){retired=append(retired,old)}
  }
- if len(b.sessions)>=maxSessions{b.mu.Unlock();for _,old:=range retired{b.dropUnusedCatalog(old.scope)};cancel();w.WriteHeader(503);return}
+ if len(b.sessions)-len(retired)>=b.sessionLimit{b.mu.Unlock();cancel();w.WriteHeader(503);return}
+ if e=b.recordLoginLocked(s,retired);e!=nil{b.mu.Unlock();cancel();w.WriteHeader(503);return}
+ for _,old:=range retired{delete(b.sessions,old.tokenHash);old.cancel()}
  b.sessions[s.tokenHash]=s
  b.mu.Unlock()
  for _,old:=range retired{b.dropUnusedCatalog(old.scope)}
@@ -451,7 +458,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  case get&&p=="playback/bitratetest":bitrateTest(w,r)
  case r.Method=="POST"&&p=="sessions/playing/ping":b.pingPlay(w,r,s)
  case r.Method=="DELETE"&&p=="videos/activeencodings":b.stopEncoding(w,r,s)
- case r.Method=="POST"&&p=="sessions/logout":b.deleteSession(s);w.WriteHeader(204)
+ case r.Method=="POST"&&p=="sessions/logout":if b.deleteSession(s)!=nil{w.WriteHeader(503)}else{w.WriteHeader(204)}
  case (get||r.Method=="POST")&&len(parts)==3&&p=="items/"+strings.ToLower(parts[1])+"/playbackinfo":b.playbackInfo(w,r,s,strings.ToLower(parts[1]))
  case r.Method=="POST"&&(p=="sessions/capabilities"||p=="sessions/capabilities/full"):b.capabilities(w,r,s)
  case r.Method=="POST"&&(p=="sessions/playing"||p=="sessions/playing/progress"):b.reportPlay(w,r,s,false)

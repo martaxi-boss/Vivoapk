@@ -53,28 +53,33 @@ func(b *Bridge) openDirectLive(ctx context.Context,g *playGrant,wait time.Durati
  }
  g.owner.mu.Lock();limit:=g.owner.auth.connections;g.owner.mu.Unlock()
  if limit<=0||b.media.overLimit(g.owner.uid,limit){return nil,429,false}
- release,e:=b.media.acquire(attempt,g.owner,g,limit)
- if e!=nil{
-  if errors.Is(e,errMediaGrant){return nil,401,false}
-  return nil,429,false
+ // A freshly analysed continuous TS source may already hold this
+ // subscription's one connection. Transfer its lease to this grant.
+ body:=b.media.takePrepared(attempt,g)
+ release:=func(){}
+ if body==nil{
+  var e error
+  release,e=b.media.acquire(attempt,g.owner,g,limit)
+  if e!=nil{
+   if errors.Is(e,errMediaGrant){return nil,401,false}
+   return nil,429,false
+  }
+  res,e:=b.provider.openMedia(attempt,"GET",g.source,"")
+  if e!=nil{release();return nil,502,true}
+  body=res.Body
+  fail:=func(status int,retry bool)(*directLiveInput,int,bool){body.Close();release();return nil,status,retry}
+  switch res.StatusCode{
+  case 200:
+  case 401,403:return fail(403,false)
+  case 429:return fail(429,false)
+  case 503:return fail(503,false)
+  default:return fail(502,retryLiveStatus(res.StatusCode))
+  }
+  if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{return fail(502,false)}
+  if typ:=res.Header.Get("Content-Type");typ!=""&&(validMediaType(typ)==""||manifestType(validMediaType(typ))){return fail(415,false)}
  }
- defer func(){if !keep{release()}}()
- res,e:=b.provider.openMedia(attempt,"GET",g.source,"")
- if e!=nil{return nil,502,true}
- defer func(){if !keep{res.Body.Close()}}()
- switch res.StatusCode{
- case 200:
- case 401,403:return nil,403,false
- case 429:return nil,429,false
- case 503:
-  // Polyfin feed.go treats a plain 503 as a refused/busy live feed.
-  // Do not repeatedly open a provider's explicitly refused connection.
-  return nil,503,false
- default:return nil,502,retryLiveStatus(res.StatusCode)
- }
- if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{return nil,502,false}
- if typ:=res.Header.Get("Content-Type");typ!=""&&(validMediaType(typ)==""||manifestType(validMediaType(typ))){return nil,415,false}
- reader:=bufio.NewReaderSize(res.Body,liveReadBuffer)
+ defer func(){if !keep{body.Close();release()}}()
+ reader:=bufio.NewReaderSize(body,liveReadBuffer)
  head,_:=reader.Peek(liveSniffSize)
  if !timer.Stop()||attempt.Err()!=nil{return nil,502,true}
  if len(head)<liveSniffLeast{return nil,502,true}
@@ -84,7 +89,7 @@ func(b *Bridge) openDirectLive(ctx context.Context,g *playGrant,wait time.Durati
  keep=true
  return &directLiveInput{ctx:attempt,cancel:cancel,reader:reader,close:func(){
   cancel()
-  _=res.Body.Close()
+  _=body.Close()
   release()
  }},200,false
 }

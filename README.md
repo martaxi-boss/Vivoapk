@@ -16,4 +16,6 @@ Preferências nativas Jellyfin utilizam os codecs de configuração e DisplayPre
 
 A Etapa 3 é exclusivamente desenvolvimento/validação local no GitHub. A Etapa 4 reserva-se à instalação de aceitação controlada na VPS, DuckDNS e testes reais Mega OTT/Jellyfin; nenhum resultado CI autoriza entrada em produção. Ver BOOTSTRAP para limites e divergências da revisão.
 
-Revisão integrada de encerramento da Etapa 3: [auditoria, evidências e divergências](docs/IMPLEMENTACAO_20261202.md#etapa-3--auditoria-conjunta-de-encerramento). Um gate cumulativo Contract/Media; resultados pendentes para a revisão nova. Não confundir com aceitação real.
+Revisão integrada de encerramento da Etapa 3: [auditoria, evidências e divergências](docs/IMPLEMENTACAO_20261202.md#etapa-3--auditoria-conjunta-de-encerramento). Um gate cumulativo Contract/Media; validado em #46962948795 para a752d29. Não confundir com aceitação real.
+
+Revisão pós-auditoria: sessão persistente cifrada em `VIVOAPK_STATE_DIR`, capacidade configurável, handoff de análise TS, metadados de áudio e negociação de bitrate; gate cumulativo desta revisão pendente. Consulte BOOTSTRAP para a configuração e limites. Não instalar antes da CI verde.

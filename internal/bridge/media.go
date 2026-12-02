@@ -41,12 +41,14 @@ type playGrant struct{
  lastSaved time.Time
  remux remuxPlan
  live *liveRemux
+ prepared *preparedLive
 }
 type mediaManager struct{
  mu sync.Mutex
  grants map[string]*playGrant
  connections map[string]int
  total int
+ grantLimit,originLimit int
  changed chan struct{}
  probeGate chan struct{}
  probePath,remuxPath string
@@ -54,7 +56,7 @@ type mediaManager struct{
  budget *resourceBudget
  analysis map[analysisKey]cachedAnalysis
 }
-func newMediaManager(budget *resourceBudget)*mediaManager{return &mediaManager{budget:budget,grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
+func newMediaManager(budget *resourceBudget)*mediaManager{return &mediaManager{budget:budget,grantLimit:maxGrants,originLimit:32,grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
 func(m *mediaManager) signal(){close(m.changed);m.changed=make(chan struct{})}
 func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{g.meta.vod.closeInit(m.budget);m.budget.release(g.meta.vod.cost())};if g.meta.subtitles!=nil{g.meta.subtitles.close(m.budget)};if g.meta.fonts!=nil{g.meta.fonts.close(m.budget)}};g.cancel();m.signal()}
 func(m *mediaManager) pruneLocked(now time.Time){
@@ -76,7 +78,7 @@ func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Ti
  if len(metadata)>0{g.meta=metadata[0];if g.meta.remux!=nil{g.remux=*g.meta.remux;if g.meta.vod==nil{g.live=newLiveRemux();g.live.fmp4=g.remux.outputContainer()=="mp4"}}}
  m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
  for _,old:=range m.grants{if old.owner==s&&!old.active{m.remove(old)}}
- if s.ctx.Err()!=nil||len(m.grants)>=maxGrants{cancel();return nil,ErrLimit}
+ if s.ctx.Err()!=nil||len(m.grants)>=m.grantLimit{cancel();return nil,ErrLimit}
  retained:=int64(0)
  if g.live!=nil{
   // Both copying and encoding live streams share the existing retained
@@ -107,7 +109,7 @@ func(m *mediaManager) get(id,item string,owner *session,now time.Time)*playGrant
 }
 func(m *mediaManager) stopOther(s *session,item string){
  m.mu.Lock();defer m.mu.Unlock()
- for _,g:=range m.grants{if g.owner==s&&g.item!=item&&g.active{m.remove(g)}}
+ for _,g:=range m.grants{if g.owner==s&&g.item!=item&&(g.active||g.prepared!=nil){m.remove(g)}}
 }
 func(m *mediaManager) admit(g *playGrant,limit int,now time.Time)error{
  m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
@@ -131,7 +133,7 @@ func(m *mediaManager) acquire(ctx context.Context,s *session,g *playGrant,limit 
  for{
   m.mu.Lock()
   if ctx.Err()!=nil||s.ctx.Err()!=nil||g!=nil&&m.grants[g.id]!=g{m.mu.Unlock();return nil,errMediaGrant}
-  if m.total<32&&m.connections[s.uid]<limit{
+  if m.total<m.originLimit&&m.connections[s.uid]<limit{
    m.total++;m.connections[s.uid]++
    if g!=nil{g.inFlight++;g.touched=time.Now()}
    m.mu.Unlock()
@@ -155,6 +157,9 @@ func(m *mediaManager) report(s *session,id,item string,stop,failed bool,position
   for _,v:=range m.grants{if v.owner==s&&v.item==item&&v.active{g=v;break}}
  }
  if g==nil||g.ctx.Err()!=nil{return playReport{},false}
+ // A reported failed play invalidates the previously analysed metadata,
+ // so a provider codec/layout change is not cached for the whole TTL.
+ if failed{for key:=range m.analysis{if key.scope==s.scope&&key.item==g.item{delete(m.analysis,key)}}}
  if position!=nil&&*position>=0&&(g.meta.runtime==0||*position<=g.meta.runtime){g.position=*position;g.hasPosition=true}
  // Do not write history for probes, abandoned grants or failed playback.
  // Coalesce progress to at most one save per 10 s; Stop is always final.
@@ -237,9 +242,26 @@ var byteRange=regexp.MustCompile("^bytes=(?:[0-9]+-[0-9]*|-[0-9]+)$")
 var contentRange=regexp.MustCompile("^bytes (?:[0-9]+-[0-9]+|\\*)/(?:[0-9]+|\\*)$")
 func(p *Provider) openMedia(ctx context.Context,method string,u *url.URL,rangeHeader string)(*http.Response,error){
  if !p.allowedMedia(u)||rangeHeader!=""&&!byteRange.MatchString(rangeHeader){return nil,ErrOrigin}
- req,e:=http.NewRequestWithContext(ctx,method,u.String(),nil);if e!=nil{return nil,ErrOrigin}
- req.Header.Set("Accept-Encoding","identity");if rangeHeader!=""{req.Header.Set("Range",rangeHeader)}
- res,e:=p.mediaClient.Do(req);if e!=nil{return nil,ErrOrigin};return res,nil
+ // Only GET/HEAD media may follow an origin redirect. The API login,
+ // catalog and artwork transports remain unchanged. No ambient headers,
+ // Referer, cookies or Basic credentials are forwarded.
+ if method!="GET"&&method!="HEAD"{return nil,ErrOrigin}
+ current:=u
+ seen:=map[string]bool{}
+ for hop:=0;hop<=3;hop++{
+  if seen[current.String()]{return nil,ErrOrigin};seen[current.String()]=true
+  req,e:=http.NewRequestWithContext(ctx,method,current.String(),nil);if e!=nil{return nil,ErrOrigin}
+  req.Header.Set("Accept-Encoding","identity");if rangeHeader!=""{req.Header.Set("Range",rangeHeader)}
+  res,e:=p.mediaClient.Do(req);if e!=nil{return nil,ErrOrigin}
+  switch res.StatusCode{
+  case 301,302,303,307,308:
+   next,e:=res.Location();res.Body.Close()
+   if hop==3||e!=nil||!p.allowedMedia(next)||current.Scheme=="https"&&next.Scheme!="https"{return nil,ErrOrigin}
+   current=next
+  default:return res,nil
+  }
+ }
+ return nil,ErrOrigin
 }
 func mediaContext(parent context.Context,g *playGrant)(context.Context,context.CancelFunc){
  ctx,cancel:=context.WithCancel(parent);stop:=context.AfterFunc(g.ctx,cancel);return ctx,func(){stop();cancel()}

@@ -74,7 +74,7 @@ func TestTrackChoicePrivateStateAndGrant(t *testing.T){
  expectTrack(t,prefs.Audio(streams),2)
  expectTrack(t,prefs.Subtitle(streams,trackIndex(2)),-1)
  if !f.b.state.entries[s.scope].Tracks[title].Subtitle.Off{t.Fatal("choice not kept")}
- entries,e:=os.ReadDir(dir);if e!=nil||len(entries)!=1{t.Fatal("track storage not unified",e)}
+ entries,e:=readMarkFiles(dir);if e!=nil||len(entries)!=1{t.Fatal("track storage not unified",e)}
  f.b,e=New(f.b.provider,[]byte(strings.Repeat("x",32)),"https://bridge.invalid")
  if e!=nil{t.Fatal(e)}
  if e=f.b.ConfigureState(dir);e!=nil{t.Fatal(e)}

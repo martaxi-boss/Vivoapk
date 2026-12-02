@@ -148,6 +148,15 @@ func rangeType(s probeStream)string{
 func(s probeStream) dto()map[string]any{
  typ:=strings.ToUpper(s.Type[:1])+s.Type[1:]
  v:=map[string]any{"Index":s.Index,"Type":typ,"Codec":s.Codec,"IsDefault":s.Disposition.Default==1,"IsExternal":false}
+ if s.Type=="audio"{
+  if lang:=subtitleLanguage(s);lang!=""{v["Language"]=lang}
+  title:=strings.ToValidUTF8(strings.TrimSpace(s.Tags.Title),"");title=strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(title,"\x00",""),"\r"," "),"\n"," ")
+  if len(title)>1024{title=strings.ToValidUTF8(title[:1024],"")}
+  if title!=""{v["Title"]=title;v["DisplayTitle"]=title}else{
+   label:=strings.ToUpper(s.Codec);if lang:=subtitleLanguage(s);lang!=""{label=lang+" - "+label}
+   if s.Channels>0{label+=" - "+strconv.Itoa(s.Channels)+" ch"};v["DisplayTitle"]=label
+  }
+ }
  if s.Profile!=""{v["Profile"]=s.Profile};if s.Level>0{v["Level"]=s.Level};if s.Width>0{v["Width"]=s.Width};if s.Height>0{v["Height"]=s.Height}
  if s.Channels>0{v["Channels"]=s.Channels};if n:=positive(s.SampleRate);n>0{v["SampleRate"]=n}
  if n:=positive(s.BitRate);n>0{v["BitRate"]=n};if n:=bitDepth(s);n>0{v["BitDepth"]=n};if n:=frameRate(s.FPS);n>0&&n<=240{v["AverageFrameRate"]=n};if n:=frameRate(s.RealFPS);n>0&&n<=240{v["RealFrameRate"]=n}
@@ -255,7 +264,7 @@ func profileAccepts(p *deviceProfile,a *analysis,ext string,requestedCap int64,v
  overall:=positive(a.Format.BitRate)
  cap:=requestedCap
  for _,n:=range []int64{positive(string(p.MaxStreamingBitrate)),positive(string(p.MaxStaticBitrate))}{if n>0&&(cap==0||n<cap){cap=n}}
- if cap>0&&(overall==0||overall>cap){return false}
+ if cap>0{counted:=countedSourceBitrate(a);if counted<=0||counted>cap{return false}}
  // Conservatively validate every actual video/audio combination. Unknown
  // required conditions cannot be treated as a supported codec.
  for _,v:=range videos{for _,audio:=range audios{
@@ -282,18 +291,26 @@ func(p *Provider) liveProbePlaylist(ctx context.Context,u *url.URL)(liveSourcePl
  if e!=nil{return liveSourcePlaylist{},nil,e}
  return playlist,selected,nil
 }
-func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *url.URL,limit int)(*analysis,error){
+func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *url.URL,limit int,handoff ...**preparedLive)(*analysis,error){
+ var warm **preparedLive
+ if len(handoff)>0{warm=handoff[0]}
+ if warm!=nil&&*warm!=nil&&(*warm).address!=u.String(){(*warm).close();*warm=nil}
  k:=analysisKey{s.scope,item,ext}
  get:=func()*analysis{m:=b.media;m.mu.Lock();defer m.mu.Unlock();v:=m.analysis[k];if b.now().Before(v.until){return v.v};return nil}
  if a:=get();a!=nil{return a,nil}
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return nil,ErrOrigin;case <-s.ctx.Done():return nil,ErrDenied}
  if a:=get();a!=nil{return a,nil}
- release,e:=b.media.acquire(ctx,s,nil,limit);if e!=nil{return nil,e};defer release()
+ release,e:=b.media.acquire(ctx,s,nil,limit);if e!=nil{return nil,e}
+ kept:=false;defer func(){if !kept{release()}}()
  ctx,cancel:=context.WithTimeout(ctx,12*time.Second);defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
  var a *analysis
  if (kind=="Movie"||kind=="Episode")&&ext!="m3u8"{
   a,e=b.probeFile(ctx,u,ext)
+ }else if warm!=nil&&kind=="TvChannel"&&ext=="ts"{
+  var ready *preparedLive
+  a,ready,e=b.probePreparedLive(ctx,s,u,release)
+  if ready!=nil{*warm=ready;kept=true}
  }else{
   a,e=b.probeLive(ctx,u,ext)
  }
@@ -302,7 +319,9 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *u
  if s.ctx.Err()!=nil{return nil,ErrDenied}
  m:=b.media;m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(b.now())
  if len(m.analysis)>=128{var oldest analysisKey;var at time.Time;for key,v:=range m.analysis{if at.IsZero()||v.until.Before(at){oldest,at=key,v.until}};delete(m.analysis,oldest)}
- ttl:=10*time.Minute;if ext=="ts"||ext=="m3u8"{ttl=2*time.Minute}
+ // Polyfin retains a channel analysis for a week. Keep rotating HLS
+ // signed URLs short-lived; raw TS metadata is scoped to its exact item.
+ ttl:=10*time.Minute;if kind=="TvChannel"&&ext=="ts"{ttl=7*24*time.Hour}else if ext=="m3u8"{ttl=2*time.Minute}
  if s.ctx.Err()!=nil{return nil,ErrDenied}
  a.generation=new(byte)
  m.analysis[k]=cachedAnalysis{a,b.now().Add(ttl)}
@@ -331,6 +350,11 @@ func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,e
   if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{body.Close();return nil,errMediaFormat}
   if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{body.Close();return nil,errMediaFormat}
  }
+ a,e:=b.probeLiveReader(ctx,body,init);if e!=nil{return nil,e}
+ a.hlsSource=selected;a.hlsFMP4=fragmented;a.hlsRuntime=hlsRuntime
+ return a,nil
+}
+func(b *Bridge) probeLiveReader(ctx context.Context,body io.ReadCloser,init []byte)(*analysis,error){
  defer body.Close()
  cmd:=exec.CommandContext(ctx,b.media.probePath,"-v","error","-protocol_whitelist","pipe","-probesize","2000000","-analyzeduration","3000000","-show_entries",probeEntries,"-of","json","-i","pipe:0")
  stdin,e:=cmd.StdinPipe();if e!=nil{return nil,ErrOrigin}
@@ -343,7 +367,6 @@ func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,e
  if e!=nil{return nil,errMediaFormat}
  var a analysis
  if json.Unmarshal(out.buf.Bytes(),&a)!=nil{return nil,errMediaFormat}
- a.hlsSource=selected;a.hlsFMP4=fragmented;a.hlsRuntime=hlsRuntime
  return &a,nil
 }
 func(b *Bridge) playable(r *http.Request,s *session,id string)(catalogItem,error){
@@ -387,7 +410,10 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if containsCSV(strings.Join(formats,","),"m3u8"){exts=append(exts,"m3u8")}
  }
  cap:=positive(string(v.MaxStreamingBitrate))
- if v.IsPlayback{b.media.stopOther(s,id)}
+ var prepared *preparedLive
+ defer func(){if prepared!=nil{prepared.close()}}()
+ var handoff **preparedLive
+ if v.IsPlayback{b.media.stopOther(s,id);if x.kind=="TvChannel"{handoff=&prepared}}
  last:=errMediaFormat
  // Always try all direct provider formats before considering remux.
  for _,ext:=range exts{
@@ -395,7 +421,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   has:=false;for _,d:=range v.DeviceProfile.DirectPlayProfiles{if strings.EqualFold(d.Type,"Video")&&containerAllows(d.Container,ext){has=true}}
   if !has{continue}
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
-  a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+  a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit,handoff);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
   if a.hlsSource!=nil{u=a.hlsSource}
   if ext=="m3u8"&&x.kind!="TvChannel"&&a.hlsRuntime<=0{continue}
   // Use a fresh request for each source; a previous format's indices
@@ -419,6 +445,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    if ext=="m3u8"{runtime=a.hlsRuntime}else if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}
   }
   g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize,subtitles:subs,fonts:offeredFonts(a,ext,x.kind!="TvChannel"),generation:a.generation,tracks:makeTrackReport(title,offered),sourceHLS:a.hlsSource!=nil,sourceFMP4:a.hlsFMP4});if e!=nil{mediaFailure(w,e);return}
+  if prepared!=nil&&ext=="ts"{b.media.attachPrepared(g,prepared);prepared=nil}
   streams:=[]map[string]any{};audio:=-1
   for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
   streams=appendSubtitleDTOs(streams,g)
@@ -435,7 +462,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   for _,ext:=range exts{
    if x.kind=="TvChannel"&&ext!="ts"&&ext!="m3u8"||x.kind!="TvChannel"&&!vodFileExtension(ext){continue}
    u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
-   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit,handoff);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
    if a.hlsSource!=nil{u=a.hlsSource}
    v:=v
    if v.AudioStreamIndex==nil||*v.AudioStreamIndex<0{v.AudioStreamIndex=preferences.Audio(trackStreams(a,nil))}
@@ -491,6 +518,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
     if variant,ok:=vodHLSVariant(a,plan,meta.vod);ok{meta.master=&variant}
    }
    g,e:=b.media.issue(s,id,"m3u8",u,b.now(),meta);if e!=nil{mediaFailure(w,e);return}
+   if prepared!=nil&&ext=="ts"{b.media.attachPrepared(g,prepared);prepared=nil}
    streams:=[]map[string]any{};for _,st:=range a.Streams{if (st.Type=="video"||st.Type=="audio")&&st.Disposition.Attached==0{streams=append(streams,st.dto())}}
    streams=appendSubtitleDTOs(streams,g)
    path:="/Videos/"+id+"/stream.m3u8?PlaySessionId="+g.id
@@ -504,3 +532,19 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
 }
 
 
+
+// Polyfin v0.100.1 playback/decide.go countedBitrate and convert.go
+// sizeClass/rungs. Unknown input rate still counts against a client cap.
+func countedSourceBitrate(a *analysis)int64{
+ if n:=positive(a.Format.BitRate);n>0{return n}
+ for _,st:=range a.Streams{
+  if st.Type!="video"||st.Disposition.Attached!=0{continue}
+  if st.Width<=0||st.Height<=0{return 10_000_000}
+  rate:=int64(40_000_000)
+  for _,r:=range []struct{height int;rate int64}{{2160,40_000_000},{1440,20_000_000},{1080,10_000_000},{720,5_000_000},{540,3_000_000},{480,2_000_000},{360,1_000_000}}{
+   if st.Width<=(r.height*16+8)/9&&st.Height<=r.height{rate=r.rate}
+  }
+  return rate
+ }
+ return 0
+}

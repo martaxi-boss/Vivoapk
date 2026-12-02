@@ -344,3 +344,21 @@ Ordem do proprietário: concentrar a revisão restante numa só validação cumu
 | Recursos e implantação | Retenção RAM não equivale a RSS. Sem PostgreSQL novo, cache de ficheiro, novo leitor/APK ou serviço. Etapa 4 continua a exigir instalação de aceitação controlada, teste nos cinco clientes, Mega OTT autorizado, tempo/qualidade/consumo, revogação/Stop e alinhamento da VPS antes de produção. |
 
 Novos testes de contrato: duração finita/intervalos diretos/Stop, candidata de burn-in, propagação e limite de janela inicial. Novos testes de media gerada: Direct Play de HLS TS e fMP4 com intervalos (bytes originais e descodificação), janela mínima de live. Todos os testes anteriores preservados. Sem prova de que todas as limitações remanescentes são irrelevantes à origem real: gate offline obrigatório; se o catálogo real exigir formatos não implementados, a aceitação deve bloquear produção. Esta é a revisão candidata consolidada, não certificação integral do Polyfin. CI pendente. REAL_CLIENT_ACCEPTANCE=NOT_RUN; DEPLOYMENT=NOT_AUTHORIZED_BY_CI. Nenhuma intervenção na VPS.
+
+## Revisão consolidada pós-auditoria (pré-Etapa 4)
+
+Base a752d29 verde [#46962948795](https://github.com/martaxi-boss/Vivoapk/actions/runs/46962948795). Referências: [Polyfin feed](https://github.com/moodiness/polyfin/blob/v0.100.1/internal/playback/feed.go), [live TV](https://github.com/moodiness/polyfin/blob/v0.100.1/docs/live-tv.md), [countedBitrate](https://github.com/moodiness/polyfin/blob/v0.100.1/internal/playback/decide.go), [rungs](https://github.com/moodiness/polyfin/blob/v0.100.1/internal/playback/convert.go), [sign-in](https://github.com/moodiness/polyfin/blob/v0.100.1/docs/sign-in-and-security.md). O arquivo executável anterior mede 9 162 914 bytes; catálogo sintético 235 000 registos, 65 548 040 bytes retidos, não capacidade de várias subscrições.
+
+Implementação e divergências:
+
+| Ponto | Solução nesta revisão |
+|---|---|
+| Reutilização de ligação TS | Handoff de análise com amostra de 512 KiB do mesmo fluxo contínuo, lease transferido ao grant, expiração após 5 s sem leitor. Sem guardar media em disco, sem segunda ligação simultânea, Stop encerra; não é ring multi-leitor nem garante keyframe inicial. Se amostra insuficiente usa o probe tradicional no mesmo corpo. |
+| Cache análise | TV TS sete dias como referência, capacidade existente de 128 análises; HLS mantém prazo curto devido aos possíveis URLs temporários. |
+| Qualidade | Rungs 360..2160 para estimar bitrate desconhecido na decisão de limite, não anunciar estimativa como medida; mantém o perfil e condições, não converter vídeo quando cópia satisfaz. DTO áudio inclui idioma/título. Master HLS continua variante muxada selecionada; não implementa adaptação integral, Dolby Vision/GPU ou VOD HLS convertido. |
+| Gestão de clientes | Sessões persistentes cifradas AES-GCM no diretório de estado já previsto, hash dos tokens, verificação do fornecedor no primeiro acesso após restart; 30 dias de inatividade; remoção persistente ao sair/revogar. Capacidade configurável, quotas de subscrição mantidas. Limites default não são capacidade certificada. |
+| Origens | Redirecionamento de media apenas por GET/HEAD para origens autorizadas, no máximo três saltos, sem downgrade HTTPS nem cabeçalhos privados; API de autenticação sem redirects. Conferir hosts reais na Etapa 4. |
+
+Regressões existentes preservadas. Testes novos: restart, logout/revogação durável, configuração de capacidade, bitrate/DTO e redirect permitido/negado, reprodução TS contínua reutilizando uma ligação em Direct Play e remux. Fixture anterior explicita Content-Length da resposta finita de análise; não altera as verificações de recuperação. CI integrada pendente. Persistência usa credenciais cifradas (necessárias para revalidar a origem), exige armazenamento privado e chave estável. Não é proteção contra acesso privilegiado à VPS ou falha física de disco. Nenhuma instalação ou mutação na VPS.
+
+Revisão do handoff: mantém Stop de outras reproduções também quando se muda de TV para VOD; expiração de handoff não utilizado e revogação testadas separadamente. A análise anterior é invalidada quando o cliente declara playback falhado. Fixtures de catálogo real sintético continuam a respeitar autenticação e quota.

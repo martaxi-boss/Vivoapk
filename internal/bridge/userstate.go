@@ -57,10 +57,11 @@ func(v accountState) bytes()([]byte,error){
 type userStateStore struct{
  mu sync.Mutex
  dir string
+ accountLimit int
  entries map[string]accountState
  files map[string]bool
 }
-func newUserState()*userStateStore{return &userStateStore{entries:map[string]accountState{},files:map[string]bool{}}}
+func newUserState()*userStateStore{return &userStateStore{accountLimit:maxStateAccounts,entries:map[string]accountState{},files:map[string]bool{}}}
 func markKind(k string)bool{return containsCSV("Movie,Series,Season,Episode,TvChannel",k)}
 func validMark(m userMark)bool{return markKind(m.Kind)&&m.Count>=0&&m.Count<=1000000&&m.Position>=0&&m.Position<=864000000000000&&m.Runtime>=0&&m.Runtime<=864000000000000&&m.Last>=0&&m.Last<=253402300799&&(m.Runtime==0||m.Position<=m.Runtime)}
 func(m userMark) empty()bool{return !m.Favorite&&!m.Played&&m.Count==0&&m.Position==0&&m.Last==0}
@@ -73,12 +74,15 @@ func(b *Bridge) ConfigureState(dir string)error{
  files:=map[string]bool{}
  for _,d:=range entries{
   name:=d.Name()
-  i,e:=d.Info();if e!=nil||!i.Mode().IsRegular()||i.Mode().Perm()!=0600||i.Size()>maxStateFile{return ErrOrigin}
+  bound:=maxStateFile;if name==sessionStoreName||strings.HasPrefix(name,".pending-session-"){bound=maxSessionStoreBytes}
+  i,e:=d.Info();if e!=nil||!i.Mode().IsRegular()||i.Mode().Perm()!=0600||i.Size()>bound{return ErrOrigin}
+  if name==sessionStoreName{continue}
   if strings.HasPrefix(name,".pending-"){if e=os.Remove(filepath.Join(real,name));e!=nil{return ErrOrigin};continue}
   id:=strings.TrimSuffix(name,".json")
   if !strings.HasSuffix(name,".json")||!validID(id)||id!=strings.ToLower(id){return ErrOrigin}
-  files[id]=true;if len(files)>maxStateAccounts{return ErrLimit}
+  files[id]=true;if len(files)>b.state.accountLimit{return ErrLimit}
  }
+ if e=b.configureSessions(real);e!=nil{return e}
  b.state.dir=real;b.state.files=files
  return nil
 }
@@ -115,9 +119,9 @@ func(s *userStateStore) read(scope string)(accountState,error){
 func(s *userStateStore) loadLocked(scope string)(accountState,error){
  if !validID(scope){return accountState{},ErrOrigin}
  if v,ok:=s.entries[scope];ok{return v,nil}
- if len(s.entries)>=maxStateAccounts{
+ if len(s.entries)>=s.accountLimit{
   for k,v:=range s.entries{if v.empty()||s.dir!=""&&s.files[k]{delete(s.entries,k);break}}
-  if len(s.entries)>=maxStateAccounts{return accountState{},ErrLimit}
+  if len(s.entries)>=s.accountLimit{return accountState{},ErrLimit}
  }
  v,e:=s.read(scope);if e!=nil{return accountState{},e}
  s.entries[scope]=v
@@ -150,7 +154,7 @@ func(s *userStateStore) persist(scope string,empty bool,data []byte)error{
   delete(s.files,scope)
   return s.syncDir()
  }
- if !s.files[scope]&&len(s.files)>=maxStateAccounts{return ErrLimit}
+ if !s.files[scope]&&len(s.files)>=s.accountLimit{return ErrLimit}
  f,e:=os.CreateTemp(s.dir,".pending-");if e!=nil{return ErrOrigin}
  name:=f.Name();defer os.Remove(name)
  if _,e=f.Write(data);e!=nil{f.Close();return ErrOrigin}

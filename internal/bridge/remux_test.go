@@ -177,7 +177,11 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
      // Recovery fixture: analysis, first live run ends at EOF, a
      // temporary 503, then a new feed which remains open until Stop.
      if tc.recovery&&n==3{w.WriteHeader(http.StatusServiceUnavailable);return}
-     w.Header().Set("Content-Type","video/mp2t");_,_=w.Write(original)
+     w.Header().Set("Content-Type","video/mp2t")
+     // The established fixtures serve a finite analysis body on the first
+     // request; continuous handoff is exercised separately below.
+     if !tc.sourceHLS&&n==1{w.Header().Set("Content-Length",fmt.Sprint(len(original)))}
+     _,_=w.Write(original)
      if tc.held&&(!tc.recovery&&n>1||tc.recovery&&n>=4){
       w.(http.Flusher).Flush()
       select{case <-r.Context().Done():if originClosedOnce.CompareAndSwap(false,true){close(originClosed)};case <-releaseFixture:}

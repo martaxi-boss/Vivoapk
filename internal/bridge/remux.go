@@ -145,8 +145,10 @@ func hlsTrackPlanMode(p *deviceProfile,a *analysis,req playbackRequest,cap int64
  if req.AudioStreamIndex!=nil&&*req.AudioStreamIndex>=0&&audio.Index!=*req.AudioStreamIndex{return remuxPlan{},false}
  overall:=positive(a.Format.BitRate)
  for _,n:=range []int64{positive(string(p.MaxStreamingBitrate)),positive(string(p.MaxStaticBitrate))}{if n>0&&(cap==0||n<cap){cap=n}}
- // No claim that an unknown input rate satisfies a finite bitrate cap.
- if !encode&&cap>0&&(overall<=0||overall>cap){return remuxPlan{},false}
+ // Polyfin counts an unknown rate by its analysed video size. This
+ // estimate is only for negotiation, never reported as measured bitrate.
+ counted:=countedSourceBitrate(a)
+ if !encode&&cap>0&&(counted<=0||counted>cap){return remuxPlan{},false}
  outputCodec:=video.Codec;if encode{outputCodec="h264"}
  for _,pr:=range p.TranscodingProfiles{
   if !strings.EqualFold(pr.Type,"Video")||!strings.EqualFold(pr.Protocol,"hls")||pr.Context!=""&&!strings.EqualFold(pr.Context,"Streaming")||!containerAllows(pr.Container,output)||!csvAllows(pr.VideoCodec,outputCodec){continue}
@@ -168,7 +170,7 @@ func hlsTrackPlanMode(p *deviceProfile,a *analysis,req playbackRequest,cap int64
     outAudio.Codec="aac";outAudio.Profile="LC";outAudio.Channels=plan.channels;outAudio.SampleRate="48000";outAudio.BitRate=strconv.FormatInt(plan.audioBitrate,10)
     // Keep the existing conservative cap for copied video: budget
     // the replacement audio in addition to the known source total.
-    if !encode&&cap>0&&overall>cap-plan.audioBitrate{continue}
+    if !encode&&cap>0&&counted>cap-plan.audioBitrate{continue}
    }
    outVideo,outputRate:=video,overall
    if !encode&&plan.convertAudio&&overall>0{
@@ -693,13 +695,21 @@ func(b *Bridge) runRemux(g *playGrant,l *liveRemux){
 // completes before the retry loop can acquire another slot.
 func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation uint64,start int64)bool{
  ctx,cancel:=context.WithCancel(g.ctx);defer cancel()
- release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return false};defer release()
  var source io.ReadCloser
+ var e error
+ hls:=g.meta.sourceHLS||strings.HasSuffix(strings.ToLower(g.source.Path),".m3u8")
+ if !hls{source=b.media.takePrepared(ctx,g)}
+ release:=func(){}
+ if source==nil{release,e=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return false}}
+ defer release()
  var input []string
  closeInput:=func(){}
- if g.meta.sourceHLS||strings.HasSuffix(strings.ToLower(g.source.Path),".m3u8"){
+ if hls{
   input,closeInput,e=b.openPrivateLiveHLS(ctx,g.source,g.meta.sourceFMP4)
   if e!=nil{return true}
+ }else if source!=nil{
+  closeInput=func(){_=source.Close()}
+  input=[]string{"-protocol_whitelist","pipe","-f","mpegts","-i","pipe:0"}
  }else{
   res,e:=b.provider.openMedia(ctx,"GET",g.source,"");if e!=nil{return true}
   source=res.Body;closeInput=func(){_=source.Close()}

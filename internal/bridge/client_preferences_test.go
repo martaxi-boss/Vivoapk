@@ -39,7 +39,7 @@ func TestClientPreferencesUnifiedStateAndIsolation(t *testing.T){
  movies:=getViews("/Items?IncludeItemTypes=Movie",a.AccessToken)
  item:=movies.Items[0].Id
  if call(f.b,"POST","/UserFavoriteItems/"+item,"","",a.AccessToken).Code!=200{t.Fatal("favorite")}
- entries,e:=os.ReadDir(dir);if e!=nil||len(entries)!=1{t.Fatal("one legacy state file")}
+ entries,e:=readMarkFiles(dir);if e!=nil||len(entries)!=1{t.Fatal("one legacy state file")}
  filename:=filepath.Join(dir,entries[0].Name())
  previous,e:=os.ReadFile(filename);if e!=nil||!strings.Contains(string(previous),item)||strings.Contains(string(previous),"\"v\":"){t.Fatal("mark-only encoding")}
  // An actual restart reads the previous bare mark-map format.
@@ -111,7 +111,7 @@ func TestClientPreferencesUnifiedStateAndIsolation(t *testing.T){
  if preferenceCall(f.b,"POST",path+"&UserId="+other.User.Id,payload,a.AccessToken).Code!=403{t.Fatal("foreign display")}
  if call(f.b,"GET",path,"","","").Code!=401||call(f.b,"GET","/DisplayPreferences/usersettings","","",a.AccessToken).Code!=400{t.Fatal("display auth and client")}
  if preferenceCall(f.b,"POST",path,"{\"CustomPrefs\":null}",a.AccessToken).Code!=400{t.Fatal("invalid prefs")}
- entries,e=os.ReadDir(dir);if e!=nil||len(entries)!=1||entries[0].Name()!=filepath.Base(filename){t.Fatal("preferences duplicated state file")}
+ entries,e=readMarkFiles(dir);if e!=nil||len(entries)!=1||entries[0].Name()!=filepath.Base(filename){t.Fatal("preferences duplicated state file")}
  raw,e:=os.ReadFile(filename);if e!=nil||len(raw)>int(maxStateFile)||!strings.Contains(string(raw),"\"v\":1"){t.Fatal("versioned state file")}
  for _,secret:=range []string{"correct-password",f.server.URL,"secret.invalid"}{if strings.Contains(string(raw),secret){t.Fatal("origin secret in state")}}
  restart()
