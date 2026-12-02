@@ -1,4 +1,4 @@
-// Authorized MPEG-TS HLS input for the existing live conversion engine.
+// Authorized MPEG-TS and fragmented MP4 HLS input for the existing live conversion engine.
 // A simple master is resolved during analysis and the chosen media playlist
 // is pinned to the grant; the private demuxer never opens an unexamined master.
 // Reuse the same manifest sanitizer, allowlist and private proxy design
@@ -10,6 +10,7 @@ import(
  "bufio"
  "bytes"
  "context"
+ "encoding/binary"
  "io"
  "log"
  "net"
@@ -43,7 +44,7 @@ func plainLiveSourceManifest(raw []byte)error{
   line=strings.TrimSpace(line)
   tag,_,_:=strings.Cut(line,":")
   switch tag{
-  case "#EXT-X-STREAM-INF","#EXT-X-I-FRAME-STREAM-INF","#EXT-X-MEDIA","#EXT-X-MAP","#EXT-X-BYTERANGE","#EXT-X-PART","#EXT-X-PRELOAD-HINT","#EXT-X-RENDITION-REPORT","#EXT-X-SKIP":return errMediaFormat
+  case "#EXT-X-STREAM-INF","#EXT-X-I-FRAME-STREAM-INF","#EXT-X-MEDIA","#EXT-X-BYTERANGE","#EXT-X-PART","#EXT-X-PRELOAD-HINT","#EXT-X-RENDITION-REPORT","#EXT-X-SKIP":return errMediaFormat
   case "#EXT-X-KEY":if line!="#EXT-X-KEY:METHOD=NONE"{return errMediaFormat}
   }
  }
@@ -142,6 +143,78 @@ func(p *Provider) resolveLiveHLS(ctx context.Context,u *url.URL)([]byte,*url.URL
  raw,base,e=p.readLiveSourceManifest(ctx,selected);if e!=nil{return nil,nil,nil,e}
  return raw,base,selected,nil
 }
+// A typed, sanitized media playlist. URI parsing and authorization remain
+// in rewriteHLS; this pass only assigns the correct kind to each reference.
+// EXT-X-MAP with BYTERANGE, mixed TS/fMP4 and uninitialized media are refused.
+type liveSourcePart struct{u *url.URL;kind string}
+type liveSourcePlaylist struct{payload []byte;parts map[string]liveSourcePart;last,init liveSourcePart;fmp4 bool}
+func parseLiveSourcePlaylist(raw []byte,base *url.URL,allowed func(*url.URL)bool,link func(liveSourcePart)string)(liveSourcePlaylist,error){
+ var result liveSourcePlaylist
+ if e:=plainLiveSourceManifest(raw);e!=nil{return result,e}
+ refs:=map[string]*url.URL{}
+ payload,e:=rewriteHLS(bytes.NewReader(raw),base,allowed,func(u *url.URL)(string,error){
+  if len(refs)>=maxTargets{return "",ErrLimit}
+  id:="/part/"+strconv.Itoa(len(refs));refs[id]=u;return id,nil
+ });if e!=nil{return result,e}
+ result.parts=map[string]liveSourcePart{}
+ var out strings.Builder
+ var init liveSourcePart
+ segments:=0
+ add:=func(id,kind string)(liveSourcePart,string,error){
+  u:=refs[id];if u==nil{return liveSourcePart{},"",errMediaFormat}
+  part:=liveSourcePart{u,kind};name:=link(part)
+  if previous,ok:=result.parts[name];ok&&(previous.kind!=kind||previous.u.String()!=u.String()){return liveSourcePart{},"",errMediaFormat}
+  result.parts[name]=part;return part,name,nil
+ }
+ for _,line:=range strings.Split(string(payload),"\n"){
+  if line==""{continue}
+  if strings.HasPrefix(line,"#EXT-X-MAP:"){
+   // Only a complete, quoted init resource; no ranges or extra attributes.
+   const prefix="#EXT-X-MAP:URI=\""
+   if !strings.HasPrefix(line,prefix)||!strings.HasSuffix(line,"\""){return liveSourcePlaylist{},errMediaFormat}
+   if segments>0&&!result.fmp4{return liveSourcePlaylist{},errMediaFormat}
+   id:=strings.TrimSuffix(strings.TrimPrefix(line,prefix),"\"")
+   part,name,e:=add(id,"mp4");if e!=nil{return liveSourcePlaylist{},e}
+   init=part;result.fmp4=true
+   line=prefix+name+"\""
+  }else if !strings.HasPrefix(line,"#"){
+   kind:="ts";if result.fmp4{if init.u==nil{return liveSourcePlaylist{},errMediaFormat};kind="m4s"}
+   part,name,e:=add(line,kind);if e!=nil{return liveSourcePlaylist{},e}
+   result.last,result.init=part,init;segments++;line=name
+  }
+  out.WriteString(line);out.WriteByte('\n')
+  if int64(out.Len())>2*maxManifest{return liveSourcePlaylist{},ErrLimit}
+ }
+ if segments==0{return liveSourcePlaylist{},errMediaFormat}
+ result.payload=[]byte(out.String());return result,nil
+}
+// Only recognizable complete init files and plausible fragment headers
+// are delivered to the private demuxer. FFmpeg still validates media.
+func liveFragmentHeader(rd *bufio.Reader)bool{
+ h,e:=rd.Peek(8);if e!=nil{return false}
+ n:=binary.BigEndian.Uint32(h[:4]);if n<8{return false}
+ switch string(h[4:8]){case "styp","sidx","moof","emsg","prft":return true}
+ return false
+}
+func(p *Provider) openLiveSourcePart(ctx context.Context,part liveSourcePart)(io.ReadCloser,error){
+ res,e:=p.openMedia(ctx,"GET",part.u,"");if e!=nil{return nil,e}
+ if res.StatusCode!=200||res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{res.Body.Close();return nil,ErrOrigin}
+ if raw:=res.Header.Get("Content-Type");raw!=""&&(validMediaType(raw)==""||manifestType(validMediaType(raw))){res.Body.Close();return nil,errMediaFormat}
+ rd:=bufio.NewReaderSize(res.Body,64<<10)
+ if part.kind=="mp4"{
+  // Use the existing bounded manifest budget for initialization metadata.
+  data,e:=io.ReadAll(io.LimitReader(rd,maxManifest+1));res.Body.Close()
+  if e!=nil||int64(len(data))>maxManifest||!validLiveInit(data){return nil,errMediaFormat}
+  return io.NopCloser(bytes.NewReader(data)),nil
+ }
+ if part.kind=="ts"{
+  first,e:=rd.Peek(377)
+  if e!=nil||first[0]!=0x47||first[188]!=0x47||first[376]!=0x47{res.Body.Close();return nil,errMediaFormat}
+ }else if part.kind!="m4s"||!liveFragmentHeader(rd){res.Body.Close();return nil,errMediaFormat}
+ return &liveSourceReader{Reader:rd,Closer:res.Body},nil
+}
+type liveSourceReader struct{io.Reader;io.Closer}
+type privateLiveTarget struct{part liveSourcePart;last time.Time}
 type privateLiveHLS struct{
  provider *Provider
  ctx context.Context
@@ -149,13 +222,17 @@ type privateLiveHLS struct{
  host,prefix string
  key []byte
  gate chan struct{}
- targets map[string]mediaTarget
+ targets map[string]privateLiveTarget
+ fmp4 bool
 }
 func(p *privateLiveHLS) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if r.Method!="GET"||r.Host!=p.host||r.URL.RawQuery!=""||r.URL.ForceQuery||r.URL.User!=nil||r.URL.Fragment!=""||(r.URL.Host!=""&&r.URL.Host!=p.host)||(r.URL.Scheme!=""&&r.URL.Scheme!="http"){w.WriteHeader(403);return}
  if !strings.HasPrefix(r.URL.EscapedPath(),p.prefix){w.WriteHeader(403);return}
  name:=strings.TrimPrefix(r.URL.EscapedPath(),p.prefix)
- if name!="source.m3u8"&&(!strings.HasSuffix(name,".ts")||!validID(strings.TrimSuffix(name,".ts"))){w.WriteHeader(404);return}
+ if name!="source.m3u8"{
+  id,kind,ok:=strings.Cut(name,".")
+  if !ok||!validID(id)||kind!="ts"&&kind!="mp4"&&kind!="m4s"{w.WriteHeader(404);return}
+ }
  if rg:=r.Header.Get("Range");rg!=""&&rg!="bytes=0-"{w.WriteHeader(416);return}
  ctx,cancel:=context.WithCancel(r.Context());defer cancel()
  stop:=context.AfterFunc(p.ctx,cancel);defer stop()
@@ -166,34 +243,25 @@ func(p *privateLiveHLS) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if name=="source.m3u8"{
   raw,base,e:=p.provider.readLiveSourceManifest(ctx,p.source)
   if e!=nil{w.WriteHeader(502);return}
-  targets:=map[string]mediaTarget{}
   now:=time.Now()
-  payload,e:=rewriteHLS(bytes.NewReader(raw),base,p.provider.allowedMedia,func(u *url.URL)(string,error){
-   id:=stableID(p.key,"private-live-hls",u.String())
-   if len(targets)>=maxTargets&&targets[id].u==nil{return "",ErrLimit}
-   targets[id]=mediaTarget{u,now}
-   return p.prefix+id+".ts",nil
+  playlist,e:=parseLiveSourcePlaylist(raw,base,p.provider.allowedMedia,func(part liveSourcePart)string{
+   id:=stableID(p.key,"private-live-hls",part.kind,part.u.String())
+   return p.prefix+id+"."+part.kind
   })
-  if e!=nil||len(targets)==0{w.WriteHeader(415);return}
+  if e!=nil||playlist.fmp4!=p.fmp4{w.WriteHeader(415);return}
   for id,v:=range p.targets{if now.Sub(v.last)>mediaIdle{delete(p.targets,id)}}
-  count:=len(p.targets);for id:=range targets{if p.targets[id].u==nil{count++}}
+  count:=len(p.targets)
+  for path:=range playlist.parts{if _,ok:=p.targets[strings.TrimPrefix(path,p.prefix)];!ok{count++}}
   if count>maxTargets{w.WriteHeader(503);return}
-  for id,v:=range targets{p.targets[id]=v}
+  for path,part:=range playlist.parts{p.targets[strings.TrimPrefix(path,p.prefix)]=privateLiveTarget{part,now}}
   w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
-  _,_=w.Write(payload);return
+  _,_=w.Write(playlist.payload);return
  }
- id:=strings.TrimSuffix(name,".ts")
- target,ok:=p.targets[id];if !ok{w.WriteHeader(404);return}
- target.last=time.Now();p.targets[id]=target
- res,e:=p.provider.openMedia(ctx,"GET",target.u,"")
- if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
- if res.StatusCode!=200||res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{w.WriteHeader(502);return}
- if raw:=res.Header.Get("Content-Type");raw!=""&&(validMediaType(raw)==""||manifestType(validMediaType(raw))){w.WriteHeader(415);return}
- rd:=bufio.NewReaderSize(res.Body,64<<10)
- // Do not feed a nested, unexamined playlist to the child.
- first,e:=rd.Peek(377)
- if e!=nil||first[0]!=0x47||first[188]!=0x47||first[376]!=0x47{w.WriteHeader(415);return}
- w.Header().Set("Content-Type","video/mp2t")
+ target,ok:=p.targets[name];if !ok{w.WriteHeader(404);return}
+ target.last=time.Now();p.targets[name]=target
+ rd,e:=p.provider.openLiveSourcePart(ctx,target.part)
+ if e!=nil{w.WriteHeader(415);return};defer rd.Close()
+ if target.part.kind=="ts"{w.Header().Set("Content-Type","video/mp2t")}else{w.Header().Set("Content-Type","video/mp4")}
  buf:=make([]byte,64<<10)
  for ctx.Err()==nil{
   stall.Reset(mediaStall)
@@ -202,11 +270,11 @@ func(p *privateLiveHLS) ServeHTTP(w http.ResponseWriter,r *http.Request){
   if e!=nil{return}
  }
 }
-func(b *Bridge) openPrivateLiveHLS(parent context.Context,u *url.URL)([]string,func(),error){
+func(b *Bridge) openPrivateLiveHLS(parent context.Context,u *url.URL,fragmented ...bool)([]string,func(),error){
  listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return nil,nil,ErrOrigin}
  token,e:=randomToken();if e!=nil{listener.Close();return nil,nil,ErrOrigin}
  ctx,cancel:=context.WithCancel(parent)
- p:=&privateLiveHLS{provider:b.provider,ctx:ctx,source:u,host:listener.Addr().String(),prefix:"/"+token+"/",key:[]byte(token),gate:make(chan struct{},1),targets:map[string]mediaTarget{}}
+ p:=&privateLiveHLS{provider:b.provider,ctx:ctx,source:u,host:listener.Addr().String(),prefix:"/"+token+"/",key:[]byte(token),gate:make(chan struct{},1),targets:map[string]privateLiveTarget{},fmp4:len(fragmented)>0&&fragmented[0]}
  srv:=&http.Server{Handler:p,ReadHeaderTimeout:3*time.Second,MaxHeaderBytes:8192,ErrorLog:log.New(io.Discard,"",0),BaseContext:func(net.Listener)context.Context{return ctx}}
  done:=make(chan struct{})
  go func(){defer close(done);_=srv.Serve(listener)}()
@@ -216,6 +284,6 @@ func(b *Bridge) openPrivateLiveHLS(parent context.Context,u *url.URL)([]string,f
   p.gate<-struct{}{};<-p.gate
  }) }
  proxy:="http://"+p.host
- args:=[]string{"-protocol_whitelist","http,tcp","-format_whitelist","hls,mpegts,mpegtsraw","-http_proxy",proxy,"-f","hls","-i",proxy+p.prefix+"source.m3u8"}
+ args:=[]string{"-protocol_whitelist","http,tcp","-format_whitelist","hls,mpegts,mpegtsraw,mov","-http_proxy",proxy,"-f","hls","-i",proxy+p.prefix+"source.m3u8"}
  return args,closeInput,nil
 }

@@ -697,7 +697,7 @@ func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation u
  var input []string
  closeInput:=func(){}
  if g.meta.sourceHLS||strings.HasSuffix(strings.ToLower(g.source.Path),".m3u8"){
-  input,closeInput,e=b.openPrivateLiveHLS(ctx,g.source)
+  input,closeInput,e=b.openPrivateLiveHLS(ctx,g.source,g.meta.sourceFMP4)
   if e!=nil{return true}
  }else{
   res,e:=b.provider.openMedia(ctx,"GET",g.source,"");if e!=nil{return true}

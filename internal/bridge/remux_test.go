@@ -3,6 +3,7 @@ package bridge
 import(
  "bytes"
  "context"
+ "encoding/binary"
  "encoding/json"
  "fmt"
  "io"
@@ -70,7 +71,7 @@ func inspectRemuxMedia(t *testing.T,fp string,data []byte,format string)(string,
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4,sourceHLS,sourceMaster bool;hlsVideo string}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4,sourceHLS,sourceMaster,sourceFragmented bool;hlsVideo string}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
@@ -102,10 +103,28 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
   {name:"source_hls_ts_conversion",codec:"ac3",video:"hevc",fallback:true,sourceHLS:true,convertVideo:true},
   {name:"source_hls_master_copy",codec:"aac",video:"h264",fallback:true,sourceHLS:true,sourceMaster:true},
   {name:"source_hls_master_conversion",codec:"ac3",video:"hevc",fallback:true,sourceHLS:true,sourceMaster:true,convertVideo:true},
+  {name:"source_hls_fmp4_copy",codec:"aac",video:"h264",fallback:true,sourceHLS:true,sourceFragmented:true},
+  {name:"source_hls_fmp4_conversion",codec:"aac",video:"hevc",fallback:true,sourceHLS:true,sourceFragmented:true,convertVideo:true},
  }{
   t.Run(tc.name,func(t *testing.T){
    duration:=10;if tc.held{duration=16}
    original:=generatedLiveTSChannels(t,ff,tc.codec,tc.video,duration,max(tc.sourceChannels,1))
+   var sourceInit,sourceFragment []byte
+   if tc.sourceFragmented{
+    // Use FFmpeg itself to create a finite, complete fMP4 init and media.
+    // Test fixture only; the connector creates no media files.
+    ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
+    cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-f","mpegts","-i","pipe:0","-c","copy","-movflags","empty_moov+frag_keyframe+default_base_moof","-f","mp4","pipe:1")
+    cmd.Stdin=bytes.NewReader(original);raw,e:=cmd.Output();cancel();if e!=nil{t.Fatal("generate fMP4 input",e)}
+    pos:=0
+    for pos+8<=len(raw){
+     n:=int(binary.BigEndian.Uint32(raw[pos:pos+4]));if n<8||n>len(raw)-pos{t.Fatal("bad fixture box")}
+     if string(raw[pos+4:pos+8])=="moof"{break}
+     pos+=n
+    }
+    sourceInit,sourceFragment=raw[:pos],raw[pos:]
+    if !validLiveInit(sourceInit)||len(sourceFragment)<8{t.Fatal("invalid fixture initialization")}
+   }
    var streamRequests atomic.Int32
    var originClosedOnce atomic.Bool
    releaseFixture:=make(chan struct{})
@@ -119,9 +138,13 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     }
     if tc.sourceHLS&&(!tc.sourceMaster&&r.URL.Path=="/live/alice/correct-password/1.m3u8"||tc.sourceMaster&&r.URL.Path=="/live/alice/correct-password/high"){
      w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
-     fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10,\nsource.ts\n#EXT-X-ENDLIST\n")
+     if tc.sourceFragmented{
+      fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"init\"\n#EXTINF:10,\nchunk\n#EXT-X-ENDLIST\n")
+     }else{fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10,\nsource.ts\n#EXT-X-ENDLIST\n")}
      return
     }
+    if tc.sourceFragmented&&r.URL.Path=="/live/alice/correct-password/init"{w.Header().Set("Content-Type","video/mp4");_,_=w.Write(sourceInit);return}
+    if tc.sourceFragmented&&r.URL.Path=="/live/alice/correct-password/chunk"{streamRequests.Add(1);w.Header().Set("Content-Type","video/mp4");_,_=w.Write(sourceFragment);return}
     if !tc.sourceHLS&&r.URL.Path=="/live/alice/correct-password/1.ts"||tc.sourceHLS&&r.URL.Path=="/live/alice/correct-password/source.ts"{
      n:=streamRequests.Add(1)
      // Recovery fixture: analysis, first live run ends at EOF, a
@@ -216,6 +239,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
     if g==nil||g.live==nil||g.remux.convertAudio!=(!tc.copyAudio&&(tc.forceAudio||tc.codec!="aac"))||(g.remux.encode!=nil)!=tc.convertVideo{t.Fatal("negotiated copy/conversion behavior was ignored")}
     if tc.sourceMaster&&(!g.meta.sourceHLS||!strings.HasSuffix(g.source.Path,"/high")){t.Fatal("analyzed master variant not pinned")}
+    if tc.sourceFragmented&&!g.meta.sourceFMP4{t.Fatal("fMP4 input not verified and pinned")}
     if tc.fmp4&&(!g.live.fmp4||src.TranscodingContainer!="mp4"){t.Fatal("fMP4 profile not negotiated")}
     if tc.video=="interlaced"&&!g.remux.encode.deinterlace{t.Fatal("interlace filter not negotiated")}
     if tc.frameCap&&(g.remux.encode.width!=wantW||g.remux.encode.height!=wantH){t.Fatal("frame cap not negotiated")}

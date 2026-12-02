@@ -117,3 +117,49 @@ func TestLiveHLSMasterPinsVerifiedMedia(t *testing.T){
  if e!=nil||r.StatusCode!=200||!bytes.Equal(body,data){t.Fatal("selected segment delivery",e)}
  if rootCalls.Load()!=1||highCalls.Load()!=2||lowCalls.Load()!=0||segmentCalls.Load()!=1{t.Fatal("variant selection not pinned")}
 }
+
+func TestPrivateFragmentedLiveHLSSource(t *testing.T){
+ init:=[]byte{0,0,0,8,'f','t','y','p',0,0,0,8,'m','o','o','v'}
+ fragment:=[]byte{0,0,0,8,'s','t','y','p',0,0,0,8,'m','o','o','f',0,0,0,8,'m','d','a','t'}
+ var mode atomic.Int32
+ f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+  switch r.URL.Path{
+  case "/live/alice/correct-password/1.m3u8":
+   w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
+   switch mode.Load(){
+   case 1:fmt.Fprint(w,"#EXTM3U\n#EXT-X-MAP:URI=\"init\",BYTERANGE=\"16@0\"\n#EXTINF:4,\nchunk\n")
+   case 2:fmt.Fprint(w,"#EXTM3U\n#EXT-X-MAP:URI=\"https://foreign.invalid/init\"\n#EXTINF:4,\nchunk\n")
+   case 3:fmt.Fprint(w,"#EXTM3U\n#EXTINF:4,\nchunk\n")
+   default:fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"init\"\n#EXTINF:4,\nchunk\n#EXT-X-ENDLIST\n")
+   }
+  case "/live/alice/correct-password/init":
+   w.Header().Set("Content-Type","video/mp4");_,_=w.Write(init)
+  case "/live/alice/correct-password/chunk":
+   w.Header().Set("Content-Type","video/mp4");if mode.Load()==4{fmt.Fprint(w,"#EXTM3U\n");return};_,_=w.Write(fragment)
+  default:w.WriteHeader(404)
+  }
+ })
+ a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a)
+ u,e:=f.b.provider.mediaURL(s.account,"TvChannel","1","m3u8");if e!=nil{t.Fatal(e)}
+ playlist,selected,e:=f.b.provider.liveProbePlaylist(context.Background(),u)
+ if e!=nil||selected==nil||!playlist.fmp4||playlist.init.kind!="mp4"||playlist.last.kind!="m4s"{t.Fatal("missing verified map and fragment",e)}
+ args,closeInput,e:=f.b.openPrivateLiveHLS(context.Background(),selected,true);if e!=nil{t.Fatal(e)};defer closeInput()
+ address:=args[len(args)-1];base,_:=url.Parse(address)
+ get:=func(path string)(int,[]byte){
+  t.Helper();target,e:=base.Parse(path);if e!=nil{t.Fatal(e)}
+  r,e:=http.Get(target.String());if e!=nil{t.Fatal(e)};defer r.Body.Close()
+  body,e:=io.ReadAll(r.Body);if e!=nil{t.Fatal(e)};return r.StatusCode,body
+ }
+ status,payload:=get(address)
+ if status!=200||strings.Contains(string(payload),"correct-password"){t.Fatal("unsafe fragmented playlist",status)}
+ var mapPath,fragmentPath string
+ for _,line:=range strings.Split(string(payload),"\n"){
+  if strings.HasPrefix(line,"#EXT-X-MAP:URI=\""){mapPath=strings.TrimSuffix(strings.TrimPrefix(line,"#EXT-X-MAP:URI=\""),"\"")}
+  if strings.HasPrefix(line,"/"){fragmentPath=line}
+ }
+ if !strings.HasSuffix(mapPath,".mp4")||!strings.HasSuffix(fragmentPath,".m4s"){t.Fatal("incorrect private resource types")}
+ if status,body:=get(mapPath);status!=200||!bytes.Equal(body,init){t.Fatal("init delivery",status)}
+ if status,body:=get(fragmentPath);status!=200||!bytes.Equal(body,fragment){t.Fatal("fragment delivery",status)}
+ for _,n:=range []int32{1,2,3}{mode.Store(n);if status,_:=get(address);status==200{t.Fatal("unsupported manifest accepted",n)}}
+ mode.Store(4);if status,_:=get(fragmentPath);status!=415{t.Fatal("nested playlist served as fragment",status)}
+}

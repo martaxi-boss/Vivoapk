@@ -60,6 +60,7 @@ type analysis struct{
  fileSize int64 // verified by the private Range reader, never a catalogue estimate
  generation *byte // server-side identity of this verified analysis, not a client key
  hlsSource *url.URL // private media playlist selected and verified for this analysis
+ hlsFMP4 bool // verified fragmented MP4 initialization and media
 }
 type analysisKey struct{scope,item,ext string}
 type cachedAnalysis struct{v *analysis;until time.Time}
@@ -157,7 +158,8 @@ func containerFor(ext string)string{switch ext{case "ts","m2ts":return "mpegts";
 func formatMatches(a *analysis,ext string)bool{
  f:=a.Format.Name
  switch ext{
- case "ts","m2ts","m3u8":return containsCSV(f,"mpegts")
+ case "ts","m2ts":return containsCSV(f,"mpegts")
+ case "m3u8":if a.hlsFMP4{return a.hlsSource!=nil&&(containsCSV(f,"mov")||containsCSV(f,"mp4"))};return containsCSV(f,"mpegts")
  case "mp4","mov":return containsCSV(f,"mov")||containsCSV(f,"mp4")
  case "mkv":return containsCSV(f,"matroska")
  case "webm":return containsCSV(f,"webm")
@@ -270,15 +272,20 @@ func profileAccepts(p *deviceProfile,a *analysis,ext string,requestedCap int64,v
  }}
  return true
 }
-// Probe the selected plain MPEG-TS media playlist, not a different
-// variant of its master. The verified source is pinned to the grant.
+// Analyze the selected media playlist, not a different variant of its
+// master. Initialization and media are fetched sequentially under one lease.
+func(p *Provider) liveProbePlaylist(ctx context.Context,u *url.URL)(liveSourcePlaylist,*url.URL,error){
+ raw,base,selected,e:=p.resolveLiveHLS(ctx,u);if e!=nil{return liveSourcePlaylist{},nil,e}
+ n:=0
+ playlist,e:=parseLiveSourcePlaylist(raw,base,p.allowedMedia,func(part liveSourcePart)string{n++;return "/probe/"+strconv.Itoa(n)})
+ if e!=nil{return liveSourcePlaylist{},nil,e}
+ return playlist,selected,nil
+}
 func(p *Provider) hlsProbeURL(ctx context.Context,u *url.URL)(segment,selected *url.URL,e error){
- raw,base,selected,e:=p.resolveLiveHLS(ctx,u)
+ playlist,selected,e:=p.liveProbePlaylist(ctx,u)
  if e!=nil{return nil,nil,e}
- _,e=rewriteHLS(bytes.NewReader(raw),base,p.allowedMedia,func(target *url.URL)(string,error){segment=target;return "/segment.ts",nil})
- if e!=nil{return nil,nil,e}
- if segment==nil{return nil,nil,errMediaFormat}
- return segment,selected,nil
+ if playlist.fmp4{return nil,nil,errMediaFormat}
+ return playlist.last.u,selected,nil
 }
 func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *url.URL,limit int)(*analysis,error){
  k:=analysisKey{s.scope,item,ext}
@@ -310,23 +317,37 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *u
 func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,error){
  var e error
  var selected *url.URL
- if ext=="m3u8"{u,selected,e=b.provider.hlsProbeURL(ctx,u);if e!=nil{return nil,e}}
- res,e:=b.provider.openMedia(ctx,"GET",u,"");if e!=nil{return nil,e};defer res.Body.Close()
- if res.StatusCode!=200&&res.StatusCode!=206{return nil,ErrOrigin}
- if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{return nil,errMediaFormat}
- if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{return nil,errMediaFormat}
+ var body io.ReadCloser
+ var init []byte
+ fragmented:=false
+ if ext=="m3u8"{
+  playlist,source,err:=b.provider.liveProbePlaylist(ctx,u);if err!=nil{return nil,err}
+  selected,fragmented=source,playlist.fmp4
+  if fragmented{
+   rd,err:=b.provider.openLiveSourcePart(ctx,playlist.init);if err!=nil{return nil,err}
+   init,err=io.ReadAll(rd);rd.Close();if err!=nil{return nil,err}
+  }
+  body,e=b.provider.openLiveSourcePart(ctx,playlist.last);if e!=nil{return nil,e}
+ }else{
+  res,err:=b.provider.openMedia(ctx,"GET",u,"");if err!=nil{return nil,err}
+  body=res.Body
+  if res.StatusCode!=200&&res.StatusCode!=206{body.Close();return nil,ErrOrigin}
+  if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{body.Close();return nil,errMediaFormat}
+  if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{body.Close();return nil,errMediaFormat}
+ }
+ defer body.Close()
  cmd:=exec.CommandContext(ctx,b.media.probePath,"-v","error","-protocol_whitelist","pipe","-probesize","2000000","-analyzeduration","3000000","-show_entries",probeEntries,"-of","json","-i","pipe:0")
  stdin,e:=cmd.StdinPipe();if e!=nil{return nil,ErrOrigin}
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  out:=&limitedOutput{left:256<<10};cmd.Stdout=out;cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
  if e=cmd.Start();e!=nil{stdin.Close();return nil,errMediaFormat}
  done:=make(chan struct{})
- go func(){defer close(done);defer stdin.Close();_,_=io.CopyBuffer(stdin,io.LimitReader(res.Body,maxLiveProbeBytes),make([]byte,64<<10))}()
- e=cmd.Wait();_=res.Body.Close();_=stdin.Close();<-done
+ go func(){defer close(done);defer stdin.Close();_,_=io.CopyBuffer(stdin,io.LimitReader(io.MultiReader(bytes.NewReader(init),body),maxLiveProbeBytes),make([]byte,64<<10))}()
+ e=cmd.Wait();_=body.Close();_=stdin.Close();<-done
  if e!=nil{return nil,errMediaFormat}
  var a analysis
  if json.Unmarshal(out.buf.Bytes(),&a)!=nil{return nil,errMediaFormat}
- a.hlsSource=selected
+ a.hlsSource=selected;a.hlsFMP4=fragmented
  return &a,nil
 }
 func(b *Bridge) playable(r *http.Request,s *session,id string)(catalogItem,error){
@@ -444,7 +465,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    if !ok{plan,ok=phase3PreferredHLS(v.DeviceProfile,a,av,cap,true,b.media.videoCaps,nativeIOS)}
    if !ok{continue}
    if burns{if plan.encode==nil{continue};index:=burn.index;plan.burn=&index}
-   meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs,generation:a.generation,tracks:makeTrackReport(title,offered),sourceHLS:ext=="m3u8"}
+   meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs,generation:a.generation,tracks:makeTrackReport(title,offered),sourceHLS:ext=="m3u8",sourceFMP4:a.hlsFMP4}
    if x.kind!="TvChannel"{
     vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)
     if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
