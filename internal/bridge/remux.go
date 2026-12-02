@@ -33,7 +33,7 @@ type transcodeProfile struct{
  MaxAudioChannels wireText
  Conditions []condition
 }
-type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;encode *videoEncoding}
+type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;audioBitrate int64;encode *videoEncoding}
 type liveRemux struct{
  mu sync.Mutex
  segments map[string][]byte
@@ -67,6 +67,26 @@ func copyVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(r
 func convertVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,caps videoConversionCaps)(remuxPlan,bool){
  return hlsTrackPlan(p,a,req,cap,true,caps)
 }
+// Polyfin v0.100.1 playback/convert.go: ConvertAudio, audioBitrateFor
+// and audioShare. Retain up to 5.1 for AAC when the device takes it.
+// This connector currently supports AAC conversion, not the original's
+// entire set of encoders/downmix filters.
+func audioShare(limit int64)int64{
+ for _,share:=range []struct{limit,most int64}{
+  {640_000,128_000},{2_000_000,384_000},{3_000_000,448_000},{4_000_000,640_000},{5_000_000,768_000},
+  {10_000_000,1_536_000},{15_000_000,2_304_000},{20_000_000,3_584_000},
+ }{if limit<=share.limit{return share.most}}
+ return 7_168_000
+}
+func audioBitrateFor(channels int,limit int64)int64{
+ bitrate:=int64(384_000)
+ switch{
+ case channels<2:bitrate=128_000
+ case channels>=6:bitrate=640_000
+ }
+ if limit>0{bitrate=min(bitrate,audioShare(limit))}
+ return bitrate
+}
 // Keep the same track selection, audio conversion and profile checks for
 // copied and converted video, for both finite VOD and Live TV.
 func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool,caps videoConversionCaps)(remuxPlan,bool){
@@ -94,14 +114,20 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
   plan:=remuxPlan{video:video.Index,audio:audio.Index,channels:channels,audioCodec:audio.Codec}
   if !canCopy{
    if !csvAllows(pr.AudioCodec,"aac"){continue}
-   plan.convertAudio=true;plan.audioCodec="aac";plan.channels=min(channels,2)
+   plan.convertAudio=true;plan.audioCodec="aac";plan.channels=min(channels,6)
    if maxCh>0&&int64(plan.channels)>maxCh{plan.channels=int(maxCh)}
    if plan.channels<=0{continue}
-   outAudio.Codec="aac";outAudio.Profile="LC";outAudio.Channels=plan.channels;outAudio.SampleRate="48000";outAudio.BitRate="128000"
-   // Include the new audio bitrate conservatively in the limit.
-   if !encode&&cap>0&&overall>cap-128000{continue}
+   plan.audioBitrate=audioBitrateFor(plan.channels,cap)
+   outAudio.Codec="aac";outAudio.Profile="LC";outAudio.Channels=plan.channels;outAudio.SampleRate="48000";outAudio.BitRate=strconv.FormatInt(plan.audioBitrate,10)
+   // Keep the existing conservative cap for copied video: budget
+   // the replacement audio in addition to the known source total.
+   if !encode&&cap>0&&overall>cap-plan.audioBitrate{continue}
   }
   outVideo,outputRate:=video,overall
+  if !encode&&plan.convertAudio&&overall>0{
+   if overall>math.MaxInt64-plan.audioBitrate{continue}
+   outputRate=overall+plan.audioBitrate
+  }
   if encode{
    var ok bool
    plan.encode,outVideo,outputRate,ok=newVideoEncoding(video,outAudio,cap,caps)
@@ -110,7 +136,7 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
   if ok,_:=conditions(pr.Conditions,outVideo,outAudio,outputRate);!ok{continue}
   // Reuse device restrictions with the negotiated output track selection.
   candidate:=*a;candidate.Streams=[]probeStream{outVideo,outAudio};candidate.Format.Name="mpegts"
-  if encode{candidate.Format.BitRate=strconv.FormatInt(outputRate,10)}
+  if encode||plan.convertAudio&&outputRate>0{candidate.Format.BitRate=strconv.FormatInt(outputRate,10)}
   profile:=*p;profile.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:"ts",VideoCodec:outVideo.Codec,AudioCodec:outAudio.Codec}}
   profile.MaxStaticBitrate=""
   if !profileAccepts(&profile,&candidate,"ts",cap,nil,nil){continue}
@@ -437,7 +463,7 @@ func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pe
 func remuxOutputArgs(plan remuxPlan)[]string{
  args:=[]string{"-map","0:"+strconv.Itoa(plan.video),"-map","0:"+strconv.Itoa(plan.audio),"-sn","-dn"}
  if plan.encode==nil{args=append(args,"-c:v","copy")}
- if plan.convertAudio{args=append(args,"-c:a","aac","-b:a","128k","-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
+ if plan.convertAudio{args=append(args,"-c:a",plan.audioCodec,"-b:a",strconv.FormatInt(plan.audioBitrate,10),"-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
  return args
 }
 func(l *liveRemux) watched()bool{
