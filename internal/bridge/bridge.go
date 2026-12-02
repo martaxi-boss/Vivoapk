@@ -33,6 +33,7 @@ type Bridge struct {
  requestGate chan struct{}
  details *detailCache
  artGate chan struct{}
+ media *mediaManager
 }
 type cacheKey struct{scope,kind string}
 const cacheTTL=15*time.Minute
@@ -42,12 +43,12 @@ const cacheMaxParts=24
 func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  u,e:=url.Parse(publicURL)
  if p==nil||len(key)<32||e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""{return nil,errors.New("invalid bridge configuration")}
- return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(),artGate:make(chan struct{},4)},nil
+ return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(),artGate:make(chan struct{},4),media:newMediaManager()},nil
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
 func (b *Bridge) publicInfo()map[string]any{return map[string]any{"LocalAddress":b.publicURL,"ServerName":"VivoAPK","Version":"12.4.0","ProductName":"VivoAPK","OperatingSystem":"Linux","Id":b.serverID,"StartupWizardCompleted":true}}
-func (b *Bridge) user(s *session)map[string]any{return map[string]any{"Name":s.account.name,"Id":s.uid,"ServerId":b.serverID,"HasPassword":true,"HasConfiguredPassword":true,"Configuration":map[string]any{"GroupedFolders":[]string{},"LatestItemsExcludes":[]string{},"MyMediaExcludes":[]string{},"OrderedViews":[]string{},"SubtitleMode":"Default"},"Policy":map[string]any{"IsAdministrator":false,"IsDisabled":false,"IsHidden":true,"EnableRemoteAccess":true,"EnableAllDevices":true,"EnableAllFolders":true,"EnableAllChannels":true,"EnableLiveTvAccess":true,"EnableMediaPlayback":false,"EnableContentDownloading":false}}}
+func (b *Bridge) user(s *session)map[string]any{return map[string]any{"Name":s.account.name,"Id":s.uid,"ServerId":b.serverID,"HasPassword":true,"HasConfiguredPassword":true,"Configuration":map[string]any{"GroupedFolders":[]string{},"LatestItemsExcludes":[]string{},"MyMediaExcludes":[]string{},"OrderedViews":[]string{},"SubtitleMode":"Default"},"Policy":map[string]any{"IsAdministrator":false,"IsDisabled":false,"IsHidden":true,"EnableRemoteAccess":true,"EnableAllDevices":true,"EnableAllFolders":true,"EnableAllChannels":true,"EnableLiveTvAccess":true,"EnableMediaPlayback":b.media.probePath!="","EnableContentDownloading":false}}}
 func (b *Bridge) sessionInfo(s *session)map[string]any{
  return map[string]any{"Id":s.id,"UserId":s.uid,"UserName":s.account.name,"ServerId":b.serverID,"Client":s.device.Client,"DeviceId":s.device.DeviceID,"DeviceName":s.device.Device,"ApplicationVersion":s.device.Version,"IsActive":true,"LastActivityDate":s.created.UTC(),"PlayableMediaTypes":[]string{},"Capabilities":map[string]any{"PlayableMediaTypes":[]string{},"SupportedCommands":[]string{}},"PlayState":map[string]any{"CanSeek":false,"IsPaused":false,"RepeatMode":"RepeatNone","PlaybackOrder":"Default"},"AdditionalUsers":[]string{},"NowPlayingQueue":[]string{},"SupportedCommands":[]string{}}
 }
@@ -90,6 +91,7 @@ func (b *Bridge) Sweep(){
  b.mu.Lock();ss:=make([]*session,0,len(b.sessions));for _,s:=range b.sessions{ss=append(ss,s)};b.mu.Unlock()
  for _,s:=range ss{s.mu.Lock();if s.expired(b.now()){b.deleteSession(s)};s.mu.Unlock()}
  b.pruneDetails()
+ b.media.prune(b.now())
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
  b.pruneCatalogLocked()
 }
@@ -100,6 +102,7 @@ func (b *Bridge) pruneCatalogLocked(){
 }
 func (b *Bridge) invalidateCatalog(scope string){
  b.invalidateDetails(scope)
+ b.media.revoke(scope)
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
  for k,p:=range b.catalog{if k.scope==scope{p.invalid=true}}
  b.pruneCatalogLocked()
@@ -360,6 +363,10 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  case "quickconnect/enabled":if get{writeJSON(w,200,false);return}
  case "users/authenticatebyname":if r.Method=="POST"{b.login(w,r);return}
  }
+ if get&&len(parts)>=3&&len(parts)<=4&&strings.EqualFold(parts[0],"Videos")&&len(parts[1])==32{
+  if len(parts)==3&&(strings.EqualFold(parts[2],"stream")||strings.HasPrefix(strings.ToLower(parts[2]),"stream.")){b.stream(w,r,strings.ToLower(parts[1]),"");return}
+  if len(parts)==4&&strings.EqualFold(parts[2],"live")&&len(parts[3])==32{b.stream(w,r,strings.ToLower(parts[1]),strings.ToLower(parts[3]));return}
+ }
  if get&&len(parts)>=4&&len(parts)<=5&&strings.EqualFold(parts[0],"Items")&&strings.EqualFold(parts[2],"Images"){
   if len(parts)==5&&parts[4]!="0"{w.WriteHeader(404);return};b.artwork(w,r,strings.ToLower(parts[1]),strings.ToLower(parts[3]));return
  }
@@ -371,10 +378,20 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
   if !strings.EqualFold(parts[1],s.uid){w.WriteHeader(403);return}
   if len(parts)>2{parts=parts[2:];p=strings.ToLower(strings.Join(parts,"/"));if p=="views"{p="userviews"}}
  }
+ if get&&(p=="items"||p=="livetv/channels"||p=="genres"||p=="items/filters"||p=="items/filters2"){
+  // Large upstream list downloads have their own bounded five-minute
+  // transport, not the default 120-second HTTP write deadline.
+  _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6*time.Minute))
+  ctx,cancel:=context.WithTimeout(r.Context(),6*time.Minute);defer cancel();r=r.WithContext(ctx)
+ }
  switch {
  case get&&(p=="users/me"||p=="users/"+s.uid):writeJSON(w,200,b.user(s))
  case get&&p=="system/info":writeJSON(w,200,b.publicInfo())
  case r.Method=="POST"&&p=="sessions/logout":b.deleteSession(s);w.WriteHeader(204)
+ case (get||r.Method=="POST")&&len(parts)==3&&p=="items/"+strings.ToLower(parts[1])+"/playbackinfo":b.playbackInfo(w,r,s,strings.ToLower(parts[1]))
+ case r.Method=="POST"&&(p=="sessions/capabilities"||p=="sessions/capabilities/full"):b.capabilities(w,r,s)
+ case r.Method=="POST"&&(p=="sessions/playing"||p=="sessions/playing/progress"):b.reportPlay(w,r,s,false)
+ case r.Method=="POST"&&p=="sessions/playing/stopped":b.reportPlay(w,r,s,true)
  case get&&p=="userviews":v:=b.views(s);writeJSON(w,200,result(v,len(v),0))
  case get&&p=="items":b.list(w,r,s,false)
  case get&&p=="genres":b.categories(w,r,s,"genres")

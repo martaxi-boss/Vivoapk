@@ -1,0 +1,309 @@
+// Device-profile direct-play negotiation with actual ffprobe analysis.
+// Polyfin v0.100.1 internal/media/probe.go and internal/playback/profile.go
+// are the reference; this is a conservative direct-only subset.
+package bridge
+
+import(
+ "bytes"
+ "context"
+ "encoding/json"
+ "errors"
+ "io"
+ "net/http"
+ "net/url"
+ "os"
+ "os/exec"
+ "path/filepath"
+ "strconv"
+ "strings"
+ "time"
+)
+const maxProbeBytes int64=8<<20
+type probeStream struct{
+ Index int
+ Type string `json:"codec_type"`
+ Codec string `json:"codec_name"`
+ Profile string
+ Level,Width,Height,Channels int
+ SampleRate string `json:"sample_rate"`
+ BitRate string `json:"bit_rate"`
+ Bits string `json:"bits_per_raw_sample"`
+ FPS string `json:"avg_frame_rate"`
+ Pixel string `json:"pix_fmt"`
+ FieldOrder string `json:"field_order"`
+ Transfer string `json:"color_transfer"`
+ IsAVC string `json:"is_avc"`
+ Disposition struct{Default int;Attached int `json:"attached_pic"`}
+}
+type analysis struct{
+ Format struct{
+  Name string `json:"format_name"`
+  BitRate string `json:"bit_rate"`
+  Duration string
+ }
+ Streams []probeStream
+}
+type analysisKey struct{scope,item,ext string}
+type cachedAnalysis struct{v *analysis;until time.Time}
+type directProfile struct{Container,AudioCodec,VideoCodec,Type string}
+type condition struct{Condition,Property string;Value wireText;IsRequired bool}
+type codecProfile struct{Type,Codec,Container,SubContainer string;Conditions,ApplyConditions []condition}
+type containerProfile struct{Type,Container string;Conditions []condition}
+type deviceProfile struct{
+ DirectPlayProfiles []directProfile
+ CodecProfiles []codecProfile
+ ContainerProfiles []containerProfile
+ MaxStreamingBitrate,MaxStaticBitrate wireText
+}
+type playbackRequest struct{
+ DeviceProfile *deviceProfile
+ MediaSourceId string
+ EnableDirectPlay,EnableDirectStream,AllowAudioStreamCopy,AllowVideoStreamCopy *bool
+ IsPlayback bool
+ MaxStreamingBitrate wireText
+ AudioStreamIndex,SubtitleStreamIndex *int
+}
+func decodeRequest(w http.ResponseWriter,r *http.Request,v any,max int64)error{
+ d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,max))
+ if e:=d.Decode(v);e!=nil{return e}
+ var extra json.RawMessage
+ if d.Decode(&extra)!=io.EOF{return ErrOrigin};return nil
+}
+func(b *Bridge) ConfigureProbe(path string)error{
+ if path==""{return nil}
+ if !filepath.IsAbs(path){return ErrOrigin}
+ real,e:=filepath.EvalSymlinks(path);if e!=nil{return ErrOrigin}
+ st,e:=os.Stat(real);if e!=nil||!st.Mode().IsRegular()||st.Mode().Perm()&0111==0{return ErrOrigin}
+ b.media.probePath=real
+ return nil
+}
+type limitedOutput struct{buf bytes.Buffer;left int}
+func(l *limitedOutput) Write(p []byte)(int,error){if len(p)>l.left{return 0,ErrLimit};n,e:=l.buf.Write(p);l.left-=n;return n,e}
+func positive(s string)int64{n,e:=strconv.ParseInt(s,10,64);if e!=nil||n<=0{return 0};return n}
+func frameRate(s string)float64{
+ x,y,ok:=strings.Cut(s,"/");if !ok{return 0}
+ a,e:=strconv.ParseFloat(x,64);b,e2:=strconv.ParseFloat(y,64);if e!=nil||e2!=nil||a<=0||b<=0{return 0};return a/b
+}
+func bitDepth(s probeStream)int64{
+ if n:=positive(s.Bits);n>0{return n}
+ switch s.Pixel{case "yuv420p","yuvj420p","yuv422p","yuv444p","nv12":return 8;case "yuv420p10le","yuv422p10le","yuv444p10le","p010le":return 10;case "yuv420p12le","yuv422p12le","yuv444p12le":return 12}
+ return 0
+}
+func rangeType(s probeStream)string{switch s.Transfer{case "bt709","smpte170m","bt470bg","iec61966-2-1":return "SDR";case "arib-std-b67":return "HLG"};return ""}
+func(s probeStream) dto()map[string]any{
+ typ:=strings.ToUpper(s.Type[:1])+s.Type[1:]
+ v:=map[string]any{"Index":s.Index,"Type":typ,"Codec":s.Codec,"IsDefault":s.Disposition.Default==1,"IsExternal":false}
+ if s.Profile!=""{v["Profile"]=s.Profile};if s.Level>0{v["Level"]=s.Level};if s.Width>0{v["Width"]=s.Width};if s.Height>0{v["Height"]=s.Height}
+ if s.Channels>0{v["Channels"]=s.Channels};if n:=positive(s.SampleRate);n>0{v["SampleRate"]=n}
+ if n:=positive(s.BitRate);n>0{v["BitRate"]=n};if n:=bitDepth(s);n>0{v["BitDepth"]=n};if n:=frameRate(s.FPS);n>0{v["AverageFrameRate"]=n}
+ if s.Pixel!=""{v["PixelFormat"]=s.Pixel}
+ if r:=rangeType(s);r!=""{v["VideoRangeType"]=r;if r=="SDR"{v["VideoRange"]="SDR"}else{v["VideoRange"]="HDR"}}
+ return v
+}
+func containerFor(ext string)string{switch ext{case "ts","m2ts":return "mpegts";case "m3u8":return "hls";case "mpg","mpeg":return "mpeg";case "mov":return "mov"};return ext}
+func formatMatches(a *analysis,ext string)bool{
+ f:=a.Format.Name
+ switch ext{
+ case "ts","m2ts","m3u8":return containsCSV(f,"mpegts")
+ case "mp4","mov":return containsCSV(f,"mov")||containsCSV(f,"mp4")
+ case "mkv":return containsCSV(f,"matroska")
+ case "webm":return containsCSV(f,"webm")
+ case "mpg","mpeg":return containsCSV(f,"mpeg")
+ default:return containsCSV(f,ext)
+ }
+}
+func csvAllows(list,value string)bool{return list==""||containsCSV(list,value)}
+func containerAllows(list,ext string)bool{
+ if list==""||containsCSV(list,ext)||containsCSV(list,containerFor(ext)){return true}
+ return ext=="m3u8"&&containsCSV(list,"hls")
+}
+func profileBounded(p *deviceProfile)bool{
+ if p==nil||len(p.DirectPlayProfiles)>256||len(p.CodecProfiles)>256||len(p.ContainerProfiles)>256{return false}
+ for _,c:=range p.CodecProfiles{if len(c.Conditions)>64||len(c.ApplyConditions)>64{return false}}
+ for _,c:=range p.ContainerProfiles{if len(c.Conditions)>64{return false}}
+ return true
+}
+func property(name string,v,a probeStream,overall int64)(string,bool){
+ num:=func(n int64)(string,bool){if n<=0{return "",false};return strconv.FormatInt(n,10),true}
+ switch strings.ToLower(name){
+ case "width","videowidth":return num(int64(v.Width))
+ case "height","videoheight":return num(int64(v.Height))
+ case "videobitdepth":return num(bitDepth(v))
+ case "videolevel":return num(int64(v.Level))
+ case "videoprofile":return v.Profile,v.Profile!=""
+ case "videocodec":return v.Codec,v.Codec!=""
+ case "videoframerate":if n:=frameRate(v.FPS);n>0{return strconv.FormatFloat(n,'f',3,64),true}
+ case "videobitrate":return num(positive(v.BitRate))
+ case "audiobitrate":return num(positive(a.BitRate))
+ case "audiochannels":return num(int64(a.Channels))
+ case "audiosamplerate":return num(positive(a.SampleRate))
+ case "audioprofile":return a.Profile,a.Profile!=""
+ case "audiocodec":return a.Codec,a.Codec!=""
+ case "bitrate":return num(overall)
+ case "videorangetype":r:=rangeType(v);return r,r!=""
+ case "videorange":r:=rangeType(v);if r=="SDR"{return "SDR",true};if r=="HLG"{return "HDR",true}
+ case "isinterlaced":
+  switch v.FieldOrder{case "progressive":return "false",true;case "tt","bb","tb","bt":return "true",true}
+ case "isavc":if v.IsAVC=="true"||v.IsAVC=="false"{return v.IsAVC,true}
+ }
+ return "",false
+}
+func conditions(cs []condition,v,a probeStream,overall int64)(bool,bool){
+ for _,c:=range cs{
+  val,known:=property(c.Property,v,a,overall)
+  if !known{if c.IsRequired{return false,false};continue}
+  want:=string(c.Value);ok:=false
+  switch c.Condition{
+  case "Equals":ok=strings.EqualFold(val,want)
+  case "NotEquals":ok=!strings.EqualFold(val,want)
+  case "EqualsAny":for _,w:=range strings.Split(want,"|"){if strings.EqualFold(val,w){ok=true}}
+  case "LessThanEqual","GreaterThanEqual":
+   x,e:=strconv.ParseFloat(val,64);y,e2:=strconv.ParseFloat(want,64);if e!=nil||e2!=nil{return false,false}
+   if c.Condition=="LessThanEqual"{ok=x<=y}else{ok=x>=y}
+  default:return false,false
+  }
+  if !ok{return false,true}
+ }
+ return true,true
+}
+func profileAccepts(p *deviceProfile,a *analysis,ext string,requestedCap int64,videoAudioIndex *int,subtitleIndex *int)bool{
+ if !profileBounded(p)||!formatMatches(a,ext){return false}
+ if subtitleIndex!=nil&&*subtitleIndex>=0{return false} // no subtitle delivery negotiation yet
+ var videos,audios []probeStream
+ for _,s:=range a.Streams{if s.Codec==""{continue};switch s.Type{case "video":if s.Disposition.Attached==0{videos=append(videos,s)};case "audio":audios=append(audios,s)}}
+ if len(videos)==0||len(audios)==0{return false}
+ if videoAudioIndex!=nil&&*videoAudioIndex>=0{ok:=false;for _,s:=range audios{if s.Index==*videoAudioIndex{ok=true}};if !ok{return false}}
+ accepted:=false
+ for _,d:=range p.DirectPlayProfiles{
+  if !strings.EqualFold(d.Type,"Video")||!containerAllows(d.Container,ext){continue}
+  ok:=true;for _,s:=range videos{if !csvAllows(d.VideoCodec,s.Codec){ok=false}};for _,s:=range audios{if !csvAllows(d.AudioCodec,s.Codec){ok=false}}
+  if ok{accepted=true;break}
+ }
+ if !accepted{return false}
+ overall:=positive(a.Format.BitRate)
+ cap:=requestedCap
+ for _,n:=range []int64{positive(string(p.MaxStreamingBitrate)),positive(string(p.MaxStaticBitrate))}{if n>0&&(cap==0||n<cap){cap=n}}
+ if cap>0&&(overall==0||overall>cap){return false}
+ // Conservatively validate every actual video/audio combination. Unknown
+ // required conditions cannot be treated as a supported codec.
+ for _,v:=range videos{for _,audio:=range audios{
+  for _,c:=range p.ContainerProfiles{
+   if strings.EqualFold(c.Type,"Video")&&containerAllows(c.Container,ext){if ok,_:=conditions(c.Conditions,v,audio,overall);!ok{return false}}
+  }
+  for _,c:=range p.CodecProfiles{
+   var codec string
+   switch strings.ToLower(c.Type){case "video":codec=v.Codec;case "videoaudio","audio":codec=audio.Codec;default:continue}
+   if !csvAllows(c.Codec,codec)||!containerAllows(c.Container,ext){continue}
+   if c.SubContainer!=""{return false}
+   applies,known:=conditions(c.ApplyConditions,v,audio,overall);if !known{return false};if !applies{continue}
+   if ok,_:=conditions(c.Conditions,v,audio,overall);!ok{return false}
+  }
+ }}
+ return true
+}
+// Probe plain MPEG-TS HLS media playlists without exposing source addresses
+// to FFmpeg. Master, encrypted, byte-range and fMP4 init playlists require
+// a more complete analysis pipeline; refuse instead of guessing.
+func(p *Provider) hlsProbeURL(ctx context.Context,u *url.URL)(*url.URL,error){
+ res,e:=p.openMedia(ctx,"GET",u,"");if e!=nil{return nil,e};defer res.Body.Close()
+ if res.StatusCode!=200{return nil,ErrOrigin}
+ raw,e:=io.ReadAll(io.LimitReader(res.Body,maxManifest+1));if e!=nil||int64(len(raw))>maxManifest{return nil,ErrOrigin}
+ lines:=strings.Split(strings.ReplaceAll(string(raw),"\r\n","\n"),"\n")
+ if len(lines)==0||strings.TrimSpace(lines[0])!="#EXTM3U"{return nil,errMediaFormat}
+ var segment *url.URL
+ for _,line:=range lines{
+  line=strings.TrimSpace(line)
+  if strings.HasPrefix(line,"#EXT-X-STREAM-INF")||strings.HasPrefix(line,"#EXT-X-MAP")||strings.HasPrefix(line,"#EXT-X-BYTERANGE")||strings.HasPrefix(line,"#EXT-X-KEY:")&&line!="#EXT-X-KEY:METHOD=NONE"{return nil,errMediaFormat}
+  if line==""||strings.HasPrefix(line,"#"){continue}
+  next,e:=url.Parse(line);if e!=nil{return nil,errMediaFormat};next=u.ResolveReference(next)
+  if !p.allowedMedia(next){return nil,errMediaFormat};segment=next
+ }
+ if segment==nil{return nil,errMediaFormat};return segment,nil
+}
+func(b *Bridge) analyze(ctx context.Context,s *session,item,ext string,u *url.URL,limit int)(*analysis,error){
+ k:=analysisKey{s.scope,item,ext}
+ get:=func()*analysis{m:=b.media;m.mu.Lock();defer m.mu.Unlock();v:=m.analysis[k];if b.now().Before(v.until){return v.v};return nil}
+ if a:=get();a!=nil{return a,nil}
+ select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return nil,ErrOrigin;case <-s.ctx.Done():return nil,ErrDenied}
+ if a:=get();a!=nil{return a,nil}
+ release,e:=b.media.acquire(ctx,s,nil,limit);if e!=nil{return nil,e};defer release()
+ ctx,cancel:=context.WithTimeout(ctx,12*time.Second);defer cancel()
+ stop:=context.AfterFunc(s.ctx,cancel);defer stop()
+ if ext=="m3u8"{u,e=b.provider.hlsProbeURL(ctx,u);if e!=nil{return nil,e}}
+ res,e:=b.provider.openMedia(ctx,"GET",u,"");if e!=nil{return nil,e};defer res.Body.Close()
+ if res.StatusCode!=200&&res.StatusCode!=206{return nil,ErrOrigin}
+ if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{return nil,errMediaFormat}
+ // No provider URL or password appears in argv, stdout or stderr.
+ cmd:=exec.CommandContext(ctx,b.media.probePath,"-v","error","-protocol_whitelist","pipe","-probesize","2000000","-analyzeduration","3000000","-show_entries","format=format_name,bit_rate,duration:stream=index,codec_type,codec_name,profile,level,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,pix_fmt,field_order,color_transfer,is_avc:stream_disposition=default,attached_pic","-of","json","-i","pipe:0")
+ cmd.Stdin=io.LimitReader(res.Body,maxProbeBytes)
+ out:=&limitedOutput{left:256<<10};cmd.Stdout=out;cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
+ if e=cmd.Run();e!=nil{return nil,errMediaFormat}
+ var a analysis
+ if json.Unmarshal(out.buf.Bytes(),&a)!=nil||len(a.Streams)==0||len(a.Streams)>64||!formatMatches(&a,ext){return nil,errMediaFormat}
+ if s.ctx.Err()!=nil{return nil,ErrDenied}
+ m:=b.media;m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(b.now())
+ if len(m.analysis)>=128{var oldest analysisKey;var at time.Time;for key,v:=range m.analysis{if at.IsZero()||v.until.Before(at){oldest,at=key,v.until}};delete(m.analysis,oldest)}
+ ttl:=10*time.Minute;if ext=="ts"||ext=="m3u8"{ttl=2*time.Minute}
+ if s.ctx.Err()!=nil{return nil,ErrDenied}
+ m.analysis[k]=cachedAnalysis{&a,b.now().Add(ttl)}
+ return &a,nil
+}
+func(b *Bridge) playable(r *http.Request,s *session,id string)(catalogItem,error){
+ if d,c,ok:=b.child(s,id);ok{
+  if c.season{return catalogItem{},errMediaFormat}
+  ep:=d.episodes[c.index];return catalogItem{id:ep.id,key:ep.key,kind:"Episode",name:ep.name,extension:ep.extension},nil
+ }
+ x,release,e:=b.findItem(r,s,id,false);if e!=nil{return catalogItem{},e};defer release()
+ if x.kind=="Movie"&&mediaExt(x.extension)==""{d,e:=b.getDetails(r,s,x);if e!=nil{return catalogItem{},e};x.extension=d.info.extension}
+ if x.kind!="Movie"&&x.kind!="TvChannel"{return catalogItem{},errMediaFormat}
+ return cloneCatalogItem(x),nil
+}
+func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id string){
+ if b.media.probePath==""{w.WriteHeader(501);return}
+ var v playbackRequest
+ if r.Method=="POST"{if e:=decodeRequest(w,r,&v,256<<10);e!=nil{w.WriteHeader(400);return}}
+ if query(r,"MediaSourceId")!=""{v.MediaSourceId=query(r,"MediaSourceId")}
+ if v.MediaSourceId!=""&&!strings.EqualFold(v.MediaSourceId,id){w.WriteHeader(404);return}
+ if v.DeviceProfile!=nil{
+  if !profileBounded(v.DeviceProfile){w.WriteHeader(400);return}
+  s.mu.Lock();s.profile=v.DeviceProfile;s.mu.Unlock()
+ }else{s.mu.Lock();v.DeviceProfile=s.profile;s.mu.Unlock()}
+ if !profileBounded(v.DeviceProfile)||v.EnableDirectPlay!=nil&&!*v.EnableDirectPlay||strings.EqualFold(query(r,"EnableDirectPlay"),"false")||v.AllowAudioStreamCopy!=nil&&!*v.AllowAudioStreamCopy||v.AllowVideoStreamCopy!=nil&&!*v.AllowVideoStreamCopy{mediaFailure(w,errMediaFormat);return}
+ x,e:=b.playable(r,s,id);if e!=nil{mediaFailure(w,e);return}
+ s.mu.Lock();limit:=s.auth.connections;formats:=append([]string(nil),s.auth.formats...);s.mu.Unlock()
+ if limit<=0{mediaFailure(w,errMediaLimit);return}
+ exts:=[]string{mediaExt(x.extension)}
+ if x.kind=="TvChannel"{
+  exts=nil
+  if len(formats)==0||containsCSV(strings.Join(formats,","),"ts"){exts=append(exts,"ts")}
+  if containsCSV(strings.Join(formats,","),"m3u8"){exts=append(exts,"m3u8")}
+ }
+ cap:=positive(string(v.MaxStreamingBitrate));if q:=positive(query(r,"MaxStreamingBitrate"));q>0&&(cap==0||q<cap){cap=q}
+ if v.IsPlayback||strings.EqualFold(query(r,"IsPlayback"),"true"){b.media.stopOther(s,id)}
+ last:=errMediaFormat
+ for _,ext:=range exts{
+  if ext==""{continue}
+  has:=false;for _,d:=range v.DeviceProfile.DirectPlayProfiles{if strings.EqualFold(d.Type,"Video")&&containerAllows(d.Container,ext){has=true}}
+  if !has{continue}
+  u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
+  a,e:=b.analyze(r.Context(),s,id,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+  if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,v.SubtitleStreamIndex){continue}
+  g,e:=b.media.issue(s,id,ext,u,b.now());if e!=nil{mediaFailure(w,e);return}
+  streams:=[]map[string]any{};audio:=-1
+  for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"&&st.Type!="subtitle"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
+  path:=b.publicURL+"/Videos/"+id+"/stream."+ext+"?PlaySessionId="+g.id
+  source:=map[string]any{"Id":id,"Name":x.name,"Path":path,"Protocol":"Http","Type":"Default","Container":containerFor(ext),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":true,"SupportsDirectStream":true,"SupportsTranscoding":false,"SupportsProbing":true,"RequiresOpening":false,"RequiresClosing":false,"MediaStreams":streams,"DefaultAudioStreamIndex":audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile"}
+  if n:=positive(a.Format.BitRate);n>0{source["Bitrate"]=n}
+  if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{source["RunTimeTicks"]=int64(n*10000000)}}
+  writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
+ }
+ mediaFailure(w,last)
+}
+
+func(b *Bridge) capabilities(w http.ResponseWriter,r *http.Request,s *session){
+ var v struct{DeviceProfile *deviceProfile}
+ if r.ContentLength!=0{if e:=decodeRequest(w,r,&v,256<<10);e!=nil{w.WriteHeader(400);return}}
+ if v.DeviceProfile!=nil{if !profileBounded(v.DeviceProfile){w.WriteHeader(400);return};s.mu.Lock();s.profile=v.DeviceProfile;s.mu.Unlock()}
+ // No remote-control or other unsupported capability is advertised.
+ w.WriteHeader(204)
+}

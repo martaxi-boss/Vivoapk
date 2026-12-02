@@ -74,6 +74,7 @@ type session struct {
  id,uid,scope string
  tokenHash [32]byte
  auth entitlement
+ profile *deviceProfile
  checked,created time.Time
  ctx context.Context
  cancel context.CancelFunc

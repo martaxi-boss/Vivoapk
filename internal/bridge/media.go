@@ -1,0 +1,302 @@
+// Private media relay, modeled on the Polyfin v0.100.1 playback grants,
+// Range forwarding and signed HLS links. No media storage on disk.
+package bridge
+
+import(
+ "bufio"
+ "context"
+ "errors"
+ "io"
+ "mime"
+ "net/http"
+ "net/url"
+ "regexp"
+ "strconv"
+ "strings"
+ "sync"
+ "time"
+)
+const mediaIdle=90*time.Second
+const mediaStall=45*time.Second
+const maxGrants=128
+const maxTargets=4096
+const maxManifest int64=2<<20
+var errMediaLimit=errors.New("source connection limit")
+var errMediaFormat=errors.New("no compatible media")
+var errMediaGrant=errors.New("invalid playback grant")
+type mediaTarget struct{u *url.URL;last time.Time}
+type playGrant struct{
+ id,item,format string
+ owner *session
+ source *url.URL
+ ctx context.Context
+ cancel context.CancelFunc
+ active bool
+ inFlight int
+ touched time.Time
+ targets map[string]mediaTarget
+}
+type mediaManager struct{
+ mu sync.Mutex
+ grants map[string]*playGrant
+ connections map[string]int
+ total int
+ changed chan struct{}
+ probeGate chan struct{}
+ probePath string
+ analysis map[analysisKey]cachedAnalysis
+}
+func newMediaManager()*mediaManager{return &mediaManager{grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
+func(m *mediaManager) signal(){close(m.changed);m.changed=make(chan struct{})}
+func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id)};g.cancel();m.signal()}
+func(m *mediaManager) pruneLocked(now time.Time){
+ for _,g:=range m.grants{if g.ctx.Err()!=nil||g.inFlight==0&&now.Sub(g.touched)>mediaIdle{m.remove(g)}}
+ for k,v:=range m.analysis{if !now.Before(v.until){delete(m.analysis,k)}}
+}
+func(m *mediaManager) prune(now time.Time){m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)}
+func(m *mediaManager) revoke(scope string){
+ m.mu.Lock();defer m.mu.Unlock()
+ for _,g:=range m.grants{if g.owner.scope==scope{m.remove(g)}}
+ for k:=range m.analysis{if k.scope==scope{delete(m.analysis,k)}}
+}
+func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time)(*playGrant,error){
+ token,e:=randomToken();if e!=nil{return nil,ErrOrigin}
+ ctx,cancel:=context.WithCancel(s.ctx)
+ g:=&playGrant{id:token,item:item,format:format,owner:s,source:u,ctx:ctx,cancel:cancel,touched:now,targets:map[string]mediaTarget{}}
+ m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
+ for _,old:=range m.grants{if old.owner==s&&!old.active{m.remove(old)}}
+ if s.ctx.Err()!=nil||len(m.grants)>=maxGrants{cancel();return nil,ErrLimit}
+ m.grants[token]=g
+ return g,nil
+}
+func(m *mediaManager) get(id,item string,owner *session,now time.Time)*playGrant{
+ m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
+ if id!=""{
+  g:=m.grants[id];if g==nil||g.item!=item||owner!=nil&&g.owner!=owner{return nil}
+  g.touched=now;return g
+ }
+ if owner==nil{return nil}
+ var latest *playGrant
+ for _,g:=range m.grants{if g.owner==owner&&g.item==item&&(latest==nil||g.touched.After(latest.touched)){latest=g}}
+ if latest!=nil{latest.touched=now}
+ return latest
+}
+func(m *mediaManager) stopOther(s *session,item string){
+ m.mu.Lock();defer m.mu.Unlock()
+ for _,g:=range m.grants{if g.owner==s&&g.item!=item&&g.active{m.remove(g)}}
+}
+func(m *mediaManager) admit(g *playGrant,limit int,now time.Time)error{
+ m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
+ if m.grants[g.id]!=g||g.ctx.Err()!=nil{return errMediaGrant}
+ if limit<=0{return errMediaLimit}
+ if !g.active{
+  n:=0
+  for _,old:=range m.grants{if old.active&&old.owner.uid==g.owner.uid&&old.owner!=g.owner{n++}}
+  if n>=limit{return errMediaLimit}
+  for _,old:=range m.grants{if old!=g&&old.owner==g.owner&&old.active{m.remove(old)}}
+  g.active=true
+ }
+ g.touched=now
+ return nil
+}
+// All real upstream requests (including probes and HLS segments) count
+// against the subscription, independently of API/catalog request gates.
+func(m *mediaManager) acquire(ctx context.Context,s *session,g *playGrant,limit int)(func(),error){
+ if limit<=0{return nil,errMediaLimit}
+ wait,cancel:=context.WithTimeout(ctx,10*time.Second);defer cancel()
+ for{
+  m.mu.Lock()
+  if ctx.Err()!=nil||s.ctx.Err()!=nil||g!=nil&&m.grants[g.id]!=g{m.mu.Unlock();return nil,errMediaGrant}
+  if m.total<32&&m.connections[s.uid]<limit{
+   m.total++;m.connections[s.uid]++
+   if g!=nil{g.inFlight++;g.touched=time.Now()}
+   m.mu.Unlock()
+   return func(){m.mu.Lock();defer m.mu.Unlock();m.total--;m.connections[s.uid]--;if m.connections[s.uid]==0{delete(m.connections,s.uid)};if g!=nil{g.inFlight--;g.touched=time.Now()};m.signal()},nil
+  }
+  ch:=m.changed;m.mu.Unlock()
+  select{case <-ch:case <-wait.Done():return nil,errMediaLimit;case <-s.ctx.Done():return nil,errMediaGrant}
+ }
+}
+func(m *mediaManager) overLimit(uid string,limit int)bool{
+ m.mu.Lock();defer m.mu.Unlock()
+ n:=0;for _,g:=range m.grants{if g.active&&g.owner.uid==uid&&g.ctx.Err()==nil{n++}}
+ return n>limit||m.connections[uid]>limit
+}
+func(m *mediaManager) report(s *session,id,item string,stop bool)bool{
+ m.mu.Lock();defer m.mu.Unlock()
+ if id!=""{
+  g:=m.grants[id];if g==nil||g.owner!=s||item!=""&&g.item!=item{return false}
+  if stop{m.remove(g)}else{g.touched=time.Now()};return true
+ }
+ if item==""{return false}
+ for _,g:=range m.grants{if g.owner==s&&g.item==item&&g.active{if stop{m.remove(g)}else{g.touched=time.Now()};return true}}
+ return false
+}
+func(m *mediaManager) target(g *playGrant,id string)*url.URL{
+ m.mu.Lock();defer m.mu.Unlock();v,ok:=g.targets[id];if !ok{return nil};v.last=time.Now();g.targets[id]=v;return v.u
+}
+func(m *mediaManager) addTargets(g *playGrant,targets map[string]*url.URL)error{
+ m.mu.Lock();defer m.mu.Unlock();if m.grants[g.id]!=g{return errMediaGrant}
+ now:=time.Now();for k,v:=range g.targets{if now.Sub(v.last)>mediaIdle{delete(g.targets,k)}}
+ n:=0;for k:=range targets{if _,ok:=g.targets[k];!ok{n++}}
+ if len(g.targets)+n>maxTargets{return ErrLimit}
+ for k,v:=range targets{g.targets[k]=mediaTarget{v,now}}
+ return nil
+}
+func(p *Provider) ConfigureMediaOrigins(addresses string)error{
+ for _,raw:=range strings.Split(addresses,","){
+  raw=strings.TrimSpace(raw);if raw==""{continue}
+  u,e:=url.Parse(raw)
+  if e!=nil||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||(u.Path!=""&&u.Path!="/")||u.Scheme!="https"&&u.Scheme!="http"{return ErrOrigin}
+  p.mediaOrigins[originKey(u)]=true
+ }
+ return nil
+}
+func(p *Provider) allowedMedia(u *url.URL)bool{return u!=nil&&u.Hostname()!=""&&u.User==nil&&u.Fragment==""&&u.Opaque==""&&len(u.String())<=8192&&p.mediaOrigins[originKey(u)]}
+func safePathPart(s string)bool{return s!=""&&s!="."&&s!=".."&&len(s)<=512&&!strings.ContainsAny(s,"\x00\r\n/\\")}
+func mediaExt(s string)string{
+ s=strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s),"."))
+ switch s{case "mp4","mkv","webm","avi","mov","mpeg","mpg","ts","m2ts","m3u8":return s};return ""
+}
+func(p *Provider) mediaURL(a account,kind,key,ext string)(*url.URL,error){
+ folder:="";switch kind{case "Movie":folder="movie";case "Episode":folder="series";case "TvChannel":folder="live"}
+ ext=mediaExt(ext)
+ if folder==""||ext==""||!safePathPart(a.name)||!safePathPart(a.password)||!safePathPart(key){return nil,errMediaFormat}
+ u:=*p.base
+ raw:=strings.TrimRight(u.EscapedPath(),"/")+"/"+folder+"/"+url.PathEscape(a.name)+"/"+url.PathEscape(a.password)+"/"+url.PathEscape(key)+"."+ext
+ path,e:=url.PathUnescape(raw);if e!=nil{return nil,ErrOrigin};u.Path,u.RawPath,u.RawQuery=path,raw,""
+ if !p.allowedMedia(&u){return nil,ErrOrigin};return &u,nil
+}
+var byteRange=regexp.MustCompile("^bytes=(?:[0-9]+-[0-9]*|-[0-9]+)$")
+var contentRange=regexp.MustCompile("^bytes (?:[0-9]+-[0-9]+|\\*)/(?:[0-9]+|\\*)$")
+func(p *Provider) openMedia(ctx context.Context,method string,u *url.URL,rangeHeader string)(*http.Response,error){
+ if !p.allowedMedia(u)||rangeHeader!=""&&!byteRange.MatchString(rangeHeader){return nil,ErrOrigin}
+ req,e:=http.NewRequestWithContext(ctx,method,u.String(),nil);if e!=nil{return nil,ErrOrigin}
+ req.Header.Set("Accept-Encoding","identity");if rangeHeader!=""{req.Header.Set("Range",rangeHeader)}
+ res,e:=p.mediaClient.Do(req);if e!=nil{return nil,ErrOrigin};return res,nil
+}
+func mediaContext(parent context.Context,g *playGrant)(context.Context,context.CancelFunc){
+ ctx,cancel:=context.WithCancel(parent);stop:=context.AfterFunc(g.ctx,cancel);return ctx,func(){stop();cancel()}
+}
+func validMediaType(raw string)string{
+ t,_,e:=mime.ParseMediaType(raw);if e!=nil{return ""}
+ t=strings.ToLower(t)
+ if strings.HasPrefix(t,"video/")||strings.HasPrefix(t,"audio/"){return t}
+ switch t{case "application/octet-stream","application/vnd.apple.mpegurl","application/x-mpegurl","application/mp4":return t};return ""
+}
+func manifestType(t string)bool{return t=="application/vnd.apple.mpegurl"||t=="application/x-mpegurl"||t=="audio/mpegurl"||t=="audio/x-mpegurl"}
+func sandbox(w http.ResponseWriter){w.Header().Set("Content-Security-Policy","default-src 'none'; sandbox");w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Cache-Control","private, no-store")}
+// Only standard plain HLS is supported here. Encrypted manifests and
+// unknown URI-bearing tags are explicitly refused, not bypassed.
+func rewriteHLS(body io.Reader,base *url.URL,allowed func(*url.URL)bool,link func(*url.URL)(string,error))([]byte,error){
+ raw,e:=io.ReadAll(io.LimitReader(body,maxManifest+1));if e!=nil||int64(len(raw))>maxManifest{return nil,ErrLimit}
+ lines:=strings.Split(strings.ReplaceAll(string(raw),"\r\n","\n"),"\n")
+ if len(lines)==0||strings.TrimSpace(lines[0])!="#EXTM3U"{return nil,errMediaFormat}
+ resolve:=func(raw string)(string,error){u,e:=url.Parse(strings.TrimSpace(raw));if e!=nil{return "",errMediaFormat};u=base.ResolveReference(u);if !allowed(u){return "",errMediaFormat};return link(u)}
+ var out strings.Builder
+ for _,line:=range lines{
+  if len(line)>65536{return nil,ErrLimit};line=strings.TrimSpace(line);if line==""{continue}
+  if !strings.HasPrefix(line,"#"){v,e:=resolve(line);if e!=nil{return nil,e};out.WriteString(v);out.WriteByte('\n');continue}
+  if !strings.HasPrefix(line,"#EXT"){continue}
+  tag,_,_:=strings.Cut(line,":")
+  switch tag{
+  case "#EXT-X-KEY":if line!="#EXT-X-KEY:METHOD=NONE"{return nil,errMediaFormat}
+  case "#EXT-X-MAP","#EXT-X-MEDIA","#EXT-X-I-FRAME-STREAM-INF","#EXT-X-PART","#EXT-X-PRELOAD-HINT","#EXT-X-RENDITION-REPORT":
+   if strings.Contains(line,"{$")||strings.Contains(line,"VIVOAPK_LINK"){return nil,errMediaFormat}
+   for strings.Contains(line,"URI="){
+    at:=strings.Index(line,"URI=");if at+4>=len(line)||line[at+4]!='"'{return nil,errMediaFormat}
+    rest:=line[at+5:];end:=strings.IndexByte(rest,'"');if end<0{return nil,errMediaFormat}
+    v,e:=resolve(rest[:end]);if e!=nil{return nil,e};line=line[:at]+"VIVOAPK_LINK=\""+v+"\""+rest[end+1:]
+   }
+  case "#EXTM3U","#EXT-X-VERSION","#EXT-X-TARGETDURATION","#EXT-X-MEDIA-SEQUENCE","#EXT-X-DISCONTINUITY-SEQUENCE","#EXT-X-DISCONTINUITY","#EXT-X-ENDLIST","#EXT-X-PLAYLIST-TYPE","#EXT-X-INDEPENDENT-SEGMENTS","#EXT-X-STREAM-INF","#EXT-X-BYTERANGE","#EXT-X-PROGRAM-DATE-TIME","#EXT-X-GAP","#EXT-X-START","#EXT-X-SERVER-CONTROL","#EXT-X-PART-INF","#EXT-X-SKIP","#EXTINF":
+   if strings.Contains(line,"URI=")||strings.Contains(line,"{$"){return nil,errMediaFormat}
+   if tag=="#EXTINF"{if i:=strings.IndexByte(line,',');i>=0{line=line[:i+1]}} // omit free-text segment label
+  default:return nil,errMediaFormat
+  }
+  if strings.Contains(strings.ToLower(line),"http://")||strings.Contains(strings.ToLower(line),"https://"){return nil,errMediaFormat}
+  line=strings.ReplaceAll(line,"VIVOAPK_LINK=","URI=")
+  out.WriteString(line);out.WriteByte('\n')
+ }
+ if int64(out.Len())>2*maxManifest{return nil,ErrLimit};return []byte(out.String()),nil
+}
+func(b *Bridge) relayHLS(w http.ResponseWriter,r *http.Request,g *playGrant,res *http.Response,body io.Reader){
+ targets:=map[string]*url.URL{}
+ payload,e:=rewriteHLS(body,res.Request.URL,b.provider.allowedMedia,func(u *url.URL)(string,error){
+  id:=stableID(b.key,"hls-target",g.id,u.String())
+  if len(targets)>=maxTargets&&targets[id]==nil{return "",ErrLimit};targets[id]=u
+  return "/Videos/"+g.item+"/live/"+id+"?PlaySessionId="+g.id,nil
+ })
+ if e!=nil{w.WriteHeader(415);return};if e=b.media.addTargets(g,targets);e!=nil{w.WriteHeader(503);return}
+ if g.ctx.Err()!=nil{w.WriteHeader(401);return}
+ // Do not return source credentials accidentally included in free-text
+ // provider attributes. Short credentials are not embedded by the relay.
+ if len(g.owner.account.password)>=8&&strings.Contains(string(payload),g.owner.account.password){w.WriteHeader(415);return}
+ sandbox(w);w.Header().Set("Content-Type","application/vnd.apple.mpegurl");w.Header().Set("Content-Length",strconv.Itoa(len(payload)))
+ _,_=w.Write(payload)
+}
+func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string){
+ id:=query(r,"PlaySessionId");if id!=""&&len(id)!=64{w.WriteHeader(401);return}
+ var owner *session
+ if readCredentials(r).Token!=""{var e error;owner,e=b.lookup(r);if e!=nil{failure(w,e);return}}
+ g:=b.media.get(id,item,owner,b.now());if g==nil{w.WriteHeader(401);return}
+ s,e:=b.validateSession(r.Context(),g.owner);if e!=nil{failure(w,e);return}
+ address:=g.source;if target!=""{address=b.media.target(g,target);if address==nil{w.WriteHeader(404);return}}
+ rg:=r.Header.Get("Range");if len(rg)>256||rg!=""&&!byteRange.MatchString(rg){w.WriteHeader(416);return}
+ s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
+ if e=b.media.admit(g,limit,b.now());e!=nil{w.WriteHeader(429);return}
+ ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
+ release,e:=b.media.acquire(ctx,s,g,limit);if e!=nil{w.WriteHeader(429);return};defer release()
+ rc:=http.NewResponseController(w);_=rc.SetWriteDeadline(time.Now().Add(60*time.Second))
+ stall:=time.AfterFunc(mediaStall,cancel);defer stall.Stop()
+ res,e:=b.provider.openMedia(ctx,r.Method,address,rg);if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
+ if res.StatusCode==401||res.StatusCode==403{w.WriteHeader(403);return}
+ if res.StatusCode==429{w.WriteHeader(429);return}
+ if res.StatusCode==416{if v:=res.Header.Get("Content-Range");contentRange.MatchString(v){w.Header().Set("Content-Range",v)};w.WriteHeader(416);return}
+ if res.StatusCode!=200&&res.StatusCode!=206{w.WriteHeader(502);return}
+ if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{w.WriteHeader(502);return}
+ typ:=validMediaType(res.Header.Get("Content-Type"))
+ rawType,_,_:=mime.ParseMediaType(res.Header.Get("Content-Type"))
+ if typ==""&&res.Header.Get("Content-Type")!=""&&rawType!="text/plain"{w.WriteHeader(415);return}
+ done:=make(chan struct{})
+ go func(){ticker:=time.NewTicker(30*time.Second);defer ticker.Stop();defer close(done)
+  for{select{case <-ctx.Done():return;case <-ticker.C:
+   check,stop:=context.WithTimeout(ctx,25*time.Second);_,e:=b.validateSession(check,s);stop()
+   if e!=nil{cancel();return}
+   s.mu.Lock();n:=s.auth.connections;s.mu.Unlock()
+   if n<=0||b.media.overLimit(s.uid,n){cancel();return}
+  }}
+ }()
+ defer func(){cancel();<-done}()
+ reader:=bufio.NewReaderSize(res.Body,64<<10)
+ if r.Method!="HEAD"{
+  prefix,_:=reader.Peek(7)
+  if string(prefix)=="#EXTM3U"||manifestType(typ)||strings.HasSuffix(address.Path,".m3u8"){
+   if res.StatusCode!=200{w.WriteHeader(502);return};b.relayHLS(w,r,g,res,reader);return
+  }
+  if len(prefix)>0&&(strings.HasPrefix(strings.TrimSpace(string(prefix)),"<")||strings.HasPrefix(strings.TrimSpace(string(prefix)),"{")){w.WriteHeader(502);return}
+ }
+ if rawType=="text/plain"{w.WriteHeader(415);return}
+ sandbox(w)
+ if typ==""{typ="application/octet-stream"}
+ if r.Method=="HEAD"&&(manifestType(typ)||strings.HasSuffix(address.Path,".m3u8")){w.Header().Set("Content-Type","application/vnd.apple.mpegurl");w.WriteHeader(200);return}
+ if v:=res.Header.Get("Content-Range");contentRange.MatchString(v){w.Header().Set("Content-Range",v)}else if res.StatusCode==206{w.WriteHeader(502);return}
+ w.Header().Set("Content-Type",typ);if res.ContentLength>=0{w.Header().Set("Content-Length",strconv.FormatInt(res.ContentLength,10))}
+ if strings.EqualFold(res.Header.Get("Accept-Ranges"),"bytes"){w.Header().Set("Accept-Ranges","bytes")}
+ w.WriteHeader(res.StatusCode);if r.Method=="HEAD"{return}
+ buf:=make([]byte,64<<10)
+ for{
+  if ctx.Err()!=nil{return};stall.Reset(mediaStall)
+  n,e:=reader.Read(buf)
+  if n>0{_=rc.SetWriteDeadline(time.Now().Add(30*time.Second));if _,err:=w.Write(buf[:n]);err!=nil{return};if g.format=="ts"||target!=""{_=rc.Flush()}}
+  if e!=nil{return}
+ }
+}
+func(b *Bridge) reportPlay(w http.ResponseWriter,r *http.Request,s *session,stop bool){
+ var v struct{PlaySessionId,ItemId string}
+ if e:=decodeRequest(w,r,&v,64<<10);e!=nil{w.WriteHeader(400);return}
+ if !b.media.report(s,v.PlaySessionId,strings.ToLower(v.ItemId),stop){w.WriteHeader(404);return}
+ w.WriteHeader(204)
+}
+func mediaFailure(w http.ResponseWriter,e error){
+ switch{case errors.Is(e,ErrDenied),errors.Is(e,errMediaGrant):w.WriteHeader(401);case errors.Is(e,errMediaLimit):w.WriteHeader(429);case errors.Is(e,errNotFound):w.WriteHeader(404);case errors.Is(e,errMediaFormat):writeJSON(w,200,map[string]any{"MediaSources":[]any{},"ErrorCode":"NoCompatibleStream"});default:w.WriteHeader(503)}
+}
