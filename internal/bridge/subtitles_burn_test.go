@@ -4,7 +4,9 @@ import(
  "bytes"
  "context"
  "encoding/json"
+ "math"
  "os/exec"
+ "strconv"
  "strings"
  "testing"
  "time"
@@ -32,6 +34,20 @@ func TestPGSBurnGraph(t *testing.T){
 func TestRealMediaIndexedPGSBurn(t *testing.T){
  ff,fp:=realTools(t)
  media,_:=realPGSMedia(t,ff,"color=black:size=160x90:rate=24")
+ // Verify the actual muxed source clock, not the pre-mux SUP clock.
+ // The demuxer's first-packet normalization must not silently change
+ // what the pixel assertions below mean.
+ ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
+ cmd:=exec.CommandContext(ctx,fp,"-v","error","-select_streams","s:0","-show_entries","packet=pts_time","-of","csv=p=0","-f","matroska","-i","pipe:0")
+ cmd.Stdin=bytes.NewReader(media);raw,e:=cmd.Output();cancel()
+ if e!=nil{t.Fatal("probe burn fixture clock",e)}
+ stamps:=strings.Fields(string(raw))
+ want:=[]float64{0.5,1.5,3,4}
+ if len(stamps)!=len(want){t.Fatalf("expected four PGS display sets, got %q",raw)}
+ for i,stamp:=range stamps{
+  seconds,e:=strconv.ParseFloat(stamp,64)
+  if e!=nil||math.IsNaN(seconds)||math.Abs(seconds-want[i])>0.05{t.Fatalf("fixture display set %d: %s, expected %.3f",i,stamp,want[i])}
+ }
  f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,"mkv","mkv",nil)
  if e:=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
  if !f.b.media.videoCaps.pgsBurn{t.Fatal("required FFmpeg PGS capability unavailable")}

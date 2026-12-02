@@ -213,6 +213,8 @@ func TestPGSSubtitleProfileAndSUP(t *testing.T){
 }
 
 // Two synthetic bitmap displays and clears, no third-party media.
+// FFmpeg normalizes the SUP input to its first packet; the explicit
+// offset restores the intended initial half-second without a picture.
 func realPGSMedia(t *testing.T,ff,videoSource string)([]byte,[]byte){
  t.Helper()
  dir:=t.TempDir();sup:=filepath.Join(dir,"fixture.sup");path:=filepath.Join(dir,"movie.mkv")
@@ -220,7 +222,7 @@ func realPGSMedia(t *testing.T,ff,videoSource string)([]byte,[]byte){
  if e!=nil{t.Fatal(e)}
  if e=os.WriteFile(sup,raw,0600);e!=nil{t.Fatal(e)}
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
- cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i",videoSource,"-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",sup,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","copy","-metadata:s:s:0","language=por","-t","6",path)
+ cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i",videoSource,"-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-itsoffset","0.5","-i",sup,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","copy","-metadata:s:s:0","language=por","-t","6",path)
  out,e:=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("PGS fixture %v %s",e,out)}
  ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
  expected,e:=exec.CommandContext(ctx,ff,"-v","error","-i",path,"-map","0:s:0","-c","copy","-f","sup","pipe:1").Output()
