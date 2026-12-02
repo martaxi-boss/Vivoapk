@@ -175,11 +175,22 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
    t.Logf("SUBTITLE_DELIVERY_CHECK kind=%s output=%s method=%s selected=true metadata=true stop=true",tc.kind,tc.output,tc.method)
   })
  }
+ // Burn-in is now a valid fallback for indexed text when libass is
+ // available, even if the device has no matching external profile.
+ // Keep the rejection test for a genuinely unsupported delivery.
  index:=2
  p:=deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"mp4",VideoCodec:"h264",AudioCodec:"aac"}},SubtitleProfiles:[]subtitleProfile{{Format:"pgssub",Method:"Encode"}}}
  body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,SubtitleStreamIndex:&index,IsPlayback:true})
+ caps:=f.b.media.videoCaps
+ f.b.media.videoCaps.textBurn=false
  w:=call(f.b,"POST","/Items/"+movie+"/PlaybackInfo",string(body),"",a.AccessToken)
- if w.Code!=200||!strings.Contains(w.Body.String(),"NoCompatibleStream"){t.Fatal("unsupported burn-in subtitle silently discarded")}
+ f.b.media.videoCaps=caps
+ if w.Code!=200||!strings.Contains(w.Body.String(),"NoCompatibleStream"){t.Fatalf("unsupported burn-in subtitle silently discarded: %d %s",w.Code,w.Body.String())}
+ // An unknown selected track must still be rejected with libass enabled.
+ index=999
+ body,_=json.Marshal(playbackRequest{DeviceProfile:&p,SubtitleStreamIndex:&index,IsPlayback:true})
+ w=call(f.b,"POST","/Items/"+movie+"/PlaybackInfo",string(body),"",a.AccessToken)
+ if w.Code!=200||!strings.Contains(w.Body.String(),"NoCompatibleStream"){t.Fatalf("unknown selected subtitle accepted: %d %s",w.Code,w.Body.String())}
 }
 
 func TestPGSSubtitleProfileAndSUP(t *testing.T){
