@@ -89,7 +89,7 @@ func testIndexedVODConversionFormat(t *testing.T,mode,output string){
    wantW,wantH:=320,240
    if mode=="frame"{
     wantW,wantH=240,180
-    p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
+    p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:output,Conditions:[]condition{
      {Property:"Width",Condition:"LessThanEqual",Value:"240",IsRequired:true},
      {Property:"Height",Condition:"LessThanEqual",Value:"180",IsRequired:true},
     }}}
@@ -98,7 +98,7 @@ func testIndexedVODConversionFormat(t *testing.T,mode,output string){
    if mode=="main"{wantProfile,wantLevel="Main",31}
    if mode=="baseline"{wantProfile,wantLevel="Constrained Baseline",30}
    if wantProfile!=""{
-    p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
+    p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:output,Conditions:[]condition{
      {Property:"VideoProfile",Condition:"Equals",Value:wireText(wantProfile),IsRequired:true},
      {Property:"VideoLevel",Condition:"Equals",Value:wireText(strconv.Itoa(wantLevel)),IsRequired:true},
     }}}
@@ -106,7 +106,7 @@ func testIndexedVODConversionFormat(t *testing.T,mode,output string){
    wantFPS:=float64(24)
    if mode=="fps"{
     wantFPS=12
-    p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
+    p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:output,Conditions:[]condition{
      {Property:"VideoFramerate",Condition:"LessThanEqual",Value:"12",IsRequired:true},
     }}}
    }
@@ -341,4 +341,36 @@ func TestVideoFrameRateNegotiation(t *testing.T){
  v.FPS="50/1";v.RealFPS="50/1"
  p.TranscodingProfiles[0].Conditions=[]condition{{Property:"VideoFramerate",Condition:"LessThanEqual",Value:"0.1",IsRequired:true}}
  if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatal("impossible cadence for HLS accepted")}
+}
+
+
+// The regression from CI #46868568640 was a test sending the TS
+// codec restriction to an MP4 output. Ensure scoped restrictions apply
+// only to their own format, including the HLS SubContainer spelling.
+func TestHLSFrameRateCapsAreContainerScoped(t *testing.T){
+ caps:=videoConversionCaps{h264:true,toneMap:true,deinterlace:true,setParams:true,fpsFilter:true,fmp4:true}
+ var a analysis
+ a.Format.Name="mov";a.Format.BitRate="5000000"
+ a.Streams=[]probeStream{
+  {Index:0,Type:"video",Codec:"hevc",Width:320,Height:240,Pixel:"yuv420p",FPS:"24/1",RealFPS:"24/1",FieldOrder:"progressive",Transfer:"bt709",BitRate:"4500000"},
+  {Index:1,Type:"audio",Codec:"aac",Channels:2,BitRate:"128000"},
+ }
+ p:=&deviceProfile{TranscodingProfiles:[]transcodeProfile{
+  {Type:"Video",Protocol:"hls",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"},
+  {Type:"Video",Protocol:"hls",Container:"mp4",VideoCodec:"h264",AudioCodec:"aac"},
+ },CodecProfiles:[]codecProfile{
+  {Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{{Property:"VideoFramerate",Condition:"LessThanEqual",Value:"18",IsRequired:true}}},
+  {Type:"Video",Codec:"h264",Container:"mp4",Conditions:[]condition{{Property:"VideoFramerate",Condition:"LessThanEqual",Value:"12",IsRequired:true}}},
+ }}
+ check:=func(output string,want float64){
+  t.Helper()
+  plan,ok:=hlsTrackPlan(p,&a,playbackRequest{},0,true,caps,output)
+  if !ok||plan.encode==nil||plan.outputContainer()!=output{t.Fatalf("missing %s conversion plan",output)}
+  if plan.encode.fps!=want||plan.encode.rateReduced!=(want<24){t.Fatalf("%s cadence=%v want=%v",output,plan.encode.fps,want)}
+ }
+ check("ts",18);check("mp4",12)
+ p.CodecProfiles[1].Container="hls";p.CodecProfiles[1].SubContainer="mp4"
+ check("ts",18);check("mp4",12)
+ p.CodecProfiles=p.CodecProfiles[:1]
+ check("ts",18);check("mp4",24)
 }
