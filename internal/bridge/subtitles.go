@@ -1,4 +1,4 @@
-// Embedded and indexed text subtitle delivery, based on Polyfin v0.100.1
+// Embedded and indexed text/PGS subtitle delivery, based on Polyfin v0.100.1
 // internal/playback/{decide,indexed,streams}.go and
 // internal/jellyfin/{playback,subtitletext}.go. MIT, third_party/polyfin/LICENSE.
 // No full-file fill, external search, OCR or burn-in.
@@ -8,6 +8,7 @@ import (
  "bytes"
  "cmp"
  "context"
+ "encoding/binary"
  "encoding/json"
  "errors"
  "fmt"
@@ -81,9 +82,17 @@ func indexedTextFormat(st probeStream)string{
  switch st.Codec{case "subrip","text":return "srt";case "webvtt":return "vtt"}
  return ""
 }
+// Picture tracks are delivered only in their original SUP format.
 // Styled ASS stays embedded, not converted to plain text.
 func indexedSubtitleDelivery(p *deviceProfile,st probeStream,transcode bool)(string,string){
- original:=indexedTextFormat(st);if original==""||st.Type!="subtitle"{return "",""}
+ if st.Type!="subtitle"{return "",""}
+ if subtitleCodec(st.Codec)=="pgssub"{
+  for _,pr:=range p.SubtitleProfiles{
+   if strings.EqualFold(pr.Method,"External")&&subtitleLanguageMatches(pr,st)&&subtitleCodec(pr.Format)=="pgssub"{return "External","sup"}
+  }
+  return "",""
+ }
+ original:=indexedTextFormat(st);if original==""{return "",""}
  for _,convert:=range []bool{false,true}{
   for _,pr:=range p.SubtitleProfiles{
    if !subtitleLanguageMatches(pr,st){continue}
@@ -142,6 +151,7 @@ func indexedTrackMatches(track container.Track,st probeStream)bool{
  case "S_TEXT/UTF8":return st.Codec=="subrip"
  case "S_TEXT/ASCII":return st.Codec=="text"
  case "D_WEBVTT/SUBTITLES","D_WEBVTT/CAPTIONS":return st.Codec=="webvtt"
+ case "S_HDMV/PGS":return st.Codec=="hdmv_pgs_subtitle"
  }
  return false
 }
@@ -171,7 +181,7 @@ func(r *subtitleReader) Fetch(ctx context.Context,off int64,n int)([]byte,error)
  if got!=n{return nil,io.ErrUnexpectedEOF}
  return buf,nil
 }
-// Only advertise a located indexed text track, or an exact embedded
+// Only advertise a located indexed subtitle track, or an exact embedded
 // match. A failed index cannot invalidate a usable embedded alternative.
 func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ext string,a *analysis,p *deviceProfile,transcode,finite bool,limit int)*subtitleSet{
  var offers,candidates []subtitleOffer
@@ -185,7 +195,7 @@ func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ex
  if len(candidates)>0{offers=append(offers,b.locateSubtitles(parent,s,u,a,candidates,limit)...)}
  if len(offers)==0{return nil}
  slices.SortFunc(offers,func(a,b subtitleOffer)int{return cmp.Compare(a.index,b.index)})
- return &subtitleSet{offers:offers,cache:map[int][]subtitleCue{},gate:make(chan struct{},1)}
+ return &subtitleSet{offers:offers,cache:map[int]subtitleData{},gate:make(chan struct{},1)}
 }
 func(b *Bridge) locateSubtitles(parent context.Context,s *session,u *url.URL,a *analysis,candidates []subtitleOffer,limit int)[]subtitleOffer{
  ctx,cancel:=context.WithTimeout(parent,12*time.Second);defer cancel()
@@ -216,7 +226,7 @@ func subtitleSelected(s *subtitleSet,index *int)bool{
  _,ok:=s.offer(*index);return ok
 }
 
-// Immutable per-grant text. Serialize cache misses without a lock over
+// Immutable per-grant subtitle data. Serialize cache misses without a lock over
 // source I/O; Stop closes the cache and releases its retained bytes.
 type subtitleSet struct{
  offers []subtitleOffer
@@ -224,7 +234,7 @@ type subtitleSet struct{
  shown int
  variant hlsVariant
  mu sync.Mutex
- cache map[int][]subtitleCue
+ cache map[int]subtitleData
  cachedBytes int64
  closed bool
  gate chan struct{}
@@ -245,39 +255,83 @@ func(s *subtitleSet) close(budget *resourceBudget){
  budget.release(s.cost()+s.cachedBytes)
  s.cache=nil;s.cachedBytes=0
 }
-func(s *subtitleSet) cached(index int)([]subtitleCue,bool,error){
+func(s *subtitleSet) cached(index int)(subtitleData,bool,error){
  s.mu.Lock();defer s.mu.Unlock()
- if s.closed{return nil,false,ErrDenied}
- cues,ok:=s.cache[index];return cues,ok,nil
+ if s.closed{return subtitleData{},false,ErrDenied}
+ data,ok:=s.cache[index];return data,ok,nil
 }
-func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleOffer,limit int)([]subtitleCue,error){
- if cues,ok,e:=s.cached(o.index);ok||e!=nil{return cues,e}
- select{case s.gate<-struct{}{}:defer func(){<-s.gate}();case <-ctx.Done():return nil,ctx.Err()}
- if cues,ok,e:=s.cached(o.index);ok||e!=nil{return cues,e}
- if !b.budget.reserve(remuxBudget){return nil,ErrLimit}
+func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleOffer,limit int)(subtitleData,error){
+ if data,ok,e:=s.cached(o.index);ok||e!=nil{return data,e}
+ select{case s.gate<-struct{}{}:defer func(){<-s.gate}();case <-ctx.Done():return subtitleData{},ctx.Err()}
+ if data,ok,e:=s.cached(o.index);ok||e!=nil{return data,e}
+ if !b.budget.reserve(remuxBudget){return subtitleData{},ErrLimit}
  defer b.budget.release(remuxBudget)
- cues,e:=b.readIndexedSubtitles(ctx,g,o,limit);if e!=nil{return nil,e}
- cost:=int64(64+cap(cues)*48)
- for _,cue:=range cues{cost+=int64(len(cue.text))}
- if cost>subtitleMaxBytes{return nil,ErrLimit}
+ data,e:=b.readIndexedSubtitles(ctx,g,o,limit);if e!=nil{return subtitleData{},e}
+ cost:=int64(96+cap(data.cues)*48+cap(data.sup))
+ for _,cue:=range data.cues{cost+=int64(len(cue.text))}
+ if cost>subtitleMaxBytes{return subtitleData{},ErrLimit}
  s.mu.Lock();defer s.mu.Unlock()
- if s.closed||ctx.Err()!=nil||g.ctx.Err()!=nil{return nil,ErrDenied}
- if !b.budget.reserve(cost){return nil,ErrLimit}
- s.cache[o.index]=cues;s.cachedBytes+=cost
- return cues,nil
+ if s.closed||ctx.Err()!=nil||g.ctx.Err()!=nil{return subtitleData{},ErrDenied}
+ if !b.budget.reserve(cost){return subtitleData{},ErrLimit}
+ s.cache[o.index]=data;s.cachedBytes+=cost
+ return data,nil
 }
+// Exactly one representation is retained per track: text cues or original SUP.
+type subtitleData struct{cues []subtitleCue;sup []byte}
 type subtitleCue struct{start,end time.Duration;text string}
-func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitleOffer,limit int)([]subtitleCue,error){
- if (o.method!="External"&&o.method!="Hls")||o.number==0||g.meta.size<=0{return nil,errMediaFormat}
- select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return nil,ctx.Err()}
- release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
+func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitleOffer,limit int)(subtitleData,error){
+ if (o.method!="External"&&o.method!="Hls")||o.number==0||g.meta.size<=0{return subtitleData{},errMediaFormat}
+ select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return subtitleData{},ctx.Err()}
+ release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return subtitleData{},e};defer release()
  reader:=&subtitleReader{index:indexReader{b.provider,g.source,g.meta.size},left:subtitleRequests}
- m,e:=container.OpenMatroska(ctx,reader,g.meta.size);if e!=nil{return nil,e}
+ m,e:=container.OpenMatroska(ctx,reader,g.meta.size);if e!=nil{return subtitleData{},e}
  found:=false
  for _,track:=range m.Tracks(){if track.Number==o.number&&track.Type==0x11&&track.Decodable&&track.CodecID==o.containerCodec{found=true;break}}
- if !found{return nil,errMediaFormat}
- blocks,e:=m.SubtitleBlocks(ctx,reader,o.number);if e!=nil{return nil,e}
- return blockSubtitleCues(blocks,o.containerCodec)
+ if !found{return subtitleData{},errMediaFormat}
+ blocks,e:=m.SubtitleBlocks(ctx,reader,o.number);if e!=nil{return subtitleData{},e}
+ if o.containerCodec=="S_HDMV/PGS"{
+  data,e:=supSubtitleFile(blocks);return subtitleData{sup:data},e
+ }
+ cues,e:=blockSubtitleCues(blocks,o.containerCodec);return subtitleData{cues:cues},e
+}
+// Polyfin v0.100.1 internal/playback/indexed.go supFile (MIT).
+// Preserve display-set bytes and the original 90 kHz presentation clock.
+// Unlike the reference's partial-block handling, reject malformed or
+// oversized input before allocating or serving a truncated SUP file.
+func supSubtitleFile(blocks []container.Block)([]byte,error){
+ if len(blocks)==0{return nil,errMediaFormat}
+ if len(blocks)>subtitleMaxCues{return nil,ErrLimit}
+ segments:=func(data []byte,each func([]byte)error)error{
+  if len(data)==0{return errMediaFormat}
+  for len(data)>0{
+   if len(data)<3{return errMediaFormat}
+   n:=3+int(binary.BigEndian.Uint16(data[1:3]))
+   if n>len(data){return errMediaFormat}
+   if e:=each(data[:n]);e!=nil{return e}
+   data=data[n:]
+  }
+  return nil
+ }
+ size:=0
+ for _,block:=range blocks{
+  if block.Start<0||block.Start>vodMaxDuration{return nil,errMediaFormat}
+  if e:=segments(block.Data,func(segment []byte)error{
+   if len(segment)+10>subtitleMaxBytes-96-size{return ErrLimit}
+   size+=10+len(segment);return nil
+  });e!=nil{return nil,e}
+ }
+ file:=make([]byte,0,size)
+ for _,block:=range blocks{
+  ticks:=uint32(block.Start.Microseconds()*9/100)
+  if e:=segments(block.Data,func(segment []byte)error{
+   file=append(file,'P','G')
+   file=binary.BigEndian.AppendUint32(file,ticks)
+   file=binary.BigEndian.AppendUint32(file,ticks)
+   file=append(file,segment...)
+   return nil
+  });e!=nil{return nil,e}
+ }
+ return file,nil
 }
 // Original blockCues and cueText, preserving source presentation times.
 func blockSubtitleCues(blocks []container.Block,codec string)([]subtitleCue,error){
@@ -373,8 +427,9 @@ func(b *Bridge) subtitleStream(w http.ResponseWriter,r *http.Request,parts []str
  }
  name,raw,ok:=strings.Cut(strings.ToLower(parts[len(parts)-1]),".")
  format:=textFileFormat(raw)
+ if subtitleCodec(raw)=="pgssub"{format="sup"}
  if !ok||name!="stream"||format==""{w.WriteHeader(404);return}
- if r.Header.Get("Range")!=""{w.WriteHeader(416);return}
+ if format!="sup"&&r.Header.Get("Range")!=""{w.WriteHeader(416);return}
  id,present,e:=singleParam(r,"PlaySessionId")
  if e!=nil||present&&len(id)!=64{w.WriteHeader(401);return}
  var owner *session
@@ -385,17 +440,26 @@ func(b *Bridge) subtitleStream(w http.ResponseWriter,r *http.Request,parts []str
  if uid:=query(r,"UserId");uid!=""&&!strings.EqualFold(uid,s.uid){w.WriteHeader(403);return}
  if g.meta.subtitles==nil{w.WriteHeader(404);return}
  o,ok:=g.meta.subtitles.offer(index);if !ok||(o.method!="External"&&o.method!="Hls"){w.WriteHeader(404);return}
+ // Never reinterpret picture tracks as text or text tracks as pictures.
+ if (format=="sup")!=(o.codec=="pgssub")||format=="sup"&&o.method!="External"{w.WriteHeader(404);return}
  s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
  if limit<=0{w.WriteHeader(429);return}
- if r.Method=="HEAD"{sandbox(w);w.Header().Set("Content-Type",subtitleContentType(format));w.WriteHeader(200);return}
+ if r.Method=="HEAD"&&format!="sup"{sandbox(w);w.Header().Set("Content-Type",subtitleContentType(format));w.WriteHeader(200);return}
  ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
  ctx,timeout:=context.WithTimeout(ctx,subtitleReadTime);defer timeout()
  _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(subtitleReadTime+time.Second))
- cues,e:=g.meta.subtitles.load(ctx,b,g,o,limit)
+ track,e:=g.meta.subtitles.load(ctx,b,g,o,limit)
  if e!=nil{subtitleReadFailure(w,g,e);return}
+ if format=="sup"{
+  if ctx.Err()!=nil{if g.ctx.Err()!=nil{w.WriteHeader(401)};return}
+  // Jellyfin/Polyfin serve unshifted picture files with byte ranges.
+  // ServeContent uses only the authorized, bounded, in-memory track.
+  sandbox(w);w.Header().Set("Content-Type","application/octet-stream")
+  http.ServeContent(w,r,"",time.Time{},bytes.NewReader(track.sup));return
+ }
  if !b.budget.reserve(remuxBudget){w.WriteHeader(503);return}
  defer b.budget.release(remuxBudget)
- data,e:=renderSubtitleCues(cues,format,start);if e!=nil{w.WriteHeader(502);return}
+ data,e:=renderSubtitleCues(track.cues,format,start);if e!=nil{w.WriteHeader(502);return}
  if ctx.Err()!=nil{if g.ctx.Err()!=nil{w.WriteHeader(401)};return}
  sandbox(w);w.Header().Set("Content-Type",subtitleContentType(format));w.Header().Set("Content-Length",strconv.Itoa(len(data)))
  w.WriteHeader(200);_,_=w.Write(data)

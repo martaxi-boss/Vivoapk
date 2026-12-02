@@ -4,6 +4,9 @@ import(
  "bytes"
  "context"
  "encoding/json"
+ "encoding/hex"
+ "net/http/httptest"
+ "strconv"
  "net/http"
  "os"
  "os/exec"
@@ -55,7 +58,7 @@ func TestSubtitleTrackMappingRejectsDisagreement(t *testing.T){
 }
 func TestSubtitleGrantAccounting(t *testing.T){
  budget:=newResourceBudget()
- s:=&subtitleSet{offers:[]subtitleOffer{{index:2,method:"External",format:"vtt"}},cache:map[int][]subtitleCue{2:{{start:time.Second,end:2*time.Second,text:"x"}}},cachedBytes:80}
+ s:=&subtitleSet{offers:[]subtitleOffer{{index:2,method:"External",format:"vtt"}},cache:map[int]subtitleData{2:{cues:[]subtitleCue{{start:time.Second,end:2*time.Second,text:"x"}}}},cachedBytes:80}
  if !budget.reserve(s.cost()+80){t.Fatal("reserve")}
  s.close(budget);s.close(budget)
  if budget.used!=0||s.cachedBytes!=0||!s.closed{t.Fatal("subtitle data leaked")}
@@ -177,4 +180,123 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
  body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,SubtitleStreamIndex:&index,IsPlayback:true})
  w:=call(f.b,"POST","/Items/"+movie+"/PlaybackInfo",string(body),"",a.AccessToken)
  if w.Code!=200||!strings.Contains(w.Body.String(),"NoCompatibleStream"){t.Fatal("unsupported burn-in subtitle silently discarded")}
+}
+
+func TestPGSSubtitleProfileAndSUP(t *testing.T){
+ st:=probeStream{Index:2,Type:"subtitle",Codec:"hdmv_pgs_subtitle"}
+ st.Tags.Language="por"
+ for _,format:=range []string{"pgssub","pgs","sup"}{
+  p:=&deviceProfile{SubtitleProfiles:[]subtitleProfile{{Format:format,Method:"External",Language:"por"}}}
+  for _,transcode:=range []bool{false,true}{
+   if method,got:=indexedSubtitleDelivery(p,st,transcode);method!="External"||got!="sup"{t.Fatal("PGS profile",format)}
+  }
+  p.SubtitleProfiles[0].Language="eng"
+  if method,_:=indexedSubtitleDelivery(p,st,false);method!=""{t.Fatal("PGS language ignored")}
+ }
+ for _,profile:=range []subtitleProfile{{Format:"vtt",Method:"External"},{Format:"pgssub",Method:"Hls"},{Format:"pgssub",Method:"Encode"}}{
+  p:=&deviceProfile{SubtitleProfiles:[]subtitleProfile{profile}}
+  if method,_:=indexedSubtitleDelivery(p,st,true);method!=""{t.Fatal("PGS delivery invented",profile)}
+ }
+ track:=container.Track{Type:0x11,Number:3,Decodable:true,CodecID:"S_HDMV/PGS"}
+ if !indexedTrackMatches(track,st){t.Fatal("PGS track mapping")}
+ blocks:=[]container.Block{{Start:time.Second,Data:[]byte{0x80,0,0,0x14,0,2,1,2}}}
+ got,e:=supSubtitleFile(blocks)
+ want,_:=hex.DecodeString("504700015f9000015f90800000504700015f9000015f901400020102")
+ if e!=nil||!bytes.Equal(got,want){t.Fatalf("SUP timestamp or bytes: %x %v",got,e)}
+ for _,bad:=range [][]byte{{},{0x80,0},{0x14,0,2,1},{0x80,0,0,1}}{
+  if _,e:=supSubtitleFile([]container.Block{{Data:bad}});e==nil{t.Fatal("malformed PGS accepted")}
+ }
+ if _,e:=supSubtitleFile([]container.Block{{Start:-time.Second,Data:[]byte{0x80,0,0}}});e==nil{t.Fatal("negative timestamp")}
+ // Each valid segment carries 10 extra bytes; stop before 32 MiB.
+ huge:=bytes.Repeat([]byte{0x80,0,0},subtitleMaxBytes/13+1)
+ if _,e:=supSubtitleFile([]container.Block{{Data:huge}});e!=ErrLimit{t.Fatal("SUP size limit",e)}
+}
+
+// Two synthetic bitmap displays and clears, no third-party media.
+func TestRealMediaIndexedPGS(t *testing.T){
+ ff,fp:=realTools(t)
+ dir:=t.TempDir();sup:=filepath.Join(dir,"fixture.sup");path:=filepath.Join(dir,"movie.mkv")
+ raw,e:=hex.DecodeString("50470000afc80000afc816001300a0005a10000080000001000000000014001450470000afc80000afc817000a0100001400140002000250470000afc80000afc814000c0000001080800001eb8080ff50470000afc80000afc8150013000000c000000c00020002010100000101000050470000afc80000afc8800000504700020f5800020f5816000b00a0005a10000100000000504700020f5800020f58800000504700041eb000041eb016001300a0005a100002800000010000000000140014504700041eb000041eb017000a01000014001400020002504700041eb000041eb014000c0000001080800001eb8080ff504700041eb000041eb0150013000000c000000c000200020101000001010000504700041eb000041eb0800000504700057e4000057e4016000b00a0005a10000300000000504700057e4000057e40800000")
+ if e!=nil{t.Fatal(e)}
+ if e=os.WriteFile(sup,raw,0600);e!=nil{t.Fatal(e)}
+ ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
+ cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","testsrc2=size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",sup,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","copy","-metadata:s:s:0","language=por","-t","6",path)
+ out,e:=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("PGS fixture %v %s",e,out)}
+ ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
+ expected,e:=exec.CommandContext(ctx,ff,"-v","error","-i",path,"-map","0:s:0","-c","copy","-f","sup","pipe:1").Output()
+ cancel();if e!=nil||len(expected)==0{t.Fatal("PGS reference mux",e)}
+ media,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
+ var mu sync.Mutex;reads:=0
+ f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,"mkv","mkv",func(r *http.Request){mu.Lock();reads++;mu.Unlock()})
+ if e=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
+ other:=signIn(t,f,"alice","d2")
+ for _,tc:=range []struct{kind,id,output string}{
+  {"Movie",movie,"direct"},{"Episode",episode,"direct"},
+  {"Movie",movie,"ts"},{"Episode",episode,"ts"},
+  {"Movie",movie,"mp4"},{"Episode",episode,"mp4"},
+ }{
+  t.Run(tc.kind+"_"+tc.output,func(t *testing.T){
+   p:=deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Context:"Streaming",Container:tc.output,VideoCodec:"h264",AudioCodec:"aac"}},SubtitleProfiles:[]subtitleProfile{{Format:"pgssub",Method:"External"}}}
+   if tc.output=="direct"{p.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:"mkv",VideoCodec:"h264",AudioCodec:"aac"}}}
+   index:=2
+   body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,IsPlayback:true,SubtitleStreamIndex:&index})
+   w:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
+   var reply struct{PlaySessionId string;MediaSources []struct{
+    Path,TranscodingUrl,TranscodingContainer string
+    SupportsDirectPlay,SupportsTranscoding bool
+    DefaultSubtitleStreamIndex int
+    MediaStreams []struct{Index int;Type,Codec,Language,DeliveryMethod,DeliveryUrl string;IsTextSubtitleStream,SupportsExternalStream bool}
+   }}
+   if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{t.Fatalf("PGS decision %d %s",w.Code,w.Body.String())}
+   src:=reply.MediaSources[0]
+   if src.DefaultSubtitleStreamIndex!=2||src.SupportsDirectPlay!=(tc.output=="direct")||src.SupportsTranscoding!=(tc.output!="direct"){t.Fatal("PGS not negotiated")}
+   if tc.output!="direct"&&src.TranscodingContainer!=tc.output{t.Fatal("PGS HLS container")}
+   url:=""
+   for _,st:=range src.MediaStreams{if st.Index==2&&st.Type=="Subtitle"{
+    if st.Codec!="pgssub"||st.Language!="por"||st.DeliveryMethod!="External"||st.IsTextSubtitleStream||!st.SupportsExternalStream{t.Fatal("PGS metadata")}
+    url=st.DeliveryUrl
+   }}
+   if !strings.Contains(url,"/Stream.sup?"){t.Fatal("PGS URL",url)}
+   if w=call(f.b,"GET",url,"","",other.AccessToken);w.Code!=401{t.Fatal("PGS access by other device")}
+   if w=call(f.b,"GET",strings.Replace(url,".sup?",".vtt?",1),"","","");w.Code!=404{t.Fatal("PGS served as text")}
+   w=call(f.b,"HEAD",url,"","","")
+   if w.Code!=200||w.Body.Len()!=0||w.Header().Get("Content-Length")!=strconv.Itoa(len(expected)){t.Fatalf("PGS HEAD %d %s",w.Code,w.Header().Get("Content-Length"))}
+   mu.Lock();count:=reads;mu.Unlock()
+   w=call(f.b,"GET",url,"","","")
+   if w.Code!=200||!bytes.Equal(w.Body.Bytes(),expected)||w.Header().Get("Content-Type")!="application/octet-stream"{t.Fatalf("PGS bytes %d got=%x want=%x",w.Code,w.Body.Bytes(),expected)}
+   req:=httptest.NewRequest("GET",strings.Replace(url,".sup?",".pgssub?",1),nil)
+   req.Header.Set("Range","bytes=10-29")
+   partial:=httptest.NewRecorder();f.b.ServeHTTP(partial,req)
+   if partial.Code!=206||!bytes.Equal(partial.Body.Bytes(),expected[10:30])||partial.Header().Get("Content-Range")!="bytes 10-29/"+strconv.Itoa(len(expected)){t.Fatal("PGS range",partial.Code)}
+   req=httptest.NewRequest("GET",url,nil);req.Header.Set("Range","bytes=999999-")
+   invalid:=httptest.NewRecorder();f.b.ServeHTTP(invalid,req)
+   if invalid.Code!=416{t.Fatal("invalid SUP range",invalid.Code)}
+   mu.Lock();same:=reads==count;mu.Unlock()
+   if !same{t.Fatal("PGS cached requests re-read origin")}
+   if tc.output=="direct"{
+    w=call(f.b,"GET",strings.TrimPrefix(src.Path,"https://bridge.invalid"),"","","")
+    if w.Code!=200||!bytes.Equal(w.Body.Bytes(),media){t.Fatal("PGS changed Direct Play")}
+   }else{
+    w=call(f.b,"GET",src.TranscodingUrl,"","","")
+    if w.Code!=200{t.Fatal("PGS blocked HLS video")}
+    init,_:=vodTestInit(t,f,w.Body.String(),tc.output)
+    var first string
+    for _,line:=range strings.Split(w.Body.String(),"\n"){if strings.HasPrefix(line,"/Videos/"){first=line;break}}
+    if first==""{t.Fatal("PGS video manifest")}
+    segment:=vodTestMedia(t,f,first,tc.output,init)
+    format:="mpegts";if tc.output=="mp4"{format="mp4"}
+    v,c,_,_:=inspectRemuxMedia(t,fp,segment,format)
+    if v!="h264"||c!="aac"{t.Fatal("PGS converted A/V")}
+   }
+   f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
+   if g==nil||g.meta.subtitles==nil{t.Fatal("missing PGS grant")}
+   stopped,_:=json.Marshal(map[string]string{"PlaySessionId":reply.PlaySessionId,"ItemId":tc.id})
+   if call(f.b,"POST","/Sessions/Playing/Stopped",string(stopped),"",a.AccessToken).Code!=204{t.Fatal("PGS stop")}
+   if call(f.b,"GET",url,"","","").Code!=401{t.Fatal("PGS grant survived stop")}
+   g.meta.subtitles.mu.Lock();closed:=g.meta.subtitles.closed&&g.meta.subtitles.cachedBytes==0;g.meta.subtitles.mu.Unlock()
+   f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
+   if !closed||active!=0{t.Fatal("PGS cache or origin slot leaked")}
+   t.Logf("PGS_DELIVERY_CHECK kind=%s output=%s original_sup=true range=true stop=true",tc.kind,tc.output)
+  })
+ }
 }
