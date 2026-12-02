@@ -52,6 +52,13 @@ func TestDetailsAndArtwork(t *testing.T){
  w=call(f.b,"GET","/Items/"+e1.Id,"","",a.AccessToken)
  var ep item;if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&ep)!=nil||ep.Overview!="Episode synopsis"{t.Fatal("episode detail")}
  if detailCalls.Load()!=2{t.Fatal("repeated details fetch")}
+ w=call(f.b,"GET","/Items/"+e1.Id+"/Ancestors","","",a.AccessToken)
+ var parents []item
+ if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&parents)!=nil||len(parents)!=4||parents[0].Id!=seasons.Items[0].Id||parents[1].Id!=series.Id||parents[2].Type!="CollectionFolder"||parents[3].Type!="UserRootFolder"{t.Fatal("episode ancestors",w.Code,w.Body.String())}
+ if detailCalls.Load()!=2{t.Fatal("ancestors unnecessarily refreshed details")}
+ w=call(f.b,"GET","/Items/Counts","","",a.AccessToken)
+ var counts navigationCounts
+ if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&counts)!=nil||counts.MovieCount!=1||counts.SeriesCount!=1||counts.EpisodeCount!=3||counts.ItemCount!=7{t.Fatal("known episode counts",w.Code,w.Body.String())}
  // New process: no detail cache, same signing key, same authorized account.
  old:=f.b;f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
  fresh:=signIn(t,f,"alice","d1")

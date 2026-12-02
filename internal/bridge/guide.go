@@ -265,6 +265,12 @@ func readGuideQuery(w http.ResponseWriter,r *http.Request)(guideQuery,error){
    if raw:=query(r,name);raw!=""{n,e:=strconv.Atoi(raw);if e!=nil{return q,ErrOrigin};v:=n;*target=&v}
   }
  }
+ q.UserId=clientGUID(q.UserId)
+ if q.UserId!=""&&!validID(q.UserId){return q,ErrOrigin}
+ for i,id:=range q.ChannelIds{
+  q.ChannelIds[i]=clientGUID(strings.TrimSpace(id))
+  if !validID(q.ChannelIds[i]){return q,ErrOrigin}
+ }
  if len(q.ChannelIds)>maxChannels||len(q.Genres)>256||len(q.SearchTerm)>512||q.StartIndex!=nil&&*q.StartIndex<0||q.Limit!=nil&&(*q.Limit<0||*q.Limit>20000){return q,ErrLimit}
  if len(q.SortBy)>1||len(q.SortBy)==1&&!strings.EqualFold(q.SortBy[0],"StartDate"){return q,errUnsupported}
  if len(q.SortOrder)>1||len(q.SortOrder)==1&&!strings.EqualFold(q.SortOrder[0],"Ascending")&&!strings.EqualFold(q.SortOrder[0],"Descending"){return q,errUnsupported}

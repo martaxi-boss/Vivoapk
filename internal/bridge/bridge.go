@@ -421,7 +421,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
   if !strings.EqualFold(parts[1],s.uid){w.WriteHeader(403);return}
   if len(parts)>2{parts=parts[2:];p=strings.ToLower(strings.Join(parts,"/"));if p=="views"{p="userviews"}}
  }
- if get&&(p=="items"||p=="livetv/channels"||p=="genres"||p=="items/filters"||p=="items/filters2"||p=="items/resume"||p=="useritems/resume"||p=="items/latest"||p=="shows/nextup"){
+ if get&&(p=="items"||p=="livetv/channels"||p=="genres"||p=="items/filters"||p=="items/filters2"||p=="items/resume"||p=="useritems/resume"||p=="items/latest"||p=="shows/nextup"||navigationLookup(parts,p)){
   // Large upstream list downloads have their own bounded five-minute
   // transport, not the default 120-second HTTP write deadline.
   _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6*time.Minute))
@@ -429,6 +429,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  }
  if b.userStateRoute(w,r,s,parts,p){return}
  if b.fallbackFontRoute(w,r,parts){return}
+ if get&&b.navigationRoute(w,r,s,parts,p){return}
  switch {
  case get&&(p=="users/me"||p=="users/"+s.uid):writeJSON(w,200,b.user(s))
  case get&&p=="sessions":b.listSessions(w,r,s)
