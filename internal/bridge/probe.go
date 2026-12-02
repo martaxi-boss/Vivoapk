@@ -59,6 +59,7 @@ type analysis struct{
  Streams []probeStream
  fileSize int64 // verified by the private Range reader, never a catalogue estimate
  generation *byte // server-side identity of this verified analysis, not a client key
+ hlsSource *url.URL // private media playlist selected and verified for this analysis
 }
 type analysisKey struct{scope,item,ext string}
 type cachedAnalysis struct{v *analysis;until time.Time}
@@ -269,17 +270,15 @@ func profileAccepts(p *deviceProfile,a *analysis,ext string,requestedCap int64,v
  }}
  return true
 }
-// Probe plain MPEG-TS HLS media playlists without exposing source addresses
-// to FFmpeg. Master, encrypted, byte-range and fMP4 init playlists require
-// a more complete analysis pipeline; refuse instead of guessing.
-func(p *Provider) hlsProbeURL(ctx context.Context,u *url.URL)(*url.URL,error){
- raw,base,e:=p.readLiveSourceManifest(ctx,u)
- if e!=nil{return nil,e}
- var last *url.URL
- _,e=rewriteHLS(bytes.NewReader(raw),base,p.allowedMedia,func(segment *url.URL)(string,error){last=segment;return "/segment.ts",nil})
- if e!=nil{return nil,e}
- if last==nil{return nil,errMediaFormat}
- return last,nil
+// Probe the selected plain MPEG-TS media playlist, not a different
+// variant of its master. The verified source is pinned to the grant.
+func(p *Provider) hlsProbeURL(ctx context.Context,u *url.URL)(segment,selected *url.URL,e error){
+ raw,base,selected,e:=p.resolveLiveHLS(ctx,u)
+ if e!=nil{return nil,nil,e}
+ _,e=rewriteHLS(bytes.NewReader(raw),base,p.allowedMedia,func(target *url.URL)(string,error){segment=target;return "/segment.ts",nil})
+ if e!=nil{return nil,nil,e}
+ if segment==nil{return nil,nil,errMediaFormat}
+ return segment,selected,nil
 }
 func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *url.URL,limit int)(*analysis,error){
  k:=analysisKey{s.scope,item,ext}
@@ -310,7 +309,8 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *u
 // Keep the already validated live input path. File analysis must be seekable.
 func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,error){
  var e error
- if ext=="m3u8"{u,e=b.provider.hlsProbeURL(ctx,u);if e!=nil{return nil,e}}
+ var selected *url.URL
+ if ext=="m3u8"{u,selected,e=b.provider.hlsProbeURL(ctx,u);if e!=nil{return nil,e}}
  res,e:=b.provider.openMedia(ctx,"GET",u,"");if e!=nil{return nil,e};defer res.Body.Close()
  if res.StatusCode!=200&&res.StatusCode!=206{return nil,ErrOrigin}
  if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{return nil,errMediaFormat}
@@ -326,6 +326,7 @@ func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,e
  if e!=nil{return nil,errMediaFormat}
  var a analysis
  if json.Unmarshal(out.buf.Bytes(),&a)!=nil{return nil,errMediaFormat}
+ a.hlsSource=selected
  return &a,nil
 }
 func(b *Bridge) playable(r *http.Request,s *session,id string)(catalogItem,error){
@@ -378,6 +379,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if !has{continue}
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+  if a.hlsSource!=nil{u=a.hlsSource}
   // Use a fresh request for each source; a previous format's indices
   // must never be imposed on a different stream layout.
   v:=v
@@ -414,6 +416,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    if x.kind=="TvChannel"&&ext!="ts"&&ext!="m3u8"||x.kind!="TvChannel"&&!vodFileExtension(ext){continue}
    u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
    a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+   if a.hlsSource!=nil{u=a.hlsSource}
    v:=v
    if v.AudioStreamIndex==nil||*v.AudioStreamIndex<0{v.AudioStreamIndex=preferences.Audio(trackStreams(a,nil))}
    var plan remuxPlan
@@ -441,7 +444,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    if !ok{plan,ok=phase3PreferredHLS(v.DeviceProfile,a,av,cap,true,b.media.videoCaps,nativeIOS)}
    if !ok{continue}
    if burns{if plan.encode==nil{continue};index:=burn.index;plan.burn=&index}
-   meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs,generation:a.generation,tracks:makeTrackReport(title,offered)}
+   meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs,generation:a.generation,tracks:makeTrackReport(title,offered),sourceHLS:ext=="m3u8"}
    if x.kind!="TvChannel"{
     vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)
     if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}

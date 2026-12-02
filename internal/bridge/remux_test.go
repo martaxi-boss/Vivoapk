@@ -70,7 +70,7 @@ func inspectRemuxMedia(t *testing.T,fp string,data []byte,format string)(string,
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4,sourceHLS bool;hlsVideo string}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4,sourceHLS,sourceMaster bool;hlsVideo string}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
@@ -100,6 +100,8 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
   {name:"live_fmp4_recovery",codec:"aac",video:"h264",fallback:true,fmp4:true,hlsVideo:"h264",held:true,recovery:true},
   {name:"source_hls_ts_copy",codec:"aac",video:"h264",fallback:true,sourceHLS:true},
   {name:"source_hls_ts_conversion",codec:"ac3",video:"hevc",fallback:true,sourceHLS:true,convertVideo:true},
+  {name:"source_hls_master_copy",codec:"aac",video:"h264",fallback:true,sourceHLS:true,sourceMaster:true},
+  {name:"source_hls_master_conversion",codec:"ac3",video:"hevc",fallback:true,sourceHLS:true,sourceMaster:true,convertVideo:true},
  }{
   t.Run(tc.name,func(t *testing.T){
    duration:=10;if tc.held{duration=16}
@@ -110,7 +112,12 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    originClosed:=make(chan struct{})
    f:=&fixture{}
    f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-    if tc.sourceHLS&&r.URL.Path=="/live/alice/correct-password/1.m3u8"{
+    if tc.sourceMaster&&r.URL.Path=="/live/alice/correct-password/1.m3u8"{
+     w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
+     fmt.Fprint(w,"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=160x90\nlow\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=320x180\nhigh\n")
+     return
+    }
+    if tc.sourceHLS&&(!tc.sourceMaster&&r.URL.Path=="/live/alice/correct-password/1.m3u8"||tc.sourceMaster&&r.URL.Path=="/live/alice/correct-password/high"){
      w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
      fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10,\nsource.ts\n#EXT-X-ENDLIST\n")
      return
@@ -208,6 +215,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     if src.SupportsDirectPlay||!src.SupportsTranscoding||src.TranscodingUrl==""{t.Fatal("fallback negotiation")}
     f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
     if g==nil||g.live==nil||g.remux.convertAudio!=(!tc.copyAudio&&(tc.forceAudio||tc.codec!="aac"))||(g.remux.encode!=nil)!=tc.convertVideo{t.Fatal("negotiated copy/conversion behavior was ignored")}
+    if tc.sourceMaster&&(!g.meta.sourceHLS||!strings.HasSuffix(g.source.Path,"/high")){t.Fatal("analyzed master variant not pinned")}
     if tc.fmp4&&(!g.live.fmp4||src.TranscodingContainer!="mp4"){t.Fatal("fMP4 profile not negotiated")}
     if tc.video=="interlaced"&&!g.remux.encode.deinterlace{t.Fatal("interlace filter not negotiated")}
     if tc.frameCap&&(g.remux.encode.width!=wantW||g.remux.encode.height!=wantH){t.Fatal("frame cap not negotiated")}

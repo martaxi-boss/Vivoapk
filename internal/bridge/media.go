@@ -67,7 +67,7 @@ func(m *mediaManager) revoke(scope string){
  for _,g:=range m.grants{if g.owner.scope==scope{m.remove(g)}}
  for k:=range m.analysis{if k.scope==scope{delete(m.analysis,k)}}
 }
-type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *vodPlan;subtitles *subtitleSet;fonts *fontSet;generation *byte;master *hlsVariant;tracks *trackReport}
+type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *vodPlan;subtitles *subtitleSet;fonts *fontSet;generation *byte;master *hlsVariant;tracks *trackReport;sourceHLS bool}
 type playReport struct{item string;meta playMeta;position int64;save,active bool}
 func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time,metadata ...playMeta)(*playGrant,error){
  token,e:=randomToken();if e!=nil{return nil,ErrOrigin}

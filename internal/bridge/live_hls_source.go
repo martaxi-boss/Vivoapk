@@ -1,4 +1,6 @@
-// Authorized plain TS HLS input for the existing live conversion engine.
+// Authorized MPEG-TS HLS input for the existing live conversion engine.
+// A simple master is resolved during analysis and the chosen media playlist
+// is pinned to the grant; the private demuxer never opens an unexamined master.
 // Reuse the same manifest sanitizer, allowlist and private proxy design
 // already used for Direct Play and openPrivateFile. No source credentials
 // in FFmpeg argv, no additional upstream slot or disk cache.
@@ -13,24 +15,132 @@ import(
  "net"
  "net/http"
  "net/url"
+ "strconv"
  "strings"
  "sync"
  "time"
 )
-func(p *Provider) readLiveSourceManifest(ctx context.Context,u *url.URL)([]byte,*url.URL,error){
+// Read only a bounded manifest from the already authorized provider.
+// Keep the URL of the actual response for relative URI resolution.
+func(p *Provider) fetchLiveSourceManifest(ctx context.Context,u *url.URL)([]byte,*url.URL,error){
  res,e:=p.openMedia(ctx,"GET",u,"");if e!=nil{return nil,nil,e};defer res.Body.Close()
  if res.StatusCode!=200||res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{return nil,nil,ErrOrigin}
  raw,e:=io.ReadAll(io.LimitReader(res.Body,maxManifest+1));if e!=nil||int64(len(raw))>maxManifest{return nil,nil,ErrLimit}
- for _,line:=range strings.Split(strings.ReplaceAll(string(raw),"\r\n","\n"),"\n"){
+ if res.Request==nil||!p.allowedMedia(res.Request.URL){return nil,nil,ErrOrigin}
+ if _,e=liveManifestLines(raw);e!=nil{return nil,nil,e}
+ return raw,res.Request.URL,nil
+}
+func liveManifestLines(raw []byte)([]string,error){
+ normalized:=strings.ReplaceAll(string(raw),"\r\n","\n")
+ // FFmpeg also reads CR and NUL as separators. Refuse ambiguous lines
+ // rather than passing bytes to its parser that our sanitizer did not see.
+ if strings.ContainsAny(normalized,"\r\x00"){return nil,errMediaFormat}
+ return strings.Split(normalized,"\n"),nil
+}
+func plainLiveSourceManifest(raw []byte)error{
+ lines,e:=liveManifestLines(raw);if e!=nil{return e}
+ for _,line:=range lines{
   line=strings.TrimSpace(line)
   tag,_,_:=strings.Cut(line,":")
   switch tag{
-  case "#EXT-X-STREAM-INF","#EXT-X-I-FRAME-STREAM-INF","#EXT-X-MEDIA","#EXT-X-MAP","#EXT-X-BYTERANGE","#EXT-X-PART","#EXT-X-PRELOAD-HINT","#EXT-X-RENDITION-REPORT","#EXT-X-SKIP":return nil,nil,errMediaFormat
-  case "#EXT-X-KEY":if line!="#EXT-X-KEY:METHOD=NONE"{return nil,nil,errMediaFormat}
+  case "#EXT-X-STREAM-INF","#EXT-X-I-FRAME-STREAM-INF","#EXT-X-MEDIA","#EXT-X-MAP","#EXT-X-BYTERANGE","#EXT-X-PART","#EXT-X-PRELOAD-HINT","#EXT-X-RENDITION-REPORT","#EXT-X-SKIP":return errMediaFormat
+  case "#EXT-X-KEY":if line!="#EXT-X-KEY:METHOD=NONE"{return errMediaFormat}
   }
  }
- if res.Request==nil||!p.allowedMedia(res.Request.URL){return nil,nil,ErrOrigin}
- return raw,res.Request.URL,nil
+ return nil
+}
+func(p *Provider) readLiveSourceManifest(ctx context.Context,u *url.URL)([]byte,*url.URL,error){
+ raw,base,e:=p.fetchLiveSourceManifest(ctx,u);if e!=nil{return nil,nil,e}
+ if e=plainLiveSourceManifest(raw);e!=nil{return nil,nil,e}
+ return raw,base,nil
+}
+// Only muxed variants are supported here. The original Polyfin LiveVideo
+// chooses the largest video. As a bounded adaptation, use the master's
+// declared resolution before probing the chosen media; if all resolutions
+// are absent, use declared BANDWIDTH. Equal resolutions keep source order.
+// The selected bytes are still analyzed by ffprobe before a grant is issued.
+func liveVariantRank(attrs string)(area,bandwidth int64,e error){
+ seen:=map[string]bool{}
+ for attrs!=""{
+  key,rest,ok:=strings.Cut(attrs,"=")
+  if !ok||key==""||seen[key]||strings.ContainsAny(key,",\" \t"){return 0,0,errMediaFormat}
+  seen[key]=true
+  var value string
+  if strings.HasPrefix(rest,"\""){
+   end:=strings.IndexByte(rest[1:],'"');if end<0{return 0,0,errMediaFormat}
+   value=rest[1:1+end];attrs=rest[2+end:]
+   if strings.Contains(value,"\\"){return 0,0,errMediaFormat}
+  }else{
+   value,attrs,_=strings.Cut(rest,",")
+   if strings.ContainsAny(value,"\" \t"){return 0,0,errMediaFormat}
+   // Preserve the delimiter convention used by the quoted branch.
+   if len(value)<len(rest){attrs=","+attrs}
+  }
+  if value==""{return 0,0,errMediaFormat}
+  if attrs!=""{
+   if !strings.HasPrefix(attrs,",")||len(attrs)==1{return 0,0,errMediaFormat}
+   attrs=attrs[1:]
+  }
+  switch key{
+  case "BANDWIDTH":
+   bandwidth=positive(value);if bandwidth==0{return 0,0,errMediaFormat}
+  case "RESOLUTION":
+   w,h,ok:=strings.Cut(value,"x");width,height:=positive(w),positive(h)
+   if !ok||width==0||height==0||width>65535||height>65535{return 0,0,errMediaFormat}
+   area=width*height
+  case "AUDIO","VIDEO","SUBTITLES":return 0,0,errMediaFormat
+  case "CLOSED-CAPTIONS":if value!="NONE"{return 0,0,errMediaFormat}
+  }
+ }
+ if bandwidth==0{return 0,0,errMediaFormat}
+ return area,bandwidth,nil
+}
+func selectLiveHLSVariant(raw []byte,base *url.URL,allowed func(*url.URL)bool)(*url.URL,error){
+ lines,e:=liveManifestLines(raw);if e!=nil{return nil,e}
+ master:=false
+ for _,line:=range lines{tag,_,_:=strings.Cut(strings.TrimSpace(line),":");if tag=="#EXT-X-STREAM-INF"{master=true;break}}
+ if !master{return nil,nil}
+ // Reuse the existing URI sanitizer and allowlist for every reference,
+ // including variants we will not play. No master is sent to FFmpeg.
+ refs:=map[string]*url.URL{}
+ payload,e:=rewriteHLS(bytes.NewReader(raw),base,allowed,func(u *url.URL)(string,error){
+  if len(refs)>=maxTargets{return "",ErrLimit}
+  id:="/variant/"+strconv.Itoa(len(refs));refs[id]=u;return id,nil
+ });if e!=nil{return nil,e}
+ var best *url.URL
+ var bestArea,bestBandwidth,area,bandwidth int64
+ pending:=false
+ for _,line:=range strings.Split(string(payload),"\n"){
+  if line==""{continue}
+  tag,attrs,_:=strings.Cut(line,":")
+  switch tag{
+  case "#EXTM3U","#EXT-X-VERSION","#EXT-X-INDEPENDENT-SEGMENTS":
+   if pending{return nil,errMediaFormat}
+  case "#EXT-X-STREAM-INF":
+   if pending{return nil,errMediaFormat}
+   area,bandwidth,e=liveVariantRank(attrs);if e!=nil{return nil,e};pending=true
+  default:
+   if strings.HasPrefix(line,"#")||!pending||refs[line]==nil{return nil,errMediaFormat}
+   if best==nil||area>bestArea||area==0&&bestArea==0&&bandwidth>bestBandwidth{
+    best,bestArea,bestBandwidth=refs[line],area,bandwidth
+   }
+   pending=false
+  }
+ }
+ if pending||best==nil{return nil,errMediaFormat}
+ return best,nil
+}
+func(p *Provider) resolveLiveHLS(ctx context.Context,u *url.URL)([]byte,*url.URL,*url.URL,error){
+ raw,base,e:=p.fetchLiveSourceManifest(ctx,u);if e!=nil{return nil,nil,nil,e}
+ selected,e:=selectLiveHLSVariant(raw,base,p.allowedMedia);if e!=nil{return nil,nil,nil,e}
+ if selected==nil{
+  if e=plainLiveSourceManifest(raw);e!=nil{return nil,nil,nil,e}
+  return raw,base,u,nil
+ }
+ // No recursive masters or external audio/subtitle renditions. Both
+ // requests are sequential under the existing single origin lease.
+ raw,base,e=p.readLiveSourceManifest(ctx,selected);if e!=nil{return nil,nil,nil,e}
+ return raw,base,selected,nil
 }
 type privateLiveHLS struct{
  provider *Provider

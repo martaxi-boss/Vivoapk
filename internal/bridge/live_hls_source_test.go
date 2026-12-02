@@ -57,3 +57,63 @@ func TestPrivateLiveHLSSource(t *testing.T){
  if segmentCalls.Load()!=1{t.Fatal("unsafe source opened")}
  closeInput()
 }
+
+func TestLiveHLSMasterVariantSelection(t *testing.T){
+ base,_:=url.Parse("https://allowed.invalid/live/1.m3u8")
+ allowed:=func(u *url.URL)bool{return u.Scheme=="https"&&u.Host=="allowed.invalid"&&u.User==nil}
+ master:=func(lines string)[]byte{return []byte("#EXTM3U\n"+lines)}
+ for _,tc:=range []struct{name,lines,want string}{
+  {"largest resolution","#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=640x360,CODECS=\"avc1.4d401e,mp4a.40.2\"\nlow\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1920x1080\nhigh\n","/live/high"},
+  {"unknown resolution","#EXT-X-STREAM-INF:BANDWIDTH=1000\nlow\n#EXT-X-STREAM-INF:BANDWIDTH=2000\nhigh\n","/live/high"},
+  {"equal resolution","#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=1920x1080\nfirst\n#EXT-X-STREAM-INF:BANDWIDTH=2000,RESOLUTION=1920x1080\nsecond\n","/live/first"},
+  {"foreign unselected","#EXT-X-STREAM-INF:BANDWIDTH=1000\nhttps://foreign.invalid/low\n#EXT-X-STREAM-INF:BANDWIDTH=2000\nhigh\n",""},
+  {"alternate audio","#EXT-X-STREAM-INF:BANDWIDTH=1000,AUDIO=\"other\"\nhigh\n",""},
+  {"mixed media","#EXT-X-STREAM-INF:BANDWIDTH=1000\nhigh\n#EXTINF:4,\nsegment.ts\n",""},
+  {"missing URI","#EXT-X-STREAM-INF:BANDWIDTH=1000\n",""},
+  {"invalid resolution","#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=123x0\nhigh\n",""},
+  {"duplicate attribute","#EXT-X-STREAM-INF:BANDWIDTH=1000,BANDWIDTH=2000\nhigh\n",""},
+  {"ambiguous CR","#EXT-X-STREAM-INF:BANDWIDTH=1000\nhigh\r#EXT-X-MEDIA:URI=\"http://foreign.invalid/x\"\n",""},
+  {"ambiguous NUL","#EXT-X-STREAM-INF:BANDWIDTH=1000\nhigh\x00other\n",""},
+ }{t.Run(tc.name,func(t *testing.T){
+  got,e:=selectLiveHLSVariant(master(tc.lines),base,allowed)
+  if tc.want==""{if e==nil{t.Fatal("unsafe or malformed master accepted")};return}
+  if e!=nil||got==nil||got.Path!=tc.want{t.Fatal("wrong variant",e)}
+ })}
+ plain:=master("#EXTINF:4,\nsource.ts\n")
+ if got,e:=selectLiveHLSVariant(plain,base,allowed);e!=nil||got!=nil{t.Fatal("plain playlist changed",e)}
+}
+func TestLiveHLSMasterPinsVerifiedMedia(t *testing.T){
+ var rootCalls,highCalls,lowCalls,segmentCalls atomic.Int32
+ data:=make([]byte,188*3)
+ for i:=0;i<len(data);i+=188{data[i]=0x47}
+ f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+  switch r.URL.Path{
+  case "/live/alice/correct-password/1.m3u8":
+   rootCalls.Add(1);fmt.Fprint(w,"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=640x360\nlow\n#EXT-X-STREAM-INF:BANDWIDTH=2000,RESOLUTION=1920x1080\nhigh\n")
+  case "/live/alice/correct-password/high":
+   highCalls.Add(1);fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nsource.ts\n#EXT-X-ENDLIST\n")
+  case "/live/alice/correct-password/low":
+   lowCalls.Add(1);w.WriteHeader(500)
+  case "/live/alice/correct-password/source.ts":
+   segmentCalls.Add(1);w.Header().Set("Content-Type","video/mp2t");_,_=w.Write(data)
+  default:w.WriteHeader(404)
+  }
+ })
+ a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a)
+ u,e:=f.b.provider.mediaURL(s.account,"TvChannel","1","m3u8");if e!=nil{t.Fatal(e)}
+ segment,selected,e:=f.b.provider.hlsProbeURL(context.Background(),u)
+ if e!=nil||segment==nil||selected==nil||!strings.HasSuffix(segment.Path,"/source.ts")||!strings.HasSuffix(selected.Path,"/high"){t.Fatal("wrong analysis source",e)}
+ args,closeInput,e:=f.b.openPrivateLiveHLS(context.Background(),selected)
+ if e!=nil{t.Fatal(e)};defer closeInput()
+ address:=args[len(args)-1]
+ r,e:=http.Get(address);if e!=nil{t.Fatal(e)}
+ payload,e:=io.ReadAll(r.Body);r.Body.Close()
+ if e!=nil||r.StatusCode!=200{t.Fatal("private selected playlist",e)}
+ var target string
+ for _,l:=range strings.Split(string(payload),"\n"){if strings.HasPrefix(l,"/"){target=l}}
+ base,_:=url.Parse(address);part,_:=base.Parse(target)
+ r,e=http.Get(part.String());if e!=nil{t.Fatal(e)}
+ body,e:=io.ReadAll(r.Body);r.Body.Close()
+ if e!=nil||r.StatusCode!=200||!bytes.Equal(body,data){t.Fatal("selected segment delivery",e)}
+ if rootCalls.Load()!=1||highCalls.Load()!=2||lowCalls.Load()!=0||segmentCalls.Load()!=1{t.Fatal("variant selection not pinned")}
+}

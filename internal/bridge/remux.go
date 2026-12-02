@@ -696,7 +696,7 @@ func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation u
  var source io.ReadCloser
  var input []string
  closeInput:=func(){}
- if strings.HasSuffix(strings.ToLower(g.source.Path),".m3u8"){
+ if g.meta.sourceHLS||strings.HasSuffix(strings.ToLower(g.source.Path),".m3u8"){
   input,closeInput,e=b.openPrivateLiveHLS(ctx,g.source)
   if e!=nil{return true}
  }else{
