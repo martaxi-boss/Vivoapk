@@ -395,6 +395,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if e:=b.saveDeviceProfile(s,v.DeviceProfile,nil);e!=nil{failure(w,e);return}
  }else{s.mu.Lock();v.DeviceProfile=s.profile;s.mu.Unlock()}
  if !profileBounded(v.DeviceProfile){mediaFailure(w,errMediaFormat);return}
+ nativeAndroid,_:=nativeAndroidPlayer(r,v.DeviceProfile)
  nativeIOS:=nativeIOSPlayer(r,v.DeviceProfile)
  if nativeIOS{v.DeviceProfile=iosNativeHLSProfile(v.DeviceProfile)}
  allowDirect:=enabled(v.EnableDirectPlay)&&enabled(v.AllowAudioStreamCopy)&&enabled(v.AllowVideoStreamCopy)
@@ -421,6 +422,10 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  // Always try all direct provider formats before considering remux.
  for _,ext:=range exts{
   if ext==""||!allowDirect{continue}
+  // QueueManager.kt (Jellyfin Android v2.7.3) interprets HTTP Direct
+  // Play as HLS, regardless of the advertised container. Raw live TS
+  // is not a finite File: let the existing HLS copy/remux path handle it.
+  if nativeAndroid&&x.kind=="TvChannel"&&ext!="m3u8"{continue}
   has:=false;for _,d:=range v.DeviceProfile.DirectPlayProfiles{if strings.EqualFold(d.Type,"Video")&&containerAllows(d.Container,ext){has=true}}
   if !has{continue}
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
@@ -433,6 +438,14 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   audioTracks:=trackStreams(a,nil)
   if v.AudioStreamIndex==nil||*v.AudioStreamIndex<0{v.AudioStreamIndex=preferences.Audio(audioTracks)}
   if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,nil){continue}
+  var runtime int64
+  if x.kind!="TvChannel"{
+   if ext=="m3u8"{runtime=a.hlsRuntime}else if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}
+  }
+  protocol:=nativeDirectProtocol(r,v.DeviceProfile,x.kind,ext,a.fileSize,runtime)
+  // A non-manifest that cannot honestly be described as a finite File
+  // must not be handed to the native Android HLS reader either.
+  if nativeAndroid&&ext!="m3u8"&&protocol!="File"{continue}
   subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,false,x.kind!="TvChannel",limit,nil)
   if x.kind!="TvChannel"{
    subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,false,nil)
@@ -443,10 +456,6 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   // An explicit choice still requires delivery, without silent fallback.
   if v.SubtitleStreamIndex==nil{v.SubtitleStreamIndex=preferences.Subtitle(offered,v.AudioStreamIndex)}
   if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
-  var runtime int64
-  if x.kind!="TvChannel"{
-   if ext=="m3u8"{runtime=a.hlsRuntime}else if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}
-  }
   g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize,subtitles:subs,fonts:offeredFonts(a,ext,x.kind!="TvChannel"),generation:a.generation,tracks:makeTrackReport(title,offered),sourceHLS:a.hlsSource!=nil,sourceFMP4:a.hlsFMP4});if e!=nil{mediaFailure(w,e);return}
   if prepared!=nil&&ext=="ts"{b.media.attachPrepared(g,prepared);prepared=nil}
   streams:=[]map[string]any{};audio:=-1
@@ -455,7 +464,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if v.AudioStreamIndex!=nil&&*v.AudioStreamIndex>=0{audio=*v.AudioStreamIndex}
   path:=b.publicURL+"/Videos/"+id+"/stream."+ext+"?PlaySessionId="+g.id
   source:=map[string]any{"Id":id,"Name":x.name,"Path":path,"Protocol":"Http","Type":"Default","Container":containerFor(ext),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":true,"SupportsDirectStream":enabled(v.EnableDirectStream),"SupportsTranscoding":false,"SupportsProbing":true,"RequiresOpening":false,"RequiresClosing":false,"MediaStreams":streams,"DefaultAudioStreamIndex":audio,"DefaultSubtitleStreamIndex":selectedSubtitleIndex(v.SubtitleStreamIndex),"MediaAttachments":fontDTOs(g),"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile"}
-  source["Protocol"]=nativeDirectProtocol(r,v.DeviceProfile,x.kind,ext,a.fileSize,runtime)
+  source["Protocol"]=protocol
   if n:=positive(a.Format.BitRate);n>0{source["Bitrate"]=n}
   if a.fileSize>0{source["Size"]=a.fileSize}
   if x.kind!="TvChannel"&&runtime>0{source["RunTimeTicks"]=runtime}

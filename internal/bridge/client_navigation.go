@@ -131,7 +131,7 @@ func(b *Bridge) itemAncestors(w http.ResponseWriter,r *http.Request,s *session,i
  writeJSON(w,200,out)
 }
 func navigationLookup(parts []string,p string)bool{
- if p=="items/counts"{return true}
+ if p=="items/counts"||p=="search/hints"{return true}
  if len(parts)!=3{return false}
  switch strings.ToLower(parts[2]){
  case "ancestors","intros","collections","similar":return true
@@ -150,6 +150,7 @@ func(b *Bridge) navigationRoute(w http.ResponseWriter,r *http.Request,s *session
   if (!hasHidden||hidden)&&(!hasDisabled||!disabled){out=append(out,b.user(s))}
   writeJSON(w,200,out);return true
  case "items/counts":b.itemCounts(w,r,s);return true
+ case "search/hints":b.searchHints(w,r,s);return true
  case "livetv/recordings","livetv/recordings/folders","livetv/timers","livetv/seriestimers":
   // As when Polyfin's recording engine is disabled: these are actually
   // empty. No recording folders, schedules or write endpoints are added.

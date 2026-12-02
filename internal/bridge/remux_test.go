@@ -71,10 +71,12 @@ func inspectRemuxMedia(t *testing.T,fp string,data []byte,format string)(string,
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4,sourceHLS,sourceMaster,sourceFragmented,sourceRanged,sourceDirect bool;hlsVideo string;minSegments int}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4,sourceHLS,sourceMaster,sourceFragmented,sourceRanged,sourceDirect,nativeAndroid bool;hlsVideo string;minSegments int}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
+  {name:"android_native_live_ts_copy",codec:"aac",video:"h264",fallback:true,nativeAndroid:true},
+  {name:"android_native_hls_direct",codec:"aac",video:"h264",sourceHLS:true,sourceDirect:true,nativeAndroid:true},
   {name:"audio_only_conversion",codec:"ac3",video:"h264",fallback:true},
   {name:"requested_audio_conversion",codec:"aac",video:"h264",fallback:true,forceAudio:true},
   {name:"live_hevc_conversion",codec:"aac",video:"hevc",fallback:true,convertVideo:true},
@@ -222,7 +224,13 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     wantAudio=tc.codec
    }
    if !tc.fallback&&tc.video=="hevc"{profile.DirectPlayProfiles[0].VideoCodec="hevc"}
-   if tc.fallback&&tc.codec=="aac"&&!tc.forceVideo{profile.DirectPlayProfiles[0].Container="mp4"}
+   if tc.fallback&&tc.codec=="aac"&&!tc.forceVideo&&!tc.nativeAndroid{profile.DirectPlayProfiles[0].Container="mp4"}
+   header:=""
+   if tc.nativeAndroid{
+    profile.Name=nativeAndroidApp
+    header=strings.Replace(strings.Replace(deviceHeader,"Client=\"Jellyfin\"","Client=\"Jellyfin for Android\"",1),"Version=\"1\"","Version=\"2.7.3\"",1)
+    if !tc.sourceDirect{profile.DirectPlayProfiles[0].Container="mpegts"}
+   }
    if tc.video=="interlaced"{profile.TranscodingProfiles[0].Conditions=[]condition{{Property:"IsInterlaced",Condition:"Equals",Value:"false",IsRequired:true}}}
    wantW,wantH:=320,180
    if tc.frameCap{
@@ -255,12 +263,17 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    body,_:=json.Marshal(req)
    started:=time.Now()
    endpoint:="/Items/"+id+"/PlaybackInfo"
-   if tc.fallback{endpoint+="?EnableDirectStream=false"}
+   if tc.fallback&&!tc.nativeAndroid{endpoint+="?EnableDirectStream=false"}
    if tc.forceAudio{endpoint+="&AllowAudioStreamCopy=false"}
-   w=call(f.b,"POST",endpoint,string(body),"",a.AccessToken)
-   var reply struct{PlaySessionId string;MediaSources []struct{Path,TranscodingUrl,TranscodingContainer string;SupportsDirectPlay,SupportsTranscoding bool}}
+   w=call(f.b,"POST",endpoint,string(body),header,a.AccessToken)
+   var reply struct{PlaySessionId string;MediaSources []struct{Path,Protocol,TranscodingUrl,TranscodingContainer,TranscodingSubProtocol string;SupportsDirectPlay,SupportsTranscoding bool}}
    if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{t.Fatalf("real analysis rejected %d: %s",w.Code,w.Body.String())}
    src:=reply.MediaSources[0];if strings.Contains(w.Body.String(),"correct-password")||strings.Contains(w.Body.String(),f.server.URL){t.Fatal("source credential leak")}
+   if tc.nativeAndroid{
+    if src.Protocol!="Http"{t.Fatal("live source described as a finite file")}
+    if tc.fallback&&src.TranscodingSubProtocol!="hls"{t.Fatal("Android integrated player cannot read raw HTTP TS")}
+    if tc.sourceDirect&&!strings.Contains(src.Path,".m3u8?"){t.Fatal("Android direct HTTP did not point to HLS")}
+   }
    if !tc.fallback{
     if !src.SupportsDirectPlay||src.SupportsTranscoding{t.Fatal("direct source was converted")}
     w=call(f.b,"GET",strings.TrimPrefix(src.Path,"https://bridge.invalid"),"","","")

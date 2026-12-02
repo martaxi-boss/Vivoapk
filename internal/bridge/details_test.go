@@ -52,6 +52,10 @@ func TestDetailsAndArtwork(t *testing.T){
  w=call(f.b,"GET","/Items/"+e1.Id,"","",a.AccessToken)
  var ep item;if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&ep)!=nil||ep.Overview!="Episode synopsis"{t.Fatal("episode detail")}
  if detailCalls.Load()!=2{t.Fatal("repeated details fetch")}
+ hint:=call(f.b,"GET","/Search/Hints?SearchTerm=First&IncludeItemTypes=Episode&ParentId="+seasons.Items[0].Id,"","",a.AccessToken)
+ var hs struct{SearchHints []struct{Id,ItemId,Series string;IndexNumber,ParentIndexNumber int};TotalRecordCount int}
+ if hint.Code!=200||json.Unmarshal(hint.Body.Bytes(),&hs)!=nil||hs.TotalRecordCount!=1||len(hs.SearchHints)!=1||hs.SearchHints[0].Id!=e1.Id||hs.SearchHints[0].ItemId!=e1.Id||hs.SearchHints[0].Series!="Series"||hs.SearchHints[0].IndexNumber!=1||hs.SearchHints[0].ParentIndexNumber!=1{t.Fatal("known episode search hint",hint.Code,hint.Body.String())}
+ if detailCalls.Load()!=2{t.Fatal("search hints refetched series details")}
  w=call(f.b,"GET","/Items/"+e1.Id+"/Ancestors","","",a.AccessToken)
  var parents []item
  if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&parents)!=nil||len(parents)!=4||parents[0].Id!=seasons.Items[0].Id||parents[1].Id!=series.Id||parents[2].Type!="CollectionFolder"||parents[3].Type!="UserRootFolder"{t.Fatal("episode ancestors",w.Code,w.Body.String())}

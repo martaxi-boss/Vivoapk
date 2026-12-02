@@ -64,3 +64,29 @@ func TestGuideHyphenatedIDs(t *testing.T){
   if e!=nil||q.UserId!=compact||len(q.ChannelIds)!=1||q.ChannelIds[0]!=compact{t.Fatal("guide GUID",q,e)}
  }
 }
+
+func TestSearchHintsCatalogPagingAndIsolation(t *testing.T){
+ f:=setup(t);a:=signIn(t,f,"alice","d1");other:=signIn(t,f,"bob","d2")
+ type reply struct{SearchHints []struct{Id,ItemId,Name,Type,MediaType,MatchedTerm,PrimaryImageTag string};TotalRecordCount int}
+ get:=func(path,token string)reply{
+  t.Helper();w:=call(f.b,"GET",path,"","",token)
+  var v reply
+  if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&v)!=nil||v.SearchHints==nil{t.Fatal("search hints",w.Code,w.Body.String())}
+  if strings.Contains(w.Body.String(),"secret.invalid")||strings.Contains(w.Body.String(),"correct-password"){t.Fatal("origin exposed")}
+  return v
+ }
+ base:="/Search/Hints?SearchTerm="
+ if v:=get(base+"alice",a.AccessToken);v.TotalRecordCount!=1||len(v.SearchHints)!=1||v.SearchHints[0].Name!="alice movie"||v.SearchHints[0].Id!=v.SearchHints[0].ItemId||v.SearchHints[0].Type!="Movie"||v.SearchHints[0].MediaType!="Video"||v.SearchHints[0].PrimaryImageTag!=""{t.Fatal("movie hint",v)}
+ if v:=get(base+"alice",other.AccessToken);v.TotalRecordCount!=0{t.Fatal("foreign hint",v)}
+ if v:=get("/jellyfin"+base+"e&IncludeItemTypes=Movie&Limit=1&StartIndex=1",a.AccessToken);v.TotalRecordCount!=2||len(v.SearchHints)!=1||v.SearchHints[0].Name!="Second"{t.Fatal("paging",v)}
+ if v:=get(base+"Series&IncludeItemTypes=Series,Person",a.AccessToken);v.TotalRecordCount!=1||v.SearchHints[0].Type!="Series"{t.Fatal("series hint",v)}
+ for _,q:=range []string{"Channel","alice&ExcludeItemTypes=Movie","alice&IncludeItemTypes=Person","alice&includeMedia=false","alice&MediaTypes=Audio","alice&ParentId="+f.b.viewID(fixtureSession(t,f.b,other),"Movie")}{
+  if v:=get(base+q,a.AccessToken);v.TotalRecordCount!=0{t.Fatal("filter",q,v)}
+ }
+ if f.listed.Load()!=2{t.Fatal("search built/refetched another movie catalogue")}
+ if call(f.b,"GET",base+"alice","","","").Code!=401||call(f.b,"GET",base+"alice&UserId="+other.User.Id,"","",a.AccessToken).Code!=403||call(f.b,"GET",base,"","",a.AccessToken).Code!=400{t.Fatal("search authorization or validation")}
+}
+
+func TestSearchHintRanking(t *testing.T){
+ for _,tc:=range []struct{name string;rank int}{{"film",1},{"film two",2},{"a film",3},{"other",0}}{if hintRank(tc.name,"film")!=tc.rank{t.Fatal("incorrect search rank",tc.name)}}
+}

@@ -23,3 +23,5 @@ Revisão pós-auditoria: sessão persistente cifrada em `VIVOAPK_STATE_DIR`, cap
 Fecho da segunda auditoria: arranque TS progressivo, recuperação de mudança, perfis persistentes e proteção por endereço. Configuração e limitações no BOOTSTRAP. Uma revisão cumulativa, CI pendente; sem implantação.
 
 A CI retém o executável exato da revisão candidata com SHA256, proveniência e licenças. A implantação exige a aprovação conjunta e a Etapa 4 explícita.
+
+Correções da terceira auditoria: contrato Android integrado para live TS e `/Search/Hints` sobre o catálogo existente. Gate cumulativo da nova revisão pendente; não instalar sem ambos os jobs verdes e autorização da fase 4.
