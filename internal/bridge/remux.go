@@ -527,7 +527,8 @@ func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),err
 }
 func(l *liveRemux) startSink(ctx context.Context,generation uint64,listener net.Listener,token string)(string,func()){
  base:="http://"+listener.Addr().String()+"/"+token+"/"
- srv:=&http.Server{ReadHeaderTimeout:3*time.Second,ReadTimeout:15*time.Second,WriteTimeout:5*time.Second,IdleTimeout:5*time.Second,MaxHeaderBytes:8192}
+ activity:=&liveSinkActivity{busy:map[net.Conn]struct{}{},changed:make(chan struct{})}
+ srv:=&http.Server{ReadHeaderTimeout:3*time.Second,ReadTimeout:15*time.Second,WriteTimeout:5*time.Second,IdleTimeout:5*time.Second,MaxHeaderBytes:8192,ConnState:activity.state}
  // At most one media upload waits for ring space; allow the small
  // playlist PUT independently so out-of-order publication still works.
  uploading:=make(chan struct{},1)
@@ -569,19 +570,38 @@ func(l *liveRemux) startSink(ctx context.Context,generation uint64,listener net.
  })
  go func(){_ = srv.Serve(listener)}()
  var once sync.Once
- return base,func(){once.Do(func(){drainLiveSink(ctx,srv,base)})}
+ return base,func(){once.Do(func(){l.drainLiveSink(ctx,generation,srv,base,activity)})}
 }
 
-// FFmpeg's nonpersistent HTTP PUT connections can finish writing and
-// close before the Go accept loop has accepted the final sockets.
-// Server.Shutdown alone closes the listener first and discards that
-// backlog. Establish one later connection on the private loopback
-// listener, then wait for its response: earlier queued sockets have
-// been accepted and registered with net/http. Shutdown now drains
-// those handlers, rather than losing their completed bodies.
-// Keep the original three-second total drain deadline. On Stop or
-// timeout, close immediately; never extend a cancelled grant.
-func drainLiveSink(ctx context.Context,srv *http.Server,base string){
+// Track accepted sockets, including StateNew: a later barrier can
+// complete before an earlier PUT has even parsed its request headers.
+// Idle keep-alive sockets do not count as outstanding uploads.
+type liveSinkActivity struct{
+ mu sync.Mutex
+ busy map[net.Conn]struct{}
+ changed chan struct{}
+}
+func(a *liveSinkActivity) state(conn net.Conn,state http.ConnState){
+ a.mu.Lock();defer a.mu.Unlock()
+ _,wasBusy:=a.busy[conn]
+ busy:=state==http.StateNew||state==http.StateActive
+ if busy==wasBusy{return}
+ if busy{a.busy[conn]=struct{}{}}else{delete(a.busy,conn)}
+ close(a.changed);a.changed=make(chan struct{})
+}
+func(a *liveSinkActivity) snapshot()(bool,<-chan struct{}){
+ a.mu.Lock();defer a.mu.Unlock()
+ return len(a.busy)>0,a.changed
+}
+// FFmpeg's nonpersistent PUTs may finish writing before Go accepts or
+// handles their sockets. The barrier drains the original accept backlog,
+// but does not establish that the final manifest has been published.
+// Keep the listener open while accepted uploads remain outstanding OR
+// a complete segment still lacks published metadata. Never synthesize
+// a manifest or advertise a segment with an unknown duration.
+// Bound the whole drain by the original three seconds; cancellation
+// still closes immediately and a failed mux retains its last valid window.
+func(l *liveRemux) drainLiveSink(ctx context.Context,generation uint64,srv *http.Server,base string,activity *liveSinkActivity){
  drain,stop:=context.WithTimeout(ctx,3*time.Second);defer stop()
  if drain.Err()==nil{
   transport:=&http.Transport{DisableKeepAlives:true}
@@ -589,7 +609,32 @@ func drainLiveSink(ctx context.Context,srv *http.Server,base string){
   if e==nil{if res,e:=transport.RoundTrip(req);e==nil{_=res.Body.Close()}}
   transport.CloseIdleConnections()
  }
+ // Shutdown closes the listener before waiting for handlers. Defer
+ // that step until the actual complete-media invariant is satisfied.
+ l.awaitSinkDrain(drain,generation,activity)
  if srv.Shutdown(drain)!=nil{_=srv.Close()}
+}
+func(l *liveRemux) awaitSinkDrain(ctx context.Context,generation uint64,activity *liveSinkActivity){
+ for ctx.Err()==nil{
+  busy,connectionsChanged:=activity.snapshot()
+  l.mu.Lock()
+  if l.closed||l.finished||l.generation!=generation{l.mu.Unlock();return}
+  last:=int64(-1)
+  if l.published!=nil{last=l.published.last}
+  unpublished:=false
+  for _,name:=range l.order{
+   number,ok:=liveSegmentNumber(name)
+   if ok&&number>last{unpublished=true;break}
+  }
+  mediaChanged:=l.changed
+  l.mu.Unlock()
+  if !busy&&!unpublished{return}
+  select{
+  case <-ctx.Done():return
+  case <-connectionsChanged:
+  case <-mediaChanged:
+  }
+ }
 }
 func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.inits=nil;l.segmentInits=nil;l.runInit="";l.order=nil;l.published=nil;l.pending=nil;l.offered=nil;l.unread=nil;l.bytes=0;l.notify()}
 func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pending=nil;l.notify()}

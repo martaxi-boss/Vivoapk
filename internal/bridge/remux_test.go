@@ -615,6 +615,71 @@ func testLiveSinkCompleteUploads(t *testing.T,fragmented bool){
  t.Logf("LIVE_SINK_COMPLETE_PUT_CHECK segments=%d last=%d ready=%t fmp4=%t",count,last,ready,fragmented)
 }
 
+// A successful child exit can leave the last media upload already stored
+// while its corresponding manifest has not arrived. The original accept
+// barrier alone allows Shutdown to close the listener at this point.
+func TestLiveSinkDrainsLateFinalManifest(t *testing.T){
+ for _,fragmented:=range []bool{false,true}{
+  t.Run(fmt.Sprint(fragmented),func(t *testing.T){
+   ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
+   l:=newLiveRemux();l.fmp4=fragmented
+   gen,start,ok:=l.beginRun();if !ok{t.Fatal("begin")}
+   base,closeSink,e:=l.sink(ctx,gen);if e!=nil{t.Fatal(e)}
+   defer func(){cancel();closeSink()}()
+   transport:=&http.Transport{DisableKeepAlives:true};defer transport.CloseIdleConnections()
+   client:=&http.Client{Transport:transport,Timeout:time.Second}
+   put:=func(name string,body []byte){
+    t.Helper()
+    req,e:=http.NewRequestWithContext(ctx,"PUT",base+name,bytes.NewReader(body));if e!=nil{t.Fatal(e)}
+    res,e:=client.Do(req);if e!=nil{t.Fatal("late upload lost",name,e)}
+    _=res.Body.Close();if res.StatusCode!=200{t.Fatalf("PUT %s: %d",name,res.StatusCode)}
+   }
+   suffix,header:=".ts","#EXTM3U\n#EXT-X-TARGETDURATION:2\n"
+   if fragmented{
+    suffix=".m4s";init:=liveInitName(start)
+    // Minimal structural initialization matching validLiveInit.
+    // The pinned FFmpeg integration independently validates real fMP4.
+    put(init,[]byte{0,0,0,8,'f','t','y','p',0,0,0,8,'m','o','o','v'})
+    header+="#EXT-X-MAP:URI=\""+init+"\"\n"
+   }
+   first,last:="seg000000000"+suffix,"seg000000001"+suffix
+   put(first,[]byte("first-complete"))
+   manifest:=header+"#EXTINF:2,\n"+first+"\n"
+   put("index.m3u8",[]byte(manifest))
+   put(last,[]byte("last-complete"))
+   l.mu.Lock()
+   orphan:=l.published!=nil&&l.published.last==0&&l.pending==nil&&len(l.segments)==2
+   l.mu.Unlock()
+   if !orphan{t.Fatal("fixture did not leave complete unpublished media")}
+   done:=make(chan struct{})
+   go func(){closeSink();close(done)}()
+   select{
+   case <-done:t.Fatal("sink closed before the last manifest arrived")
+   case <-time.After(100*time.Millisecond):
+   }
+   put("index.m3u8",[]byte(manifest+"#EXTINF:1.75,\n"+last+"\n"))
+   select{case <-done:case <-ctx.Done():t.Fatal("drain did not complete after final manifest")}
+   l.mu.Lock();defer l.mu.Unlock()
+   if l.published==nil||l.published.last!=1||l.pending!=nil||len(l.segments)!=2||!strings.Contains(string(l.published.data),"#EXTINF:1.750000,"){t.Fatal("final verified manifest lost")}
+  })
+ }
+}
+// No wait for missing metadata once the grant has been cancelled.
+func TestLiveSinkOrphanDrainCancellation(t *testing.T){
+ ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+ l:=newLiveRemux();gen,_,_:=l.beginRun()
+ base,closeSink,e:=l.sink(ctx,gen);if e!=nil{t.Fatal(e)}
+ defer func(){cancel();closeSink()}()
+ req,e:=http.NewRequestWithContext(ctx,"PUT",base+"seg000000000.ts",strings.NewReader("complete"));if e!=nil{t.Fatal(e)}
+ res,e:=http.DefaultClient.Do(req);if e!=nil{t.Fatal(e)}
+ _=res.Body.Close();if res.StatusCode!=200{t.Fatal("fixture upload")}
+ done:=make(chan struct{})
+ go func(){closeSink();close(done)}()
+ select{case <-done:t.Fatal("orphan drain did not wait");case <-time.After(30*time.Millisecond):}
+ cancel()
+ select{case <-done:case <-time.After(time.Second):t.Fatal("cancelled orphan drain blocked")}
+}
+
 // Hold the real listener's accept loop while completed HTTP requests
 // accumulate in the kernel queue. This is different from the earlier
 // test of PUT handlers that had already been accepted before peer close.
