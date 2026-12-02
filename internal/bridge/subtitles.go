@@ -1,4 +1,4 @@
-// Embedded and indexed text/PGS subtitle delivery, based on Polyfin v0.100.1
+// Embedded and indexed text/ASS/PGS subtitle delivery, based on Polyfin v0.100.1
 // internal/playback/{decide,indexed,streams}.go and
 // internal/jellyfin/{playback,subtitletext}.go. MIT, third_party/polyfin/LICENSE.
 // No full-file fill, external search, OCR or burn-in.
@@ -22,6 +22,7 @@ import (
  "time"
 
  "github.com/martaxi-boss/Vivoapk/internal/container"
+ "github.com/martaxi-boss/Vivoapk/internal/subtitles"
 )
 const(
  subtitleRequests=64
@@ -53,6 +54,9 @@ func textSubtitle(codec string)bool{
  }
  return false
 }
+func styledSubtitle(codec string)bool{
+ return strings.EqualFold(codec,"ass")||strings.EqualFold(codec,"ssa")
+}
 func textFileFormat(raw string)string{
  switch strings.ToLower(raw){
  case "vtt","webvtt":return "vtt"
@@ -82,13 +86,17 @@ func indexedTextFormat(st probeStream)string{
  switch st.Codec{case "subrip","text":return "srt";case "webvtt":return "vtt"}
  return ""
 }
-// Picture tracks are delivered only in their original SUP format.
-// Styled ASS stays embedded, not converted to plain text.
+// Picture and styled tracks are offered externally only in their native
+// format. Do not silently flatten ASS or convert plain cues to ASS.
 func indexedSubtitleDelivery(p *deviceProfile,st probeStream,transcode bool)(string,string){
  if st.Type!="subtitle"{return "",""}
- if subtitleCodec(st.Codec)=="pgssub"{
+ native:=subtitleCodec(st.Codec)
+ if native=="pgssub"||styledSubtitle(native){
   for _,pr:=range p.SubtitleProfiles{
-   if strings.EqualFold(pr.Method,"External")&&subtitleLanguageMatches(pr,st)&&subtitleCodec(pr.Format)=="pgssub"{return "External","sup"}
+   if strings.EqualFold(pr.Method,"External")&&subtitleLanguageMatches(pr,st)&&subtitleCodec(pr.Format)==native{
+    format:=native;if native=="pgssub"{format="sup"}
+    return "External",format
+   }
   }
   return "",""
  }
@@ -152,6 +160,7 @@ func indexedTrackMatches(track container.Track,st probeStream)bool{
  case "S_TEXT/ASCII":return st.Codec=="text"
  case "D_WEBVTT/SUBTITLES","D_WEBVTT/CAPTIONS":return st.Codec=="webvtt"
  case "S_HDMV/PGS":return st.Codec=="hdmv_pgs_subtitle"
+ case "S_TEXT/ASS","S_TEXT/SSA","S_ASS","S_SSA":return styledSubtitle(st.Codec)
  }
  return false
 }
@@ -212,6 +221,7 @@ func(b *Bridge) locateSubtitles(parent context.Context,s *session,u *url.URL,a *
   var stream probeStream
   for _,st:=range a.Streams{if st.Index==offer.index{stream=st;break}}
   if !indexedTrackMatches(track,stream)||locations[track.Number]<=0||locations[track.Number]>subtitleMaxCues{continue}
+  if styledSubtitle(offer.codec)&&len(track.CodecPrivate)==0{continue}
   needed,e:=m.SingleRangeRequests(ctx,track.Number,func(_, _ int64)bool{return false})
   if e!=nil||needed<=0||needed>reader.left{continue}
   offer.number=track.Number;offer.containerCodec=track.CodecID
@@ -269,6 +279,7 @@ func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleO
  data,e:=b.readIndexedSubtitles(ctx,g,o,limit);if e!=nil{return subtitleData{},e}
  cost:=int64(96+cap(data.cues)*48+cap(data.sup))
  for _,cue:=range data.cues{cost+=int64(len(cue.text))}
+ if data.script!=nil{cost+=scriptRetainedBytes(data.script)}
  if cost>subtitleMaxBytes{return subtitleData{},ErrLimit}
  s.mu.Lock();defer s.mu.Unlock()
  if s.closed||ctx.Err()!=nil||g.ctx.Err()!=nil{return subtitleData{},ErrDenied}
@@ -276,8 +287,8 @@ func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleO
  s.cache[o.index]=data;s.cachedBytes+=cost
  return data,nil
 }
-// Exactly one representation is retained per track: text cues or original SUP.
-type subtitleData struct{cues []subtitleCue;sup []byte}
+// Exactly one representation is retained: plain cues, styled script, or SUP.
+type subtitleData struct{cues []subtitleCue;sup []byte;script *subtitles.Script}
 type subtitleCue struct{start,end time.Duration;text string}
 func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitleOffer,limit int)(subtitleData,error){
  if (o.method!="External"&&o.method!="Hls")||o.number==0||g.meta.size<=0{return subtitleData{},errMediaFormat}
@@ -285,14 +296,47 @@ func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitle
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return subtitleData{},e};defer release()
  reader:=&subtitleReader{index:indexReader{b.provider,g.source,g.meta.size},left:subtitleRequests}
  m,e:=container.OpenMatroska(ctx,reader,g.meta.size);if e!=nil{return subtitleData{},e}
- found:=false
- for _,track:=range m.Tracks(){if track.Number==o.number&&track.Type==0x11&&track.Decodable&&track.CodecID==o.containerCodec{found=true;break}}
- if !found{return subtitleData{},errMediaFormat}
+ var sourceTrack container.Track
+ for _,track:=range m.Tracks(){if track.Number==o.number&&track.Type==0x11&&track.Decodable&&track.CodecID==o.containerCodec{sourceTrack=track;break}}
+ if sourceTrack.Number==0{return subtitleData{},errMediaFormat}
  blocks,e:=m.SubtitleBlocks(ctx,reader,o.number);if e!=nil{return subtitleData{},e}
  if o.containerCodec=="S_HDMV/PGS"{
   data,e:=supSubtitleFile(blocks);return subtitleData{sup:data},e
  }
+ if styledSubtitle(o.codec){
+  script,e:=assSubtitleScript(sourceTrack.CodecPrivate,blocks);return subtitleData{script:script},e
+ }
  cues,e:=blockSubtitleCues(blocks,o.containerCodec);return subtitleData{cues:cues},e
+}
+// The original MatroskaScript keeps styles, header/footer, layer and ReadOrder.
+// Apply the bridge's existing cue, timing and retention bounds to that parser.
+func assSubtitleScript(private []byte,blocks []container.Block)(*subtitles.Script,error){
+ if len(private)==0||len(blocks)==0{return nil,errMediaFormat}
+ if len(blocks)>subtitleMaxCues||len(private)>subtitleMaxBytes{return nil,ErrLimit}
+ size:=int64(len(private))
+ events:=make([]subtitles.MatroskaEvent,0,len(blocks))
+ for _,block:=range blocks{
+  if block.Start<0||block.Start>vodMaxDuration||block.Duration<=0||block.Duration>vodMaxDuration-block.Start{return nil,errMediaFormat}
+  size+=int64(len(block.Data))+48
+  if size>subtitleMaxBytes{return nil,ErrLimit}
+  events=append(events,subtitles.MatroskaEvent{Start:block.Start,Duration:block.Duration,Data:block.Data})
+ }
+ script,e:=subtitles.MatroskaScript(private,events);if e!=nil{return nil,e}
+ // Do not offer a partially reconstructed subtitle track.
+ if len(script.Events)!=len(blocks)||bytes.IndexByte(script.Header,0)>=0||bytes.IndexByte(script.Footer,0)>=0{return nil,errMediaFormat}
+ for i:=range script.Events{
+  event:=&script.Events[i]
+  if strings.ContainsRune(event.Layer,0)||strings.ContainsRune(event.Rest,0){return nil,errMediaFormat}
+  // Do not retain the backing string containing unneeded ReadOrder data.
+  event.Layer=strings.Clone(event.Layer);event.Rest=strings.Clone(event.Rest)
+ }
+ if scriptRetainedBytes(script)>subtitleMaxBytes-96{return nil,ErrLimit}
+ return script,nil
+}
+func scriptRetainedBytes(script *subtitles.Script)int64{
+ size:=int64(128+cap(script.Header)+cap(script.Footer)+cap(script.Events)*48)
+ for _,event:=range script.Events{size+=int64(len(event.Layer)+len(event.Rest))}
+ return size
 }
 // Polyfin v0.100.1 internal/playback/indexed.go supFile (MIT).
 // Preserve display-set bytes and the original 90 kHz presentation clock.
@@ -361,11 +405,11 @@ func subtitleTimestamp(d time.Duration,separator byte)string{
  return fmt.Sprintf("%02d:%02d:%02d%c%03d",ms/3600000,ms/60000%60,ms/1000%60,separator,ms%1000)
 }
 func subtitleContentType(format string)string{
- switch format{case "vtt":return "text/vtt; charset=utf-8";case "srt":return "application/x-subrip";case "js":return "application/json"}
+ switch format{case "vtt":return "text/vtt; charset=utf-8";case "srt":return "application/x-subrip";case "js":return "application/json";case "ass","ssa":return "text/x-ssa"}
  return ""
 }
 func renderSubtitleCues(cues []subtitleCue,format string,start time.Duration,headers ...string)([]byte,error){
- if subtitleContentType(format)==""||start<0||start>vodMaxDuration{return nil,errMediaFormat}
+ if textFileFormat(format)==""||start<0||start>vodMaxDuration{return nil,errMediaFormat}
  var out bytes.Buffer
  if format=="vtt"{
   out.WriteString("WEBVTT\n")
@@ -428,6 +472,7 @@ func(b *Bridge) subtitleStream(w http.ResponseWriter,r *http.Request,parts []str
  name,raw,ok:=strings.Cut(strings.ToLower(parts[len(parts)-1]),".")
  format:=textFileFormat(raw)
  if subtitleCodec(raw)=="pgssub"{format="sup"}
+ if styledSubtitle(raw){format=raw}
  if !ok||name!="stream"||format==""{w.WriteHeader(404);return}
  if format!="sup"&&r.Header.Get("Range")!=""{w.WriteHeader(416);return}
  id,present,e:=singleParam(r,"PlaySessionId")
@@ -440,8 +485,8 @@ func(b *Bridge) subtitleStream(w http.ResponseWriter,r *http.Request,parts []str
  if uid:=query(r,"UserId");uid!=""&&!strings.EqualFold(uid,s.uid){w.WriteHeader(403);return}
  if g.meta.subtitles==nil{w.WriteHeader(404);return}
  o,ok:=g.meta.subtitles.offer(index);if !ok||(o.method!="External"&&o.method!="Hls"){w.WriteHeader(404);return}
- // Never reinterpret picture tracks as text or text tracks as pictures.
- if (format=="sup")!=(o.codec=="pgssub")||format=="sup"&&o.method!="External"{w.WriteHeader(404);return}
+ // Native formats stay native: no lossy text/picture/style reinterpretation.
+ if (format=="sup")!=(o.codec=="pgssub")||styledSubtitle(format)!=styledSubtitle(o.codec)||(format=="sup"||styledSubtitle(format))&&o.method!="External"{w.WriteHeader(404);return}
  s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
  if limit<=0{w.WriteHeader(429);return}
  if r.Method=="HEAD"&&format!="sup"{sandbox(w);w.Header().Set("Content-Type",subtitleContentType(format));w.WriteHeader(200);return}
@@ -459,7 +504,14 @@ func(b *Bridge) subtitleStream(w http.ResponseWriter,r *http.Request,parts []str
  }
  if !b.budget.reserve(remuxBudget){w.WriteHeader(503);return}
  defer b.budget.release(remuxBudget)
- data,e:=renderSubtitleCues(track.cues,format,start);if e!=nil{w.WriteHeader(502);return}
+ var data []byte
+ if styledSubtitle(format){
+  if track.script==nil{w.WriteHeader(502);return}
+  data=track.script.From(start).Bytes()
+  if len(data)>subtitleMaxBytes{w.WriteHeader(502);return}
+ }else{
+  data,e=renderSubtitleCues(track.cues,format,start);if e!=nil{w.WriteHeader(502);return}
+ }
  if ctx.Err()!=nil{if g.ctx.Err()!=nil{w.WriteHeader(401)};return}
  sandbox(w);w.Header().Set("Content-Type",subtitleContentType(format));w.Header().Set("Content-Length",strconv.Itoa(len(data)))
  w.WriteHeader(200);_,_=w.Write(data)
