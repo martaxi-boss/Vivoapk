@@ -1,4 +1,4 @@
-// Embedded and indexed text/ASS/PGS subtitle delivery, based on Polyfin v0.100.1
+// Embedded and indexed Matroska/MP4 text/ASS/PGS subtitles, based on Polyfin v0.100.1
 // internal/playback/{decide,indexed,streams}.go and
 // internal/jellyfin/{playback,subtitletext}.go. MIT, third_party/polyfin/LICENSE.
 // No full-file fill, external search or OCR. Selected indexed tracks can be burned in.
@@ -83,7 +83,7 @@ func embeddedSubtitle(p *deviceProfile,st probeStream,ext string)bool{
  return false
 }
 func indexedTextFormat(st probeStream)string{
- switch st.Codec{case "subrip","text":return "srt";case "webvtt":return "vtt"}
+ switch st.Codec{case "subrip","text","mov_text":return "srt";case "webvtt":return "vtt"}
  return ""
 }
 // Picture and styled tracks are offered externally only in their native
@@ -209,7 +209,7 @@ func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ex
  for _,st:=range a.Streams{
   if st.Type!="subtitle"||st.Index<0{continue}
   if !transcode&&embeddedSubtitle(p,st,ext){offers=append(offers,offerOf(st,"Embed",""));continue}
-  if finite&&a.fileSize>0&&(ext=="mkv"||ext=="webm"){
+  if finite&&a.fileSize>0&&(ext=="mkv"||ext=="webm"||((ext=="mp4"||ext=="mov")&&mp4SubtitleID(st)!=0)){
    if method,format:=indexedSubtitleDelivery(p,st,transcode);method!=""{
     candidates=append(candidates,offerOf(st,method,format))
    }else if transcode&&selectedSubtitleIndex(burnIndex)==st.Index{
@@ -217,17 +217,18 @@ func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ex
    }
   }
  }
- if len(candidates)>0{offers=append(offers,b.locateSubtitles(parent,s,u,a,candidates,limit)...)}
+ if len(candidates)>0{offers=append(offers,b.locateSubtitles(parent,s,u,ext,a,candidates,limit)...)}
  if len(offers)==0{return nil}
  slices.SortFunc(offers,func(a,b subtitleOffer)int{return cmp.Compare(a.index,b.index)})
  return &subtitleSet{offers:offers,cache:map[int]subtitleData{},gate:make(chan struct{},1)}
 }
-func(b *Bridge) locateSubtitles(parent context.Context,s *session,u *url.URL,a *analysis,candidates []subtitleOffer,limit int)[]subtitleOffer{
+func(b *Bridge) locateSubtitles(parent context.Context,s *session,u *url.URL,ext string,a *analysis,candidates []subtitleOffer,limit int)[]subtitleOffer{
  ctx,cancel:=context.WithTimeout(parent,12*time.Second);defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return nil}
  release,e:=b.media.acquire(ctx,s,nil,limit);if e!=nil{return nil};defer release()
  reader:=&subtitleReader{index:indexReader{b.provider,u,a.fileSize},left:subtitleRequests}
+ if ext=="mp4"||ext=="mov"{return locateMP4Subtitles(ctx,reader,a,candidates)}
  m,e:=container.OpenMatroska(ctx,reader,a.fileSize);if e!=nil{return nil}
  pairs:=subtitleTrackPairs(a,m.Tracks());if len(pairs)==0{return nil}
  locations,e:=m.SubtitleLocations(ctx);if e!=nil{return nil}
@@ -241,6 +242,26 @@ func(b *Bridge) locateSubtitles(parent context.Context,s *session,u *url.URL,a *
   needed,e:=m.SingleRangeRequests(ctx,track.Number,func(_, _ int64)bool{return false})
   if e!=nil||needed<=0||needed>reader.left{continue}
   offer.number=track.Number;offer.containerCodec=track.CodecID
+  result=append(result,offer)
+ }
+ return result
+}
+// The ffprobe ID is a hex/decimal tkhd identifier, not the stream index.
+func mp4SubtitleID(st probeStream)uint32{
+ if st.Type!="subtitle"||st.Codec!="mov_text"||st.CodecTag!="tx3g"{return 0}
+ id,e:=strconv.ParseUint(st.TrackID,0,32);if e!=nil{return 0}
+ return uint32(id)
+}
+func locateMP4Subtitles(ctx context.Context,reader *subtitleReader,a *analysis,candidates []subtitleOffer)[]subtitleOffer{
+ var result []subtitleOffer
+ for _,offer:=range candidates{
+  if ctx.Err()!=nil||reader.left<=0{break}
+  var id uint32
+  for _,st:=range a.Streams{if st.Index==offer.index{id=mp4SubtitleID(st);break}}
+  if id==0{continue}
+  index,e:=container.OpenMP4TextTrack(ctx,reader,a.fileSize,id,subtitleMaxCues,vodMaxDuration)
+  if e!=nil||index.Requests()<=0||index.Requests()>reader.left{continue}
+  offer.number=uint64(id);offer.containerCodec="tx3g"
   result=append(result,offer)
  }
  return result
@@ -259,6 +280,8 @@ func(o subtitleOffer) burnFormat()string{
   if o.codec=="pgssub"&&o.format=="sup"{return "sup"}
  case "S_TEXT/ASS","S_TEXT/SSA","S_ASS","S_SSA":
   if styledSubtitle(o.codec)&&o.format=="ass"{return "ass"}
+ case "tx3g":
+  if o.codec=="mov_text"&&o.format=="srt"{return "srt"}
  case "S_TEXT/UTF8":
   if o.codec=="subrip"&&o.format=="srt"{return "srt"}
  case "S_TEXT/ASCII":
@@ -333,6 +356,13 @@ func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitle
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return subtitleData{},ctx.Err()}
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return subtitleData{},e};defer release()
  reader:=&subtitleReader{index:indexReader{b.provider,g.source,g.meta.size},left:subtitleRequests}
+ if o.containerCodec=="tx3g"{
+  if o.codec!="mov_text"||o.number>uint64(^uint32(0)){return subtitleData{},errMediaFormat}
+  index,e:=container.OpenMP4TextTrack(ctx,reader,g.meta.size,uint32(o.number),subtitleMaxCues,vodMaxDuration);if e!=nil{return subtitleData{},e}
+  if index.Requests()>reader.left{return subtitleData{},ErrLimit}
+  blocks,e:=index.Blocks(ctx,reader);if e!=nil{return subtitleData{},e}
+  cues,e:=blockSubtitleCues(blocks,"tx3g");return subtitleData{cues:cues},e
+ }
  m,e:=container.OpenMatroska(ctx,reader,g.meta.size);if e!=nil{return subtitleData{},e}
  var sourceTrack container.Track
  for _,track:=range m.Tracks(){if track.Number==o.number&&track.Type==0x11&&track.Decodable&&track.CodecID==o.containerCodec{sourceTrack=track;break}}

@@ -20,9 +20,10 @@ import(
  "time"
 )
 const maxLiveProbeBytes int64=8<<20
-const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,codec_tag_string,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,r_frame_rate,pix_fmt,field_order,color_transfer,color_range,color_space,color_primaries,is_avc:stream_disposition=default,attached_pic,forced,hearing_impaired:stream_tags=language,title:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
+const probeEntries="format=format_name,bit_rate,duration,size:stream=index,id,codec_type,codec_name,profile,level,codec_tag_string,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,r_frame_rate,pix_fmt,field_order,color_transfer,color_range,color_space,color_primaries,is_avc:stream_disposition=default,attached_pic,forced,hearing_impaired:stream_tags=language,title:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
 type probeStream struct{
  Index int
+ TrackID string `json:"id"`
  Type string `json:"codec_type"`
  Codec string `json:"codec_name"`
  Profile string

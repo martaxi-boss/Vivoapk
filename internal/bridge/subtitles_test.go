@@ -65,17 +65,30 @@ func TestSubtitleGrantAccounting(t *testing.T){
  if _,_,e:=s.cached(2);e==nil{t.Fatal("closed cache accessible")}
 }
 
-func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
+func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){testIndexedTextDelivery(t,"mkv")}
+func TestRealMediaIndexedMP4Subtitles(t *testing.T){testIndexedTextDelivery(t,"mp4")}
+func testIndexedTextDelivery(t *testing.T,ext string){
+ t.Helper()
  ff,fp:=realTools(t)
- dir:=t.TempDir();pt:=filepath.Join(dir,"pt.srt");en:=filepath.Join(dir,"en.srt");path:=filepath.Join(dir,"movie.mkv")
+ codec,encoder,embed:="subrip","srt","srt"
+ if ext=="mp4"{codec,encoder,embed="mov_text","mov_text","mov_text"}
+ dir:=t.TempDir();pt:=filepath.Join(dir,"pt.srt");en:=filepath.Join(dir,"en.srt");path:=filepath.Join(dir,"movie."+ext)
  if e:=os.WriteFile(pt,[]byte("1\n00:00:00,500 --> 00:00:02,000\nOlá, mundo.\n\n2\n00:00:03,000 --> 00:00:05,000\nSegunda legenda.\n"),0600);e!=nil{t.Fatal(e)}
  if e:=os.WriteFile(en,[]byte("1\n00:00:01,000 --> 00:00:03,000\nEnglish track.\n"),0600);e!=nil{t.Fatal(e)}
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
- cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","testsrc2=size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",pt,"-i",en,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-map","3:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","srt","-metadata:s:s:0","language=por","-metadata:s:s:0","title=Portuguese","-metadata:s:s:1","language=eng","-disposition:s:0","default+forced","-disposition:s:1","0","-t","6",path)
+ cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","testsrc2=size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",pt,"-i",en,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-map","3:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s",encoder,"-metadata:s:s:0","language=por","-metadata:s:s:0","title=Portuguese","-metadata:s:s:1","language=eng","-disposition:s:0","default+forced","-disposition:s:1","0","-t","6",path)
  raw,e:=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("fixture %v %s",e,raw)}
  data,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
+ episodeData:=data
+ if ext=="mp4"{
+  fast:=filepath.Join(dir,"episode.mp4")
+  ctx,cancel=context.WithTimeout(context.Background(),20*time.Second)
+  cmd=exec.CommandContext(ctx,ff,"-v","error","-i",path,"-map","0","-c","copy","-movflags","+faststart",fast)
+  raw,e=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("faststart fixture: %v %s",e,raw)}
+  episodeData,e=os.ReadFile(fast);if e!=nil{t.Fatal(e)}
+ }
  var mu sync.Mutex;var ranges []string
- f,a,movie,episode:=vodFixtureFormats(t,fp,data,data,"mkv","mkv",func(r *http.Request){mu.Lock();ranges=append(ranges,r.Header.Get("Range"));mu.Unlock()})
+ f,a,movie,episode:=vodFixtureFormats(t,fp,data,episodeData,ext,ext,func(r *http.Request){mu.Lock();ranges=append(ranges,r.Header.Get("Range"));mu.Unlock()})
  if e=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
  other:=signIn(t,f,"alice","d2")
  type subDTO struct{
@@ -99,8 +112,8 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
  }{
   t.Run(tc.kind+"_"+tc.output+"_"+tc.method,func(t *testing.T){
    profile:=deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Context:"Streaming",Container:tc.output,VideoCodec:"h264",AudioCodec:"aac"}}}
-   if tc.output=="direct"{profile.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:"mkv",VideoCodec:"h264",AudioCodec:"aac"}}}
-   format:="vtt";if tc.method=="Embed"{format="srt"}
+   if tc.output=="direct"{profile.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:ext,VideoCodec:"h264",AudioCodec:"aac"}}}
+   format:="vtt";if tc.method=="Embed"{format=embed}
    profile.SubtitleProfiles=[]subtitleProfile{{Format:format,Method:tc.method}}
    index:=2
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&profile,IsPlayback:true,SubtitleStreamIndex:&index})
@@ -112,7 +125,7 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
    if tc.output!="direct"&&src.TranscodingContainer!=tc.output{t.Fatal("wrong HLS container")}
    var selected,second subDTO
    for _,st:=range src.MediaStreams{if st.Type=="Subtitle"&&st.Index==2{selected=st};if st.Type=="Subtitle"&&st.Index==3{second=st}}
-   if selected.Codec!="subrip"||selected.Language!="por"||!selected.IsDefault||!selected.IsForced||!selected.IsTextSubtitleStream||selected.DeliveryMethod!=tc.method||second.Language!="eng"||second.DeliveryMethod!=tc.method||second.IsForced{t.Fatal("real subtitle metadata lost")}
+   if selected.Codec!=codec||selected.Language!="por"||!selected.IsDefault||!selected.IsForced||!selected.IsTextSubtitleStream||selected.DeliveryMethod!=tc.method||second.Language!="eng"||second.DeliveryMethod!=tc.method||second.IsForced{t.Fatal("real subtitle metadata lost")}
    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
    if g==nil||g.meta.subtitles==nil{t.Fatal("missing subtitle grant")}
    revoked:=""
@@ -123,7 +136,8 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
     if selected.DeliveryUrl!=""||selected.SupportsExternalStream{t.Fatal("invented external delivery")}
     mediaPath:=strings.TrimPrefix(src.Path,"https://bridge.invalid")
     w=call(f.b,"GET",mediaPath,"","","")
-    if w.Code!=200||!bytes.Equal(w.Body.Bytes(),data){t.Fatal("embedded Direct Play changed the source")}
+    expected:=data;if tc.kind=="Episode"{expected=episodeData}
+    if w.Code!=200||!bytes.Equal(w.Body.Bytes(),expected){t.Fatal("embedded Direct Play changed the source")}
    }else{
     if !selected.SupportsExternalStream||!strings.HasPrefix(selected.DeliveryUrl,"/Videos/")||strings.Contains(selected.DeliveryUrl,"correct-password"){t.Fatal("unsafe or missing external path")}
     mu.Lock();ranges=nil;mu.Unlock()
@@ -172,7 +186,7 @@ func TestRealMediaEmbeddedAndIndexedSubtitles(t *testing.T){
    g.meta.subtitles.mu.Lock();closed:=g.meta.subtitles.closed&&g.meta.subtitles.cachedBytes==0;g.meta.subtitles.mu.Unlock()
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if !closed||active!=0{t.Fatal("subtitle cache or origin slot leaked")}
-   t.Logf("SUBTITLE_DELIVERY_CHECK kind=%s output=%s method=%s selected=true metadata=true stop=true",tc.kind,tc.output,tc.method)
+   t.Logf("SUBTITLE_DELIVERY_CHECK kind=%s output=%s method=%s selected=true metadata=true stop=true input=%s",tc.kind,tc.output,tc.method,ext)
   })
  }
  // Burn-in is now a valid fallback for indexed text when libass is

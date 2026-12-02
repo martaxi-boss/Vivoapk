@@ -53,23 +53,25 @@ func TestRealMediaIndexedPGSBurn(t *testing.T){
   seconds,e:=strconv.ParseFloat(stamp,64)
   if e!=nil||math.IsNaN(seconds)||math.Abs(seconds-want[i])>0.05{t.Fatalf("fixture display set %d: %s, expected %.3f",i,stamp,want[i])}
  }
- testRealMediaIndexedBurn(t,ff,fp,media,"pgssub","sup")
+ testRealMediaIndexedBurn(t,ff,fp,media,"mkv","pgssub","sup")
 }
 
 // Test both text and ASS using the exact same playback/segment/cleanup
 // assertions as the previously green PGS burn path.
-func TestRealMediaIndexedTextBurn(t *testing.T){testTextBurn(t,"srt","subrip")}
-func TestRealMediaIndexedASSBurn(t *testing.T){testTextBurn(t,"ass","ass")}
-func testTextBurn(t *testing.T,format,codec string){
+func TestRealMediaIndexedTextBurn(t *testing.T){testTextBurn(t,"mkv","srt","subrip")}
+func TestRealMediaIndexedASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass")}
+func TestRealMediaIndexedMP4Burn(t *testing.T){testTextBurn(t,"mp4","srt","mov_text")}
+func testTextBurn(t *testing.T,ext,format,codec string){
  ff,fp:=realTools(t)
  fixture:="1\n00:00:00,500 --> 00:00:01,500\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n"
  if format=="ass"{
   fixture=strings.NewReplacer("0:00:02.00","0:00:01.50","0:00:05.00","0:00:04.00","Ola, mundo.\\Nlinha dois","Hello","Segunda legenda.","World").Replace(styledASSFixture)
  }
- dir:=t.TempDir();trackPath:=filepath.Join(dir,"fixture."+format);path:=filepath.Join(dir,"movie.mkv")
+ dir:=t.TempDir();trackPath:=filepath.Join(dir,"fixture."+format);path:=filepath.Join(dir,"movie."+ext)
+ encoder:="copy";if ext=="mp4"{encoder="mov_text"}
  if e:=os.WriteFile(trackPath,[]byte(fixture),0600);e!=nil{t.Fatal(e)}
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
- cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","color=black:size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",trackPath,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","copy","-metadata:s:s:0","language=por","-t","6",path)
+ cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","color=black:size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",trackPath,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s",encoder,"-metadata:s:s:0","language=por","-t","6",path)
  raw,e:=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("text burn fixture: %v %s",e,raw)}
  media,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
  // Unlike SUP, these demuxers retain their original initial delay.
@@ -77,6 +79,11 @@ func testTextBurn(t *testing.T,format,codec string){
  cmd=exec.CommandContext(ctx,fp,"-v","error","-select_streams","s:0","-show_entries","packet=pts_time,duration_time","-of","csv=p=0",path)
  raw,e=cmd.Output();cancel();if e!=nil{t.Fatal("probe text clock",e)}
  stamps:=strings.Fields(string(raw))
+ // MP4 includes empty samples as timed clears between events.
+ if ext=="mp4"{
+  if len(stamps)!=4{t.Fatalf("expected text and clear samples: %q",raw)}
+  stamps=[]string{stamps[1],stamps[3]}
+ }
  if len(stamps)!=2{t.Fatalf("expected two text events: %q",raw)}
  for i,stamp:=range stamps{
   parts:=strings.Split(stamp,",");if len(parts)!=2{t.Fatal("text timestamp",stamp)}
@@ -84,11 +91,11 @@ func testTextBurn(t *testing.T,format,codec string){
   want:=[]float64{0.5,3}[i]
   if e1!=nil||e2!=nil||math.IsNaN(start)||math.IsNaN(duration)||math.Abs(start-want)>0.05||math.Abs(duration-1)>0.05{t.Fatal("unexpected muxed text timing",stamp)}
  }
- testRealMediaIndexedBurn(t,ff,fp,media,codec,format)
+ testRealMediaIndexedBurn(t,ff,fp,media,ext,codec,format)
 }
-func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,codec,burnFormat string){
+func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnFormat string){
  t.Helper()
- f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,"mkv","mkv",nil)
+ f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,ext,ext,nil)
  if e:=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
  if burnFormat=="sup"&&!f.b.media.videoCaps.pgsBurn||burnFormat!="sup"&&!f.b.media.videoCaps.textBurn{t.Fatal("required FFmpeg subtitle capability unavailable")}
  for _,tc:=range []struct{kind,id,output string}{
@@ -96,7 +103,7 @@ func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,codec,burnF
  }{
   t.Run(tc.kind+"_"+tc.output,func(t *testing.T){
    p:=deviceProfile{
-    DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"mkv",VideoCodec:"h264",AudioCodec:"aac"}},
+    DirectPlayProfiles:[]directProfile{{Type:"Video",Container:ext,VideoCodec:"h264",AudioCodec:"aac"}},
     TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Context:"Streaming",Container:tc.output,VideoCodec:"h264",AudioCodec:"aac"}},
     SubtitleProfiles:[]subtitleProfile{{Format:codec,Method:"Encode"}},
    }
@@ -186,7 +193,7 @@ func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,codec,burnF
 
 func TestIndexedTextBurnInput(t *testing.T){
  caps:=videoConversionCaps{h264:true,textBurn:true}
- for _,tc:=range []struct{codec,format string}{{"subrip","srt"},{"text","srt"},{"webvtt","srt"},{"ass","ass"},{"ssa","ass"},{"pgssub",""},{"mov_text",""}}{
+ for _,tc:=range []struct{codec,format string}{{"subrip","srt"},{"text","srt"},{"webvtt","srt"},{"ass","ass"},{"ssa","ass"},{"pgssub",""},{"mov_text","srt"}}{
   stream:=probeStream{Type:"subtitle",Codec:tc.codec}
   if got:=indexedBurnFormat(stream,caps);got!=tc.format{t.Fatal("burn capability",tc.codec,got)}
   if got:=indexedBurnFormat(stream,videoConversionCaps{h264:true});got!=""{t.Fatal("text burn without libass",got)}
