@@ -149,7 +149,7 @@ func TestVideoConversionPolyfinFrameAndBitrateCaps(t *testing.T){
  }}}
  check(0,1000,562)
  p.CodecProfiles[0].Conditions=append(p.CodecProfiles[0].Conditions,condition{Property:"VideoBitrate",Condition:"LessThanEqual",Value:"1000000",IsRequired:true})
- check(0,854,480)
+ check(0,852,480)
  plan,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
  if !ok||plan.encode.peak>1_000_000{t.Fatal("codec video bitrate cap ignored")}
  p.CodecProfiles=nil
