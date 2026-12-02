@@ -66,7 +66,7 @@ func(m *mediaManager) revoke(scope string){
  for _,g:=range m.grants{if g.owner.scope==scope{m.remove(g)}}
  for k:=range m.analysis{if k.scope==scope{delete(m.analysis,k)}}
 }
-type playMeta struct{kind string;runtime int64;remux *remuxPlan}
+type playMeta struct{kind string;runtime,size int64;remux *remuxPlan}
 type playReport struct{item string;meta playMeta;position int64;save bool}
 func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time,metadata ...playMeta)(*playGrant,error){
  token,e:=randomToken();if e!=nil{return nil,ErrOrigin}
@@ -273,12 +273,21 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
  release,e:=b.media.acquire(ctx,s,g,limit);if e!=nil{w.WriteHeader(429);return};defer release()
  rc:=http.NewResponseController(w);_=rc.SetWriteDeadline(time.Now().Add(60*time.Second))
  stall:=time.AfterFunc(mediaStall,cancel);defer stall.Stop()
- res,e:=b.provider.openMedia(ctx,r.Method,address,rg);if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
+ var res *http.Response
+ if g.meta.size>0&&target==""{res,e=b.provider.openSeekable(ctx,r.Method,address,rg,g.meta.size)}else{res,e=b.provider.openMedia(ctx,r.Method,address,rg)}
+ if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
  if res.StatusCode==401||res.StatusCode==403{w.WriteHeader(403);return}
  if res.StatusCode==429{w.WriteHeader(429);return}
  if res.StatusCode==416{if v:=res.Header.Get("Content-Range");contentRange.MatchString(v){w.Header().Set("Content-Range",v)};w.WriteHeader(416);return}
  if res.StatusCode!=200&&res.StatusCode!=206{w.WriteHeader(502);return}
  if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{w.WriteHeader(502);return}
+ var span byteSpan
+ length:=res.ContentLength
+ if res.StatusCode==206{
+  span,e=verifiedPartial(res,rg,g.meta.size);if e!=nil{w.WriteHeader(502);return};length=span.length()
+ }else if g.meta.size>0&&target==""{
+  if length>=0&&length!=g.meta.size{w.WriteHeader(502);return};length=g.meta.size
+ }
  typ:=validMediaType(res.Header.Get("Content-Type"))
  rawType,_,_:=mime.ParseMediaType(res.Header.Get("Content-Type"))
  if typ==""&&res.Header.Get("Content-Type")!=""&&rawType!="text/plain"{w.WriteHeader(415);return}
@@ -292,21 +301,24 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
   }}
  }()
  defer func(){cancel();<-done}()
- reader:=bufio.NewReaderSize(res.Body,64<<10)
+ var body io.Reader=res.Body
+ if length>=0{body=io.LimitReader(body,length)}
+ reader:=bufio.NewReaderSize(body,64<<10)
  if r.Method!="HEAD"{
   prefix,_:=reader.Peek(7)
-  if string(prefix)=="#EXTM3U"||manifestType(typ)||strings.HasSuffix(address.Path,".m3u8"){
+  if span.start==0&&string(prefix)=="#EXTM3U"||manifestType(typ)||strings.HasSuffix(address.Path,".m3u8"){
    if res.StatusCode!=200{w.WriteHeader(502);return};b.relayHLS(w,r,g,res,reader);return
   }
-  if len(prefix)>0&&(strings.HasPrefix(strings.TrimSpace(string(prefix)),"<")||strings.HasPrefix(strings.TrimSpace(string(prefix)),"{")){w.WriteHeader(502);return}
+  // An arbitrary byte-range seek can legitimately begin with these bytes.
+  if span.start==0&&len(prefix)>0&&(strings.HasPrefix(strings.TrimSpace(string(prefix)),"<")||strings.HasPrefix(strings.TrimSpace(string(prefix)),"{")){w.WriteHeader(502);return}
  }
  if rawType=="text/plain"{w.WriteHeader(415);return}
  sandbox(w)
  if typ==""{typ="application/octet-stream"}
  if r.Method=="HEAD"&&(manifestType(typ)||strings.HasSuffix(address.Path,".m3u8")){w.Header().Set("Content-Type","application/vnd.apple.mpegurl");w.WriteHeader(200);return}
- if v:=res.Header.Get("Content-Range");contentRange.MatchString(v){w.Header().Set("Content-Range",v)}else if res.StatusCode==206{w.WriteHeader(502);return}
- w.Header().Set("Content-Type",typ);if res.ContentLength>=0{w.Header().Set("Content-Length",strconv.FormatInt(res.ContentLength,10))}
- if strings.EqualFold(res.Header.Get("Accept-Ranges"),"bytes"){w.Header().Set("Accept-Ranges","bytes")}
+ if res.StatusCode==206{w.Header().Set("Content-Range",res.Header.Get("Content-Range"))}
+ w.Header().Set("Content-Type",typ);if length>=0{w.Header().Set("Content-Length",strconv.FormatInt(length,10))}
+ if g.meta.size>0||res.StatusCode==206||strings.EqualFold(res.Header.Get("Accept-Ranges"),"bytes"){w.Header().Set("Accept-Ranges","bytes")}
  w.WriteHeader(res.StatusCode);if r.Method=="HEAD"{return}
  buf:=make([]byte,64<<10)
  for{

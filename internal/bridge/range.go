@@ -1,0 +1,147 @@
+// Private seekable file analysis. The request size, ffprobe options and
+// proxy isolation follow Polyfin v0.100.1 internal/media/probe.go and opens.go
+// (MIT; see third_party/polyfin/LICENSE). No persistent source cache.
+package bridge
+
+import (
+ "context"
+ "encoding/json"
+ "fmt"
+ "io"
+ "log"
+ "net"
+ "net/http"
+ "net/url"
+ "os/exec"
+ "strconv"
+ "strings"
+ "sync"
+ "time"
+)
+
+const probeRequest int64=1<<20
+type byteSpan struct{start,end,total int64}
+func(s byteSpan) length()int64{return s.end-s.start+1}
+
+// The response must correspond to the actual requested single range,
+// including suffixes and EOF clamping. Unknown totals cannot prove seeks.
+func requestedSpan(header string,total int64)(byteSpan,bool){
+ if total<=0||len(header)>256||!byteRange.MatchString(header){return byteSpan{},false}
+ a,b,_:=strings.Cut(strings.TrimPrefix(header,"bytes="),"-")
+ s:=byteSpan{total:total,end:total-1}
+ if a==""{
+  n,e:=strconv.ParseInt(b,10,64);if e!=nil||n<=0{return byteSpan{},false}
+  s.start=max(0,total-n);return s,true
+ }
+ n,e:=strconv.ParseInt(a,10,64);if e!=nil||n<0||n>=total{return byteSpan{},false};s.start=n
+ if b!=""{
+  n,e=strconv.ParseInt(b,10,64);if e!=nil||n<s.start{return byteSpan{},false};s.end=min(n,total-1)
+ }
+ return s,true
+}
+func verifiedPartial(res *http.Response,header string,expected int64)(byteSpan,error){
+ v:=res.Header.Get("Content-Range")
+ if res.StatusCode!=http.StatusPartialContent||!contentRange.MatchString(v){return byteSpan{},ErrOrigin}
+ interval,size,ok:=strings.Cut(strings.TrimPrefix(v,"bytes "),"/");if !ok{return byteSpan{},ErrOrigin}
+ a,b,ok:=strings.Cut(interval,"-");if !ok{return byteSpan{},ErrOrigin}
+ start,e1:=strconv.ParseInt(a,10,64);end,e2:=strconv.ParseInt(b,10,64);total,e3:=strconv.ParseInt(size,10,64)
+ if e1!=nil||e2!=nil||e3!=nil||start<0||end<start||total<=end||expected>0&&total!=expected{return byteSpan{},ErrOrigin}
+ s:=byteSpan{start,end,total};want,ok:=requestedSpan(header,total)
+ if !ok||s!=want||res.ContentLength>=0&&res.ContentLength!=s.length(){return byteSpan{},ErrOrigin}
+ return s,nil
+}
+
+// Like Polyfin's documented handling of a host which previously served
+// ranges but now returns 200: retry at 0.5, 1, 2 seconds. Do not download
+// through the whole file to fake a seek on a non-seekable origin.
+func(p *Provider) openSeekable(ctx context.Context,method string,u *url.URL,rg string,known int64)(*http.Response,error){
+ for attempt:=0;;attempt++{
+  res,e:=p.openMedia(ctx,method,u,rg);if e!=nil{return nil,e}
+  if rg==""||res.StatusCode!=200{return res,nil}
+  _=res.Body.Close()
+  if known<=0||attempt>=3{return nil,errMediaFormat}
+  timer:=time.NewTimer((500*time.Millisecond)<<attempt)
+  select{case <-timer.C:case <-ctx.Done():timer.Stop();return nil,ErrOrigin}
+ }
+}
+
+// Only one origin request is active at a time, under the existing
+// subscription slot held by analyze. ffprobe never receives origin URLs.
+type rangeProbe struct{
+ mu sync.Mutex
+ provider *Provider
+ source *url.URL
+ host,path string
+ total int64
+ bad bool
+}
+func(p *rangeProbe) ServeHTTP(w http.ResponseWriter,r *http.Request){
+ // FFmpeg uses this interface as its HTTP proxy. Other hosts, protocols,
+ // paths, query strings, and methods are refused without opening the origin.
+ if r.Method!="GET"||r.Host!=p.host||r.URL.EscapedPath()!=p.path||r.URL.RawQuery!=""||r.URL.ForceQuery||r.URL.User!=nil||r.URL.Fragment!=""||(r.URL.Host!=""&&r.URL.Host!=p.host)||(r.URL.Scheme!=""&&r.URL.Scheme!="http"){
+  w.WriteHeader(403);return
+ }
+ rg:=r.Header.Get("Range")
+ // The exact Polyfin request_size and initial_request_size options are
+ // supplied below. Enforce that bound even if the child is malformed.
+ a,b,ok:=strings.Cut(strings.TrimPrefix(rg,"bytes="),"-")
+ start,e1:=strconv.ParseInt(a,10,64);end,e2:=strconv.ParseInt(b,10,64)
+ if !ok||!byteRange.MatchString(rg)||e1!=nil||e2!=nil||start<0||end<start||end-start>=probeRequest{w.WriteHeader(416);return}
+ p.mu.Lock();defer p.mu.Unlock()
+ if r.Context().Err()!=nil||p.bad{w.WriteHeader(502);return}
+ if p.total>0&&start>=p.total{w.Header().Set("Content-Range",fmt.Sprintf("bytes */%d",p.total));w.WriteHeader(416);return}
+ res,e:=p.provider.openSeekable(r.Context(),"GET",p.source,rg,p.total)
+ if e!=nil{p.bad=true;w.WriteHeader(502);return};defer res.Body.Close()
+ if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{p.bad=true;w.WriteHeader(502);return}
+ if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{p.bad=true;w.WriteHeader(502);return}
+ s,e:=verifiedPartial(res,rg,p.total)
+ if e!=nil{p.bad=true;w.WriteHeader(502);return}
+ p.total=s.total
+ w.Header().Set("Content-Type","application/octet-stream")
+ w.Header().Set("Accept-Ranges","bytes")
+ w.Header().Set("Content-Range",fmt.Sprintf("bytes %d-%d/%d",s.start,s.end,s.total))
+ w.Header().Set("Content-Length",strconv.FormatInt(s.length(),10))
+ w.WriteHeader(206)
+ if _,e=io.CopyN(w,res.Body,s.length());e!=nil&&r.Context().Err()==nil{p.bad=true}
+}
+
+func(b *Bridge) probeFile(ctx context.Context,u *url.URL,ext string)(*analysis,error){
+ // Only file demuxers supported by our direct-play contract; no playlist,
+ // concat, image sequence, script, device, UDP, or filesystem protocol.
+ format:=""
+ switch ext{
+ case "mp4","mov":format="mov"
+ case "mkv","webm":format="matroska"
+ case "avi":format="avi"
+ case "mpeg","mpg":format="mpeg"
+ case "ts","m2ts":format="mpegts"
+ default:return nil,errMediaFormat
+ }
+ listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return nil,ErrOrigin}
+ token,e:=randomToken();if e!=nil{listener.Close();return nil,ErrOrigin}
+ ctx,cancel:=context.WithCancel(ctx);defer cancel()
+ p:=&rangeProbe{provider:b.provider,source:u,host:listener.Addr().String(),path:"/"+token+"/media."+ext}
+ proxy:="http://"+p.host
+ srv:=&http.Server{Handler:p,ReadHeaderTimeout:3*time.Second,MaxHeaderBytes:8192,ErrorLog:log.New(io.Discard,"",0),BaseContext:func(net.Listener)context.Context{return ctx}}
+ done:=make(chan struct{})
+ go func(){defer close(done);_=srv.Serve(listener)}()
+ defer func(){cancel();_=srv.Close();<-done;p.mu.Lock();p.mu.Unlock()}()
+ size:=strconv.FormatInt(probeRequest,10)
+ // Reuse the Polyfin file analysis parameters and HTTP proxy restriction.
+ args:=[]string{"-v","error","-probesize","20M","-analyzeduration","10M","-initial_request_size",size,"-request_size",size,"-protocol_whitelist","http,tcp","-format_whitelist","mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mpegtsraw,mpegvideo","-http_proxy",proxy,"-f",format}
+ if format=="mov"{args=append(args,"-enable_drefs","0","-use_absolute_path","0")}
+ args=append(args,"-show_entries",probeEntries,"-of","json","-i",proxy+p.path)
+ cmd:=exec.CommandContext(ctx,b.media.probePath,args...)
+ // No inherited no_proxy exceptions or origin credentials.
+ cmd.Env=[]string{"LANG=C","LC_ALL=C"}
+ out:=&limitedOutput{left:256<<10};cmd.Stdout=out;cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
+ if e=cmd.Run();e!=nil{return nil,errMediaFormat}
+ // All HTTP requests have finished or are cancelled before releasing the slot.
+ cancel();_=srv.Close();<-done
+ p.mu.Lock();total,bad:=p.total,p.bad;p.mu.Unlock()
+ var a analysis
+ if bad||total<=0||json.Unmarshal(out.buf.Bytes(),&a)!=nil{return nil,errMediaFormat}
+ if n:=positive(a.Format.Size);n>0&&n!=total{return nil,errMediaFormat}
+ a.fileSize=total
+ return &a,nil
+}

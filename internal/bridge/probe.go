@@ -1,6 +1,6 @@
 // Device-profile direct-play negotiation with actual ffprobe analysis.
 // Polyfin v0.100.1 internal/media/probe.go and internal/playback/profile.go
-// are the reference; this is a conservative direct-only subset.
+// are the reference: bounded private Range reads for files, pipe for Live TV.
 package bridge
 
 import(
@@ -18,7 +18,8 @@ import(
  "strings"
  "time"
 )
-const maxProbeBytes int64=8<<20
+const maxLiveProbeBytes int64=8<<20
+const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,pix_fmt,field_order,color_transfer,is_avc:stream_disposition=default,attached_pic"
 type probeStream struct{
  Index int
  Type string `json:"codec_type"`
@@ -40,8 +41,10 @@ type analysis struct{
   Name string `json:"format_name"`
   BitRate string `json:"bit_rate"`
   Duration string
+  Size string
  }
  Streams []probeStream
+ fileSize int64 // verified by the private Range reader, never a catalogue estimate
 }
 type analysisKey struct{scope,item,ext string}
 type cachedAnalysis struct{v *analysis;until time.Time}
@@ -222,7 +225,7 @@ func(p *Provider) hlsProbeURL(ctx context.Context,u *url.URL)(*url.URL,error){
  }
  if segment==nil{return nil,errMediaFormat};return segment,nil
 }
-func(b *Bridge) analyze(ctx context.Context,s *session,item,ext string,u *url.URL,limit int)(*analysis,error){
+func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *url.URL,limit int)(*analysis,error){
  k:=analysisKey{s.scope,item,ext}
  get:=func()*analysis{m:=b.media;m.mu.Lock();defer m.mu.Unlock();v:=m.analysis[k];if b.now().Before(v.until){return v.v};return nil}
  if a:=get();a!=nil{return a,nil}
@@ -231,28 +234,41 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,ext string,u *url.UR
  release,e:=b.media.acquire(ctx,s,nil,limit);if e!=nil{return nil,e};defer release()
  ctx,cancel:=context.WithTimeout(ctx,12*time.Second);defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
- if ext=="m3u8"{u,e=b.provider.hlsProbeURL(ctx,u);if e!=nil{return nil,e}}
- res,e:=b.provider.openMedia(ctx,"GET",u,"");if e!=nil{return nil,e};defer res.Body.Close()
- if res.StatusCode!=200&&res.StatusCode!=206{return nil,ErrOrigin}
- if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{return nil,errMediaFormat}
- // No provider URL or password appears in argv, stdout or stderr.
- cmd:=exec.CommandContext(ctx,b.media.probePath,"-v","error","-protocol_whitelist","pipe","-probesize","2000000","-analyzeduration","3000000","-show_entries","format=format_name,bit_rate,duration:stream=index,codec_type,codec_name,profile,level,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,pix_fmt,field_order,color_transfer,is_avc:stream_disposition=default,attached_pic","-of","json","-i","pipe:0")
- stdin,e:=cmd.StdinPipe();if e!=nil{return nil,ErrOrigin}
- cmd.Env=[]string{"LANG=C","LC_ALL=C"}
- out:=&limitedOutput{left:256<<10};cmd.Stdout=out;cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
- if e=cmd.Start();e!=nil{stdin.Close();return nil,errMediaFormat}
- done:=make(chan struct{})
- go func(){defer close(done);defer stdin.Close();_,_=io.CopyBuffer(stdin,io.LimitReader(res.Body,maxProbeBytes),make([]byte,64<<10))}()
- e=cmd.Wait();_=res.Body.Close();_=stdin.Close();<-done
- if e!=nil{return nil,errMediaFormat}
- var a analysis
- if json.Unmarshal(out.buf.Bytes(),&a)!=nil||len(a.Streams)==0||len(a.Streams)>64||!formatMatches(&a,ext){return nil,errMediaFormat}
+ var a *analysis
+ if (kind=="Movie"||kind=="Episode")&&ext!="m3u8"{
+  a,e=b.probeFile(ctx,u,ext)
+ }else{
+  a,e=b.probeLive(ctx,u,ext)
+ }
+ if e!=nil{return nil,e}
+ if a==nil||len(a.Streams)==0||len(a.Streams)>64||!formatMatches(a,ext){return nil,errMediaFormat}
  if s.ctx.Err()!=nil{return nil,ErrDenied}
  m:=b.media;m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(b.now())
  if len(m.analysis)>=128{var oldest analysisKey;var at time.Time;for key,v:=range m.analysis{if at.IsZero()||v.until.Before(at){oldest,at=key,v.until}};delete(m.analysis,oldest)}
  ttl:=10*time.Minute;if ext=="ts"||ext=="m3u8"{ttl=2*time.Minute}
  if s.ctx.Err()!=nil{return nil,ErrDenied}
- m.analysis[k]=cachedAnalysis{&a,b.now().Add(ttl)}
+ m.analysis[k]=cachedAnalysis{a,b.now().Add(ttl)}
+ return a,nil
+}
+// Keep the already validated live input path. File analysis must be seekable.
+func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,error){
+ var e error
+ if ext=="m3u8"{u,e=b.provider.hlsProbeURL(ctx,u);if e!=nil{return nil,e}}
+ res,e:=b.provider.openMedia(ctx,"GET",u,"");if e!=nil{return nil,e};defer res.Body.Close()
+ if res.StatusCode!=200&&res.StatusCode!=206{return nil,ErrOrigin}
+ if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{return nil,errMediaFormat}
+ if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{return nil,errMediaFormat}
+ cmd:=exec.CommandContext(ctx,b.media.probePath,"-v","error","-protocol_whitelist","pipe","-probesize","2000000","-analyzeduration","3000000","-show_entries",probeEntries,"-of","json","-i","pipe:0")
+ stdin,e:=cmd.StdinPipe();if e!=nil{return nil,ErrOrigin}
+ cmd.Env=[]string{"LANG=C","LC_ALL=C"}
+ out:=&limitedOutput{left:256<<10};cmd.Stdout=out;cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
+ if e=cmd.Start();e!=nil{stdin.Close();return nil,errMediaFormat}
+ done:=make(chan struct{})
+ go func(){defer close(done);defer stdin.Close();_,_=io.CopyBuffer(stdin,io.LimitReader(res.Body,maxLiveProbeBytes),make([]byte,64<<10))}()
+ e=cmd.Wait();_=res.Body.Close();_=stdin.Close();<-done
+ if e!=nil{return nil,errMediaFormat}
+ var a analysis
+ if json.Unmarshal(out.buf.Bytes(),&a)!=nil{return nil,errMediaFormat}
  return &a,nil
 }
 func(b *Bridge) playable(r *http.Request,s *session,id string)(catalogItem,error){
@@ -297,23 +313,24 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   has:=false;for _,d:=range v.DeviceProfile.DirectPlayProfiles{if strings.EqualFold(d.Type,"Video")&&containerAllows(d.Container,ext){has=true}}
   if !has{continue}
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
-  a,e:=b.analyze(r.Context(),s,id,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+  a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
   if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,v.SubtitleStreamIndex){continue}
   var runtime int64
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}}
-  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime});if e!=nil{mediaFailure(w,e);return}
+  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize});if e!=nil{mediaFailure(w,e);return}
   streams:=[]map[string]any{};audio:=-1
   for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"&&st.Type!="subtitle"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
   path:=b.publicURL+"/Videos/"+id+"/stream."+ext+"?PlaySessionId="+g.id
   source:=map[string]any{"Id":id,"Name":x.name,"Path":path,"Protocol":"Http","Type":"Default","Container":containerFor(ext),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":true,"SupportsDirectStream":true,"SupportsTranscoding":false,"SupportsProbing":true,"RequiresOpening":false,"RequiresClosing":false,"MediaStreams":streams,"DefaultAudioStreamIndex":audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile"}
   if n:=positive(a.Format.BitRate);n>0{source["Bitrate"]=n}
+  if a.fileSize>0{source["Size"]=a.fileSize}
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{source["RunTimeTicks"]=int64(n*10000000)}}
   writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
  }
  if allowRemux&&x.kind=="TvChannel"&&(len(formats)==0||containsCSV(strings.Join(formats,","),"ts")){
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,"ts")
   if e==nil{
-   a,e:=b.analyze(r.Context(),s,id,"ts",u,limit)
+   a,e:=b.analyze(r.Context(),s,id,x.kind,"ts",u,limit)
    if e==nil{
     if plan,ok:=liveRemuxPlan(v.DeviceProfile,a,v,cap);ok{
      g,e:=b.media.issue(s,id,"m3u8",u,b.now(),playMeta{kind:x.kind,remux:&plan});if e!=nil{mediaFailure(w,e);return}
