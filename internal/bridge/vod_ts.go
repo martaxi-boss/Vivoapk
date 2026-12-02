@@ -18,7 +18,7 @@ type piece struct{
  at,end time.Duration
  ends bool
 }
-func ticks(value,timescale uint64)time.Duration{
+func tsClockDuration(value,timescale uint64)time.Duration{
  seconds:=value/timescale;rest:=value%timescale
  return time.Duration(seconds)*time.Second+time.Duration(rest*uint64(time.Second)/timescale)
 }
@@ -68,14 +68,14 @@ func splitTS(r io.Reader, emit func(piece) error) error {
 		}
 		if pts, ok := videoKeyframe(packet); ok {
 			if len(current) > 0 {
-				if err := emit(piece{data: current, keyframe: keyframe, at: at, end: ticks(pts, 90000)-timestampOffset, ends:true}); err != nil {
+				if err := emit(piece{data: current, keyframe: keyframe, at: at, end: tsClockDuration(pts, 90000)-timestampOffset, ends:true}); err != nil {
 					return err
 				}
 			}
 			current = make([]byte, 0, 1<<20)
 			current = append(current, pat...)
 			current = append(current, pmt...)
-			keyframe, at = true, ticks(pts, 90000)-timestampOffset
+			keyframe, at = true, tsClockDuration(pts, 90000)-timestampOffset
 		}
 		if int64(len(current))+tsPacket>remuxSegmentMax{return ErrLimit}
 		current = append(current, packet...)
