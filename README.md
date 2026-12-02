@@ -12,3 +12,5 @@ Branch operacional: vivoapk/authorized-http-media-20261126; main espelha a mesma
 
 
 WebSocket Jellyfin: transporte original do Polyfin (`github.com/coder/websocket` v1.8.15, fonte local e licença em `third_party/websocket`), sem serviços adicionais nem downloads durante a compilação. O proxy HTTPS terá de preservar o upgrade WebSocket na aceitação.
+
+Preferências nativas Jellyfin utilizam os codecs de configuração e DisplayPreferences do Polyfin e o mesmo estado privado de favoritos/histórico; não criam base de dados, novo diretório ou catálogo permanente.

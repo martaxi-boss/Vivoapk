@@ -54,7 +54,7 @@ func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
 func (b *Bridge) publicInfo()map[string]any{return map[string]any{"LocalAddress":b.publicURL,"ServerName":"VivoAPK","Version":"12.4.0","ProductName":jellyfinProduct,"OperatingSystem":"Linux","Id":b.serverID,"StartupWizardCompleted":true}}
-func (b *Bridge) user(s *session)map[string]any{return map[string]any{"Name":s.account.name,"Id":s.uid,"ServerId":b.serverID,"HasPassword":true,"HasConfiguredPassword":true,"Configuration":map[string]any{"GroupedFolders":[]string{},"LatestItemsExcludes":[]string{},"MyMediaExcludes":[]string{},"OrderedViews":[]string{},"SubtitleMode":"Default"},"Policy":map[string]any{"IsAdministrator":false,"IsDisabled":false,"IsHidden":true,"EnableRemoteAccess":true,"EnableAllDevices":true,"EnableAllFolders":true,"EnableAllChannels":true,"EnableLiveTvAccess":true,"EnableMediaPlayback":b.media.probePath!="","EnablePlaybackRemuxing":b.media.remuxPath!="","EnableAudioPlaybackTranscoding":b.media.remuxPath!="","EnableVideoPlaybackTranscoding":b.media.probePath!=""&&b.media.remuxPath!=""&&b.media.videoCaps.h264,"EnableContentDownloading":false,"EnableMediaConversion":false,"EnableContentDeletion":false,"EnableLiveTvManagement":false,"EnableRemoteControlOfOtherUsers":false,"EnableSharedDeviceControl":false,"EnableCollectionManagement":false,"EnableSubtitleManagement":false,"EnablePublicSharing":false,"SyncPlayAccess":"None"}}}
+func (b *Bridge) user(s *session)map[string]any{return map[string]any{"Name":s.account.name,"Id":s.uid,"ServerId":b.serverID,"HasPassword":true,"HasConfiguredPassword":true,"Configuration":b.userConfiguration(s),"Policy":map[string]any{"IsAdministrator":false,"IsDisabled":false,"IsHidden":true,"EnableRemoteAccess":true,"EnableUserPreferenceAccess":true,"EnableAllDevices":true,"EnableAllFolders":true,"EnableAllChannels":true,"EnableLiveTvAccess":true,"EnableMediaPlayback":b.media.probePath!="","EnablePlaybackRemuxing":b.media.remuxPath!="","EnableAudioPlaybackTranscoding":b.media.remuxPath!="","EnableVideoPlaybackTranscoding":b.media.probePath!=""&&b.media.remuxPath!=""&&b.media.videoCaps.h264,"EnableContentDownloading":false,"EnableMediaConversion":false,"EnableContentDeletion":false,"EnableLiveTvManagement":false,"EnableRemoteControlOfOtherUsers":false,"EnableSharedDeviceControl":false,"EnableCollectionManagement":false,"EnableSubtitleManagement":false,"EnablePublicSharing":false,"SyncPlayAccess":"None"}}}
 func (b *Bridge) sessionInfo(s *session)map[string]any{
  s.mu.Lock();defer s.mu.Unlock()
  return b.sessionInfoLocked(s)
@@ -225,6 +225,9 @@ func page(r *http.Request)(int,int,bool){
 func containsCSV(csv,value string)bool{for _,v:=range strings.Split(csv,","){if strings.EqualFold(strings.TrimSpace(v),value){return true}};return false}
 func (b *Bridge) genreID(s *session,name string)string{return stableID(b.key,"genre",s.uid,strings.ToLower(name))}
 func (b *Bridge) selectedParts(r *http.Request,s *session,live bool)([]*part,func(),error){
+ return b.selectedPartsExcept(r,s,live,nil)
+}
+func (b *Bridge) selectedPartsExcept(r *http.Request,s *session,live bool,exclude []string)([]*part,func(),error){
  parent:=query(r,"ParentId");include:=query(r,"IncludeItemTypes")
  if include!=""{for _,t:=range strings.Split(include,","){if !containsCSV("Movie,Series,TvChannel",t){return nil,nil,errUnsupported}}}
  matched:=parent==""
@@ -232,6 +235,7 @@ func (b *Bridge) selectedParts(r *http.Request,s *session,live bool)([]*part,fun
  release:=func(){for _,f:=range releases{f()}}
  for _,kind:=range kinds{
   if parent==b.viewID(s,kind){matched=true}
+  if parent==""&&containsViewID(exclude,b.viewID(s,kind)){continue}
   if live&&kind!="TvChannel"||!live&&kind=="TvChannel"&&parent==""&&!containsCSV(include,kind)||parent!=""&&parent!=b.viewID(s,kind)||include!=""&&!containsCSV(include,kind){continue}
   p,f,e:=b.catalogPart(r,s,kind);if e!=nil{release();return nil,nil,e}
   parts=append(parts,p);releases=append(releases,f)
@@ -417,7 +421,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  s,e:=b.lookup(r);if e!=nil{failure(w,e);return}
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
  if uid:=query(r,"UserId");uid!=""&&!strings.EqualFold(uid,s.uid){w.WriteHeader(403);return}
- if len(parts)>=2&&strings.EqualFold(parts[0],"Users")&&p!="users/me"{
+ if len(parts)>=2&&strings.EqualFold(parts[0],"Users")&&p!="users/me"&&p!="users/configuration"{
   if !strings.EqualFold(parts[1],s.uid){w.WriteHeader(403);return}
   if len(parts)>2{parts=parts[2:];p=strings.ToLower(strings.Join(parts,"/"));if p=="views"{p="userviews"}}
  }
@@ -427,13 +431,14 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
   _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6*time.Minute))
   ctx,cancel:=context.WithTimeout(r.Context(),6*time.Minute);defer cancel();r=r.WithContext(ctx)
  }
+ if b.clientPreferenceRoute(w,r,s,parts,p){return}
  if b.userStateRoute(w,r,s,parts,p){return}
  if b.fallbackFontRoute(w,r,parts){return}
  if get&&b.navigationRoute(w,r,s,parts,p){return}
  switch {
  case get&&(p=="users/me"||p=="users/"+s.uid):writeJSON(w,200,b.user(s))
  case get&&p=="sessions":b.listSessions(w,r,s)
- case get&&(p=="items/root"||p=="items/"+b.rootID()):writeJSON(w,200,b.rootDTO())
+ case get&&(p=="items/root"||p=="items/"+b.rootID()):writeJSON(w,200,b.rootDTO(s))
  case get&&p=="items"&&query(r,"ParentId")==b.rootID():b.rootChildren(w,r,s)
  case get&&p=="system/info":writeJSON(w,200,b.publicInfo())
  case get&&p=="system/endpoint":writeJSON(w,200,map[string]bool{"IsLocal":false,"IsInNetwork":false})
@@ -445,7 +450,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  case r.Method=="POST"&&(p=="sessions/capabilities"||p=="sessions/capabilities/full"):b.capabilities(w,r,s)
  case r.Method=="POST"&&(p=="sessions/playing"||p=="sessions/playing/progress"):b.reportPlay(w,r,s,false)
  case r.Method=="POST"&&p=="sessions/playing/stopped":b.reportPlay(w,r,s,true)
- case get&&p=="userviews":v:=b.views(s);writeJSON(w,200,result(v,len(v),0))
+ case get&&p=="userviews":b.writeUserViews(w,r,s)
  case get&&p=="items":b.list(w,r,s,false)
  case get&&p=="genres":b.categories(w,r,s,"genres")
  case get&&p=="items/filters":b.categories(w,r,s,"filters")

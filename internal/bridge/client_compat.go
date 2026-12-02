@@ -110,12 +110,12 @@ func phase3PreferredHLS(p *deviceProfile,a *analysis,req playbackRequest,cap int
 
 // Root folder is derived from the three existing views, not a catalog copy.
 func(b *Bridge) rootID()string{return stableID(b.key,"folder","root")}
-func(b *Bridge) rootDTO()map[string]any{return map[string]any{
- "Id":b.rootID(),"ServerId":b.serverID,"Name":"Media Folders","Type":"UserRootFolder","IsFolder":true,"ChildCount":len(kinds),
+func(b *Bridge) rootDTO(s *session)map[string]any{return map[string]any{
+ "Id":b.rootID(),"ServerId":b.serverID,"Name":"Media Folders","Type":"UserRootFolder","IsFolder":true,"ChildCount":len(b.displayViews(s,false)),
 }}
 func(b *Bridge) rootChildren(w http.ResponseWriter,r *http.Request,s *session){
  start,limit,ok:=page(r);if !ok{w.WriteHeader(400);return}
- views:=b.views(s)
+ views:=b.displayViews(s,false)
  from:=min(start,len(views));to:=from+min(limit,len(views)-from)
  writeJSON(w,200,result(views[from:to],len(views),start))
 }

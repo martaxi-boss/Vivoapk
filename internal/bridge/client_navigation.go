@@ -99,7 +99,7 @@ func(b *Bridge) itemCounts(w http.ResponseWriter,r *http.Request,s *session){
 
 func(b *Bridge) navigationItem(r *http.Request,s *session,id string)(map[string]any,error){
  if !validID(id){return nil,errNotFound}
- if id==b.rootID(){return b.rootDTO(),nil}
+ if id==b.rootID(){return b.rootDTO(s),nil}
  for _,view:=range b.views(s){if view["Id"]==id{return view,nil}}
  item,e:=b.authorizedMarkItem(r,s,id)
  if e!=errNotFound{return item,e}
