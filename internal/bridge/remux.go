@@ -87,6 +87,15 @@ func audioBitrateFor(channels int,limit int64)int64{
  if limit>0{bitrate=min(bitrate,audioShare(limit))}
  return bitrate
 }
+// Polyfin v0.100.1 playback/audio.go: hlsAudioCodecs["ts"] and
+// StreamCarries. HLS MPEG-TS can carry all four of these codecs.
+// A device must also accept the codec and its actual profile conditions.
+func hlsTSAudioCarries(codec string)bool{
+ switch strings.ToLower(codec){
+ case "aac","ac3","eac3","mp3":return true
+ }
+ return false
+}
 // Keep the same track selection, audio conversion and profile checks for
 // copied and converted video, for both finite VOD and Live TV.
 func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool,caps videoConversionCaps)(remuxPlan,bool){
@@ -109,38 +118,43 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
   if !strings.EqualFold(pr.Type,"Video")||!strings.EqualFold(pr.Protocol,"hls")||pr.Context!=""&&!strings.EqualFold(pr.Context,"Streaming")||!containerAllows(pr.Container,"ts")||!csvAllows(pr.VideoCodec,outputCodec){continue}
   channels:=audio.Channels
   maxCh:=positive(string(pr.MaxAudioChannels))
-  canCopy:=audio.Codec=="aac"&&csvAllows(pr.AudioCodec,audio.Codec)&&(maxCh==0||int64(channels)<=maxCh)&&(req.AllowAudioStreamCopy==nil||*req.AllowAudioStreamCopy)
-  outAudio:=audio
-  plan:=remuxPlan{video:video.Index,audio:audio.Index,channels:channels,audioCodec:audio.Codec}
-  if !canCopy{
-   if !csvAllows(pr.AudioCodec,"aac"){continue}
-   plan.convertAudio=true;plan.audioCodec="aac";plan.channels=min(channels,6)
-   if maxCh>0&&int64(plan.channels)>maxCh{plan.channels=int(maxCh)}
-   if plan.channels<=0{continue}
-   plan.audioBitrate=audioBitrateFor(plan.channels,cap)
-   outAudio.Codec="aac";outAudio.Profile="LC";outAudio.Channels=plan.channels;outAudio.SampleRate="48000";outAudio.BitRate=strconv.FormatInt(plan.audioBitrate,10)
-   // Keep the existing conservative cap for copied video: budget
-   // the replacement audio in addition to the known source total.
-   if !encode&&cap>0&&overall>cap-plan.audioBitrate{continue}
+  canCopy:=hlsTSAudioCarries(audio.Codec)&&csvAllows(pr.AudioCodec,audio.Codec)&&(maxCh==0||int64(channels)<=maxCh)&&(req.AllowAudioStreamCopy==nil||*req.AllowAudioStreamCopy)
+  // Try the original track first. If codec/profile restrictions reject
+  // it, try the already supported AAC conversion within the same profile.
+  // Never interpret an unknown or failed condition as permission to copy.
+  for _,conversion:=range []bool{false,true}{
+   if !conversion&&!canCopy||conversion&&!csvAllows(pr.AudioCodec,"aac"){continue}
+   outAudio:=audio
+   plan:=remuxPlan{video:video.Index,audio:audio.Index,channels:channels,audioCodec:audio.Codec}
+   if conversion{
+    plan.convertAudio=true;plan.audioCodec="aac";plan.channels=min(channels,6)
+    if maxCh>0&&int64(plan.channels)>maxCh{plan.channels=int(maxCh)}
+    if plan.channels<=0{continue}
+    plan.audioBitrate=audioBitrateFor(plan.channels,cap)
+    outAudio.Codec="aac";outAudio.Profile="LC";outAudio.Channels=plan.channels;outAudio.SampleRate="48000";outAudio.BitRate=strconv.FormatInt(plan.audioBitrate,10)
+    // Keep the existing conservative cap for copied video: budget
+    // the replacement audio in addition to the known source total.
+    if !encode&&cap>0&&overall>cap-plan.audioBitrate{continue}
+   }
+   outVideo,outputRate:=video,overall
+   if !encode&&plan.convertAudio&&overall>0{
+    if overall>math.MaxInt64-plan.audioBitrate{continue}
+    outputRate=overall+plan.audioBitrate
+   }
+   if encode{
+    var ok bool
+    plan.encode,outVideo,outputRate,ok=newVideoEncoding(video,outAudio,cap,caps)
+    if !ok{continue}
+   }
+   if ok,_:=conditions(pr.Conditions,outVideo,outAudio,outputRate);!ok{continue}
+   // Reuse device restrictions with the negotiated output track selection.
+   candidate:=*a;candidate.Streams=[]probeStream{outVideo,outAudio};candidate.Format.Name="mpegts"
+   if encode||plan.convertAudio&&outputRate>0{candidate.Format.BitRate=strconv.FormatInt(outputRate,10)}
+   profile:=*p;profile.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:"ts",VideoCodec:outVideo.Codec,AudioCodec:outAudio.Codec}}
+   profile.MaxStaticBitrate=""
+   if !profileAccepts(&profile,&candidate,"ts",cap,nil,nil){continue}
+   return plan,true
   }
-  outVideo,outputRate:=video,overall
-  if !encode&&plan.convertAudio&&overall>0{
-   if overall>math.MaxInt64-plan.audioBitrate{continue}
-   outputRate=overall+plan.audioBitrate
-  }
-  if encode{
-   var ok bool
-   plan.encode,outVideo,outputRate,ok=newVideoEncoding(video,outAudio,cap,caps)
-   if !ok{continue}
-  }
-  if ok,_:=conditions(pr.Conditions,outVideo,outAudio,outputRate);!ok{continue}
-  // Reuse device restrictions with the negotiated output track selection.
-  candidate:=*a;candidate.Streams=[]probeStream{outVideo,outAudio};candidate.Format.Name="mpegts"
-  if encode||plan.convertAudio&&outputRate>0{candidate.Format.BitRate=strconv.FormatInt(outputRate,10)}
-  profile:=*p;profile.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:"ts",VideoCodec:outVideo.Codec,AudioCodec:outAudio.Codec}}
-  profile.MaxStaticBitrate=""
-  if !profileAccepts(&profile,&candidate,"ts",cap,nil,nil){continue}
-  return plan,true
  }
  return remuxPlan{},false
 }

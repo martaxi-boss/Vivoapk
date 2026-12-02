@@ -48,7 +48,8 @@ func generatedLiveTSChannels(t *testing.T,ff,audio,video string,duration,channel
  default:
   args=append(args,"-c:v","libx264","-preset","ultrafast","-threads","1","-pix_fmt","yuv420p","-g","50","-sc_threshold","0")
  }
- args=append(args,"-c:a",audio,"-b:a",bitrate,"-f","mpegts","pipe:1")
+ encoder:=audio;if audio=="mp3"{encoder="libmp3lame"}
+ args=append(args,"-c:a",encoder,"-b:a",bitrate,"-f","mpegts","pipe:1")
  cmd:=exec.CommandContext(ctx,ff,args...)
  raw,e:=cmd.Output();if e!=nil||len(raw)<188{t.Fatalf("generate authorized synthetic media: %v",e)};return raw
 }
@@ -64,7 +65,7 @@ func inspectTS(t *testing.T,fp string,data []byte)(string,string,int,int){
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery bool;sourceChannels,maxChannels int}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio bool;sourceChannels,maxChannels int}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
@@ -78,6 +79,9 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
   {name:"live_conversion_recovery",codec:"ac3",video:"hevc",fallback:true,convertVideo:true,held:true,recovery:true},
   {name:"live_ac3_surround_conversion",codec:"ac3",video:"h264",fallback:true,sourceChannels:6,maxChannels:6},
   {name:"live_ac3_stereo_conversion",codec:"ac3",video:"h264",fallback:true,sourceChannels:6,maxChannels:2},
+  {name:"live_ac3_surround_copy",codec:"ac3",video:"h264",fallback:true,copyAudio:true,sourceChannels:6,maxChannels:6},
+  {name:"live_eac3_copy",codec:"eac3",video:"h264",fallback:true,copyAudio:true},
+  {name:"live_mp3_copy",codec:"mp3",video:"h264",fallback:true,copyAudio:true},
  }{
   t.Run(tc.name,func(t *testing.T){
    duration:=10;if tc.held{duration=16}
@@ -123,6 +127,12 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    id:=list.Items[0].Id
    profile:=deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Container:"ts",Protocol:"hls",Context:"Streaming",VideoCodec:"h264",AudioCodec:"aac",MaxAudioChannels:"2"}}}
    if tc.maxChannels>0{profile.TranscodingProfiles[0].MaxAudioChannels=wireText(fmt.Sprint(tc.maxChannels))}
+   wantAudio:="aac"
+   if tc.copyAudio{
+    // AAC is listed first, but the compatible original audio must win.
+    profile.TranscodingProfiles[0].AudioCodec="aac,"+tc.codec
+    wantAudio=tc.codec
+   }
    if !tc.fallback&&tc.video=="hevc"{profile.DirectPlayProfiles[0].VideoCodec="hevc"}
    if tc.fallback&&tc.codec=="aac"&&!tc.forceVideo{profile.DirectPlayProfiles[0].Container="mp4"}
    if tc.video=="interlaced"{profile.TranscodingProfiles[0].Conditions=[]condition{{Property:"IsInterlaced",Condition:"Equals",Value:"false",IsRequired:true}}}
@@ -146,10 +156,10 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    }else{
     if src.SupportsDirectPlay||!src.SupportsTranscoding||src.TranscodingUrl==""{t.Fatal("fallback negotiation")}
     f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
-    if g==nil||g.live==nil||g.remux.convertAudio!=(tc.forceAudio||tc.codec!="aac")||(g.remux.encode!=nil)!=tc.convertVideo{t.Fatal("negotiated copy/conversion behavior was ignored")}
+    if g==nil||g.live==nil||g.remux.convertAudio!=(!tc.copyAudio&&(tc.forceAudio||tc.codec!="aac"))||(g.remux.encode!=nil)!=tc.convertVideo{t.Fatal("negotiated copy/conversion behavior was ignored")}
     if tc.video=="interlaced"&&!g.remux.encode.deinterlace{t.Fatal("interlace filter not negotiated")}
     if tc.sourceChannels==6{
-     wantRate:=int64(640_000);if tc.maxChannels==2{wantRate=384_000}
+     wantRate:=int64(640_000);if tc.maxChannels==2{wantRate=384_000};if tc.copyAudio{wantRate=0}
      if g.remux.channels!=tc.maxChannels||g.remux.audioBitrate!=wantRate{t.Fatalf("incorrect surround negotiation: channels=%d rate=%d",g.remux.channels,g.remux.audioBitrate)}
     }
     w=call(f.b,"GET",src.TranscodingUrl,"","","")
@@ -200,20 +210,21 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
      if w.Code!=200{t.Fatalf("actual HLS segment missing: %d",w.Code)}
      data:=w.Body.Bytes()
      v,c,width,height:=inspectTS(t,fp,data)
-     if v!="h264"||c!="aac"||width!=320||height!=180{t.Fatal("fallback changed video resolution or wrong audio")}
+     if v!="h264"||c!=wantAudio||width!=320||height!=180{t.Fatalf("fallback changed video resolution or wrong audio: %s/%s %dx%d",v,c,width,height)}
      if tc.sourceChannels==6{
       ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
       probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","a:0","-show_entries","stream=codec_name,channels","-of","json","-i","pipe:0")
       probe.Stdin=bytes.NewReader(data);raw,err:=probe.Output();cancel()
       var a analysis
-      if err!=nil||json.Unmarshal(raw,&a)!=nil||len(a.Streams)!=1||a.Streams[0].Channels!=tc.maxChannels{t.Fatalf("wrong AAC channels: %s",raw)}
-      t.Logf("LIVE_AUDIO_CHANNELS_CHECK source=ac3 source_channels=6 output=aac output_channels=%d negotiated_bitrate=%d",tc.maxChannels,g.remux.audioBitrate)
+      if err!=nil||json.Unmarshal(raw,&a)!=nil||len(a.Streams)!=1||a.Streams[0].Channels!=tc.maxChannels{t.Fatalf("wrong audio channels: %s",raw)}
+      if !tc.copyAudio{t.Logf("LIVE_AUDIO_CHANNELS_CHECK source=ac3 source_channels=6 output=aac output_channels=%d negotiated_bitrate=%d",tc.maxChannels,g.remux.audioBitrate)}
      }
      // Decode actual independently requested media, not MIME/codec only.
      ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
      cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-xerror","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
      cmd.Stdin=bytes.NewReader(data);cmd.Stdout=bytes.NewBuffer(nil);e=cmd.Run();cancel()
      if e!=nil{t.Fatal("HLS video/audio decode failed")}
+     if tc.copyAudio{t.Logf("LIVE_AUDIO_COPY_CHECK codec=%s source_channels=%d converted=false decoded_video_audio=true",c,max(tc.sourceChannels,1))}
      if tc.convertVideo{
       ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
       probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_entries","stream=field_order","-of","json","-i","pipe:0")
@@ -231,7 +242,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    for{f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock();if active==0{break};if time.Now().After(deadline){t.Fatal("media connection leaked")};time.Sleep(10*time.Millisecond)}
    if tc.held{select{case <-originClosed:case <-time.After(5*time.Second):t.Fatal("Stop did not close the live origin")}}
    output:="h264";if !tc.fallback{output=tc.video}
-   t.Logf("REAL_MEDIA_TEST case=%s input_video=%s input_audio=%s output=%s+aac size=320x180 generated_bytes=%d requests=%d elapsed_ms=%d video_conversion=%t held_open=%t",tc.name,tc.video,tc.codec,output,len(original),streamRequests.Load(),elapsed,tc.convertVideo,tc.held)
+   t.Logf("REAL_MEDIA_TEST case=%s input_video=%s input_audio=%s output=%s+%s size=320x180 generated_bytes=%d requests=%d elapsed_ms=%d video_conversion=%t held_open=%t",tc.name,tc.video,tc.codec,output,wantAudio,len(original),streamRequests.Load(),elapsed,tc.convertVideo,tc.held)
   })
  }
 }
@@ -598,4 +609,32 @@ func TestAudioConversionPolyfinChannelsAndBitrate(t *testing.T){
  p.TranscodingProfiles[0].MaxAudioChannels="6"
  plan,ok=copyVideoPlan(p,&a,playbackRequest{},6_000_000)
  if !ok||plan.convertAudio||plan.channels!=6||!strings.Contains(strings.Join(remuxOutputArgs(plan)," "),"-c:a copy"){t.Fatal("compatible AAC surround unnecessarily converted")}
+}
+
+
+func TestHLSAudioCopyRespectsCarriageAndProfile(t *testing.T){
+ for _,codec:=range []string{"aac","ac3","eac3","mp3","opus","flac","dts","truehd"}{
+  t.Run(codec,func(t *testing.T){
+   var a analysis
+   a.Format.Name="mpegts";a.Format.BitRate="5000000"
+   a.Streams=[]probeStream{{Index:0,Type:"video",Codec:"h264",Width:1920,Height:1080,Pixel:"yuv420p"},{Index:1,Type:"audio",Codec:codec,Channels:2,BitRate:"192000",SampleRate:"48000"}}
+   p:=&deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"ts",VideoCodec:"h264",AudioCodec:"aac,"+codec,MaxAudioChannels:"2"}}}
+   allowed:=codec=="aac"||codec=="ac3"||codec=="eac3"||codec=="mp3"
+   plan,ok:=copyVideoPlan(p,&a,playbackRequest{},6_000_000)
+   if !ok||plan.convertAudio==allowed{t.Fatal("incorrect HLS carriage decision")}
+   if allowed&&(plan.audioCodec!=codec||!strings.Contains(strings.Join(remuxOutputArgs(plan)," "),"-c:a copy")){t.Fatal("original audio not copied")}
+   // An app can explicitly prohibit copying, even when both accept
+   // the original codec. The existing AAC path must still work.
+   deny:=false
+   plan,ok=copyVideoPlan(p,&a,playbackRequest{AllowAudioStreamCopy:&deny},6_000_000)
+   if !ok||!plan.convertAudio||plan.audioCodec!="aac"{t.Fatal("explicit conversion ignored")}
+   if codec!="aac"&&allowed{
+    p.CodecProfiles=[]codecProfile{{Type:"VideoAudio",Codec:codec,Conditions:[]condition{{Property:"AudioChannels",Condition:"LessThanEqual",Value:"1",IsRequired:true}}}}
+    plan,ok=copyVideoPlan(p,&a,playbackRequest{},6_000_000)
+    if !ok||!plan.convertAudio||plan.audioCodec!="aac"{t.Fatal("copy violated required codec restriction or AAC fallback lost")}
+    p.TranscodingProfiles[0].AudioCodec=codec
+    if _,ok=copyVideoPlan(p,&a,playbackRequest{},6_000_000);ok{t.Fatal("unsupported audio accepted despite required condition")}
+   }
+  })
+ }
 }

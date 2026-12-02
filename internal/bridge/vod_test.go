@@ -54,13 +54,15 @@ func TestRealMediaIndexedVODRemux(t *testing.T){
  var mu sync.Mutex;var ranges []string
  f,a,movieID,episodeID:=vodFixture(t,fp,movie,episode,"mkv",func(r *http.Request){mu.Lock();ranges=append(ranges,r.Header.Get("Range"));mu.Unlock()})
  if e=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
- for _,tc:=range []struct{kind,id,path string;convertAudio bool}{
-  {"Movie",movieID,mp4,false},{"Episode",episodeID,mkv,true},
+ for _,tc:=range []struct{kind,id,path,audio string;convertAudio bool}{
+  {"Movie",movieID,mp4,"aac",false},{"Episode",episodeID,mkv,"aac",true},
+  {"EpisodeCopyAC3",episodeID,mkv,"ac3",false},
  }{
   t.Run(tc.kind,func(t *testing.T){
    reference:=videoHashes(t,ff,tc.path,nil)
    mu.Lock();ranges=nil;mu.Unlock()
    profile:=deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"webm",VideoCodec:"vp9",AudioCodec:"opus"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Container:"ts",Protocol:"hls",Context:"Streaming",VideoCodec:"h264",AudioCodec:"aac",MaxAudioChannels:"2"}}}
+   if tc.audio=="ac3"{profile.TranscodingProfiles[0].AudioCodec="aac,ac3"}
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&profile,IsPlayback:true})
    w:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo?EnableDirectStream=false",string(body),"",a.AccessToken)
    var reply struct{PlaySessionId string;MediaSources []struct{TranscodingUrl string;SupportsTranscoding,SupportsDirectPlay,IsInfiniteStream bool;RunTimeTicks int64}}
@@ -79,7 +81,7 @@ func TestRealMediaIndexedVODRemux(t *testing.T){
     if w.Code!=200{mu.Lock();asked:=append([]string(nil),ranges...);mu.Unlock();t.Fatalf("indexed segment %d HTTP %d ranges=%v",n,w.Code,asked)}
     segment:=w.Body.Bytes()
     v,c,width,height:=inspectTS(t,fp,segment)
-    if v!="h264"||c!="aac"||width!=320||height!=240{t.Fatal("wrong segment codec or resolution")}
+    if v!="h264"||c!=tc.audio||width!=320||height!=240{t.Fatal("wrong segment codec or resolution")}
     got:=videoHashes(t,ff,"",segment)
     first:=0;if n>0{first=int(math.Round((p.starts[n]-p.firstKey).Seconds()*24))}
     end:=len(reference);if n+1<len(p.starts){end=int(math.Round((p.end(n)-p.firstKey).Seconds()*24))}
@@ -96,7 +98,7 @@ func TestRealMediaIndexedVODRemux(t *testing.T){
    if call(f.b,"DELETE",stop,"","",a.AccessToken).Code!=204||call(f.b,"GET",urls[0],"","","").Code!=401{t.Fatal("VOD encoding not revoked")}
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if active!=0{t.Fatal("source slot leaked")}
-   t.Logf("INDEXED_VOD_CHECK kind=%s segments=%d requested=%d video_frame_hashes=identical seek_forward_backward=true audio_conversion=%t",tc.kind,len(urls),len(asked),tc.convertAudio)
+   t.Logf("INDEXED_VOD_CHECK kind=%s segments=%d requested=%d video_frame_hashes=identical seek_forward_backward=true audio_conversion=%t audio_codec=%s",tc.kind,len(urls),len(asked),tc.convertAudio,tc.audio)
   })
  }
 }
