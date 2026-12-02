@@ -1,0 +1,89 @@
+package bridge
+
+import (
+ "bytes"
+ "compress/gzip"
+ "context"
+ "encoding/json"
+ "fmt"
+ "net/http"
+ "net/http/httptest"
+ "strings"
+ "sync/atomic"
+ "testing"
+ "time"
+)
+func guideDocument(now time.Time)string{
+ start:=now.Add(-10*time.Minute).Format("20060102150405 -0700")
+ end:=now.Add(30*time.Minute).Format("20060102150405 -0700")
+ later:=now.Add(60*time.Minute).Format("20060102150405 -0700")
+ return fmt.Sprintf("<?xml version=\"1.0\"?><tv><channel id=\"epg.a\"><display-name>Channel A</display-name></channel><programme channel=\"epg.a\" start=\"%s\" stop=\"%s\"><title lang=\"en\">News</title><title lang=\"pt\">Notícias</title><desc>Programa A</desc><category>News</category></programme><programme channel=\"epg.a\" start=\"%s\" stop=\"%s\"><title>Documentário</title></programme><programme channel=\"epg.b\" start=\"%s\" stop=\"%s\"><title>Programa B</title></programme><programme channel=\"foreign\" start=\"%s\" stop=\"%s\"><title>Não autorizado</title></programme></tv>",start,end,end,later,start,end,start,end)
+}
+func TestXMLTVGuideIsolationPagingAndCache(t *testing.T){
+ now:=time.Date(2026,12,2,12,0,0,0,time.UTC)
+ var xmlCalls atomic.Int32
+ f:=&fixture{}
+ f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  q:=r.URL.Query()
+  if q.Get("password")!="correct-password"{w.WriteHeader(403);return}
+  if r.URL.Path=="/xmltv.php"{
+   xmlCalls.Add(1);w.Header().Set("Content-Type","application/xml")
+   if q.Get("username")=="none"{w.WriteHeader(404);return}
+   fmt.Fprint(w,guideDocument(now));return
+  }
+  if r.URL.Path!="/player_api.php"{w.WriteHeader(404);return}
+  switch q.Get("action"){
+  case "":fmt.Fprint(w,"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":1}}")
+  case "get_live_categories":fmt.Fprint(w,"[]")
+  case "get_live_streams":
+   id:="epg.a";if q.Get("username")=="bob"{id="epg.b"}
+   fmt.Fprintf(w,"[{\"stream_id\":1,\"name\":\"Channel\",\"num\":1,\"epg_channel_id\":%q}]",id)
+  default:w.WriteHeader(400)
+  }
+ }))
+ t.Cleanup(f.server.Close)
+ p,e:=NewProvider(f.server.URL,true);if e!=nil{t.Fatal(e)}
+ f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ f.b.now=func()time.Time{return now}
+ a:=signIn(t,f,"alice","d1");b:=signIn(t,f,"bob","d2");c:=signIn(t,f,"alice","d3");none:=signIn(t,f,"none","d4")
+ type programme struct{Id,Name,ChannelId,Overview string;IsNews bool}
+ type page struct{Items []programme;TotalRecordCount,StartIndex int}
+ parse:=func(w *httptest.ResponseRecorder)page{
+  t.Helper();var p page
+  if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&p)!=nil{t.Fatalf("guide status %d: %s",w.Code,w.Body.String())}
+  if strings.Contains(w.Body.String(),"correct-password")||strings.Contains(w.Body.String(),f.server.URL){t.Fatal("origin exposed")}
+  return p
+ }
+ path:="/LiveTv/Programs"
+ if call(f.b,"GET",path,"","","").Code!=401{t.Fatal("anonymous guide")}
+ first:=parse(call(f.b,"GET",path+"?Limit=1","","",a.AccessToken))
+ if first.TotalRecordCount!=2||len(first.Items)!=1||first.Items[0].Name!="Notícias"||!first.Items[0].IsNews{t.Fatal("first page or localization")}
+ next:=parse(call(f.b,"GET",path+"?Limit=1&StartIndex=1","","",c.AccessToken))
+ if next.TotalRecordCount!=2||len(next.Items)!=1||next.Items[0].Name!="Documentário"||next.Items[0].Id==first.Items[0].Id||xmlCalls.Load()!=1{t.Fatal("second page/cache")}
+ body,_:=json.Marshal(map[string]any{"UserId":a.User.Id,"ChannelIds":[]string{first.Items[0].ChannelId},"IsAiring":true,"SortBy":[]string{"StartDate"},"Limit":10})
+ current:=parse(call(f.b,"POST",path,string(body),"",a.AccessToken))
+ if current.TotalRecordCount!=1||current.Items[0].Id!=first.Items[0].Id{t.Fatal("POST query / airing")}
+ other:=parse(call(f.b,"GET",path,"","",b.AccessToken))
+ if other.TotalRecordCount!=1||other.Items[0].Name!="Programa B"||other.Items[0].ChannelId==first.Items[0].ChannelId{t.Fatal("foreign programme leaked")}
+ if call(f.b,"POST",path,string(body),"",b.AccessToken).Code!=403{t.Fatal("foreign user in POST")}
+ if parse(call(f.b,"GET",path+"?ChannelIds="+first.Items[0].ChannelId,"","",b.AccessToken)).TotalRecordCount!=0{t.Fatal("foreign channel filter")}
+ if parse(call(f.b,"GET",path+"?IsNews=true","","",a.AccessToken)).TotalRecordCount!=1{t.Fatal("guide category filter")}
+ if parse(call(f.b,"GET",path,"","",none.AccessToken)).TotalRecordCount!=0{t.Fatal("missing guide")}
+ if parse(call(f.b,"GET",path,"","",none.AccessToken)).TotalRecordCount!=0||xmlCalls.Load()!=3{t.Fatal("negative cache")}
+ if call(f.b,"GET","/LiveTv/GuideInfo","","",a.AccessToken).Code!=200{t.Fatal("guide info")}
+ if call(f.b,"POST","/Sessions/Logout","","",a.AccessToken).Code!=204||call(f.b,"GET",path,"","",a.AccessToken).Code!=401{t.Fatal("guide remained accessible after logout")}
+}
+func TestXMLTVCompletenessGzipAndLimits(t *testing.T){
+ now:=time.Date(2026,12,2,12,0,0,0,time.UTC)
+ doc:=guideDocument(now)
+ keys:=map[string]uint32{"epg.a":1}
+ var zipped bytes.Buffer
+ z:=gzip.NewWriter(&zipped);if _,e:=z.Write([]byte(doc));e!=nil{t.Fatal(e)};if e:=z.Close();e!=nil{t.Fatal(e)}
+ v,e:=readGuide(context.Background(),&zipped,keys,now)
+ if e!=nil||len(v.rows)!=2||v.str(v.rows[0].title)!="Notícias"{t.Fatal("gzip guide")}
+ for _,bad:=range []string{"<html/>",strings.TrimSuffix(doc,"</tv>"),doc+"<tv/>","<tv><channel>"+strings.Repeat("x",guideElementLimit+1)+"</channel></tv>"}{
+  if _,e:=readGuide(context.Background(),strings.NewReader(bad),keys,now);e==nil{t.Fatal("malformed/oversized XML accepted")}
+ }
+ ctx,cancel:=context.WithCancel(context.Background());cancel()
+ if _,e:=readGuide(ctx,strings.NewReader(doc),keys,now);e==nil{t.Fatal("canceled XML load accepted")}
+}

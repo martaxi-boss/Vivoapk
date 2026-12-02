@@ -36,6 +36,7 @@ type Bridge struct {
  artGate chan struct{}
  media *mediaManager
  webFiles fs.FS
+ guide *guideCache
 }
 type cacheKey struct{scope,kind string}
 const cacheTTL=15*time.Minute
@@ -45,7 +46,7 @@ const cacheMaxParts=24
 func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  u,e:=url.Parse(publicURL)
  if p==nil||len(key)<32||e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""{return nil,errors.New("invalid bridge configuration")}
- return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(),artGate:make(chan struct{},4),media:newMediaManager()},nil
+ return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(),artGate:make(chan struct{},4),media:newMediaManager(),guide:newGuideCache()},nil
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
@@ -94,6 +95,7 @@ func (b *Bridge) Sweep(){
  for _,s:=range ss{s.mu.Lock();if s.expired(b.now()){b.deleteSession(s)};s.mu.Unlock()}
  b.pruneDetails()
  b.media.prune(b.now())
+ b.guide.prune(b.now())
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
  b.pruneCatalogLocked()
 }
@@ -105,6 +107,7 @@ func (b *Bridge) pruneCatalogLocked(){
 func (b *Bridge) invalidateCatalog(scope string){
  b.invalidateDetails(scope)
  b.media.revoke(scope)
+ b.guide.invalidate(scope)
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
  for k,p:=range b.catalog{if k.scope==scope{p.invalid=true}}
  b.pruneCatalogLocked()
@@ -359,6 +362,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if len(parts)>0&&strings.EqualFold(parts[0],"jellyfin"){parts=parts[1:]}
  p:=strings.ToLower(strings.Join(parts,"/"))
  get:=r.Method=="GET"||r.Method=="HEAD"
+ if b.guideRoute(w,r,p){return}
  switch p{
  case "system/info/public":if get{writeJSON(w,200,b.publicInfo());return}
  case "system/ping":if get||r.Method=="POST"{writeJSON(w,200,"VivoAPK");return}
