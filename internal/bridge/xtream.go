@@ -35,7 +35,7 @@ func (t *wireText) UnmarshalJSON(b []byte) error {
 type account struct { name, password string }
 type entitlement struct { expiry time.Time; connections int; formats []string }
 
-type Provider struct { base *url.URL; client, lists *http.Client }
+type Provider struct { base *url.URL; client, lists, artClient *http.Client; artOrigins map[string]bool }
 
 // Only an operator-configured origin is contacted. Never follow a redirect
 // carrying credentials, including same-origin redirects. No proxy from env.
@@ -49,7 +49,7 @@ func NewProvider(address string, allowHTTP bool) (*Provider,error) {
  tr.ResponseHeaderTimeout=20*time.Second
  noRedirect:=func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}
  listTransport:=tr.Clone();listTransport.ResponseHeaderTimeout=30*time.Second;listTransport.MaxConnsPerHost=2
- return &Provider{base:u,client:&http.Client{Transport:tr,Timeout:45*time.Second,CheckRedirect:noRedirect},lists:&http.Client{Transport:listTransport,Timeout:5*time.Minute,CheckRedirect:noRedirect}},nil
+ return &Provider{base:u,client:&http.Client{Transport:tr,Timeout:45*time.Second,CheckRedirect:noRedirect},lists:&http.Client{Transport:listTransport,Timeout:5*time.Minute,CheckRedirect:noRedirect},artClient:&http.Client{Transport:tr.Clone(),Timeout:20*time.Second,CheckRedirect:noRedirect},artOrigins:map[string]bool{originKey(u):true}},nil
 }
 
 func (p *Provider) request(ctx context.Context,a account,action string,extra url.Values) (*http.Response,error) {

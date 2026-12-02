@@ -20,6 +20,7 @@ func main(){
  // The signing key is supplied via a private service configuration, not Git.
  key,e:=hex.DecodeString(os.Getenv("VIVOAPK_ID_KEY_HEX"));if e!=nil{log.Fatal("invalid signing key")}
  p,e:=bridge.NewProvider(os.Getenv("VIVOAPK_XTREAM_ORIGIN"),os.Getenv("VIVOAPK_ALLOW_HTTP_ORIGIN")=="1");if e!=nil{log.Fatal("invalid provider configuration")}
+ if e=p.ConfigureArtworkOrigins(os.Getenv("VIVOAPK_ARTWORK_ORIGINS"));e!=nil{log.Fatal("invalid artwork origins")}
  b,e:=bridge.New(p,key,os.Getenv("VIVOAPK_PUBLIC_URL"));if e!=nil{log.Fatal("invalid bridge configuration")}
  // Not a hard RSS cap. Bound process memory separately before deployment.
  debug.SetMemoryLimit(384<<20)

@@ -1,0 +1,62 @@
+package bridge
+
+import(
+ "encoding/json"
+ "fmt"
+ "net/http"
+ "net/http/httptest"
+ "strings"
+ "sync/atomic"
+ "testing"
+)
+func TestDetailsAndArtwork(t *testing.T){
+ f:=&fixture{}
+ var detailCalls atomic.Int32
+ f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.URL.Path=="/art.png"{w.Header().Set("Content-Type","image/png");_,_=w.Write([]byte{137,80,78,71,13,10,26,10,0,0,0,0});return}
+  q:=r.URL.Query()
+  if r.URL.Path!="/player_api.php"||q.Get("password")!="correct-password"{w.WriteHeader(403);return}
+  switch q.Get("action"){
+  case "":fmt.Fprint(w,"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":1}}")
+  case "get_vod_categories","get_series_categories","get_live_categories":fmt.Fprint(w,"[]")
+  case "get_vod_streams":fmt.Fprintf(w,"[{\"stream_id\":1,\"name\":\"Movie\",\"container_extension\":\"mp4\",\"stream_icon\":%q}]",f.server.URL+"/art.png")
+  case "get_series":fmt.Fprintf(w,"[{\"series_id\":9,\"name\":\"Series\",\"cover\":%q}]",f.server.URL+"/art.png")
+  case "get_live_streams":fmt.Fprint(w,"[]")
+  case "get_vod_info":
+   if q.Get("vod_id")!="1"{w.WriteHeader(400);return}
+   detailCalls.Add(1);fmt.Fprint(w,"{\"info\":{\"plot\":\"Original movie synopsis\",\"duration_secs\":\"600\",\"rating\":\"8.5\"},\"movie_data\":{\"container_extension\":\"mp4\"}}")
+  case "get_series_info":
+   if q.Get("series_id")!="9"{w.WriteHeader(400);return}
+   detailCalls.Add(1);fmt.Fprintf(w,"{\"info\":{\"plot\":\"Original series synopsis\"},\"seasons\":[{\"season_number\":1,\"cover\":%q}],\"episodes\":{\"1\":[{\"id\":\"81\",\"episode_num\":2,\"title\":\"Second episode\",\"container_extension\":\"mkv\",\"info\":{\"duration_secs\":1200}},{\"id\":80,\"episode_num\":\"1\",\"title\":\"First episode\",\"container_extension\":\"mp4\",\"info\":{\"movie_image\":%q,\"plot\":\"Episode synopsis\"}}],\"2\":[{\"id\":90,\"episode_num\":1,\"title\":\"Other season\",\"container_extension\":\"mp4\"}]}}",f.server.URL+"/art.png",f.server.URL+"/art.png")
+  default:w.WriteHeader(400)
+  }
+ }))
+ defer f.server.Close()
+ p,e:=NewProvider(f.server.URL,true);if e!=nil{t.Fatal(e)}
+ f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ a:=signIn(t,f,"alice","d1");b:=signIn(t,f,"bob","d2")
+ type item struct{Id,Name,Type,SeriesId,SeasonId,ParentId,Overview string;IndexNumber,ParentIndexNumber int;ImageTags map[string]string;RunTimeTicks int64}
+ type list struct{Items []item;TotalRecordCount int}
+ getList:=func(path string)list{t.Helper();w:=call(f.b,"GET",path,"","",a.AccessToken);var l list;if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&l)!=nil{t.Fatalf("list failed %d",w.Code)};return l}
+ movie:=getList("/Items?IncludeItemTypes=Movie").Items[0]
+ series:=getList("/Items?IncludeItemTypes=Series").Items[0]
+ if detailCalls.Load()!=0{t.Fatal("listing eagerly fetched details")}
+ if movie.ImageTags["Primary"]==""||strings.Contains(movie.ImageTags["Primary"],f.server.URL){t.Fatal("missing or leaking artwork tag")}
+ w:=call(f.b,"GET","/Items/"+movie.Id,"","",a.AccessToken)
+ var mv item;if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&mv)!=nil||mv.Overview!="Original movie synopsis"||mv.RunTimeTicks!=6000000000{t.Fatal("movie details")}
+ seasons:=getList("/Shows/"+series.Id+"/Seasons")
+ if seasons.TotalRecordCount!=2||seasons.Items[0].IndexNumber!=1{t.Fatal("season hierarchy")}
+ episodes:=getList("/Shows/"+series.Id+"/Episodes?SeasonId="+seasons.Items[0].Id)
+ if episodes.TotalRecordCount!=2||episodes.Items[0].Name!="First episode"||episodes.Items[0].SeasonId!=seasons.Items[0].Id||episodes.Items[0].SeriesId!=series.Id{t.Fatal("episode hierarchy")}
+ e1:=episodes.Items[0]
+ w=call(f.b,"GET","/Items/"+e1.Id,"","",a.AccessToken)
+ var ep item;if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&ep)!=nil||ep.Overview!="Episode synopsis"{t.Fatal("episode detail")}
+ if detailCalls.Load()!=2{t.Fatal("repeated details fetch")}
+ if call(f.b,"GET","/Items/"+e1.Id,"","",b.AccessToken).Code!=404{t.Fatal("foreign episode accessible")}
+ path:="/Items/"+movie.Id+"/Images/Primary"
+ if call(f.b,"GET",path,"","", "").Code!=401{t.Fatal("anonymous artwork")}
+ w=call(f.b,"GET",path+"?tag="+movie.ImageTags["Primary"],"","","")
+ if w.Code!=200||w.Header().Get("Content-Type")!="image/png"{t.Fatal("signed artwork")}
+ if call(f.b,"GET",path+"?tag="+series.ImageTags["Primary"],"","","").Code!=401{t.Fatal("art tag replay on another item")}
+ if call(f.b,"POST","/Sessions/Logout","","",a.AccessToken).Code!=204||call(f.b,"GET",path+"?tag="+movie.ImageTags["Primary"],"","","").Code!=401{t.Fatal("revoked artwork tag")}
+}

@@ -31,6 +31,8 @@ type Bridge struct {
  loading map[cacheKey]chan struct{}
  fetchGate chan struct{}
  requestGate chan struct{}
+ details *detailCache
+ artGate chan struct{}
 }
 type cacheKey struct{scope,kind string}
 const cacheTTL=15*time.Minute
@@ -40,7 +42,7 @@ const cacheMaxParts=24
 func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  u,e:=url.Parse(publicURL)
  if p==nil||len(key)<32||e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""{return nil,errors.New("invalid bridge configuration")}
- return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8)},nil
+ return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(),artGate:make(chan struct{},4)},nil
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
@@ -87,6 +89,7 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
 func (b *Bridge) Sweep(){
  b.mu.Lock();ss:=make([]*session,0,len(b.sessions));for _,s:=range b.sessions{ss=append(ss,s)};b.mu.Unlock()
  for _,s:=range ss{s.mu.Lock();if s.expired(b.now()){b.deleteSession(s)};s.mu.Unlock()}
+ b.pruneDetails()
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
  b.pruneCatalogLocked()
 }
@@ -96,6 +99,7 @@ func (b *Bridge) pruneCatalogLocked(){
  for k,p:=range b.catalog{if p.refs==0&&(p.invalid||!b.now().Before(p.until)){delete(b.catalog,k)}}
 }
 func (b *Bridge) invalidateCatalog(scope string){
+ b.invalidateDetails(scope)
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
  for k,p:=range b.catalog{if k.scope==scope{p.invalid=true}}
  b.pruneCatalogLocked()
@@ -179,7 +183,8 @@ func (b *Bridge) views(s *session)[]map[string]any{
  for i,k:=range kinds{
   name:=[]string{"Filmes","Séries","TV em direto"}[i]
   typ:=[]string{"movies","tvshows","livetv"}[i]
-  v=append(v,map[string]any{"Id":b.viewID(s,k),"ServerId":b.serverID,"Name":name,"Type":"CollectionFolder","CollectionType":typ,"IsFolder":true})
+  itemType:="CollectionFolder";if k=="TvChannel"{itemType="UserView"}
+  v=append(v,map[string]any{"Id":b.viewID(s,k),"ServerId":b.serverID,"Name":name,"Type":itemType,"CollectionType":typ,"IsFolder":true})
  }
  return v
 }
@@ -191,6 +196,7 @@ func (b *Bridge) dto(s *session,x catalogItem)map[string]any{
  if x.year>0{v["ProductionYear"]=x.year}
  if x.extension!=""{v["Container"]=x.extension}
  if x.kind=="TvChannel"{v["ChannelType"]="TV";v["ChannelNumber"]=x.number;v["Number"]=x.number}
+ b.setArt(s,v,x.id,x.image,"")
  return v
 }
 func page(r *http.Request)(int,int,bool){
@@ -259,6 +265,12 @@ func sortRequest(r *http.Request)(string,bool,bool){
 func (b *Bridge) list(w http.ResponseWriter,r *http.Request,s *session,live bool){
  start,limit,ok:=page(r);if !ok{w.WriteHeader(400);return}
  wholeLive:=live&&query(r,"Limit")==""
+ if !live&&query(r,"ParentId")!=""{
+  parent:=strings.ToLower(query(r,"ParentId"))
+  if d,c,ok:=b.child(s,parent);ok&&c.season{b.writeChildren(w,r,s,d,false,parent,start,limit);return}
+  // A known series ID, rather than a library view, exposes its seasons.
+  if !containsCSV(b.viewID(s,"Movie")+","+b.viewID(s,"Series")+","+b.viewID(s,"TvChannel"),parent)&&containsCSV(query(r,"IncludeItemTypes"),"Season"){b.showChildren(w,r,s,parent,true);return}
+ }
  for _,k:=range []string{"IsFavorite","IsPlayed","IsResumable","OfficialRatings","Filters","Tags","ExcludeItemTypes","MediaTypes","MinCommunityRating","IsFolder","IsNotFolder","IsMissing","IsUnaired","IsInBoxSet","PersonIds","StudioIds"}{if query(r,k)!=""{w.WriteHeader(501);return}}
  order,desc,ok:=sortRequest(r);if !ok{w.WriteHeader(501);return}
  parts,release,e:=b.selectedParts(r,s,live);if e!=nil{catalogFailure(w,e);return};defer release()
@@ -322,9 +334,17 @@ func (b *Bridge) findItem(r *http.Request,s *session,id string,live bool)(catalo
 }
 func (b *Bridge) item(w http.ResponseWriter,r *http.Request,s *session,id string,live bool){
  if !live{for _,v:=range b.views(s){if v["Id"]==id{writeJSON(w,200,v);return}}}
+ if !live{if d,c,ok:=b.child(s,id);ok{writeJSON(w,200,b.childDTO(s,d,c));return}}
  x,release,e:=b.findItem(r,s,id,live);if e!=nil{catalogFailure(w,e);return};defer release()
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
+ if x.kind=="Movie"||x.kind=="Series"{d,e:=b.getDetails(r,s,x);if e!=nil{catalogFailure(w,e);return};if s.ctx.Err()!=nil{w.WriteHeader(401);return};writeJSON(w,200,b.detailedDTO(s,d));return}
  writeJSON(w,200,b.dto(s,x))
+}
+func(b *Bridge) liveInfo(w http.ResponseWriter,r *http.Request,s *session){
+ p,release,e:=b.catalogPart(r,s,"TvChannel");if e!=nil{catalogFailure(w,e);return};defer release()
+ enabled:=[]string{};if len(p.records)>0{enabled=append(enabled,s.uid)}
+ if s.ctx.Err()!=nil{w.WriteHeader(401);return}
+ writeJSON(w,200,map[string]any{"IsEnabled":len(enabled)>0,"EnabledUsers":enabled,"Services":[]map[string]any{{"Name":"VivoAPK","Status":"Ok","Tuners":[]string{}}}})
 }
 func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
@@ -339,6 +359,9 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  case "users/public":if get{writeJSON(w,200,[]any{});return}
  case "quickconnect/enabled":if get{writeJSON(w,200,false);return}
  case "users/authenticatebyname":if r.Method=="POST"{b.login(w,r);return}
+ }
+ if get&&len(parts)>=4&&len(parts)<=5&&strings.EqualFold(parts[0],"Items")&&strings.EqualFold(parts[2],"Images"){
+  if len(parts)==5&&parts[4]!="0"{w.WriteHeader(404);return};b.artwork(w,r,strings.ToLower(parts[1]),strings.ToLower(parts[3]));return
  }
  select{case b.requestGate<-struct{}{}:defer func(){<-b.requestGate}();default:w.WriteHeader(503);return}
  s,e:=b.lookup(r);if e!=nil{failure(w,e);return}
@@ -357,6 +380,9 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  case get&&p=="genres":b.categories(w,r,s,"genres")
  case get&&p=="items/filters":b.categories(w,r,s,"filters")
  case get&&p=="items/filters2":b.categories(w,r,s,"filters2")
+ case get&&len(parts)==3&&p=="shows/"+strings.ToLower(parts[1])+"/seasons":b.showChildren(w,r,s,strings.ToLower(parts[1]),true)
+ case get&&len(parts)==3&&p=="shows/"+strings.ToLower(parts[1])+"/episodes":b.showChildren(w,r,s,strings.ToLower(parts[1]),false)
+ case get&&p=="livetv/info":b.liveInfo(w,r,s)
  case get&&p=="livetv/channels":b.list(w,r,s,true)
  case get&&len(parts)==2&&strings.EqualFold(parts[0],"items")&&len(parts[1])==32:b.item(w,r,s,strings.ToLower(parts[1]),false)
  case get&&len(parts)==3&&p=="livetv/channels/"+strings.ToLower(parts[2]):b.item(w,r,s,strings.ToLower(parts[2]),true)

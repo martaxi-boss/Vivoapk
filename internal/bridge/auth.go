@@ -103,13 +103,14 @@ func (b *Bridge) lookup(r *http.Request)(*session,error){
  hash:=sha256.Sum256([]byte(c.Token))
  b.mu.Lock();s:=b.sessions[hash];b.mu.Unlock()
  if s==nil{return nil,ErrDenied}
+ if c.DeviceID!=""&&c.DeviceID!=s.device.DeviceID{return nil,ErrDenied}
+ return b.validateSession(r.Context(),s)
+}
+func(b *Bridge) validateSession(ctx context.Context,s *session)(*session,error){
  s.mu.Lock();defer s.mu.Unlock()
- if s.expired(b.now())||c.DeviceID!=""&&c.DeviceID!=s.device.DeviceID{
-  if s.expired(b.now()){b.deleteSession(s)}
-  return nil,ErrDenied
- }
+ if s.expired(b.now()){b.deleteSession(s);return nil,ErrDenied}
  if b.now().Sub(s.checked)>=checkTTL{
-  a,e:=b.provider.validate(r.Context(),s.account,b.now())
+  a,e:=b.provider.validate(ctx,s.account,b.now())
   if e!=nil{if e==ErrDenied{b.revokeScope(s)};return nil,e}
   s.auth=a;s.checked=b.now()
  }
