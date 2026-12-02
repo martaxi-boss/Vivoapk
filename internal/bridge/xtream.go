@@ -35,7 +35,7 @@ func (t *wireText) UnmarshalJSON(b []byte) error {
 type account struct { name, password string }
 type entitlement struct { expiry time.Time; connections int; formats []string }
 
-type Provider struct { base *url.URL; client *http.Client }
+type Provider struct { base *url.URL; client, lists *http.Client }
 
 // Only an operator-configured origin is contacted. Never follow a redirect
 // carrying credentials, including same-origin redirects. No proxy from env.
@@ -47,7 +47,9 @@ func NewProvider(address string, allowHTTP bool) (*Provider,error) {
  tr.MaxConnsPerHost=4
  tr.MaxIdleConnsPerHost=2
  tr.ResponseHeaderTimeout=20*time.Second
- return &Provider{base:u,client:&http.Client{Transport:tr,Timeout:45*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}},nil
+ noRedirect:=func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}
+ listTransport:=tr.Clone();listTransport.ResponseHeaderTimeout=30*time.Second;listTransport.MaxConnsPerHost=2
+ return &Provider{base:u,client:&http.Client{Transport:tr,Timeout:45*time.Second,CheckRedirect:noRedirect},lists:&http.Client{Transport:listTransport,Timeout:5*time.Minute,CheckRedirect:noRedirect}},nil
 }
 
 func (p *Provider) request(ctx context.Context,a account,action string,extra url.Values) (*http.Response,error) {
@@ -60,7 +62,9 @@ func (p *Provider) request(ctx context.Context,a account,action string,extra url
  req,e:=http.NewRequestWithContext(ctx,http.MethodGet,u.String(),nil)
  if e!=nil{return nil,ErrOrigin}
  req.Header.Set("Accept","application/json")
- res,e:=p.client.Do(req)
+ client:=p.client
+ switch action{case "get_live_categories","get_live_streams","get_vod_categories","get_vod_streams","get_series_categories","get_series":client=p.lists}
+ res,e:=client.Do(req)
  if e!=nil{return nil,ErrOrigin} // net/url errors may contain secrets
  if res.StatusCode!=http.StatusOK {
   res.Body.Close()
@@ -129,13 +133,15 @@ type titleWire struct {
  Cover string
  Extension string `json:"container_extension"`
  EPG string `json:"epg_channel_id"`
+ Added wireText
+ Year wireText
+ Modified wireText `json:"last_modified"`
 }
-type catalogItem struct { id, key, kind, name, category, number, image, extension, epg string }
-type part struct { items []catalogItem; cost int64; until time.Time }
-
-const maxPartCost int64=48<<20
-const maxListBytes int64=64<<20
-const maxTitles=200000
+const maxVODListBytes int64=400<<20
+const maxLiveListBytes int64=100<<20
+const maxTitles=400000
+const maxChannels=100000
+const maxCategories=10000
 
 // Adapted streaming JSON array decoder. Close token and EOF are checked.
 func eachItem[T any](d *json.Decoder,limit int,add func(T)error) error {
@@ -150,38 +156,35 @@ func eachItem[T any](d *json.Decoder,limit int,add func(T)error) error {
  return nil
 }
 
+// Read the response incrementally. A complete, immutable snapshot is published
+// only after JSON closure, EOF, capacity and unique-ID validation.
 func (p *Provider) load(ctx context.Context,a account,kind string,id func(string,string)string)(*part,error){
  var ca,li string
+ limit,byteLimit:=maxTitles,maxVODListBytes
  switch kind {
  case "Movie": ca,li="get_vod_categories","get_vod_streams"
  case "Series": ca,li="get_series_categories","get_series"
- case "TvChannel": ca,li="get_live_categories","get_live_streams"
+ case "TvChannel": ca,li="get_live_categories","get_live_streams";limit,byteLimit=maxChannels,maxLiveListBytes
  default:return nil,ErrOrigin
  }
+ builder:=newPartBuilder(kind)
  res,e:=p.request(ctx,a,ca,nil);if e!=nil{return nil,e}
- names,e:=decodeBounded(res,8<<20,func(d *json.Decoder)(map[wireText]string,error){
-  m:=map[wireText]string{}
-  e:=eachItem(d,20000,func(v categoryWire)error{if len(v.ID)>128||len(v.Name)>4096{return ErrLimit};m[v.ID]=v.Name;return nil})
-  return m,e
+ _,e=decodeBounded(res,8<<20,func(d *json.Decoder)(int,error){
+  return 0,eachItem(d,maxCategories,func(v categoryWire)error{return builder.addCategory(string(v.ID),v.Name)})
  });if e!=nil{return nil,e}
  res,e=p.request(ctx,a,li,nil);if e!=nil{return nil,e}
- return decodeBounded(res,maxListBytes,func(d *json.Decoder)(*part,error){
-  out:=&part{items:[]catalogItem{}}
-  seen:=map[string]struct{}{}
-  e:=eachItem(d,maxTitles,func(v titleWire)error{
+ return decodeBounded(res,byteLimit,func(d *json.Decoder)(*part,error){
+  if e:=eachItem(d,limit,func(v titleWire)error{
+   if ctx.Err()!=nil{return ErrOrigin}
    k:=string(v.StreamID);if kind=="Series"{k=string(v.SeriesID)}
    if k==""||strings.TrimSpace(v.Name)==""||strings.ContainsRune(k,0){return ErrOrigin}
    if len(k)>128{return ErrLimit}
-   if _,ok:=seen[k];ok{return ErrOrigin}
-   seen[k]=struct{}{}
    image:=v.Icon;if image==""{image=v.Cover}
-   item:=catalogItem{id:id(kind,k),key:k,kind:kind,name:v.Name,category:names[v.Category],number:string(v.Number),image:image,extension:v.Extension,epg:v.EPG}
-   for _,s:=range []string{item.name,item.category,item.number,item.image,item.extension,item.epg}{if len(s)>4096{return ErrLimit}}
-   out.cost+=int64(512+len(item.id)+len(k)+len(kind)+len(item.name)+len(item.category)+len(item.number)+len(image)+len(item.extension)+len(item.epg))
-   if out.cost>maxPartCost{return ErrLimit}
-   out.items=append(out.items,item)
-   return nil
-  })
-  return out,e
+   added,_:=strconv.ParseInt(string(v.Added),10,64)
+   year,_:=strconv.Atoi(string(v.Year));if year<1800||year>3000{year=0}
+   if added<0||added>253402300799{added=0}
+   return builder.add(id(kind,k),k,v.Name,string(v.Category),string(v.Number),image,v.Extension,v.EPG,string(v.Modified),added,year)
+  });e!=nil{return nil,e}
+  return builder.finish()
  })
 }

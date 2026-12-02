@@ -9,6 +9,7 @@ import (
  "net/http"
  "net/url"
  "sort"
+ "encoding/hex"
  "strconv"
  "strings"
  "sync"
@@ -27,18 +28,19 @@ type Bridge struct {
  loginGate chan struct{}
  catalogMu sync.Mutex
  catalog map[cacheKey]*part
+ loading map[cacheKey]chan struct{}
  fetchGate chan struct{}
  requestGate chan struct{}
 }
-type cacheKey struct{token [32]byte;kind string}
-const cacheTTL=2*time.Minute
-const cacheMaxCost int64=96<<20
-const cacheMaxParts=6
+type cacheKey struct{scope,kind string}
+const cacheTTL=15*time.Minute
+const cacheMaxCost int64=160<<20
+const cacheMaxParts=24
 
 func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  u,e:=url.Parse(publicURL)
  if p==nil||len(key)<32||e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""{return nil,errors.New("invalid bridge configuration")}
- return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},fetchGate:make(chan struct{},1),requestGate:make(chan struct{},8)},nil
+ return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8)},nil
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
@@ -68,16 +70,16 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
  id,e:=randomToken();if e!=nil{w.WriteHeader(503);return}
  c.Token=""
  ctx,cancel:=context.WithCancel(context.Background())
- s:=&session{account:a,device:c,uid:stableID(b.key,"user",b.provider.base.String(),a.name),id:id[:32],tokenHash:sha256.Sum256([]byte(token)),auth:ent,checked:now,created:now,ctx:ctx,cancel:cancel}
+ s:=&session{account:a,device:c,scope:stableID(b.key,"catalog-scope",b.provider.base.String(),a.name,a.password),uid:stableID(b.key,"user",b.provider.base.String(),a.name),id:id[:32],tokenHash:sha256.Sum256([]byte(token)),auth:ent,checked:now,created:now,ctx:ctx,cancel:cancel}
  b.mu.Lock()
  var retired []*session
  for k,old:=range b.sessions{
-  if now.Sub(old.created)>=sessionTTL||old.uid==s.uid&&old.device.DeviceID==s.device.DeviceID {delete(b.sessions,k);retired=append(retired,old)}
+  if now.Sub(old.created)>=sessionTTL||old.uid==s.uid&&(old.device.DeviceID==s.device.DeviceID||old.scope!=s.scope) {delete(b.sessions,k);old.cancel();retired=append(retired,old)}
  }
- if len(b.sessions)>=maxSessions{b.mu.Unlock();for _,old:=range retired{old.cancel();b.dropCatalog(old.tokenHash)};cancel();w.WriteHeader(503);return}
+ if len(b.sessions)>=maxSessions{b.mu.Unlock();for _,old:=range retired{b.dropUnusedCatalog(old.scope)};cancel();w.WriteHeader(503);return}
  b.sessions[s.tokenHash]=s
  b.mu.Unlock()
- for _,old:=range retired{old.cancel();b.dropCatalog(old.tokenHash)}
+ for _,old:=range retired{b.dropUnusedCatalog(old.scope)}
  writeJSON(w,200,map[string]any{"User":b.user(s),"SessionInfo":b.sessionInfo(s),"AccessToken":token,"ServerId":b.serverID})
 }
 
@@ -86,33 +88,89 @@ func (b *Bridge) Sweep(){
  b.mu.Lock();ss:=make([]*session,0,len(b.sessions));for _,s:=range b.sessions{ss=append(ss,s)};b.mu.Unlock()
  for _,s:=range ss{s.mu.Lock();if s.expired(b.now()){b.deleteSession(s)};s.mu.Unlock()}
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
- for k,p:=range b.catalog{if !b.now().Before(p.until){delete(b.catalog,k)}}
+ b.pruneCatalogLocked()
 }
-func (b *Bridge) dropCatalog(token [32]byte){b.catalogMu.Lock();defer b.catalogMu.Unlock();for k:=range b.catalog{if k.token==token{delete(b.catalog,k)}}}
-func (b *Bridge) catalogPart(r *http.Request,s *session,kind string)(*part,error){
- k:=cacheKey{s.tokenHash,kind}
- get:=func()*part{b.catalogMu.Lock();defer b.catalogMu.Unlock();p:=b.catalog[k];if p!=nil&&b.now().Before(p.until){return p};delete(b.catalog,k);return nil}
- if p:=get();p!=nil{return p,nil}
- select{case b.fetchGate<-struct{}{}:defer func(){<-b.fetchGate}();case <-r.Context().Done():return nil,ErrOrigin;case <-s.ctx.Done():return nil,ErrDenied}
- if p:=get();p!=nil{return p,nil}
+// Call only with catalogMu held. A leased snapshot remains accounted for
+// until its final reader releases it, even after expiry or revocation.
+func (b *Bridge) pruneCatalogLocked(){
+ for k,p:=range b.catalog{if p.refs==0&&(p.invalid||!b.now().Before(p.until)){delete(b.catalog,k)}}
+}
+func (b *Bridge) invalidateCatalog(scope string){
+ b.catalogMu.Lock();defer b.catalogMu.Unlock()
+ for k,p:=range b.catalog{if k.scope==scope{p.invalid=true}}
+ b.pruneCatalogLocked()
+}
+func (b *Bridge) dropUnusedCatalog(scope string){
+ b.mu.Lock();defer b.mu.Unlock()
+ for _,s:=range b.sessions{if s.scope==scope&&s.ctx.Err()==nil{return}}
+ b.invalidateCatalog(scope)
+}
+func (b *Bridge) releasePart(k cacheKey,p *part){
+ b.catalogMu.Lock();defer b.catalogMu.Unlock()
+ p.refs--
+ if p.refs==0&&(p.invalid||!b.now().Before(p.until))&&b.catalog[k]==p{delete(b.catalog,k)}
+}
+func (b *Bridge) cachedPart(k cacheKey)(*part,error){
+ b.catalogMu.Lock();defer b.catalogMu.Unlock()
+ p:=b.catalog[k]
+ if p==nil{return nil,nil}
+ if p.invalid||!b.now().Before(p.until){
+  if p.refs>0{return nil,ErrLimit}
+  delete(b.catalog,k);return nil,nil
+ }
+ p.refs++;p.lastUse=b.now()
+ return p,nil
+}
+func (b *Bridge) catalogPart(r *http.Request,s *session,kind string)(*part,func(),error){
+ k:=cacheKey{s.scope,kind}
+ get:=func()(*part,func(),error){
+  if s.ctx.Err()!=nil{return nil,nil,ErrDenied}
+  p,e:=b.cachedPart(k)
+  if e!=nil||p==nil{return nil,nil,e}
+  if s.ctx.Err()!=nil{b.releasePart(k,p);return nil,nil,ErrDenied}
+  return p,func(){b.releasePart(k,p)},nil
+ }
+ if p,release,e:=get();p!=nil||e!=nil{return p,release,e}
+ select{case b.fetchGate<-struct{}{}:defer func(){<-b.fetchGate}();case <-r.Context().Done():return nil,nil,ErrOrigin;case <-s.ctx.Done():return nil,nil,ErrDenied}
+ // Coalesce loads of the same subscription and part, even with two slots.
+ b.catalogMu.Lock()
+ if f:=b.loading[k];f!=nil{
+  b.catalogMu.Unlock()
+  select{case <-f:case <-r.Context().Done():return nil,nil,ErrOrigin;case <-s.ctx.Done():return nil,nil,ErrDenied}
+  if p,release,e:=get();p!=nil||e!=nil{return p,release,e}
+  return nil,nil,ErrOrigin
+ }
+ if p:=b.catalog[k];p!=nil&&!p.invalid&&b.now().Before(p.until){
+  p.refs++;p.lastUse=b.now();b.catalogMu.Unlock()
+  if s.ctx.Err()!=nil{b.releasePart(k,p);return nil,nil,ErrDenied}
+  return p,func(){b.releasePart(k,p)},nil
+ }
+ flight:=make(chan struct{});b.loading[k]=flight;b.catalogMu.Unlock()
+ defer func(){b.catalogMu.Lock();delete(b.loading,k);close(flight);b.catalogMu.Unlock()}()
  ctx,cancel:=context.WithCancel(r.Context());defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
  p,e:=b.provider.load(ctx,s.account,kind,func(t,k string)string{return stableID(b.key,"item",s.uid,t,k)})
- if e!=nil{if errors.Is(e,ErrDenied){b.deleteSession(s)};return nil,e}
- if s.ctx.Err()!=nil{return nil,ErrDenied}
- p.until=b.now().Add(cacheTTL)
+ if e!=nil{if errors.Is(e,ErrDenied){b.revokeScope(s)};return nil,nil,e}
+ if s.ctx.Err()!=nil{return nil,nil,ErrDenied}
+ p.until=b.now().Add(cacheTTL);p.lastUse=b.now()
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
- if s.ctx.Err()!=nil{return nil,ErrDenied}
+ if s.ctx.Err()!=nil{return nil,nil,ErrDenied}
+ b.pruneCatalogLocked()
+ if b.catalog[k]!=nil{return nil,nil,ErrLimit}
  var total int64
- for key,v:=range b.catalog{if !b.now().Before(v.until){delete(b.catalog,key)}else{total+=v.cost}}
+ for _,v:=range b.catalog{total+=v.cost}
  for total+p.cost>cacheMaxCost||len(b.catalog)>=cacheMaxParts{
-  var oldest cacheKey;var t time.Time
-  for key,v:=range b.catalog{if t.IsZero()||v.until.Before(t){oldest,t=key,v.until}}
-  if t.IsZero(){return nil,ErrLimit}
-  total-=b.catalog[oldest].cost;delete(b.catalog,oldest)
+  var oldest cacheKey;var victim *part
+  for key,v:=range b.catalog{
+   if v.refs>0{continue}
+   // Prefer retaining the other libraries of the requesting subscription.
+   if victim==nil||(oldest.scope==k.scope&&key.scope!=k.scope)||((oldest.scope==k.scope)==(key.scope==k.scope)&&v.lastUse.Before(victim.lastUse)){oldest,victim=key,v}
+  }
+  if victim==nil{return nil,nil,ErrLimit}
+  total-=victim.cost;delete(b.catalog,oldest)
  }
- b.catalog[k]=p
- return p,nil
+ p.refs=1;b.catalog[k]=p
+ return p,func(){b.releasePart(k,p)},nil
 }
 func (b *Bridge) viewID(s *session,kind string)string{return stableID(b.key,"view",s.uid,kind)}
 var kinds=[]string{"Movie","Series","TvChannel"}
@@ -128,7 +186,10 @@ func (b *Bridge) views(s *session)[]map[string]any{
 func result(items []map[string]any,total,start int)map[string]any{return map[string]any{"Items":items,"TotalRecordCount":total,"StartIndex":start}}
 func (b *Bridge) dto(s *session,x catalogItem)map[string]any{
  v:=map[string]any{"Id":x.id,"ServerId":b.serverID,"Name":x.name,"SortName":x.name,"Type":x.kind,"ParentId":b.viewID(s,x.kind),"IsFolder":x.kind=="Series","MediaType":"Video","LocationType":"Remote","CanDownload":false}
- if x.category!=""{v["Genres"]=[]string{x.category}}
+ if x.category!=""{v["Genres"]=[]string{x.category};v["GenreItems"]=[]map[string]string{{"Id":b.genreID(s,x.category),"Name":x.category}}}
+ if x.added>0{v["DateCreated"]=time.Unix(x.added,0).UTC()}
+ if x.year>0{v["ProductionYear"]=x.year}
+ if x.extension!=""{v["Container"]=x.extension}
  if x.kind=="TvChannel"{v["ChannelType"]="TV";v["ChannelNumber"]=x.number;v["Number"]=x.number}
  return v
 }
@@ -138,41 +199,133 @@ func page(r *http.Request)(int,int,bool){
  return start,limit,ok&&ok2&&limit<=5000
 }
 func containsCSV(csv,value string)bool{for _,v:=range strings.Split(csv,","){if strings.EqualFold(strings.TrimSpace(v),value){return true}};return false}
+func (b *Bridge) genreID(s *session,name string)string{return stableID(b.key,"genre",s.uid,strings.ToLower(name))}
+func (b *Bridge) selectedParts(r *http.Request,s *session,live bool)([]*part,func(),error){
+ parent:=query(r,"ParentId");include:=query(r,"IncludeItemTypes")
+ if include!=""{for _,t:=range strings.Split(include,","){if !containsCSV("Movie,Series,TvChannel",t){return nil,nil,errUnsupported}}}
+ matched:=parent==""
+ var parts []*part;var releases []func()
+ release:=func(){for _,f:=range releases{f()}}
+ for _,kind:=range kinds{
+  if parent==b.viewID(s,kind){matched=true}
+  if live&&kind!="TvChannel"||!live&&kind=="TvChannel"&&parent==""&&!containsCSV(include,kind)||parent!=""&&parent!=b.viewID(s,kind)||include!=""&&!containsCSV(include,kind){continue}
+  p,f,e:=b.catalogPart(r,s,kind);if e!=nil{release();return nil,nil,e}
+  parts=append(parts,p);releases=append(releases,f)
+ }
+ if !matched{release();return nil,nil,errNotFound}
+ return parts,release,nil
+}
+var errUnsupported=errors.New("unsupported query")
+var errNotFound=errors.New("item not found")
+func catalogFailure(w http.ResponseWriter,e error){
+ if errors.Is(e,errUnsupported){w.WriteHeader(501)}else if errors.Is(e,errNotFound){w.WriteHeader(404)}else{failure(w,e)}
+}
+func splitFilter(s string)[]string{return strings.FieldsFunc(s,func(r rune)bool{return r=='|'||r==','})}
+func (b *Bridge) filters(r *http.Request,s *session,parts []*part)(catalogFilter,error){
+ f:=catalogFilter{term:strings.ToLower(query(r,"SearchTerm"))}
+ if len(f.term)>512{return f,errUnsupported}
+ if g:=query(r,"Genres");g!=""{
+  f.genres=map[string]bool{}
+  for _,v:=range strings.Split(g,"|"){f.genres[strings.ToLower(v)]=true}
+ }
+ if ids:=query(r,"GenreIds");ids!=""{
+  wanted:=map[string]bool{}
+  for _,v:=range splitFilter(ids){wanted[strings.ToLower(v)]=true}
+  if f.genres==nil{f.genres=map[string]bool{}}
+  matched:=map[string]bool{}
+  for _,p:=range parts{for _,c:=range p.categories[1:]{
+   n:=p.str(c.name);folded:=p.str(c.folded)
+   if wanted[b.genreID(s,n)]&&(len(f.genres)==0||f.genres[folded]){matched[folded]=true}
+  }}
+  // A nonempty filter with no matching category must not match all.
+  if len(matched)==0{matched["\x00"]=true}
+  f.genres=matched
+ }
+ if ids:=query(r,"Ids");ids!=""{
+  f.ids=map[[16]byte]bool{}
+  for _,v:=range splitFilter(ids){var id [16]byte;if n,e:=hex.Decode(id[:],[]byte(v));e!=nil||n!=16{return f,errUnsupported};f.ids[id]=true}
+ }
+ if years:=query(r,"Years");years!=""{
+  f.years=map[int]bool{}
+  for _,v:=range splitFilter(years){n,e:=strconv.Atoi(v);if e!=nil||n<1800||n>3000{return f,errUnsupported};f.years[n]=true}
+ }
+ return f,nil
+}
+func sortRequest(r *http.Request)(string,bool,bool){
+ order:=query(r,"SortBy");desc:=strings.EqualFold(query(r,"SortOrder"),"Descending")
+ switch strings.ToLower(order){case "":return "",false,true;case "sortname","name":return "name",desc,true;case "datecreated":return "added",desc,true}
+ return "",false,false
+}
 func (b *Bridge) list(w http.ResponseWriter,r *http.Request,s *session,live bool){
  start,limit,ok:=page(r);if !ok{w.WriteHeader(400);return}
  wholeLive:=live&&query(r,"Limit")==""
- // Reject semantic filters that this first catalog layer does not implement.
- for _,k:=range []string{"IsFavorite","IsPlayed","IsResumable","GenreIds","Years","OfficialRatings","Filters","Tags","ExcludeItemTypes","MediaTypes","Ids","MinCommunityRating","IsFolder","IsNotFolder","IsMissing","IsUnaired","IsInBoxSet","PersonIds","StudioIds"}{if query(r,k)!=""{w.WriteHeader(501);return}}
- if sortBy:=query(r,"SortBy");sortBy!=""&&!strings.EqualFold(sortBy,"SortName")&&!strings.EqualFold(sortBy,"Name"){w.WriteHeader(501);return}
- parent:=query(r,"ParentId");term:=strings.ToLower(query(r,"SearchTerm"));genres:=query(r,"Genres");include:=query(r,"IncludeItemTypes")
- if include!=""{for _,t:=range strings.Split(include,","){if !containsCSV("Movie,Series,TvChannel",t){w.WriteHeader(501);return}}}
- var all []catalogItem
- matched:=parent==""
- for _,kind:=range kinds{
-  if parent==b.viewID(s,kind){matched=true}
-  if live&&kind!="TvChannel"||!live&&kind=="TvChannel"&&parent==""||parent!=""&&parent!=b.viewID(s,kind)||include!=""&&!containsCSV(include,kind){continue}
-  p,e:=b.catalogPart(r,s,kind);if e!=nil{failure(w,e);return}
-  for _,x:=range p.items{
-   if term!=""&&!strings.Contains(strings.ToLower(x.name),term){continue}
-   if genres!=""&&!strings.EqualFold(genres,x.category){continue}
-   all=append(all,x)
-  }
+ for _,k:=range []string{"IsFavorite","IsPlayed","IsResumable","OfficialRatings","Filters","Tags","ExcludeItemTypes","MediaTypes","MinCommunityRating","IsFolder","IsNotFolder","IsMissing","IsUnaired","IsInBoxSet","PersonIds","StudioIds"}{if query(r,k)!=""{w.WriteHeader(501);return}}
+ order,desc,ok:=sortRequest(r);if !ok{w.WriteHeader(501);return}
+ parts,release,e:=b.selectedParts(r,s,live);if e!=nil{catalogFailure(w,e);return};defer release()
+ f,e:=b.filters(r,s,parts);if e!=nil{catalogFailure(w,e);return}
+ if wholeLive{
+  total:=0;for _,p:=range parts{total+=p.count(f)}
+  // Explicit overload response rather than reporting a partial channel list.
+  if total-start>20000{w.WriteHeader(503);return}
+  limit=max(0,total-start)
  }
- if !matched{w.WriteHeader(404);return}
- if query(r,"SortBy")!=""{desc:=strings.EqualFold(query(r,"SortOrder"),"Descending");sort.SliceStable(all,func(i,j int)bool{a,c:=strings.ToLower(all[i].name),strings.ToLower(all[j].name);if desc{return a>c};return a<c})}
- total:=len(all);from:=min(start,total)
- if wholeLive{if total-from>20000{w.WriteHeader(503);return};limit=total-from}
- to:=from+min(limit,total-from)
- out:=make([]map[string]any,0,to-from);for _,x:=range all[from:to]{out=append(out,b.dto(s,x))}
+ items,total:=catalogWindow(parts,f,order,desc,start,limit)
+ out:=make([]map[string]any,0,len(items));for _,x:=range items{out=append(out,b.dto(s,x))}
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
  writeJSON(w,200,result(out,total,start))
 }
+func (b *Bridge) categories(w http.ResponseWriter,r *http.Request,s *session,mode string){
+ start,limit,ok:=page(r);if !ok{w.WriteHeader(400);return}
+ parts,release,e:=b.selectedParts(r,s,false);if e!=nil{catalogFailure(w,e);return};defer release()
+ type genre struct{Id,Name string}
+ byName:=map[string]genre{};ys:=map[int]bool{}
+ for _,p:=range parts{
+  for _,c:=range p.categories[1:]{
+   n:=p.str(c.name);if n!=""{key:=p.str(c.folded);if _,ok:=byName[key];!ok{byName[key]=genre{b.genreID(s,n),n}}}
+  }
+  if mode=="filters"{for _,r:=range p.records{if r.year>0{ys[int(r.year)]=true}}}
+ }
+ keys:=make([]string,0,len(byName));for k:=range byName{keys=append(keys,k)};sort.Strings(keys)
+ genres:=make([]genre,0,len(keys));for _,k:=range keys{genres=append(genres,byName[k])}
+ if s.ctx.Err()!=nil{w.WriteHeader(401);return}
+ switch mode{
+ case "filters":
+  names:=make([]string,0,len(genres));for _,g:=range genres{names=append(names,g.Name)}
+  years:=make([]int,0,len(ys));for y:=range ys{years=append(years,y)};sort.Ints(years)
+  writeJSON(w,200,map[string]any{"Genres":names,"Years":years,"OfficialRatings":[]string{},"Tags":[]string{}})
+ case "filters2":
+  writeJSON(w,200,map[string]any{"Genres":genres,"Tags":[]string{},"AudioLanguages":[]any{},"SubtitleLanguages":[]any{}})
+ default:
+  term:=strings.ToLower(query(r,"SearchTerm"))
+  list:=make([]map[string]any,0,min(limit,len(genres)));total:=0
+  for _,g:=range genres{if term!=""&&!strings.Contains(strings.ToLower(g.Name),term){continue};if total>=start&&len(list)<limit{list=append(list,map[string]any{"Id":g.Id,"Name":g.Name,"Type":"Genre","ServerId":b.serverID,"IsFolder":true})};total++}
+  writeJSON(w,200,result(list,total,start))
+ }
+}
+func (b *Bridge) findItem(r *http.Request,s *session,id string,live bool)(catalogItem,func(),error){
+ // Prefer a current cached snapshot, so opening an item does not download
+ // unrelated large libraries merely to identify its type.
+ for _,kind:=range kinds{
+  if live&&kind!="TvChannel"{continue}
+  k:=cacheKey{s.scope,kind}
+  p,e:=b.cachedPart(k);if e!=nil||p==nil{continue}
+  if x,ok:=p.find(id);ok{return x,func(){b.releasePart(k,p)},nil}
+  b.releasePart(k,p)
+ }
+ for _,kind:=range kinds{
+  if live&&kind!="TvChannel"{continue}
+  p,release,e:=b.catalogPart(r,s,kind);if e!=nil{return catalogItem{},nil,e}
+  if x,ok:=p.find(id);ok{return x,release,nil}
+  release()
+ }
+ return catalogItem{},nil,errNotFound
+}
 func (b *Bridge) item(w http.ResponseWriter,r *http.Request,s *session,id string,live bool){
  if !live{for _,v:=range b.views(s){if v["Id"]==id{writeJSON(w,200,v);return}}}
- for _,kind:=range kinds{if live&&kind!="TvChannel"{continue};p,e:=b.catalogPart(r,s,kind);if e!=nil{failure(w,e);return};for _,x:=range p.items{if x.id==id{if s.ctx.Err()!=nil{w.WriteHeader(401);return};writeJSON(w,200,b.dto(s,x));return}}}
- w.WriteHeader(404)
+ x,release,e:=b.findItem(r,s,id,live);if e!=nil{catalogFailure(w,e);return};defer release()
+ if s.ctx.Err()!=nil{w.WriteHeader(401);return}
+ writeJSON(w,200,b.dto(s,x))
 }
-
 func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
  w.Header().Set("X-Content-Type-Options","nosniff")
@@ -201,6 +354,9 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  case r.Method=="POST"&&p=="sessions/logout":b.deleteSession(s);w.WriteHeader(204)
  case get&&p=="userviews":v:=b.views(s);writeJSON(w,200,result(v,len(v),0))
  case get&&p=="items":b.list(w,r,s,false)
+ case get&&p=="genres":b.categories(w,r,s,"genres")
+ case get&&p=="items/filters":b.categories(w,r,s,"filters")
+ case get&&p=="items/filters2":b.categories(w,r,s,"filters2")
  case get&&p=="livetv/channels":b.list(w,r,s,true)
  case get&&len(parts)==2&&strings.EqualFold(parts[0],"items")&&len(parts[1])==32:b.item(w,r,s,strings.ToLower(parts[1]),false)
  case get&&len(parts)==3&&p=="livetv/channels/"+strings.ToLower(parts[2]):b.item(w,r,s,strings.ToLower(parts[2]),true)

@@ -71,7 +71,7 @@ type session struct {
  mu sync.Mutex
  account account
  device credentials
- id,uid string
+ id,uid,scope string
  tokenHash [32]byte
  auth entitlement
  checked,created time.Time
@@ -86,9 +86,16 @@ func (s *session) expired(now time.Time)bool{return s.ctx.Err()!=nil||now.Sub(s.
 func (b *Bridge) deleteSession(s *session){
  b.mu.Lock()
  if b.sessions[s.tokenHash]==s{delete(b.sessions,s.tokenHash)}
- b.mu.Unlock()
  s.cancel()
- b.dropCatalog(s.tokenHash)
+ b.mu.Unlock()
+ b.dropUnusedCatalog(s.scope)
+}
+// A definitive provider refusal invalidates every device with the same
+// validated credentials, not just the token that happened to revalidate.
+func (b *Bridge) revokeScope(s *session){
+ b.mu.Lock();defer b.mu.Unlock()
+ for k,old:=range b.sessions{if old.scope==s.scope{delete(b.sessions,k);old.cancel()}}
+ b.invalidateCatalog(s.scope)
 }
 func (b *Bridge) lookup(r *http.Request)(*session,error){
  c:=readCredentials(r)
@@ -103,7 +110,7 @@ func (b *Bridge) lookup(r *http.Request)(*session,error){
  }
  if b.now().Sub(s.checked)>=checkTTL{
   a,e:=b.provider.validate(r.Context(),s.account,b.now())
-  if e!=nil{if e==ErrDenied{b.deleteSession(s)};return nil,e}
+  if e!=nil{if e==ErrDenied{b.revokeScope(s)};return nil,e}
   s.auth=a;s.checked=b.now()
  }
  if s.expired(b.now()){b.deleteSession(s);return nil,ErrDenied}
