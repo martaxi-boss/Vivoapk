@@ -195,16 +195,21 @@ func TestVODSeekDoesNotHoldConnectionDuringClientWrite(t *testing.T){
 
 func vodFixture(t *testing.T,fp string,movieData,episodeData []byte,episodeExt string,observe func(*http.Request))(*fixture,loginReply,string,string){
  t.Helper()
+ return vodFixtureFormats(t,fp,movieData,episodeData,"mp4",episodeExt,observe)
+}
+func vodFixtureFormats(t *testing.T,fp string,movieData,episodeData []byte,movieExt,episodeExt string,observe func(*http.Request))(*fixture,loginReply,string,string){
+ t.Helper()
  f:=&fixture{}
  f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-  var data []byte;ext:="mp4"
+  var data []byte;ext:=movieExt
   switch r.URL.Path{
-  case "/movie/alice/correct-password/1.mp4":data=movieData
+  case "/movie/alice/correct-password/1."+movieExt:data=movieData
   case "/series/alice/correct-password/80."+episodeExt:data=episodeData;ext=episodeExt
   }
   if data!=nil{
    if observe!=nil{observe(r)}
-   typ:="video/mp4";if ext=="mkv"{typ="video/x-matroska"}
+   typ:="video/mp4"
+   switch ext{case "mkv":typ="video/x-matroska";case "ts","m2ts":typ="video/mp2t";case "mpeg","mpg":typ="video/mpeg";case "avi":typ="video/x-msvideo"}
    w.Header().Set("Content-Type",typ)
    http.ServeContent(w,r,"movie."+ext,time.Time{},bytes.NewReader(data));return
   }
@@ -212,7 +217,7 @@ func vodFixture(t *testing.T,fp string,movieData,episodeData []byte,episodeExt s
   switch q.Get("action"){
   case "":fmt.Fprint(w,"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":1}}")
   case "get_vod_categories","get_series_categories","get_live_categories","get_live_streams":fmt.Fprint(w,"[]")
-  case "get_vod_streams":fmt.Fprint(w,"[{\"stream_id\":1,\"name\":\"Authorized movie\",\"container_extension\":\"mp4\"}]")
+  case "get_vod_streams":fmt.Fprintf(w,"[{\"stream_id\":1,\"name\":\"Authorized movie\",\"container_extension\":%q}]",movieExt)
   case "get_series":fmt.Fprint(w,"[{\"series_id\":9,\"name\":\"Authorized series\"}]")
   case "get_series_info":fmt.Fprintf(w,"{\"info\":{\"plot\":\"Fixture\"},\"episodes\":{\"1\":[{\"id\":80,\"episode_num\":1,\"title\":\"Episode\",\"container_extension\":%q}]}}",episodeExt)
   default:w.WriteHeader(400)

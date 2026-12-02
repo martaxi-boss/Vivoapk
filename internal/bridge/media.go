@@ -67,7 +67,7 @@ func(m *mediaManager) revoke(scope string){
  for _,g:=range m.grants{if g.owner.scope==scope{m.remove(g)}}
  for k:=range m.analysis{if k.scope==scope{delete(m.analysis,k)}}
 }
-type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *indexedVODPlan}
+type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *vodPlan}
 type playReport struct{item string;meta playMeta;position int64;save bool}
 func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time,metadata ...playMeta)(*playGrant,error){
  token,e:=randomToken();if e!=nil{return nil,ErrOrigin}
@@ -289,7 +289,7 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
  if e=b.media.admit(g,limit,b.now());e!=nil{w.WriteHeader(429);return}
  if g.live!=nil{if target!=""{w.WriteHeader(404);return};b.remuxStream(w,r,g,limit);return}
  ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
- if g.meta.vod!=nil{if target!=""{w.WriteHeader(404);return};b.indexedVODStream(ctx,w,r,g,limit);return}
+ if g.meta.vod!=nil{if target!=""{w.WriteHeader(404);return};b.vodStream(ctx,w,r,g,limit);return}
  if g.meta.size>0&&target==""{b.streamFile(ctx,w,r,g,s);return}
  release,e:=b.media.acquire(ctx,s,g,limit);if e!=nil{w.WriteHeader(429);return};defer release()
  rc:=http.NewResponseController(w);_=rc.SetWriteDeadline(time.Now().Add(60*time.Second))

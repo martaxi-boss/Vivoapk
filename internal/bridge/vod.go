@@ -1,4 +1,4 @@
-// Indexed finite HLS, based on Polyfin v0.100.1 internal/container,
+// Finite HLS (indexed and searched grid), based on Polyfin v0.100.1 internal/container,
 // internal/hls/plan.go, playlist.go, split.go and manager.go. MIT; see
 // third_party/polyfin/LICENSE. No whole-file scan or segment files on disk.
 package bridge
@@ -13,6 +13,7 @@ import (
  "net/url"
  "os/exec"
  "strconv"
+ "sync/atomic"
  "time"
 
  "github.com/martaxi-boss/Vivoapk/internal/container"
@@ -28,24 +29,55 @@ const (
  vodMaxDuration=240*time.Hour
  vodStall=20*time.Second
 )
-type indexedVODPlan struct{
+type vodPlan struct{
  starts []time.Duration
  firstKey,duration time.Duration
  ext string
+ grid bool
+ lookback atomic.Int64 // per grant, learned seek distance; no persistent catalog
 }
-func(p *indexedVODPlan) cost()int64{return int64(cap(p.starts))*8+128}
-func(p *indexedVODPlan) end(n int)time.Duration{if n+1<len(p.starts){return p.starts[n+1]};return p.duration}
-func(p *indexedVODPlan) target()int{
+func(p *vodPlan) cost()int64{return int64(cap(p.starts))*8+128}
+func(p *vodPlan) end(n int)time.Duration{if n+1<len(p.starts){return p.starts[n+1]};return p.duration}
+func(p *vodPlan) target()int{
  var longest time.Duration
  for i,start:=range p.starts{longest=max(longest,p.end(i)-start)}
  return int(math.Ceil(longest.Seconds()))
 }
 func indexedFileExtension(ext string)bool{return ext=="mp4"||ext=="mov"||ext=="mkv"}
+func gridFileExtension(ext string)bool{
+ switch ext{case "ts","m2ts","mpeg","mpg","avi":return true}
+ return false
+}
+func vodFileExtension(ext string)bool{return indexedFileExtension(ext)||gridFileExtension(ext)}
+
+// Polyfin NewGridPlan: only encoded video may use this fixed grid.
+// No full-file keyframe scan or synthetic index.
+func newGridVODPlan(duration time.Duration,ext string)(*vodPlan,error){
+ if duration<=0||duration>vodMaxDuration||!gridFileExtension(ext){return nil,errMediaFormat}
+ p:=&vodPlan{starts:make([]time.Duration,1,2+int(duration/vodTarget)),duration:duration,ext:ext,grid:true}
+ for at:=vodFirst;at<=duration-vodShortestTail;at+=vodTarget{p.starts=append(p.starts,at)}
+ return p,nil
+}
+// Original Plan.seekTime: searched inputs can land AFTER the time asked.
+func(p *vodPlan) seekTime(n int)time.Duration{
+ if n==0{return 0}
+ if !p.grid{return p.starts[n]+vodSeekPast}
+ if n==1{return 0}
+ return max(min(p.starts[n-1]+vodSeekPast,p.starts[n]-time.Duration(p.lookback.Load())),0)
+}
+// Original encoding.searchFurther: learn from the missed seek and move
+// at least twice as far back. Scoped to this grant and shared by its jobs.
+func(p *vodPlan) learnLookback(n int,from,landed time.Duration)bool{
+ if !p.grid||n==0||from<=0||landed<=p.starts[n]{return false}
+ needed:=int64(p.starts[n]-from+landed-from)
+ for old:=p.lookback.Load();needed>old;old=p.lookback.Load(){if p.lookback.CompareAndSwap(old,needed){break}}
+ return p.seekTime(n)<from
+}
 // The indexed, non-grid branch of the original Polyfin NewPlan. Never
 // silently cut copied video on a time grid; that would require conversion.
-func newIndexedVODPlan(keys []time.Duration,duration time.Duration,ext string)(*indexedVODPlan,error){
+func newIndexedVODPlan(keys []time.Duration,duration time.Duration,ext string)(*vodPlan,error){
  if len(keys)==0||duration<=0||duration>vodMaxDuration||keys[0] < -vodTolerance||keys[0]>vodFirst||keys[0]>=duration{return nil,errMediaFormat}
- p:=&indexedVODPlan{starts:[]time.Duration{0},firstKey:keys[0],duration:duration,ext:ext}
+ p:=&vodPlan{starts:[]time.Duration{0},firstKey:keys[0],duration:duration,ext:ext}
  for i,key:=range keys{
   if i>0&&key<=keys[i-1]{return nil,errMediaFormat}
   if key<=0||key>duration-vodShortestTail{continue}
@@ -68,13 +100,20 @@ func(r indexReader) ReadAt(ctx context.Context,buf []byte,off int64)(int,error){
  if done<len(buf){return done,io.EOF}
  return done,nil
 }
-func(b *Bridge) indexedVOD(parent context.Context,s *session,u *url.URL,ext string,a *analysis,limit int)(*indexedVODPlan,error){
+func(b *Bridge) planVOD(parent context.Context,s *session,u *url.URL,ext string,a *analysis,limit int)(*vodPlan,error){
  n,e:=strconv.ParseFloat(a.Format.Duration,64)
- if e!=nil||!(n>0&&n<=vodMaxDuration.Seconds())||a.fileSize<=0||!indexedFileExtension(ext){return nil,errMediaFormat}
+ if e!=nil||!(n>0&&n<=vodMaxDuration.Seconds())||a.fileSize<=0||!vodFileExtension(ext){return nil,errMediaFormat}
  // The upstream index describes the first video track; do not assume
  // that it describes a different selected video or attached picture.
  videos:=0;for _,st:=range a.Streams{if st.Type=="video"{videos++}}
  if videos!=1{return nil,errMediaFormat}
+ if gridFileExtension(ext){
+  // These containers have no presentation-time index we can use.
+  // Analysis already verified duration, format and seekable byte ranges.
+  if s.ctx.Err()!=nil{return nil,ErrDenied}
+  if parent.Err()!=nil{return nil,ErrOrigin}
+  return newGridVODPlan(time.Duration(n*float64(time.Second)),ext)
+ }
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-parent.Done():return nil,ErrOrigin;case <-s.ctx.Done():return nil,ErrDenied}
  ctx,cancel:=context.WithTimeout(parent,12*time.Second);defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
@@ -87,7 +126,9 @@ func(b *Bridge) indexedVOD(parent context.Context,s *session,u *url.URL,ext stri
  if s.ctx.Err()!=nil{return nil,ErrDenied}
  return newIndexedVODPlan(keys,time.Duration(n*float64(time.Second)),ext)
 }
-var errSegmentDone=errors.New("complete indexed segment")
+var errSegmentDone=errors.New("complete VOD segment")
+type vodSeekLate struct{at time.Duration}
+func(e *vodSeekLate) Error()string{return "searched VOD landed past segment"}
 // MPEG-TS PTS is 33-bit. Pick the wrap nearest the requested source time.
 const ptsPeriod=time.Duration((1<<33)*1000000000/90000)
 func vodPTS(at,reference time.Duration)time.Duration{
@@ -96,25 +137,44 @@ func vodPTS(at,reference time.Duration)time.Duration{
  return at
 }
 
-// A job starts at the requested indexed keyframe, using the original
-// seekPast and timestampOffset. Stop as soon as the next planned keyframe
-// proves the segment is complete. A seek never requires making segments 0..n-1.
-// Unlike the original's persistent 120s lookahead, this RAM-only adaptation
-// makes a segment on demand; latency and origin load still require validation.
-func(b *Bridge) makeIndexedSegment(parent context.Context,g *playGrant,n,limit int)([]byte,error){
+// One bounded job per requested segment, with the original searched-input
+// lookback retry inside the same time and subscription-slot budget.
+func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)([]byte,error){
  p:=g.meta.vod
  if p==nil||n<0||n>=len(p.starts){return nil,errNotFound}
  ctx,cancel:=context.WithTimeout(parent,vodStall);defer cancel()
+ if p.grid&&g.remux.encode==nil{return nil,errMediaFormat}
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
+ for{
+  if ctx.Err()!=nil{return nil,errMediaFormat}
+  from:=p.seekTime(n)
+  data,e:=b.encodeVODSegment(ctx,g,n,from)
+  var late *vodSeekLate
+  if !errors.As(e,&late)||ctx.Err()!=nil||!p.learnLookback(n,from,late.at){return data,e}
+ }
+}
+
+// Reuse private input, track mapping, timestamped splitter and limits.
+// No intermediate media files. Unlike original 120s lookahead, only one
+// segment is retained. Real origin latency still needs validation.
+func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from time.Duration)([]byte,error){
+ p:=g.meta.vod
  child,stopChild:=context.WithCancel(ctx);defer stopChild()
  input,args,closeInput,e:=b.openPrivateFile(child,g.source,p.ext,g.meta.size)
  if e!=nil{return nil,e};defer closeInput()
  ff:=[]string{"-hide_banner","-nostdin","-loglevel","error"}
- if n>0{ff=append(ff,"-noaccurate_seek","-ss",strconv.FormatFloat((p.starts[n]+vodSeekPast).Seconds(),'f',6,64),"-probesize","2M","-analyzeduration","1M")}
+ if from>0{
+  ff=append(ff,"-noaccurate_seek","-ss",strconv.FormatFloat(from.Seconds(),'f',6,64))
+  if !p.grid{ff=append(ff,"-probesize","2M","-analyzeduration","1M")}
+ }
  ff=append(ff,args...)
- ff=append(ff,"-copyts","-i",input.address())
+ ff=append(ff,"-copyts")
+ // MPEG-TS/PS often start at a nonzero timestamp. The grid is relative
+ // to the analysed file's start, not its transport clock.
+ if p.grid{ff=append(ff,"-start_at_zero")}
+ ff=append(ff,"-i",input.address())
  ff=append(ff,remuxOutputArgs(g.remux)...)
- if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n)...)}
+ if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from)...)}
  ff=append(ff,"-map_metadata","-1","-map_chapters","-1","-avoid_negative_ts","disabled","-output_ts_offset",strconv.FormatFloat(timestampOffset.Seconds(),'f',-1,64),"-muxdelay","0","-muxpreload","0","-f","mpegts","pipe:1")
  cmd:=exec.CommandContext(child,b.media.remuxPath,ff...)
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
@@ -125,6 +185,11 @@ func(b *Bridge) makeIndexedSegment(parent context.Context,g *playGrant,n,limit i
  expected:=start;if n==0{expected=p.firstKey}
  tolerance:=vodTolerance
  if g.remux.encode!=nil{tolerance+=g.remux.encode.keyframeLead()}
+ upper:=tolerance
+ // A grid cut can lie between source frames, particularly when the
+ // container's first audio and video timestamps differ. Allow at most
+ // one output frame after the grid boundary, not a whole missed GOP.
+ if p.grid{upper+=g.remux.encode.frameDuration()}
  last:=n==len(p.starts)-1
  var data []byte
  started:=false
@@ -134,7 +199,10 @@ func(b *Bridge) makeIndexedSegment(parent context.Context,g *playGrant,n,limit i
   at:=vodPTS(v.at,start)
   if !started{
    if at<expected-tolerance{return nil}
-   if at>expected+tolerance{return errMediaFormat}
+   if at>expected+upper{
+    if p.grid&&from>0{return &vodSeekLate{at:at}}
+    return errMediaFormat
+   }
    started=true
   }
   if !last&&at>=end-tolerance{return errMediaFormat}
@@ -143,7 +211,7 @@ func(b *Bridge) makeIndexedSegment(parent context.Context,g *playGrant,n,limit i
   if !last&&v.ends{
    next:=vodPTS(v.end,end)
    if next>=end-tolerance{
-    if next>end+tolerance{return errMediaFormat}
+    if next>end+upper{return errMediaFormat}
     return errSegmentDone
    }
   }
@@ -152,12 +220,16 @@ func(b *Bridge) makeIndexedSegment(parent context.Context,g *playGrant,n,limit i
  if splitErr!=nil{stopChild();_=stdout.Close()}
  waitErr:=cmd.Wait();closeInput()
  input.mu.Lock();bad:=input.bad;input.mu.Unlock()
- if ctx.Err()!=nil||bad||!started||len(data)==0{return nil,errMediaFormat}
+ if ctx.Err()!=nil||bad{return nil,errMediaFormat}
+ var late *vodSeekLate
+ if errors.As(splitErr,&late){return nil,late}
+ if !started&&p.grid&&from>0&&splitErr==nil&&waitErr==nil{return nil,&vodSeekLate{at:p.duration}}
+ if !started||len(data)==0{return nil,errMediaFormat}
  if errors.Is(splitErr,errSegmentDone){return data,nil}
  if last&&splitErr==nil&&waitErr==nil{return data,nil}
  return nil,errMediaFormat
 }
-func(b *Bridge) indexedVODStream(ctx context.Context,w http.ResponseWriter,r *http.Request,g *playGrant,limit int){
+func(b *Bridge) vodStream(ctx context.Context,w http.ResponseWriter,r *http.Request,g *playGrant,limit int){
  if r.Header.Get("Range")!=""{w.WriteHeader(416);return}
  p:=g.meta.vod
  raw,present,e:=singleParam(r,"segment")
@@ -165,9 +237,8 @@ func(b *Bridge) indexedVODStream(ctx context.Context,w http.ResponseWriter,r *ht
  if !present||raw==""{
   sandbox(w);w.Header().Set("Content-Type","application/vnd.apple.mpegurl");w.WriteHeader(200)
   if r.Method=="HEAD"{return}
-  // The full finite playlist is derived from the verified index, not
-  // a live ring or a guess from title metadata. Write without a large
-  // retained playlist allocation.
+  // Finite playlist from the verified index or analysed duration grid,
+  // not a live ring or a guessed catalogue runtime.
   if _,e=fmt.Fprintf(w,"#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n",p.target());e!=nil{return}
   for n,start:=range p.starts{
    if ctx.Err()!=nil{return}
@@ -180,7 +251,7 @@ func(b *Bridge) indexedVODStream(ctx context.Context,w http.ResponseWriter,r *ht
  // Charge bounded temporary media to the existing shared pool.
  if !b.budget.reserve(remuxBudget){w.WriteHeader(503);return}
  defer b.budget.release(remuxBudget)
- data,e:=b.makeIndexedSegment(ctx,g,n,limit)
+ data,e:=b.makeVODSegment(ctx,g,n,limit)
  if e!=nil{
   if errors.Is(e,errMediaLimit){w.WriteHeader(429)}else if g.ctx.Err()!=nil{w.WriteHeader(401)}else{w.WriteHeader(502)}
   return

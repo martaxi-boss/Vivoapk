@@ -1,7 +1,7 @@
 // H.264 software encoding for indexed VOD, adapted from Polyfin v0.100.1
 // internal/playback/convert.go and internal/hls/manager.go (MIT;
 // third_party/polyfin/LICENSE). CPU SDR/HDR conversion and deinterlacing
-// are restricted to indexed VOD; no GPU or grid seek yet.
+// are shared by indexed and searched VOD; no GPU yet.
 package bridge
 
 import (
@@ -174,16 +174,27 @@ func(e *vodVideoEncoding) filters()string{
  return strings.Join(filters,",")
 }
 
-func(e *vodVideoEncoding) keyframeLead()time.Duration{return time.Duration(0.4*float64(time.Second)/e.fps)}
+func(e *vodVideoEncoding) frameDuration()time.Duration{return time.Duration(float64(time.Second)/e.fps)}
+func(e *vodVideoEncoding) keyframeLead()time.Duration{return time.Duration(0.4*float64(e.frameDuration()))}
+// Polyfin VideoEncoding.skip: leave the first decoded frame when seeking,
+// then skip to the target, so copied audio can remain on its source clock.
+// The splitter discards the preceding GOP; when reading from zero no
+// early frame is kept.
+func(e *vodVideoEncoding) skip(p *vodPlan,n int,from time.Duration)string{
+ if n==0||!p.grid{return ""}
+ first:="";if from>0{first="eq(n\\,0)+"}
+ at:=p.starts[n]-e.keyframeLead()-e.frameDuration()
+ return "select="+first+"gte(t\\,"+strconv.FormatFloat(max(at.Seconds(),0),'f',4,64)+"),"
+}
 
 // Original shiftedArgs/encoderArgs: force the planned keyframes a
 // fraction of a frame early, disable scene cuts and pin the source rate.
 // The one-segment RAM job needs only this segment's start and end.
-func(e *vodVideoEncoding) args(p *indexedVODPlan,n int)[]string{
+func(e *vodVideoEncoding) args(p *vodPlan,n int,from time.Duration)[]string{
  seconds:=func(at time.Duration)string{return strconv.FormatFloat(max((at-e.keyframeLead()).Seconds(),0),'f',4,64)}
  keys:=seconds(p.starts[n])
  if n+1<len(p.starts){keys+=","+seconds(p.end(n))}
  level:=strconv.Itoa(e.level/10);if e.level%10!=0{level+="."+strconv.Itoa(e.level%10)}
  return []string{"-c:v","libx264","-b:v",strconv.FormatInt(e.bitrate,10),"-maxrate",strconv.FormatInt(e.peak,10),"-bufsize",strconv.FormatInt(e.buffer,10),"-force_key_frames",keys,
-  "-vf",e.filters(),"-r",strconv.FormatFloat(e.fps,'f',-1,64),"-preset","veryfast","-sc_threshold","0","-profile:v","high","-level:v",level}
+  "-vf",e.skip(p,n,from)+e.filters(),"-r",strconv.FormatFloat(e.fps,'f',-1,64),"-preset","veryfast","-sc_threshold","0","-profile:v","high","-level:v",level}
 }

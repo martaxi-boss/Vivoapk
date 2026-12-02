@@ -359,15 +359,19 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  }
  if allowRemux{
   for _,ext:=range exts{
-   if x.kind=="TvChannel"&&ext!="ts"||x.kind!="TvChannel"&&!indexedFileExtension(ext){continue}
+   if x.kind=="TvChannel"&&ext!="ts"||x.kind!="TvChannel"&&!vodFileExtension(ext){continue}
    u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
    a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
-   plan,ok:=copyVideoPlan(v.DeviceProfile,a,v,cap)
+   var plan remuxPlan
+   var ok bool
+   // A grid needs encoded video even when the codec itself could be
+   // copied. Direct Play was already attempted above.
+   if x.kind=="TvChannel"||!gridFileExtension(ext){plan,ok=copyVideoPlan(v.DeviceProfile,a,v,cap)}
    if !ok&&x.kind!="TvChannel"{plan,ok=convertVODVideoPlan(v.DeviceProfile,a,v,cap,b.media.videoCaps)}
    if !ok{continue}
    meta:=playMeta{kind:x.kind,remux:&plan}
    if x.kind!="TvChannel"{
-    vod,e:=b.indexedVOD(r.Context(),s,u,ext,a,limit)
+    vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)
     if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
     meta.vod=vod;meta.runtime=int64(vod.duration/100);meta.size=a.fileSize
    }
