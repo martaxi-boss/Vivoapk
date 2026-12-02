@@ -213,19 +213,25 @@ func TestPGSSubtitleProfileAndSUP(t *testing.T){
 }
 
 // Two synthetic bitmap displays and clears, no third-party media.
-func TestRealMediaIndexedPGS(t *testing.T){
- ff,fp:=realTools(t)
+func realPGSMedia(t *testing.T,ff,videoSource string)([]byte,[]byte){
+ t.Helper()
  dir:=t.TempDir();sup:=filepath.Join(dir,"fixture.sup");path:=filepath.Join(dir,"movie.mkv")
  raw,e:=hex.DecodeString("50470000afc80000afc816001300a0005a10000080000001000000000014001450470000afc80000afc817000a0100001400140002000250470000afc80000afc814000c0000001080800001eb8080ff50470000afc80000afc8150013000000c000000c00020002010100000101000050470000afc80000afc8800000504700020f5800020f5816000b00a0005a10000100000000504700020f5800020f58800000504700041eb000041eb016001300a0005a100002800000010000000000140014504700041eb000041eb017000a01000014001400020002504700041eb000041eb014000c0000001080800001eb8080ff504700041eb000041eb0150013000000c000000c000200020101000001010000504700041eb000041eb0800000504700057e4000057e4016000b00a0005a10000300000000504700057e4000057e40800000")
  if e!=nil{t.Fatal(e)}
  if e=os.WriteFile(sup,raw,0600);e!=nil{t.Fatal(e)}
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
- cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","testsrc2=size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",sup,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","copy","-metadata:s:s:0","language=por","-t","6",path)
+ cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i",videoSource,"-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",sup,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s","copy","-metadata:s:s:0","language=por","-t","6",path)
  out,e:=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("PGS fixture %v %s",e,out)}
  ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
  expected,e:=exec.CommandContext(ctx,ff,"-v","error","-i",path,"-map","0:s:0","-c","copy","-f","sup","pipe:1").Output()
  cancel();if e!=nil||len(expected)==0{t.Fatal("PGS reference mux",e)}
  media,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
+ return media,expected
+}
+
+func TestRealMediaIndexedPGS(t *testing.T){
+ ff,fp:=realTools(t)
+ media,expected:=realPGSMedia(t,ff,"testsrc2=size=160x90:rate=24")
  var mu sync.Mutex;reads:=0
  f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,"mkv","mkv",func(r *http.Request){mu.Lock();reads++;mu.Unlock()})
  if e=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}

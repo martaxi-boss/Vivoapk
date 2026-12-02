@@ -34,7 +34,7 @@ type transcodeProfile struct{
  MaxAudioChannels wireText
  Conditions []condition
 }
-type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;audioBitrate int64;encode *videoEncoding;container,videoCodec string}
+type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;audioBitrate int64;encode *videoEncoding;container,videoCodec string;burn *int}
 func(p remuxPlan) outputContainer()string{if p.container=="mp4"{return "mp4"};return "ts"}
 type liveRemux struct{
  mu sync.Mutex
@@ -597,7 +597,9 @@ func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pe
 // timing-specific video arguments through the same encoder.
 func remuxOutputArgs(plan remuxPlan)[]string{return remuxTrackArgs(plan,false)}
 func remuxTrackArgs(plan remuxPlan,finite bool)[]string{
- args:=[]string{"-map","0:"+strconv.Itoa(plan.video),"-map","0:"+strconv.Itoa(plan.audio),"-sn","-dn"}
+ video:="0:"+strconv.Itoa(plan.video)
+ if plan.burn!=nil{video="[video]"}
+ args:=[]string{"-map",video,"-map","0:"+strconv.Itoa(plan.audio),"-sn","-dn"}
  if plan.encode==nil{args=append(args,"-c:v","copy")}
  if plan.convertAudio{args=append(args,"-c:a",plan.audioCodec,"-b:a",strconv.FormatInt(plan.audioBitrate,10),"-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
  if plan.outputContainer()=="mp4"{

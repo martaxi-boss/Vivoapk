@@ -378,7 +378,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
   if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,nil){continue}
-  subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,false,x.kind!="TvChannel",limit)
+  subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,false,x.kind!="TvChannel",limit,nil)
   if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
   var runtime int64
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}}
@@ -404,18 +404,22 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    // A/V planning must not mistake an unverified selected subtitle for
    // a deliverable one. Check its actual delivery before issuing a grant.
    av:=v;av.SubtitleStreamIndex=nil
-   // A grid needs encoded video even when the codec itself could be
-   // copied. Direct Play was already attempted above.
+   // A grid or selected picture burn-in requires encoded video.
+   // First verify subtitle delivery, then choose the single A/V plan.
    live:=x.kind=="TvChannel"
-   if live||!gridFileExtension(ext){
+   var burnIndex *int
+   if !live&&b.media.videoCaps.pgsBurn&&b.media.videoCaps.h264{burnIndex=v.SubtitleStreamIndex}
+   subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,true,!live,limit,burnIndex)
+   if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
+   burn,burns:=subs.burnOffer(v.SubtitleStreamIndex)
+   if !burns&&(live||!gridFileExtension(ext)){
     plan,ok=copyVideoPlan(v.DeviceProfile,a,av,cap)
     if !ok{plan,ok=hlsTrackPlan(v.DeviceProfile,a,av,cap,false,b.media.videoCaps,"mp4")}
    }
    if !ok{plan,ok=convertVideoPlan(v.DeviceProfile,a,av,cap,b.media.videoCaps)}
    if !ok{plan,ok=hlsTrackPlan(v.DeviceProfile,a,av,cap,true,b.media.videoCaps,"mp4")}
    if !ok{continue}
-   subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,true,!live,limit)
-   if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
+   if burns{if plan.encode==nil{continue};index:=burn.index;plan.burn=&index}
    meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs}
    if x.kind!="TvChannel"{
     vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)

@@ -4,6 +4,7 @@
 package bridge
 
 import (
+ "bytes"
  "context"
  "errors"
  "fmt"
@@ -172,11 +173,20 @@ func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)(
  if n==-1{if data:=p.getInit();len(data)>0{return data,nil}}
  ctx,cancel:=context.WithTimeout(parent,vodStall);defer cancel()
  if p.grid&&g.remux.encode==nil{return nil,errMediaFormat}
+ var burn []byte
+ if g.remux.burn!=nil{
+  // Resolve the indexed picture track BEFORE acquiring the video
+  // connection. Its own load uses the same subscription slot.
+  offer,ok:=g.meta.subtitles.burnOffer(g.remux.burn)
+  if !ok||g.remux.encode==nil{return nil,errMediaFormat}
+  track,e:=g.meta.subtitles.load(ctx,b,g,offer,limit);if e!=nil{return nil,e}
+  if len(track.sup)==0{return nil,errMediaFormat};burn=track.sup
+ }
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
  for{
   if ctx.Err()!=nil{return nil,errMediaFormat}
   from:=p.seekTime(max(n,0))
-  data,e:=b.encodeVODSegment(ctx,g,n,from)
+  data,e:=b.encodeVODSegment(ctx,g,n,from,burn)
   var late *vodSeekLate
   if n<0||!errors.As(e,&late)||ctx.Err()!=nil||!p.learnLookback(n,from,late.at){return data,e}
  }
@@ -185,7 +195,7 @@ func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)(
 // Reuse private input, track mapping, timestamped splitter and limits.
 // No intermediate media files. Unlike original 120s lookahead, only one
 // segment is retained. Real origin latency still needs validation.
-func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from time.Duration)([]byte,error){
+func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from time.Duration,burn []byte)([]byte,error){
  p:=g.meta.vod
  fragmented:=g.remux.outputContainer()=="mp4"
  initOnly:=n==-1
@@ -204,8 +214,16 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  // to the analysed file's start, not its transport clock.
  if p.grid{ff=append(ff,"-start_at_zero")}
  ff=append(ff,"-i",input.address())
+ burnVideo:=-1
+ if g.remux.burn!=nil{
+  if len(burn)==0||g.remux.encode==nil{return nil,errMediaFormat}
+  // Only the private, already authorized SUP bytes are available on
+  // stdin. No second upstream URL, file protocol or media file.
+  ff=append(ff,"-protocol_whitelist","pipe","-format_whitelist","sup","-f","sup","-i","pipe:0")
+  burnVideo=g.remux.video
+ }
  ff=append(ff,remuxTrackArgs(g.remux,true)...)
- if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from)...)}
+ if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from,burnVideo)...)}
  ff=append(ff,"-map_metadata","-1","-map_chapters","-1","-avoid_negative_ts","disabled","-output_ts_offset",strconv.FormatFloat(timestampOffset.Seconds(),'f',-1,64))
  if fragmented{
   // Original Polyfin Remux.args: independent fMP4 fragments with
@@ -213,6 +231,7 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
   ff=append(ff,"-use_editlist","0","-video_track_timescale",strconv.Itoa(vodVideoTimescale),"-f","mp4","-movflags","+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont","pipe:1")
  }else{ff=append(ff,"-muxdelay","0","-muxpreload","0","-f","mpegts","pipe:1")}
  cmd:=exec.CommandContext(child,b.media.remuxPath,ff...)
+ if burnVideo>=0{cmd.Stdin=bytes.NewReader(burn)}
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
  stdout,e:=cmd.StdoutPipe();if e!=nil{return nil,ErrOrigin}

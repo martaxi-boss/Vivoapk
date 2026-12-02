@@ -1,7 +1,7 @@
 // Embedded and indexed text/ASS/PGS subtitle delivery, based on Polyfin v0.100.1
 // internal/playback/{decide,indexed,streams}.go and
 // internal/jellyfin/{playback,subtitletext}.go. MIT, third_party/polyfin/LICENSE.
-// No full-file fill, external search, OCR or burn-in.
+// No full-file fill, external search or OCR. Selected indexed PGS can be burned in.
 package bridge
 
 import (
@@ -192,13 +192,19 @@ func(r *subtitleReader) Fetch(ctx context.Context,off int64,n int)([]byte,error)
 }
 // Only advertise a located indexed subtitle track, or an exact embedded
 // match. A failed index cannot invalidate a usable embedded alternative.
-func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ext string,a *analysis,p *deviceProfile,transcode,finite bool,limit int)*subtitleSet{
+func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ext string,a *analysis,p *deviceProfile,transcode,finite bool,limit int,burnIndex *int)*subtitleSet{
  var offers,candidates []subtitleOffer
  for _,st:=range a.Streams{
   if st.Type!="subtitle"||st.Index<0{continue}
   if !transcode&&embeddedSubtitle(p,st,ext){offers=append(offers,offerOf(st,"Embed",""));continue}
   if finite&&a.fileSize>0&&(ext=="mkv"||ext=="webm"){
-   if method,format:=indexedSubtitleDelivery(p,st,transcode);method!=""{candidates=append(candidates,offerOf(st,method,format))}
+   if method,format:=indexedSubtitleDelivery(p,st,transcode);method!=""{
+    candidates=append(candidates,offerOf(st,method,format))
+   }else if transcode&&selectedSubtitleIndex(burnIndex)==st.Index&&subtitleCodec(st.Codec)=="pgssub"{
+    // Polyfin subtitleDelivery falls back to Encode. Only indexed PGS
+    // has a proven, bounded picture input in this connector.
+    candidates=append(candidates,offerOf(st,"Encode","sup"))
+   }
   }
  }
  if len(candidates)>0{offers=append(offers,b.locateSubtitles(parent,s,u,a,candidates,limit)...)}
@@ -234,6 +240,11 @@ func subtitleSelected(s *subtitleSet,index *int)bool{
  if selectedSubtitleIndex(index)<0{return true}
  if s==nil{return false}
  _,ok:=s.offer(*index);return ok
+}
+func(s *subtitleSet) burnOffer(index *int)(subtitleOffer,bool){
+ if s==nil||selectedSubtitleIndex(index)<0{return subtitleOffer{},false}
+ o,ok:=s.offer(*index)
+ return o,ok&&o.method=="Encode"&&o.codec=="pgssub"&&o.containerCodec=="S_HDMV/PGS"
 }
 
 // Immutable per-grant subtitle data. Serialize cache misses without a lock over
@@ -291,7 +302,7 @@ func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleO
 type subtitleData struct{cues []subtitleCue;sup []byte;script *subtitles.Script}
 type subtitleCue struct{start,end time.Duration;text string}
 func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitleOffer,limit int)(subtitleData,error){
- if (o.method!="External"&&o.method!="Hls")||o.number==0||g.meta.size<=0{return subtitleData{},errMediaFormat}
+ if (o.method!="External"&&o.method!="Hls"&&(o.method!="Encode"||o.containerCodec!="S_HDMV/PGS"))||o.number==0||g.meta.size<=0{return subtitleData{},errMediaFormat}
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return subtitleData{},ctx.Err()}
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return subtitleData{},e};defer release()
  reader:=&subtitleReader{index:indexReader{b.provider,g.source,g.meta.size},left:subtitleRequests}
