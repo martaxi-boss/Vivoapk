@@ -117,7 +117,9 @@ func testIndexedVODConversion(t *testing.T,mode string){
    if w.Code!=200||!strings.HasSuffix(w.Body.String(),"#EXT-X-ENDLIST\n"){t.Fatal("not finite HLS")}
    var urls []string;for _,line:=range strings.Split(w.Body.String(),"\n"){if strings.HasPrefix(line,"/Videos/"){urls=append(urls,line)}}
    if len(urls)!=len(plan.starts)||len(urls)<3{t.Fatal("incorrect playlist")}
-   for _,n:=range []int{0,len(urls)-1,1}{
+   order:=[]int{0,len(urls)-1,1}
+   if mode=="fps"{for n:=2;n<len(urls)-1;n++{order=append(order,n)}}
+   for _,n:=range order{
     w=call(f.b,"GET",urls[n],"","","");if w.Code!=200{t.Fatalf("converted segment %d HTTP %d",n,w.Code)}
     segment:=w.Body.Bytes()
     v,c,width,height:=inspectTS(t,fp,segment);if v!="h264"||c!="aac"||width!=wantW||height!=wantH{t.Fatal("incorrect converted codec or size")}
@@ -149,6 +151,17 @@ func testIndexedVODConversion(t *testing.T,mode string){
      pts,err:=strconv.ParseFloat(packets.Packets[0].PTS,64)
      start:=plan.starts[n];if n==0{start=plan.firstKey}
      if err!=nil||math.Abs(pts-timestampOffset.Seconds()-start.Seconds())>1/wantFPS+0.02{t.Fatalf("FPS segment timestamp %f at %v",pts,start)}
+     lastPTS:=pts
+     for _,packet:=range packets.Packets{
+      at,err:=strconv.ParseFloat(packet.PTS,64)
+      if err!=nil||math.IsNaN(at)||math.IsInf(at,0){t.Fatal("invalid FPS packet timestamp")}
+      lastPTS=max(lastPTS,at)
+     }
+     // The final decoded frame must end within one output frame of
+     // the planned cut. Reject tail padding as well as truncated video.
+     if math.Abs(lastPTS-timestampOffset.Seconds()+1/wantFPS-plan.end(n).Seconds())>1/wantFPS+0.02{
+      t.Fatalf("FPS segment %d extends or ends early: last=%f end=%v",n,lastPTS,plan.end(n))
+     }
     }else if len(got)!=end-first{t.Fatalf("converted segment %d frames=%d expected=%d",n,len(got),end-first)}
     ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
     decode:=exec.CommandContext(ctx,ff,"-v","error","-xerror","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
@@ -265,7 +278,7 @@ func TestH264ProfileAndLevelNegotiation(t *testing.T){
 
 
 func TestVideoFrameRateNegotiation(t *testing.T){
- caps:=videoConversionCaps{h264:true,toneMap:true,deinterlace:true,setParams:true}
+ caps:=videoConversionCaps{h264:true,toneMap:true,deinterlace:true,setParams:true,fpsFilter:true}
  var a analysis
  a.Format.Name="mpegts";a.Format.BitRate="5000000"
  a.Streams=[]probeStream{
@@ -274,7 +287,7 @@ func TestVideoFrameRateNegotiation(t *testing.T){
  }
  p:=&deviceProfile{DirectPlayProfiles:[]directProfile{{Type:"Video",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}},TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"ts",VideoCodec:"h264",AudioCodec:"aac"}}}
  plan,ok:=convertVideoPlan(p,&a,playbackRequest{},0,caps)
- if !ok||plan.encode.fps!=50||plan.encode.rateReduced{t.Fatal("original cadence lost")}
+ if !ok||plan.encode.fps!=50||plan.encode.rateReduced||strings.Contains(plan.encode.filters(),"fps="){t.Fatal("original cadence lost")}
  if _,ok=copyVideoPlan(p,&a,playbackRequest{},0);!ok{t.Fatal("compatible original copy lost")}
  p.CodecProfiles=[]codecProfile{{Type:"Video",Codec:"h264",Container:"ts",Conditions:[]condition{
   {Property:"VideoFramerate",Condition:"LessThanEqual",Value:"30",IsRequired:true},
@@ -284,11 +297,13 @@ func TestVideoFrameRateNegotiation(t *testing.T){
  if profileAccepts(p,&a,"ts",0,nil,nil){t.Fatal("over-rate direct play accepted")}
  if _,ok=copyVideoPlan(p,&a,playbackRequest{},0);ok{t.Fatal("over-rate remux accepted")}
  plan,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps)
- if !ok||plan.encode.fps!=25||!plan.encode.rateReduced||plan.encode.width!=1920||plan.encode.height!=1080||plan.encode.level>41||!strings.Contains(strings.Join(plan.encode.liveArgs()," "),"-r 25 "){t.Fatal("frame rate and level constraints not combined")}
+ if !ok||plan.encode.fps!=25||!plan.encode.rateReduced||plan.encode.width!=1920||plan.encode.height!=1080||plan.encode.level>41||!strings.Contains(strings.Join(plan.encode.liveArgs()," "),"-r 25 ")||!strings.Contains(plan.encode.filters(),"fps=fps=25,"){t.Fatal("frame rate and level constraints not combined")}
+ withoutFPS:=caps;withoutFPS.fpsFilter=false
+ if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,withoutFPS);ok{t.Fatal("reduced cadence advertised without FFmpeg fps filter")}
  p.TranscodingProfiles[0].Conditions[0].Condition="Equals"
  p.TranscodingProfiles[0].Conditions[0].Value="12.5"
  plan,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps)
- if !ok||plan.encode.fps!=12.5{t.Fatal("fractional FPS equality rejected")}
+ if !ok||plan.encode.fps!=12.5||!strings.Contains(plan.encode.filters(),"fps=fps=12.5,"){t.Fatal("fractional FPS equality or filter rejected")}
  p.TranscodingProfiles[0].Conditions[0].Value="60"
  if _,ok=convertVideoPlan(p,&a,playbackRequest{},0,caps);ok{t.Fatal("conflicting cadence constraints accepted")}
  p.CodecProfiles=nil

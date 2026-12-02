@@ -16,7 +16,7 @@ import (
 
 // Polyfin internal/hls/capabilities.go: inspect the actual FFmpeg build.
 // Failure to enumerate components leaves conversion disabled, not remux.
-type videoConversionCaps struct{h264,toneMap,deinterlace,setParams bool}
+type videoConversionCaps struct{h264,toneMap,deinterlace,setParams,fpsFilter bool}
 func probeVideoConversionCaps(ff string)videoConversionCaps{
  list:=func(option string)map[string]bool{
   ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
@@ -32,7 +32,7 @@ func probeVideoConversionCaps(ff string)videoConversionCaps{
   return names
  }
  enc,filters:=list("-encoders"),list("-filters")
- return videoConversionCaps{h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"]}
+ return videoConversionCaps{h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"],fpsFilter:filters["fps"]}
 }
 type videoEncoding struct{
  width,height,level int
@@ -270,6 +270,7 @@ func newVideoEncoding(v,a probeStream,cap int64,caps videoConversionCaps,app vid
  if !caps.h264||v.Codec==""||v.Width<=0||v.Height<=0||sourceFPS<=0||v.dolbyVision(){return nil,v,0,false}
  fps:=sourceFPS
  if app.fps>0{fps=min(fps,app.fps)}
+ if fps<sourceFPS&&!caps.fpsFilter{return nil,v,0,false}
  // One frame must fit the first two-second HLS interval. Refuse an
  // impossible cadence instead of making a fictitious segment boundary.
  if fps<1.0/2.0{return nil,v,0,false}
@@ -355,6 +356,12 @@ func(e *videoEncoding) filters()string{
   if e.autoDeinterlace{filter="yadif=deint=interlaced"}
   filters=append(filters,filter)
  }
+ // With a lowered rate, resample decoded frames on their source clock
+ // before encoding. FFmpeg's output -r alone may pad a finite job:
+ // the 24 -> 12 fps MP4/MKV tail in CI #46852647719 held 26 instead
+ // of 24 frames. Keep -r to pin the encoder's negotiated time base,
+ // but feed it already resampled frames. No change for unchanged FPS.
+ if e.rateReduced{filters=append(filters,"fps=fps="+strconv.FormatFloat(e.fps,'f',-1,64))}
  // Apply verified source color tags before zscale, including metadata
  // held only in the container; preserve SDR source tags otherwise.
  if e.toneMap&&e.colorTags!=""{filters=append(filters,e.colorTags)}
