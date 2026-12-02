@@ -58,7 +58,7 @@ type mediaManager struct{
 }
 func newMediaManager(budget *resourceBudget)*mediaManager{return &mediaManager{budget:budget,grantLimit:maxGrants,originLimit:32,grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
 func(m *mediaManager) signal(){close(m.changed);m.changed=make(chan struct{})}
-func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{g.meta.vod.closeInit(m.budget);m.budget.release(g.meta.vod.cost())};if g.meta.subtitles!=nil{g.meta.subtitles.close(m.budget)};if g.meta.fonts!=nil{g.meta.fonts.close(m.budget)}};g.cancel();m.signal()}
+func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{if g.meta.kind=="TvChannel"&&(g.active||g.inFlight>0||g.prepared!=nil){g.owner.lastLiveClose.Store(time.Now().UnixNano())};delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{g.meta.vod.closeInit(m.budget);m.budget.release(g.meta.vod.cost())};if g.meta.subtitles!=nil{g.meta.subtitles.close(m.budget)};if g.meta.fonts!=nil{g.meta.fonts.close(m.budget)}};g.cancel();m.signal()}
 func(m *mediaManager) pruneLocked(now time.Time){
  for _,g:=range m.grants{if g.ctx.Err()!=nil||g.inFlight==0&&now.Sub(g.touched)>mediaIdle{m.remove(g)}}
  for k,v:=range m.analysis{if !now.Before(v.until){delete(m.analysis,k)}}
@@ -137,7 +137,7 @@ func(m *mediaManager) acquire(ctx context.Context,s *session,g *playGrant,limit 
    m.total++;m.connections[s.uid]++
    if g!=nil{g.inFlight++;g.touched=time.Now()}
    m.mu.Unlock()
-   return func(){m.mu.Lock();defer m.mu.Unlock();m.total--;m.connections[s.uid]--;if m.connections[s.uid]==0{delete(m.connections,s.uid)};if g!=nil{g.inFlight--;g.touched=time.Now()};m.signal()},nil
+   return func(){m.mu.Lock();defer m.mu.Unlock();if g!=nil&&g.meta.kind=="TvChannel"&&g.ctx.Err()!=nil{s.lastLiveClose.Store(time.Now().UnixNano())};m.total--;m.connections[s.uid]--;if m.connections[s.uid]==0{delete(m.connections,s.uid)};if g!=nil{g.inFlight--;g.touched=time.Now()};m.signal()},nil
   }
   ch:=m.changed;m.mu.Unlock()
   select{case <-ch:case <-wait.Done():return nil,errMediaLimit;case <-s.ctx.Done():return nil,errMediaGrant}
@@ -353,6 +353,13 @@ func(b *Bridge) streamRoute(w http.ResponseWriter,r *http.Request,item,target st
  address:=g.source;if target!=""&&!(g.meta.sourceHLS&&g.meta.remux==nil){address=b.media.target(g,target);if address==nil{w.WriteHeader(404);return}}
  rg:=r.Header.Get("Range");if len(rg)>256||rg!=""&&!byteRange.MatchString(rg){w.WriteHeader(416);return}
  s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
+ // HEAD for an already verified raw TS grant describes the stream;
+ // it must neither claim the prepared input nor evict a running play.
+ if g.meta.kind=="TvChannel"&&g.format=="ts"&&g.live==nil&&target==""&&r.Method=="HEAD"{
+  if rg!=""&&rg!="bytes=0-"{w.WriteHeader(416);return}
+  if limit<=0{w.WriteHeader(429);return}
+  sandbox(w);w.Header().Set("Content-Type","video/mp2t");w.WriteHeader(200);return
+ }
  if e=b.media.admit(g,limit,b.now());e!=nil{w.WriteHeader(429);return}
  if hls!=nil{
   ctx,cancel:=mediaContext(r.Context(),g);defer cancel()

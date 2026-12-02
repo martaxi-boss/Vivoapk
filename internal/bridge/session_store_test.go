@@ -18,8 +18,11 @@ func TestPersistentDeviceSessionsAndRevocation(t *testing.T){
   t.Helper();b,e:=New(f.b.provider,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
   if e=b.ConfigureState(dir);e!=nil{t.Fatal(e)};return b
  }
+ profile:=`{"PlayableMediaTypes":["Video"],"SupportsPersistentIdentifier":false,"DeviceProfile":{"Name":"Jellyfin for Android","DirectPlayProfiles":[{"Type":"Video","Container":"ts","VideoCodec":"h264","AudioCodec":"aac"}]}}`
+ if call(f.b,"POST","/Sessions/Capabilities/Full",profile,"",a.AccessToken).Code!=204{t.Fatal("save profile")}
  b:=restart();calls:=f.calls.Load()
  if call(b,"GET","/Users/Me","","",a.AccessToken).Code!=200||f.calls.Load()!=calls+1{t.Fatal("restored token not revalidated")}
+ s:=fixtureSession(t,b,a);s.mu.Lock();ready:=s.profile!=nil&&s.profile.Name=="Jellyfin for Android"&&s.caps!=nil&&!s.caps.persistent&&len(s.caps.mediaTypes)==1;s.mu.Unlock();if !ready{t.Fatal("device profile lost")}
  if call(b,"GET","/Users/Me","",strings.Replace(deviceHeader,"d1","other",1),a.AccessToken).Code!=401{t.Fatal("restored token usable from wrong device")}
  if call(b,"POST","/Sessions/Logout","","",a.AccessToken).Code!=204{t.Fatal("durable logout")}
  b=restart()
@@ -38,4 +41,21 @@ func TestConfigurableCapacity(t *testing.T){
  f:=setup(t)
  if f.b.ConfigureCapacity(256,512,80)!=nil||f.b.sessionLimit!=256||f.b.state.accountLimit!=512||f.b.media.originLimit!=80||f.b.media.grantLimit!=512||cap(f.b.socketGate)!=256*clientSocketsPerSession{t.Fatal("capacity not applied")}
  if f.b.ConfigureCapacity(4097,512,80)==nil{t.Fatal("unbounded capacity")}
+}
+
+func TestSessionRevocationFailedReplacementCannotResurrect(t *testing.T){
+ f:=setup(t);dir:=t.TempDir();if e:=os.Chmod(dir,0700);e!=nil{t.Fatal(e)}
+ if e:=f.b.ConfigureState(dir);e!=nil{t.Fatal(e)}
+ a:=signIn(t,f,"alice","d1");_ = signIn(t,f,"bob","d2")
+ // Force the replacement writer to reject a snapshot. The filesystem
+ // can still atomically retire the old snapshot; simulate restart
+ // between retiring it and successfully writing a replacement.
+ f.b.sessionLimit=0
+ if call(f.b,"POST","/Sessions/Logout","","",a.AccessToken).Code!=503{t.Fatal("failed durable logout reported success")}
+ if _,e:=os.Stat(filepath.Join(dir,sessionStoreName));!os.IsNotExist(e){t.Fatal("revoked snapshot still active")}
+ if _,e:=os.Stat(filepath.Join(dir,sessionQuarantineName));e!=nil{t.Fatal("old snapshot not quarantined")}
+ b,e:=New(f.b.provider,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ if e=b.ConfigureState(dir);e!=nil{t.Fatal(e)}
+ if call(b,"GET","/Users/Me","","",a.AccessToken).Code!=401{t.Fatal("revoked token resurrected")}
+ if _,e=os.Stat(filepath.Join(dir,sessionQuarantineName));!os.IsNotExist(e){t.Fatal("retired snapshot not cleaned")}
 }

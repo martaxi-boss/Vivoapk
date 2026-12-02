@@ -30,6 +30,7 @@ func main(){
  if e=b.ConfigureFallbackFonts(os.Getenv("VIVOAPK_FONTS_DIR"));e!=nil{log.Fatal("invalid fallback font directory")}
  capacity:=func(name string,def int)int{raw:=os.Getenv(name);if raw==""{return def};n,e:=strconv.Atoi(raw);if e!=nil||n<=0{log.Fatal("invalid capacity setting: ",name)};return n}
  if e=b.ConfigureCapacity(capacity("VIVOAPK_MAX_SESSIONS",64),capacity("VIVOAPK_MAX_STATE_ACCOUNTS",128),capacity("VIVOAPK_MAX_ORIGIN_CONNECTIONS",32));e!=nil{log.Fatal("invalid capacity configuration")}
+ b.ConfigureLoopbackProxy(os.Getenv("VIVOAPK_TRUST_LOOPBACK_PROXY")=="1")
  if e=b.ConfigureState(os.Getenv("VIVOAPK_STATE_DIR"));e!=nil{log.Fatal("invalid private user state directory")}
  // Same cgroup/GOMEMLIMIT planning as Polyfin; its cache share governs the shared retained-data budget.
  if e=b.ConfigureMemoryShare(limitMemory(slog.Default()));e!=nil{log.Fatal("invalid memory plan")}

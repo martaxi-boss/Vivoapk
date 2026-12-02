@@ -29,6 +29,8 @@ type Bridge struct {
  sessionLimit int
  loginWindow time.Time
  loginCount int
+ loginClients map[string]*loginClient
+ trustLoopbackProxy bool
  loginGate chan struct{}
  catalogMu sync.Mutex
  catalog map[cacheKey]*part
@@ -52,7 +54,7 @@ func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  u,e:=url.Parse(publicURL)
  if p==nil||len(key)<32||e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""{return nil,errors.New("invalid bridge configuration")}
  budget:=newResourceBudget()
- return &Bridge{budget:budget,provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},sessionLimit:maxSessions,loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),socketGate:make(chan struct{},maxSessions*clientSocketsPerSession),details:newDetailCache(budget),artGate:make(chan struct{},4),media:newMediaManager(budget),guide:newGuideCache(budget),state:newUserState()},nil
+ return &Bridge{budget:budget,provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},sessionLimit:maxSessions,loginClients:map[string]*loginClient{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),socketGate:make(chan struct{},maxSessions*clientSocketsPerSession),details:newDetailCache(budget),artGate:make(chan struct{},4),media:newMediaManager(budget),guide:newGuideCache(budget),state:newUserState()},nil
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
@@ -76,13 +78,10 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
  if d.Decode(&tail)!=io.EOF{w.WriteHeader(400);return}
  select{case b.loginGate<-struct{}{}:defer func(){<-b.loginGate}();default:w.WriteHeader(429);return}
  now:=b.now()
- b.mu.Lock()
- if now.Sub(b.loginWindow)>=time.Minute{b.loginWindow=now;b.loginCount=0}
- if b.loginCount>=30{b.mu.Unlock();w.WriteHeader(429);return}
- b.loginCount++
- b.mu.Unlock()
+ address:=b.loginAddress(r)
+ if !b.admitLogin(address,now){w.WriteHeader(429);return}
  a:=account{name:body.Username,password:body.Pw}
- ent,e:=b.provider.validate(r.Context(),a,now);if e!=nil{failure(w,e);return}
+ ent,e:=b.provider.validate(r.Context(),a,now);if e!=nil{if errors.Is(e,ErrDenied){b.failedLogin(address,b.now())};failure(w,e);return}
  now=b.now();if !ent.expiry.IsZero()&&!now.Before(ent.expiry){w.WriteHeader(401);return}
  token,e:=randomToken();if e!=nil{w.WriteHeader(503);return}
  id,e:=randomToken();if e!=nil{w.WriteHeader(503);return}
@@ -110,6 +109,7 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
 func (b *Bridge) Sweep(){
  b.mu.Lock();ss:=make([]*session,0,len(b.sessions));for _,s:=range b.sessions{ss=append(ss,s)};b.mu.Unlock()
  for _,s:=range ss{s.mu.Lock();if s.expired(b.now()){b.deleteSession(s)};s.mu.Unlock()}
+ b.pruneLoginClients(b.now())
  b.pruneDetails()
  b.media.prune(b.now())
  b.guide.prune(b.now())

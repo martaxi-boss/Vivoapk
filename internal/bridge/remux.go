@@ -711,7 +711,7 @@ func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation u
   closeInput=func(){_=source.Close()}
   input=[]string{"-protocol_whitelist","pipe","-f","mpegts","-i","pipe:0"}
  }else{
-  res,e:=b.provider.openMedia(ctx,"GET",g.source,"");if e!=nil{return true}
+  res,e:=b.openAfterLiveClose(ctx,g.owner,g.source);if e!=nil{return true}
   source=res.Body;closeInput=func(){_=source.Close()}
   if res.StatusCode!=200{closeInput();return retryLiveStatus(res.StatusCode)}
   if res.Header.Get("Content-Encoding")!=""&&res.Header.Get("Content-Encoding")!="identity"{closeInput();return false}

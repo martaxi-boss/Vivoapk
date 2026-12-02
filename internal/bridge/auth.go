@@ -14,6 +14,7 @@ import (
  "net/url"
  "strings"
  "sync"
+ "sync/atomic"
  "time"
 )
 
@@ -87,6 +88,7 @@ type session struct {
  caps *sessionCapabilities
  sockets map[*clientSocket]struct{}
  checked,created,lastActivity time.Time
+ lastLiveClose atomic.Int64
  ctx context.Context
  cancel context.CancelFunc
 }

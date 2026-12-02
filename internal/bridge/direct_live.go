@@ -2,7 +2,8 @@
 // internal/playback/feed.go sniff/tsStart/ServeFeed (MIT).
 // A feed ends on EOF or stall. A fresh client request opens a fresh feed;
 // unlike HLS, raw TS cannot signal a new playlist discontinuity safely.
-// No FFmpeg, shared cross-account feed, persistent media or replay buffer.
+// No FFmpeg on the direct relay, shared cross-account feed or persistent media.
+// A verified startup prefix may be handed off from analysis once.
 package bridge
 
 import (
@@ -64,7 +65,7 @@ func(b *Bridge) openDirectLive(ctx context.Context,g *playGrant,wait time.Durati
    if errors.Is(e,errMediaGrant){return nil,401,false}
    return nil,429,false
   }
-  res,e:=b.provider.openMedia(attempt,"GET",g.source,"")
+  res,e:=b.openAfterLiveClose(attempt,g.owner,g.source)
   if e!=nil{release();return nil,502,true}
   body=res.Body
   fail:=func(status int,retry bool)(*directLiveInput,int,bool){body.Close();release();return nil,status,retry}

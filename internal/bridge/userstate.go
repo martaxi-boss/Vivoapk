@@ -74,9 +74,9 @@ func(b *Bridge) ConfigureState(dir string)error{
  files:=map[string]bool{}
  for _,d:=range entries{
   name:=d.Name()
-  bound:=maxStateFile;if name==sessionStoreName||strings.HasPrefix(name,".pending-session-"){bound=maxSessionStoreBytes}
+  bound:=maxStateFile;if name==sessionStoreName||name==sessionQuarantineName||strings.HasPrefix(name,".pending-session-"){bound=maxSessionStoreBytes}
   i,e:=d.Info();if e!=nil||!i.Mode().IsRegular()||i.Mode().Perm()!=0600||i.Size()>bound{return ErrOrigin}
-  if name==sessionStoreName{continue}
+  if name==sessionStoreName||name==sessionQuarantineName{continue}
   if strings.HasPrefix(name,".pending-"){if e=os.Remove(filepath.Join(real,name));e!=nil{return ErrOrigin};continue}
   id:=strings.TrimSuffix(name,".json")
   if !strings.HasSuffix(name,".json")||!validID(id)||id!=strings.ToLower(id){return ErrOrigin}

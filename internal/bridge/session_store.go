@@ -5,6 +5,7 @@
 package bridge
 
 import(
+ "bytes"
  "context"
  "crypto/aes"
  "crypto/cipher"
@@ -21,13 +22,17 @@ import(
  "time"
 )
 const sessionStoreName="sessions.enc"
+const sessionQuarantineName="sessions.invalid"
 const maxSessionStoreBytes int64=16<<20
 const activityCheckpoint=10*time.Minute
 type sessionRecord struct{
  Hash,ID,Name,Password string
  Device credentials
+ Profile *deviceProfile `json:",omitempty"`
+ Capabilities *storedDeviceCapabilities `json:",omitempty"`
  Created,LastActivity time.Time
 }
+type storedDeviceCapabilities struct{MediaTypes []string;Persistent bool}
 func(b *Bridge) sessionCipher()(cipher.AEAD,error){
  mac:=hmac.New(sha256.New,b.key)
  mac.Write([]byte("vivoapk-device-sessions-v1\x00"+b.provider.base.String()+"\x00"+b.publicURL))
@@ -64,6 +69,7 @@ func(b *Bridge) configureSessions(dir string)error{
   for _,r:=range stored{
    rawHash,e:=hex.DecodeString(r.Hash)
    if e!=nil||len(rawHash)!=32||!validID(r.ID)||!r.Device.complete()||r.Device.Token!=""||r.Name==""||len(r.Name)>256||r.Password==""||len(r.Password)>512||r.Created.IsZero()||r.LastActivity.Before(r.Created)||r.LastActivity.After(now.Add(time.Minute)){return ErrOrigin}
+   if r.Profile!=nil&&!profileBounded(r.Profile)||r.Capabilities!=nil&&!boundedCapabilities(r.Capabilities.MediaTypes){return ErrOrigin}
    if now.Sub(r.LastActivity)>=sessionTTL{continue}
    var hash [32]byte;copy(hash[:],rawHash)
    if sessions[hash]!=nil{return ErrOrigin}
@@ -73,10 +79,15 @@ func(b *Bridge) configureSessions(dir string)error{
    s:=&session{account:account{r.Name,r.Password},device:r.Device,id:r.ID,
     uid:stableID(b.key,"user",b.provider.base.String(),r.Name),
     scope:stableID(b.key,"catalog-scope",b.provider.base.String(),r.Name,r.Password),
-    tokenHash:hash,created:r.Created,lastActivity:r.LastActivity,ctx:ctx,cancel:cancel}
+    tokenHash:hash,created:r.Created,lastActivity:r.LastActivity,ctx:ctx,cancel:cancel,profile:r.Profile}
+   if r.Capabilities!=nil{s.caps=&sessionCapabilities{mediaTypes:r.Capabilities.MediaTypes,persistent:r.Capabilities.Persistent}}
    records[hash]=r;sessions[hash]=s
   }
  }else if !os.IsNotExist(e){return ErrOrigin}
+ // A quarantined pre-revocation snapshot is never restored, even if a
+ // failed replacement left no active snapshot.
+ quarantine:=filepath.Join(dir,sessionQuarantineName)
+ if e=os.Remove(quarantine);e!=nil&&!os.IsNotExist(e){return ErrOrigin}
  b.sessionFile=path;b.sessionRecords=records;b.sessions=sessions
  return nil
 }
@@ -117,10 +128,15 @@ func(b *Bridge) recordLoginLocked(s *session,retired []*session)error{
 func(b *Bridge) removeSessionRecordsLocked(removed []*session)error{
  if b.sessionFile==""||len(removed)==0{return nil}
  next:=b.cloneSessionRecords();for _,s:=range removed{delete(next,s.tokenHash)}
- e:=b.persistSessionRecordsLocked(next)
+ // Retire the old snapshot before attempting a destructive change.
+ // If a write then fails or the process crashes, old tokens cannot be
+ // recovered from the retired file. Other devices may need to re-login.
+ e:=b.quarantineSessionSnapshotLocked()
+ if e==nil{e=b.persistSessionRecordsLocked(next)}
+ if e==nil{if err:=os.Remove(filepath.Join(filepath.Dir(b.sessionFile),sessionQuarantineName));err!=nil&&!os.IsNotExist(err){log.Print("VivoAPK: retired session snapshot cleanup failed")}}
  if e!=nil{
-  // Fail closed in the current process, including subsequent snapshots.
-  // Never claim a successful logout if storage did not commit.
+  // Fail closed in this process. If storage cannot even rename the old
+  // snapshot, durable revocation cannot be guaranteed: report failure.
   for _,s:=range removed{delete(b.sessionRecords,s.tokenHash)}
   log.Print("VivoAPK: device session revocation persistence failed")
  }
@@ -132,4 +148,35 @@ func(b *Bridge) recordActivity(s *session){
  r,ok:=b.sessionRecords[s.tokenHash];if !ok||b.sessions[s.tokenHash]!=s||s.lastActivity.Sub(r.LastActivity)<activityCheckpoint{return}
  r.LastActivity=s.lastActivity;next:=b.cloneSessionRecords();next[s.tokenHash]=r
  if b.persistSessionRecordsLocked(next)!=nil{log.Print("VivoAPK: device session activity checkpoint failed")}
+}
+
+// Called with b.mu held. Never restore this filename. fsync the
+// directory before writing the replacement snapshot.
+func(b *Bridge) quarantineSessionSnapshotLocked()error{
+ path:=b.sessionFile
+ if st,e:=os.Lstat(path);os.IsNotExist(e){return nil}else if e!=nil||!st.Mode().IsRegular()||st.Mode().Perm()!=0600{return ErrOrigin}
+ dir:=filepath.Dir(path)
+ if e:=os.Rename(path,filepath.Join(dir,sessionQuarantineName));e!=nil{return ErrOrigin}
+ d,e:=os.Open(dir);if e!=nil{return ErrOrigin};defer d.Close()
+ if e=d.Sync();e!=nil{return ErrOrigin};return nil
+}
+// Callers hold s.mu via this function. Same s.mu -> b.mu order as
+// validateSession. Profiles are immutable once published.
+func(b *Bridge) saveDeviceProfile(s *session,profile *deviceProfile,caps *sessionCapabilities)error{
+ s.mu.Lock();defer s.mu.Unlock()
+ if s.ctx.Err()!=nil{return ErrDenied}
+ if profile==nil{profile=s.profile}
+ if caps==nil{caps=s.caps}
+ if profile!=nil&&!profileBounded(profile){return ErrLimit}
+ if b.sessionFile!=""{
+  b.mu.Lock();defer b.mu.Unlock()
+  r,ok:=b.sessionRecords[s.tokenHash];if !ok||b.sessions[s.tokenHash]!=s{return ErrDenied}
+  before,e:=json.Marshal(r);if e!=nil{return ErrOrigin}
+  r.Profile=profile
+  if caps!=nil{r.Capabilities=&storedDeviceCapabilities{MediaTypes:caps.mediaTypes,Persistent:caps.persistent}}
+  after,e:=json.Marshal(r);if e!=nil||len(after)>300<<10{return ErrLimit}
+  if !bytes.Equal(before,after){next:=b.cloneSessionRecords();next[s.tokenHash]=r;if e=b.persistSessionRecordsLocked(next);e!=nil{return e}}
+ }
+ s.profile=profile;s.caps=caps
+ return nil
 }

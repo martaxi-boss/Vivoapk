@@ -38,6 +38,28 @@ jobs:
           echo "OFFLINE_CONTRACT_CHECK=PASS"
           echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
           echo "DEPLOYMENT=NOT_AUTHORIZED_BY_CI"
+      - name: Package the exact compiled candidate and immutable provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/vivoapk-candidate"
+          mkdir -p "$out/licenses"
+          install -m 0755 "$RUNNER_TEMP/vivoapk" "$out/vivoapk"
+          printf '%s\n' "$GITHUB_SHA" > "$out/SOURCE_COMMIT"
+          go version > "$out/GO_VERSION"
+          cp third_party/polyfin/LICENSE "$out/licenses/polyfin-MIT.txt"
+          cp third_party/websocket/LICENSE.txt "$out/licenses/websocket-ISC.txt"
+          printf '%s\n' 'Offline candidate; Contract and Media from the same head SHA must both succeed.' 'REAL_CLIENT_ACCEPTANCE=NOT_RUN' 'DEPLOYMENT=NOT_AUTHORIZED_BY_CI' > "$out/ACCEPTANCE"
+          (cd "$out"; sha256sum vivoapk SOURCE_COMMIT GO_VERSION ACCEPTANCE licenses/* > SHA256SUMS; sha256sum -c SHA256SUMS)
+          tar -czf "$RUNNER_TEMP/vivoapk-linux-amd64.tar.gz" -C "$out" .
+          sha256sum "$RUNNER_TEMP/vivoapk-linux-amd64.tar.gz"
+      - name: Retain compiled candidate for the explicit phase 4 gate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vivoapk-linux-amd64-${{ github.sha }}
+          path: ${{ runner.temp }}/vivoapk-linux-amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
   media:
     # Same amd64 FFmpeg archive and digest as Polyfin v0.100.1's
     # Dockerfile and scripts/ffmpeg-archives.sh. No system-wide install.

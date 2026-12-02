@@ -159,10 +159,7 @@ func(b *Bridge) capabilities(w http.ResponseWriter,r *http.Request,s *session){
  if r.ContentLength!=0{if e:=decodeRequest(w,r,&v,256<<10);e!=nil{w.WriteHeader(400);return}}
  if v.SupportsPersistentIdentifier!=nil{persistent=*v.SupportsPersistentIdentifier}
  if !boundedCapabilities(v.PlayableMediaTypes)||!boundedCapabilities(v.SupportedCommands)||v.DeviceProfile!=nil&&!profileBounded(v.DeviceProfile){w.WriteHeader(400);return}
- s.mu.Lock()
- if v.DeviceProfile!=nil{s.profile=v.DeviceProfile}
- s.caps=&sessionCapabilities{mediaTypes:slices.Clone(v.PlayableMediaTypes),persistent:persistent}
- s.mu.Unlock()
+ if e:=b.saveDeviceProfile(s,v.DeviceProfile,&sessionCapabilities{mediaTypes:slices.Clone(v.PlayableMediaTypes),persistent:persistent});e!=nil{failure(w,e);return}
  w.WriteHeader(204)
 }
 

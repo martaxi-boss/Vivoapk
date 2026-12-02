@@ -312,7 +312,7 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *u
   a,ready,e=b.probePreparedLive(ctx,s,u,release)
   if ready!=nil{*warm=ready;kept=true}
  }else{
-  a,e=b.probeLive(ctx,u,ext)
+  a,e=b.probeLive(ctx,u,ext,s)
  }
  if e!=nil{return nil,e}
  if a==nil||len(a.Streams)==0||len(a.Streams)>64||!formatMatches(a,ext){return nil,errMediaFormat}
@@ -328,7 +328,7 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *u
  return a,nil
 }
 // Keep the already validated live input path. File analysis must be seekable.
-func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,error){
+func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string,owners ...*session)(*analysis,error){
  var e error
  var selected *url.URL
  var body io.ReadCloser
@@ -344,7 +344,10 @@ func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,e
   }
   body,e=b.provider.openLiveSourcePart(ctx,playlist.last);if e!=nil{return nil,e}
  }else{
-  res,err:=b.provider.openMedia(ctx,"GET",u,"");if err!=nil{return nil,err}
+  var res *http.Response
+  var err error
+  if ext=="ts"&&len(owners)>0{res,err=b.openAfterLiveClose(ctx,owners[0],u)}else{res,err=b.provider.openMedia(ctx,"GET",u,"")}
+  if err!=nil{return nil,err}
   body=res.Body
   if res.StatusCode!=200&&res.StatusCode!=206{body.Close();return nil,ErrOrigin}
   if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{body.Close();return nil,errMediaFormat}
@@ -389,7 +392,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  if v.SecondarySubtitleStreamIndex!=nil&&*v.SecondarySubtitleStreamIndex>=0{mediaFailure(w,errMediaFormat);return}
  if v.DeviceProfile!=nil{
   if !profileBounded(v.DeviceProfile){w.WriteHeader(400);return}
-  s.mu.Lock();s.profile=v.DeviceProfile;s.mu.Unlock()
+  if e:=b.saveDeviceProfile(s,v.DeviceProfile,nil);e!=nil{failure(w,e);return}
  }else{s.mu.Lock();v.DeviceProfile=s.profile;s.mu.Unlock()}
  if !profileBounded(v.DeviceProfile){mediaFailure(w,errMediaFormat);return}
  nativeIOS:=nativeIOSPlayer(r,v.DeviceProfile)

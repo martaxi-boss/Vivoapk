@@ -59,6 +59,7 @@ func TestRealMediaPreparedLiveHandoff(t *testing.T){
    if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{t.Fatal("prepared playback rejected",w.Code,w.Body.String())}
    f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];ready:=g!=nil&&g.prepared!=nil&&f.b.media.total==1;f.b.media.mu.Unlock()
    if !ready||requests.Load()!=1{t.Fatal("analysis not handed off")}
+   if !remux{head:=call(f.b,"HEAD",strings.TrimPrefix(reply.MediaSources[0].Path,"https://bridge.invalid"),"","","");if head.Code!=200||head.Body.Len()!=0||requests.Load()!=1{t.Fatal("HEAD consumed source")}}
    srv:=httptest.NewServer(f.b);defer srv.Close()
    ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);defer cancel()
    get:=func(path string)*http.Response{
@@ -102,5 +103,51 @@ func TestPreparedHandoffUnusedExpiryAndRevocation(t *testing.T){
   if stop{payload,_:=json.Marshal(map[string]string{"PlaySessionId":g.id,"ItemId":g.item});if call(f.b,"POST","/Sessions/Playing/Stopped",string(payload),"",a.AccessToken).Code!=204{t.Fatal("stop")}}
   select{case <-released:case <-time.After(2*time.Second):t.Fatal("abandoned handoff retained connection")}
   if ctx.Err()==nil||f.b.media.takePrepared(context.Background(),g)!=nil{t.Fatal("expired handoff revived")}
+ }
+}
+
+func TestRealMediaProgressiveLiveSample(t *testing.T){
+ ff,fp:=realTools(t)
+ original:=generatedLiveTS(t,ff,"aac","h264",16)
+ if len(original)<livePreparedBytes{t.Fatal("short progressive fixture")}
+ // The provider initially sends only a quarter of the maximum sample.
+ // No more bytes arrive until the probe has returned. This verifies
+ // actual decoder metadata rather than merely testing byte thresholds.
+ gate:=make(chan struct{});defer close(gate)
+ f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("Content-Type","video/mp2t")
+  _,_=w.Write(original[:2*livePreparedFirst]);w.(http.Flusher).Flush()
+  select{case <-r.Context().Done():return;case <-gate:_,_=w.Write(original[2*livePreparedFirst:])}
+ })
+ if e:=f.b.ConfigureProbe(fp);e!=nil{t.Fatal(e)}
+ a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a)
+ u,e:=f.b.provider.mediaURL(s.account,"TvChannel","1","ts");if e!=nil{t.Fatal(e)}
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ release,e:=f.b.media.acquire(ctx,s,nil,1);if e!=nil{t.Fatal(e)}
+ info,p,e:=f.b.probePreparedLive(ctx,s,u,release)
+ if p==nil{release();t.Fatal("progressive probe waited for full sample",e)}
+ defer p.close()
+ p.mu.Lock();sample:=p.prefix;valid:=e==nil&&info!=nil&&len(sample)>0&&len(sample)<=2*livePreparedFirst&&preparedAnalysisValid(info,sample);p.mu.Unlock()
+ if !valid{t.Fatal("incorrect early analysis")}
+}
+func TestLiveSwitchBusyRetryAndNoAuthorizationRetry(t *testing.T){
+ for _,status:=range []int{503,403,429}{
+  t.Run(fmt.Sprint(status),func(t *testing.T){
+   var requests atomic.Int32
+   f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+    if requests.Add(1)==1{w.WriteHeader(status);return}
+    w.Header().Set("Content-Type","video/mp2t");_,_=w.Write(testLivePackets(32))
+   })
+   a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a)
+   g:=issueFixture(t,f,s,strings.Repeat("a",32),"TvChannel","1","ts");g.meta.kind="TvChannel"
+   if e:=f.b.media.admit(g,1,time.Now());e!=nil{t.Fatal(e)}
+   lease,e:=f.b.media.acquire(context.Background(),s,g,1);if e!=nil{t.Fatal(e)}
+   f.b.media.stopOther(s,strings.Repeat("b",32));lease()
+   next:=issueFixture(t,f,s,strings.Repeat("b",32),"TvChannel","2","ts");next.meta.kind="TvChannel"
+   w:=call(f.b,"GET","/Videos/"+next.item+"/stream.ts?PlaySessionId="+next.id,"","","")
+   want,count:=status,int32(1);if status==503{want,count=200,2}
+   if w.Code!=want||requests.Load()!=count{t.Fatal("wrong post-close retry",w.Code,requests.Load())}
+   f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock();if active!=0{t.Fatal("lease leak")}
+  })
  }
 }
