@@ -165,13 +165,13 @@ func(b *Bridge) planVOD(parent context.Context,s *session,u *url.URL,ext string,
  ctx,cancel:=context.WithTimeout(parent,12*time.Second);defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
  release,e:=b.media.acquire(ctx,s,nil,limit);if e!=nil{return nil,e};defer release()
- keys,e:=container.Keyframes(ctx,indexReader{b.provider,u,a.fileSize},a.fileSize)
+ keys,e:=container.Keyframes(ctx,indexReader{b.sourceFor(s),u,a.fileSize},a.fileSize)
  if errors.Is(e,container.ErrNoIndex)&&(ext=="mp4"||ext=="mov"){
   // A finite fragmented file has sync flags and timestamps in its
   // moof/trun tables, not a nonfragmented stss. Read only the bounded
   // metadata with the existing single-range allowance.
   if !b.budget.reserve(2*remuxBudget){return nil,ErrLimit}
-  reader:=&subtitleReader{index:indexReader{b.provider,u,a.fileSize},left:subtitleRequests}
+  reader:=&subtitleReader{index:indexReader{b.sourceFor(s),u,a.fileSize},left:subtitleRequests}
   keys,e=container.FragmentedKeyframes(ctx,reader,a.fileSize,vodMaxDuration)
   b.budget.release(2*remuxBudget)
  }
@@ -262,7 +262,7 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  if initOnly{n=0}
  if extracted!=nil&&(initOnly||p.grid||len(extracted.indices)==0){return nil,errMediaFormat}
  child,stopChild:=context.WithCancel(ctx);defer stopChild()
- input,args,closeInput,e:=b.openPrivateFile(child,g.source,p.ext,g.meta.size)
+ input,args,closeInput,e:=b.openPrivateFile(b.withSource(child,g.owner),g.source,p.ext,g.meta.size)
  if e!=nil{return nil,e};defer closeInput()
  if extracted!=nil{input.mu.Lock();input.maxRead=extractedReadLimit;input.mu.Unlock()}
  ff:=[]string{"-hide_banner","-nostdin","-loglevel","error"}

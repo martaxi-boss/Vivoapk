@@ -272,7 +272,7 @@ func(b *Bridge) locateSubtitles(parent context.Context,s *session,u *url.URL,ext
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return nil}
  release,e:=b.media.acquire(ctx,s,nil,limit);if e!=nil{return nil};defer release()
- reader:=&subtitleReader{index:indexReader{b.provider,u,a.fileSize},left:subtitleRequests}
+ reader:=&subtitleReader{index:indexReader{b.sourceFor(s),u,a.fileSize},left:subtitleRequests}
  if ext=="mp4"||ext=="mov"{return locateMP4Subtitles(ctx,reader,a,candidates)}
  m,e:=container.OpenMatroska(ctx,reader,a.fileSize);if e!=nil{return nil}
  pairs:=subtitleTrackPairs(a,m.Tracks());if len(pairs)==0{return nil}
@@ -423,7 +423,7 @@ func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitle
  if (o.method!="External"&&o.method!="Hls"&&o.burnFormat()=="")||o.number==0||g.meta.size<=0{return subtitleData{},errMediaFormat}
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return subtitleData{},ctx.Err()}
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return subtitleData{},e};defer release()
- reader:=&subtitleReader{index:indexReader{b.provider,g.source,g.meta.size},left:subtitleRequests}
+ reader:=&subtitleReader{index:indexReader{b.sourceFor(g.owner),g.source,g.meta.size},left:subtitleRequests}
  if o.containerCodec=="tx3g"{
   if o.codec!="mov_text"||o.number>uint64(^uint32(0)){return subtitleData{},errMediaFormat}
   index,e:=container.OpenMP4TextTrack(ctx,reader,g.meta.size,uint32(o.number),subtitleMaxCues,vodMaxDuration);if e!=nil{return subtitleData{},e}

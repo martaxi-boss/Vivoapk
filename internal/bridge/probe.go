@@ -306,7 +306,7 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *u
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
  var a *analysis
  if (kind=="Movie"||kind=="Episode")&&ext!="m3u8"{
-  a,e=b.probeFile(ctx,u,ext)
+  a,e=b.probeFile(b.withSource(ctx,s),u,ext)
  }else if warm!=nil&&kind=="TvChannel"&&ext=="ts"{
   var ready *preparedLive
   a,ready,e=b.probePreparedLive(ctx,s,u,release)
@@ -329,6 +329,7 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *u
 }
 // Keep the already validated live input path. File analysis must be seekable.
 func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string,owners ...*session)(*analysis,error){
+ upstream:=b.sourceIn(ctx);if len(owners)>0{upstream=b.sourceFor(owners[0])}
  var e error
  var selected *url.URL
  var body io.ReadCloser
@@ -336,17 +337,17 @@ func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string,owners ...*s
  fragmented:=false
  var hlsRuntime int64
  if ext=="m3u8"{
-  playlist,source,err:=b.provider.liveProbePlaylist(ctx,u);if err!=nil{return nil,err}
+  playlist,source,err:=upstream.liveProbePlaylist(ctx,u);if err!=nil{return nil,err}
   selected,fragmented,hlsRuntime=source,playlist.fmp4,playlist.runtime
   if fragmented{
-   rd,err:=b.provider.openLiveSourcePart(ctx,playlist.init);if err!=nil{return nil,err}
+   rd,err:=upstream.openLiveSourcePart(ctx,playlist.init);if err!=nil{return nil,err}
    init,err=io.ReadAll(rd);rd.Close();if err!=nil{return nil,err}
   }
-  body,e=b.provider.openLiveSourcePart(ctx,playlist.last);if e!=nil{return nil,e}
+  body,e=upstream.openLiveSourcePart(ctx,playlist.last);if e!=nil{return nil,e}
  }else{
   var res *http.Response
   var err error
-  if ext=="ts"&&len(owners)>0{res,err=b.openAfterLiveClose(ctx,owners[0],u)}else{res,err=b.provider.openMedia(ctx,"GET",u,"")}
+  if ext=="ts"&&len(owners)>0{res,err=b.openAfterLiveClose(ctx,owners[0],u)}else{res,err=upstream.openMedia(ctx,"GET",u,"")}
   if err!=nil{return nil,err}
   body=res.Body
   if res.StatusCode!=200&&res.StatusCode!=206{body.Close();return nil,ErrOrigin}
@@ -404,7 +405,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  allowRemux:=b.media.remuxPath!=""&&enabled(v.EnableTranscoding)
  x,e:=b.playable(r,s,id);if e!=nil{mediaFailure(w,e);return}
  title:=b.trackTitle(r,s,x)
- preferences:=b.state.trackPreferences(s.scope,title)
+ preferences:=b.state.trackPreferences(s.stateScope(),title)
  s.mu.Lock();limit:=s.auth.connections;formats:=append([]string(nil),s.auth.formats...);s.mu.Unlock()
  if limit<=0{mediaFailure(w,errMediaLimit);return}
  exts:=[]string{mediaExt(x.extension)}
@@ -428,7 +429,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if nativeAndroid&&x.kind=="TvChannel"&&ext!="m3u8"{continue}
   has:=false;for _,d:=range v.DeviceProfile.DirectPlayProfiles{if strings.EqualFold(d.Type,"Video")&&containerAllows(d.Container,ext){has=true}}
   if !has{continue}
-  u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
+  u,e:=b.sourceFor(s).mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit,handoff);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
   if a.hlsSource!=nil{u=a.hlsSource}
   if ext=="m3u8"&&x.kind!="TvChannel"&&a.hlsRuntime<=0{continue}
@@ -473,7 +474,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  if allowRemux{
   for _,ext:=range exts{
    if x.kind=="TvChannel"&&ext!="ts"&&ext!="m3u8"||x.kind!="TvChannel"&&!vodFileExtension(ext){continue}
-   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
+   u,e:=b.sourceFor(s).mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
    a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit,handoff);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
    if a.hlsSource!=nil{u=a.hlsSource}
    v:=v

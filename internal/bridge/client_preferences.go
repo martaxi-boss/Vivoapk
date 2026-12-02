@@ -61,7 +61,7 @@ func(s *userStateStore) setDisplay(scope,key string,update clientprefs.DisplayUp
 
 func containsViewID(ids []string,id string)bool{return slices.Contains(ids,id)}
 func(b *Bridge) userConfiguration(s *session)clientprefs.UserConfiguration{
- c,_:=b.state.configuration(s.scope)
+ c,_:=b.state.configuration(s.stateScope())
  return c
 }
 
@@ -121,7 +121,7 @@ func(b *Bridge) clientPreferenceRoute(w http.ResponseWriter,r *http.Request,s *s
   if len(errs)!=0{preferenceProblem(w,errs);return true}
   b.normalizeConfiguration(s,&c)
   if s.ctx.Err()!=nil{w.WriteHeader(401);return true}
-  if e:=b.state.setConfiguration(s.scope,c);e!=nil{preferenceFailure(w,e);return true}
+  if e:=b.state.setConfiguration(s.stateScope(),c);e!=nil{preferenceFailure(w,e);return true}
   w.WriteHeader(204);return true
  }
  if len(parts)!=2||!strings.EqualFold(parts[0],"DisplayPreferences"){return false}
@@ -135,7 +135,7 @@ func(b *Bridge) clientPreferenceRoute(w http.ResponseWriter,r *http.Request,s *s
  // Store under our existing keyed ID, inside the authenticated scope.
  key:=stableID(b.key,"display-preference",id,client)
  if r.Method!="POST"{
-  display,e:=b.state.display(s.scope,key)
+  display,e:=b.state.display(s.stateScope(),key)
   if e!=nil{preferenceFailure(w,e);return true}
   if s.ctx.Err()!=nil{w.WriteHeader(401);return true}
   writeJSON(w,200,display.DTO(id,client));return true
@@ -144,7 +144,7 @@ func(b *Bridge) clientPreferenceRoute(w http.ResponseWriter,r *http.Request,s *s
  update,errs:=clientprefs.ParseDisplay(raw)
  if len(errs)!=0{preferenceProblem(w,errs);return true}
  if s.ctx.Err()!=nil{w.WriteHeader(401);return true}
- status,e:=b.state.setDisplay(s.scope,key,update,b.now().UnixNano())
+ status,e:=b.state.setDisplay(s.stateScope(),key,update,b.now().UnixNano())
  if e!=nil{preferenceFailure(w,e);return true}
  if status!=0{w.WriteHeader(status);return true}
  w.WriteHeader(204);return true

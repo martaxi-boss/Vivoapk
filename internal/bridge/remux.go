@@ -705,7 +705,7 @@ func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation u
  var input []string
  closeInput:=func(){}
  if hls{
-  input,closeInput,e=b.openPrivateLiveHLS(ctx,g.source,g.meta.sourceFMP4)
+  input,closeInput,e=b.openPrivateLiveHLS(b.withSource(ctx,g.owner),g.source,g.meta.sourceFMP4)
   if e!=nil{return true}
  }else if source!=nil{
   closeInput=func(){_=source.Close()}

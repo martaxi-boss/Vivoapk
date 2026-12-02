@@ -41,7 +41,7 @@ func(b *Bridge) scanSelectedText(parent context.Context,owner *session,u *url.UR
  release,e:=b.media.acquire(ctx,owner,nil,limit);if e!=nil{return s};defer release()
  if !b.budget.reserve(2*remuxBudget){return s}
  defer b.budget.release(2*remuxBudget)
- reader:=&subtitleReader{index:indexReader{b.provider,u,a.fileSize},left:subtitleRequests}
+ reader:=&subtitleReader{index:indexReader{b.sourceFor(owner),u,a.fileSize},left:subtitleRequests}
  m,e:=container.OpenMatroska(ctx,reader,a.fileSize);if e!=nil{return s}
  track,ok:=subtitleTrackPairs(a,m.Tracks())[index]
  if !ok||!indexedTrackMatches(track,st){return s}

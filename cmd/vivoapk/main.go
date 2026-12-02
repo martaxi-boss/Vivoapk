@@ -20,7 +20,7 @@ import (
 func main(){
  // The signing key is supplied via a private service configuration, not Git.
  key,e:=hex.DecodeString(os.Getenv("VIVOAPK_ID_KEY_HEX"));if e!=nil{log.Fatal("invalid signing key")}
- p,e:=bridge.NewProvider(os.Getenv("VIVOAPK_XTREAM_ORIGIN"),os.Getenv("VIVOAPK_ALLOW_HTTP_ORIGIN")=="1");if e!=nil{log.Fatal("invalid provider configuration")}
+ p,e:=bridge.NewMegaProvider(os.Getenv("MEGA_OTT_API_BASE"),os.Getenv("MEGA_OTT_API_TOKEN"),os.Getenv("VIVOAPK_ALLOW_HTTP_ORIGIN")=="1",os.Getenv("VIVOAPK_XTREAM_DOMAINS"),os.Getenv("VIVOAPK_SMART_TV_DOMAINS"),os.Getenv("VIVOAPK_XTREAM_USER_AGENT"));if e!=nil{log.Fatal("invalid provider configuration")}
  if e=p.ConfigureArtworkOrigins(os.Getenv("VIVOAPK_ARTWORK_ORIGINS"));e!=nil{log.Fatal("invalid artwork origins")}
  if e=p.ConfigureMediaOrigins(os.Getenv("VIVOAPK_MEDIA_ORIGINS"));e!=nil{log.Fatal("invalid media origins")}
  b,e:=bridge.New(p,key,os.Getenv("VIVOAPK_PUBLIC_URL"));if e!=nil{log.Fatal("invalid bridge configuration")}

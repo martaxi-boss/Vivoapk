@@ -221,7 +221,7 @@ func(b *Bridge) getDetails(r *http.Request,s *session,x catalogItem)(*detailEntr
  d.next=time.Now().Add(time.Second)
  ctx,cancel:=context.WithCancel(r.Context());defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
- v,e:=b.provider.details(ctx,s.account,x,func(parts ...string)string{return b.linkedChildID(s,x.id,parts...)},b.budget.limit)
+ v,e:=b.sourceFor(s).details(ctx,s.account,x,func(parts ...string)string{return b.linkedChildID(s,x.id,parts...)},b.budget.limit)
  if e!=nil{if e==ErrDenied{b.revokeScope(s)};return nil,e}
  if s.ctx.Err()!=nil{return nil,ErrDenied}
  v.until=b.now().Add(detailTTL);v.last=b.now()
@@ -295,7 +295,7 @@ func(b *Bridge) showChildren(w http.ResponseWriter,r *http.Request,s *session,id
 func(b *Bridge) writeChildren(w http.ResponseWriter,r *http.Request,s *session,d *detailEntry,seasons bool,seasonID string,start,limit int){
  if query(r,"Limit")==""{limit=max(len(d.episodes),len(d.seasons))}
  m,e:=parseMarkFilter(r);if e!=nil{catalogFailure(w,e);return}
- marks,e:=b.state.snapshot(s.scope);if e!=nil{failure(w,e);return}
+ marks,e:=b.state.snapshot(s.stateScope());if e!=nil{failure(w,e);return}
  out:=[]map[string]any{};total:=0;season:=-1
  if seasonID!=""{
   child,ok:=d.childIndex[strings.ToLower(seasonID)];if !ok||!child.season{w.WriteHeader(404);return}

@@ -186,10 +186,12 @@ func readGuide(ctx context.Context,body io.Reader,keys map[string]uint32,now tim
  return v,nil
 }
 func(p *Provider) xmltv(ctx context.Context,a account,keys map[string]uint32,now time.Time,retainedLimit int64)(*guideSnapshot,error){
+ if p.mega!=nil{return nil,ErrOrigin}
  u:=*p.base;u.Path=strings.TrimRight(u.Path,"/")+"/xmltv.php";u.RawPath=""
  u.RawQuery=url.Values{"username":{a.name},"password":{a.password}}.Encode()
  r,e:=http.NewRequestWithContext(ctx,"GET",u.String(),nil);if e!=nil{return nil,ErrOrigin}
  r.Header.Set("Accept","application/xml, text/xml, application/gzip")
+ if p.userAgent!=""{r.Header.Set("User-Agent",p.userAgent)}
  res,e:=p.lists.Do(r);if e!=nil{return nil,ErrOrigin};defer res.Body.Close()
  switch res.StatusCode{case 404,410,204:return nil,errNoGuide;case 401,403:return nil,ErrDenied;case 200:default:return nil,ErrOrigin}
  if res.ContentLength>guideWireLimit{return nil,ErrLimit}
@@ -215,7 +217,7 @@ func(b *Bridge) guidePart(r *http.Request,s *session,p *part)(*guideSnapshot,fun
  var v *guideSnapshot
  now:=b.now()
  ttl:=guideTTL
- if len(keys)==0{e=errNoGuide}else{v,e=b.provider.xmltv(ctx,s.account,keys,now,b.budget.limit)}
+ if len(keys)==0{e=errNoGuide}else{v,e=b.sourceFor(s).xmltv(ctx,s.account,keys,now,b.budget.limit)}
  if errors.Is(e,errNoGuide){
   cost:=int64(1024);for k:=range keys{cost+=int64(len(k)+96)}
   v=&guideSnapshot{keys:keys,from:now.Add(-guidePast).UTC(),to:now.Add(guideAhead).UTC(),cost:cost};ttl=guideNoDataTTL
@@ -376,7 +378,7 @@ func(b *Bridge) guideRoute(w http.ResponseWriter,r *http.Request,p string)bool{
 func(b *Bridge) programDTO(s *session,v *guideSnapshot,row guideRecord,c guideChannel,genres []string,flags map[string]bool)map[string]any{
  dto:=map[string]any{"Id":b.guideID(s,c.id,row,v.str(row.title)),"ServerId":b.serverID,"Name":v.str(row.title),"Type":"Program","MediaType":"Video","ChannelId":c.id,"ChannelName":c.name,"ChannelNumber":c.number,"StartDate":time.Unix(row.start,0).UTC(),"EndDate":time.Unix(row.end,0).UTC(),"RunTimeTicks":(row.end-row.start)*10000000,"Overview":v.str(row.description),"EpisodeTitle":v.str(row.subtitle),"Genres":genres}
  for key,value:=range flags{dto[key]=value}
- if b.provider.allowedArtwork(c.image){dto["ChannelPrimaryImageTag"]=b.artTag(s,c.id,"primary")}
+ if b.sourceFor(s).allowedArtwork(c.image){dto["ChannelPrimaryImageTag"]=b.artTag(s,c.id,"primary")}
  return dto
 }
 func(b *Bridge) resolveProgram(r *http.Request,s *session,id string)(map[string]any,catalogItem,bool,error){

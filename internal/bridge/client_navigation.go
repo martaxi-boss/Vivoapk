@@ -42,7 +42,7 @@ func(b *Bridge) itemCounts(w http.ResponseWriter,r *http.Request,s *session){
  var counts navigationCounts
  var marks markMap
  if filter{
-  marks,e=b.state.snapshot(s.scope)
+  marks,e=b.state.snapshot(s.stateScope())
   if e!=nil{failure(w,e);return}
  }
  if filter&&favorite{

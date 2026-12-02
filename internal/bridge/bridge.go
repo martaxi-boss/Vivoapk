@@ -81,20 +81,21 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
  address:=b.loginAddress(r)
  if !b.admitLogin(address,now){w.WriteHeader(429);return}
  a:=account{name:body.Username,password:body.Pw}
- ent,e:=b.provider.validate(r.Context(),a,now);if e!=nil{if errors.Is(e,ErrDenied){b.failedLogin(address,b.now())};failure(w,e);return}
+ source,binding,ent,e:=b.loginSource(r.Context(),a,c,r.UserAgent(),now);if e!=nil{if errors.Is(e,ErrDenied){b.failedLogin(address,b.now())};failure(w,e);return}
  now=b.now();if !ent.expiry.IsZero()&&!now.Before(ent.expiry){w.WriteHeader(401);return}
  token,e:=randomToken();if e!=nil{w.WriteHeader(503);return}
  id,e:=randomToken();if e!=nil{w.WriteHeader(503);return}
  c.Token=""
  ctx,cancel:=context.WithCancel(context.Background())
- s:=&session{account:a,device:c,scope:stableID(b.key,"catalog-scope",b.provider.base.String(),a.name,a.password),uid:stableID(b.key,"user",b.provider.base.String(),a.name),id:id[:32],tokenHash:sha256.Sum256([]byte(token)),auth:ent,checked:now,created:now,lastActivity:now,ctx:ctx,cancel:cancel}
- if e=b.state.load(s.scope);e!=nil{cancel();failure(w,e);return}
+ s:=&session{account:a,device:c,provider:source,binding:binding,id:id[:32],tokenHash:sha256.Sum256([]byte(token)),auth:ent,checked:now,created:now,lastActivity:now,ctx:ctx,cancel:cancel}
+ b.sessionIdentity(s)
+ if e=b.state.load(s.stateScope());e!=nil{cancel();failure(w,e);return}
  // The periodic Sweep expires idle sessions. Do not inspect mutable
  // activity timestamps while holding b.mu (session lock comes first).
  b.mu.Lock()
  var retired []*session
  for _,old:=range b.sessions{
-  if old.uid==s.uid&&(old.device.DeviceID==s.device.DeviceID||old.scope!=s.scope){retired=append(retired,old)}
+  if old.uid==s.uid&&(old.device.DeviceID==s.device.DeviceID||old.stateScope()!=s.stateScope()){retired=append(retired,old)}
  }
  if len(b.sessions)-len(retired)>=b.sessionLimit{b.mu.Unlock();cancel();w.WriteHeader(503);return}
  if e=b.recordLoginLocked(s,retired);e!=nil{b.mu.Unlock();cancel();w.WriteHeader(503);return}
@@ -179,7 +180,7 @@ func (b *Bridge) catalogPart(r *http.Request,s *session,kind string)(*part,func(
  defer func(){b.catalogMu.Lock();delete(b.loading,k);close(flight);b.catalogMu.Unlock()}()
  ctx,cancel:=context.WithCancel(r.Context());defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
- p,e:=b.provider.load(ctx,s.account,kind,func(t,k string)string{return stableID(b.key,"item",s.uid,t,k)},b.budget.limit)
+ p,e:=b.sourceFor(s).load(ctx,s.account,kind,func(t,k string)string{return stableID(b.key,"item",s.itemScope(),t,k)},b.budget.limit)
  if e!=nil{if errors.Is(e,ErrDenied){b.revokeScope(s)};return nil,nil,e}
  if s.ctx.Err()!=nil{return nil,nil,ErrDenied}
  p.until=b.now().Add(cacheTTL);p.lastUse=b.now()

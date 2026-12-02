@@ -1,5 +1,7 @@
 # BOOTSTRAP — VivoAPK (contrato vigente, 02/12/2026)
 
+> **Adenda operacional da Etapa 4:** substituir exclusivamente a origem Xtream global pela resolução de subscrição autorizada descrita em [Resolução Mega OTT](docs/MEGAOTT_RESOLUCAO.md). O candidato anterior 164633f está instalado privadamente/inativo; a revisão de DNS/login é nova candidata e requer Contract e Media verdes antes de atualização. O cofre dedicado já existe; não criar secret de DNS fixo nem recuperar o backend PINK. As descrições anteriores de pré-instalação são históricas.
+
 ## Ordem do proprietário
 Ligar Mega OTT, com subscrição autorizada e credenciais Xtream próprias do cliente, às aplicações oficiais Jellyfin (Android/iOS/Windows/Samsung/LG), através de https://serveriptv.duckdns.org. Sem servidor Jellyfin original, Polyfin integral, outra APK, leitor, interface ou painel administrativo. Não recuperar PINK IPTV ou arquiteturas antigas.
 

@@ -68,7 +68,7 @@ func(b *Bridge) searchHints(w http.ResponseWriter,r *http.Request,s *session){
  appendHint:=func(id,name,kind,image string,year int,extra func(map[string]any)){
   v:=map[string]any{"Id":id,"ItemId":id,"Name":name,"Type":kind,"MediaType":"Video","MatchedTerm":term,"IsFolder":kind=="Series"}
   if year>0{v["ProductionYear"]=year}
-  if b.provider.allowedArtwork(image){v["PrimaryImageTag"]=b.artTag(s,id,"primary")}
+  if b.sourceFor(s).allowedArtwork(image){v["PrimaryImageTag"]=b.artTag(s,id,"primary")}
   if extra!=nil{extra(v)}
   hints=append(hints,v)
  }

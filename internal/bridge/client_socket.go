@@ -113,7 +113,7 @@ func(b *Bridge) serveClientSocket(w http.ResponseWriter,r *http.Request){
   if timer!=nil{timer.Stop();timer=nil};batch=nil
   if len(order)==0{return true}
   if ctx.Err()!=nil{return false}
-  marks,e:=b.state.snapshot(s.scope);if e!=nil{return false}
+  marks,e:=b.state.snapshot(s.stateScope());if e!=nil{return false}
   items:=make([]map[string]any,0,len(order))
   for _,item:=range order{items=append(items,userDataDTO(item,marks[item]))}
   clear(pending);order=order[:0]

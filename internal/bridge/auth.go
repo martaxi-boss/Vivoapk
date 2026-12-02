@@ -80,6 +80,9 @@ func randomToken()(string,error){
 type session struct {
  mu sync.Mutex
  account account
+ provider *Provider
+ binding *megaBinding
+ credentialScope,itemNamespace string
  device credentials
  id,uid,scope string
  tokenHash [32]byte
@@ -112,9 +115,10 @@ func (b *Bridge) deleteSession(s *session)error{
 func (b *Bridge) revokeScope(s *session){
  b.mu.Lock();defer b.mu.Unlock()
  var revoked []*session
- for k,old:=range b.sessions{if old.scope==s.scope{delete(b.sessions,k);old.cancel();revoked=append(revoked,old)}}
+ scopes:=map[string]bool{s.scope:true}
+ for k,old:=range b.sessions{if old.stateScope()==s.stateScope(){delete(b.sessions,k);old.cancel();revoked=append(revoked,old);scopes[old.scope]=true}}
  _=b.removeSessionRecordsLocked(revoked)
- b.invalidateCatalog(s.scope)
+ for scope:=range scopes{b.invalidateCatalog(scope)}
 }
 func (b *Bridge) lookup(r *http.Request)(*session,error){
  c:=readCredentials(r)
@@ -129,7 +133,7 @@ func(b *Bridge) validateSession(ctx context.Context,s *session)(*session,error){
  s.mu.Lock();defer s.mu.Unlock()
  if s.expired(b.now()){b.deleteSession(s);return nil,ErrDenied}
  if b.now().Sub(s.checked)>=checkTTL{
-  a,e:=b.provider.validate(ctx,s.account,b.now())
+  a,e:=b.revalidateSource(ctx,s,b.now())
   if e!=nil{if e==ErrDenied{b.revokeScope(s)};return nil,e}
   s.auth=a;s.checked=b.now()
  }

@@ -191,7 +191,7 @@ func userDataDTO(id string,m userMark)map[string]any{
 }
 func(b *Bridge) applyUserData(s *session,v map[string]any){
  id,_:=v["Id"].(string);if !validID(id){return}
- marks,e:=b.state.snapshot(s.scope);if e==nil{v["UserData"]=userDataDTO(id,marks[id])}
+ marks,e:=b.state.snapshot(s.stateScope());if e==nil{v["UserData"]=userDataDTO(id,marks[id])}
 }
 func(b *Bridge) authorizedMarkItem(r *http.Request,s *session,id string)(map[string]any,error){
  if !validID(id){return nil,errNotFound}
@@ -227,7 +227,7 @@ func parseMarkFilter(r *http.Request)(markFilter,error){
 }
 func(b *Bridge) fillMarkFilter(s *session,f *catalogFilter,m markFilter)error{
  if m.empty(){return nil}
- marks,e:=b.state.snapshot(s.scope);if e!=nil{return e}
+ marks,e:=b.state.snapshot(s.stateScope());if e!=nil{return e}
  f.user=m;f.marks=map[[16]byte]userMark{}
  for id,v:=range marks{var k [16]byte;if n,e:=hex.Decode(k[:],[]byte(id));e==nil&&n==16{f.marks[k]=v}}
  return nil
@@ -252,7 +252,7 @@ func(b *Bridge) userStateRoute(w http.ResponseWriter,r *http.Request,s *session,
  dto,e:=b.authorizedMarkItem(r,s,id);if e!=nil{catalogFailure(w,e);return true}
  kind,_:=dto["Type"].(string);if !markKind(kind){w.WriteHeader(501);return true}
  if action=="data"&&r.Method=="GET"{
-  marks,e:=b.state.snapshot(s.scope);if e!=nil{failure(w,e);return true};writeJSON(w,200,userDataDTO(id,marks[id]));return true
+  marks,e:=b.state.snapshot(s.stateScope());if e!=nil{failure(w,e);return true};writeJSON(w,200,userDataDTO(id,marks[id]));return true
  }
  if action=="played"&&kind!="Movie"&&kind!="Episode"{w.WriteHeader(501);return true}
  now:=b.now().Unix()
@@ -262,7 +262,7 @@ func(b *Bridge) userStateRoute(w http.ResponseWriter,r *http.Request,s *session,
   if kind!="Movie"&&kind!="Episode"&&(update.Played!=nil||update.PlaybackPositionTicks!=nil||update.PlayCount!=nil){w.WriteHeader(501);return true}
  }
  if s.ctx.Err()!=nil{w.WriteHeader(401);return true}
- m,e:=b.state.change(s.scope,id,kind,func(m *userMark){
+ m,e:=b.state.change(s.stateScope(),id,kind,func(m *userMark){
   switch action{
   case "favorite":m.Favorite=!remove
   case "played":
@@ -289,7 +289,7 @@ func(b *Bridge) markedList(w http.ResponseWriter,r *http.Request,s *session,f ma
  if order!=""&&!containsCSV("sortname,name,dateplayed,datecreated",order){w.WriteHeader(501);return}
  ids:=map[string]bool{};for _,id:=range splitFilter(query(r,"Ids")){if !validID(id){w.WriteHeader(400);return};ids[strings.ToLower(id)]=true}
  if mt:=query(r,"MediaTypes");mt!=""&&!containsCSV(mt,"Video"){writeJSON(w,200,result([]map[string]any{},0,start));return}
- marks,e:=b.state.snapshot(s.scope);if e!=nil{failure(w,e);return}
+ marks,e:=b.state.snapshot(s.stateScope());if e!=nil{failure(w,e);return}
  type row struct{id string;m userMark;dto map[string]any}
  rows:=[]row{}
  for id,m:=range marks{
@@ -322,7 +322,7 @@ func(b *Bridge) markedList(w http.ResponseWriter,r *http.Request,s *session,f ma
 }
 func(b *Bridge) latest(w http.ResponseWriter,r *http.Request,s *session){
  _,limit,ok:=page(r);if !ok{w.WriteHeader(400);return};if query(r,"Limit")==""{limit=20}
- configuration,e:=b.state.configuration(s.scope);if e!=nil{failure(w,e);return}
+ configuration,e:=b.state.configuration(s.stateScope());if e!=nil{failure(w,e);return}
  parts,release,e:=b.selectedPartsExcept(r,s,false,configuration.LatestItemsExcludes);if e!=nil{catalogFailure(w,e);return};defer release()
  f,e:=b.filters(r,s,parts);if e!=nil{catalogFailure(w,e);return}
  m,e:=parseMarkFilter(r);if e!=nil{catalogFailure(w,e);return}
@@ -338,7 +338,7 @@ func(b *Bridge) latest(w http.ResponseWriter,r *http.Request,s *session){
 // current authorized series details. Unwatched catalogs are not imported.
 func(b *Bridge) nextUp(w http.ResponseWriter,r *http.Request,s *session){
  start,limit,ok:=page(r);if !ok{w.WriteHeader(400);return};if query(r,"Limit")==""{limit=20}
- marks,e:=b.state.snapshot(s.scope);if e!=nil{failure(w,e);return}
+ marks,e:=b.state.snapshot(s.stateScope());if e!=nil{failure(w,e);return}
  type recent struct{id string;last int64}
  recents:=[]recent{}
  for id,m:=range marks{if m.Kind=="Episode"&&m.Last>0&&(m.Played||m.Position>0){recents=append(recents,recent{id,m.Last})}}

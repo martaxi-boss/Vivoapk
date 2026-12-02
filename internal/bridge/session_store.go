@@ -28,6 +28,7 @@ const activityCheckpoint=10*time.Minute
 type sessionRecord struct{
  Hash,ID,Name,Password string
  Device credentials
+ Binding *megaBinding `json:",omitempty"`
  Profile *deviceProfile `json:",omitempty"`
  Capabilities *storedDeviceCapabilities `json:",omitempty"`
  Created,LastActivity time.Time
@@ -73,13 +74,13 @@ func(b *Bridge) configureSessions(dir string)error{
    if now.Sub(r.LastActivity)>=sessionTTL{continue}
    var hash [32]byte;copy(hash[:],rawHash)
    if sessions[hash]!=nil{return ErrOrigin}
+   source,e:=b.provider.boundProvider(r.Binding);if e!=nil{return ErrOrigin}
    ctx,cancel:=context.WithCancel(context.Background())
    // Never trust a saved entitlement. A restored device has checked=0
    // and must contact the original provider on its first request.
-   s:=&session{account:account{r.Name,r.Password},device:r.Device,id:r.ID,
-    uid:stableID(b.key,"user",b.provider.base.String(),r.Name),
-    scope:stableID(b.key,"catalog-scope",b.provider.base.String(),r.Name,r.Password),
+   s:=&session{account:account{r.Name,r.Password},device:r.Device,id:r.ID,provider:source,binding:r.Binding,
     tokenHash:hash,created:r.Created,lastActivity:r.LastActivity,ctx:ctx,cancel:cancel,profile:r.Profile}
+   b.sessionIdentity(s)
    if r.Capabilities!=nil{s.caps=&sessionCapabilities{mediaTypes:r.Capabilities.MediaTypes,persistent:r.Capabilities.Persistent}}
    records[hash]=r;sessions[hash]=s
   }
@@ -122,7 +123,7 @@ func(b *Bridge) persistSessionRecordsLocked(records map[[32]byte]sessionRecord)e
 func(b *Bridge) recordLoginLocked(s *session,retired []*session)error{
  if b.sessionFile==""{return nil}
  next:=b.cloneSessionRecords();for _,old:=range retired{delete(next,old.tokenHash)}
- next[s.tokenHash]=sessionRecord{Hash:hex.EncodeToString(s.tokenHash[:]),ID:s.id,Name:s.account.name,Password:s.account.password,Device:s.device,Created:s.created,LastActivity:s.lastActivity}
+ next[s.tokenHash]=sessionRecord{Hash:hex.EncodeToString(s.tokenHash[:]),ID:s.id,Name:s.account.name,Password:s.account.password,Device:s.device,Binding:s.binding,Created:s.created,LastActivity:s.lastActivity}
  return b.persistSessionRecordsLocked(next)
 }
 func(b *Bridge) removeSessionRecordsLocked(removed []*session)error{

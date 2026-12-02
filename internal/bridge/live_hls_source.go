@@ -361,7 +361,7 @@ func(b *Bridge) openPrivateLiveHLS(parent context.Context,u *url.URL,fragmented 
  listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return nil,nil,ErrOrigin}
  token,e:=randomToken();if e!=nil{listener.Close();return nil,nil,ErrOrigin}
  ctx,cancel:=context.WithCancel(parent)
- p:=&privateLiveHLS{provider:b.provider,ctx:ctx,source:u,host:listener.Addr().String(),prefix:"/"+token+"/",key:[]byte(token),gate:make(chan struct{},1),targets:map[string]privateLiveTarget{},fmp4:len(fragmented)>0&&fragmented[0]}
+ p:=&privateLiveHLS{provider:b.sourceIn(parent),ctx:ctx,source:u,host:listener.Addr().String(),prefix:"/"+token+"/",key:[]byte(token),gate:make(chan struct{},1),targets:map[string]privateLiveTarget{},fmp4:len(fragmented)>0&&fragmented[0]}
  srv:=&http.Server{Handler:p,ReadHeaderTimeout:3*time.Second,MaxHeaderBytes:8192,ErrorLog:log.New(io.Discard,"",0),BaseContext:func(net.Listener)context.Context{return ctx}}
  done:=make(chan struct{})
  go func(){defer close(done);_=srv.Serve(listener)}()
@@ -390,12 +390,12 @@ func(b *Bridge) directSourceHLS(w http.ResponseWriter,r *http.Request,g *playGra
  defer b.watchMediaSession(ctx,cancel,s)()
  stall:=time.AfterFunc(mediaStall,cancel);defer stall.Stop()
  sandbox(w)
- if target!=""{serveLiveSourcePart(ctx,w,r,b.provider,part,stall);return}
- raw,base,e:=b.provider.readLiveSourceManifest(ctx,g.source);if e!=nil{w.WriteHeader(502);return}
+ if target!=""{serveLiveSourcePart(ctx,w,r,b.sourceFor(s),part,stall);return}
+ raw,base,e:=b.sourceFor(s).readLiveSourceManifest(ctx,g.source);if e!=nil{w.WriteHeader(502);return}
  // Keep the IDs in the one existing target map; use complete typed URLs
  // so HLS players need not infer the container from a query parameter.
  ids:=map[string]liveSourcePart{}
- playlist,e:=parseLiveSourcePlaylist(raw,base,b.provider.allowedMedia,func(part liveSourcePart)string{
+ playlist,e:=parseLiveSourcePlaylist(raw,base,b.sourceFor(s).allowedMedia,func(part liveSourcePart)string{
   id:=stableID(b.key,"direct-hls",g.id,part.kind,part.u.String(),part.rangeHeader())+"."+part.kind
   ids[id]=part
   return "/Videos/"+g.item+"/live/"+id+"?PlaySessionId="+g.id

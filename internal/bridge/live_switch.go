@@ -15,7 +15,7 @@ func(b *Bridge) openAfterLiveClose(ctx context.Context,s *session,u *url.URL)(*h
  closed:=s.lastLiveClose.Load()
  recent:=closed>0&&time.Since(time.Unix(0,closed))>=0&&time.Since(time.Unix(0,closed))<liveSwitchGrace
  for{
-  res,e:=b.provider.openMedia(ctx,"GET",u,"")
+  res,e:=b.sourceFor(s).openMedia(ctx,"GET",u,"")
   if e!=nil{return nil,e}
   if res.StatusCode!=http.StatusServiceUnavailable||!recent||time.Until(deadline)<=time.Second{return res,nil}
   res.Body.Close()

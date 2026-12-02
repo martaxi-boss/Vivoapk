@@ -223,13 +223,14 @@ func(p *Provider) ConfigureMediaOrigins(addresses string)error{
  }
  return nil
 }
-func(p *Provider) allowedMedia(u *url.URL)bool{return u!=nil&&u.Hostname()!=""&&u.User==nil&&u.Fragment==""&&u.Opaque==""&&len(u.String())<=8192&&p.mediaOrigins[originKey(u)]}
+func(p *Provider) allowedMedia(u *url.URL)bool{return p.mega==nil&&u!=nil&&u.Hostname()!=""&&u.User==nil&&u.Fragment==""&&u.Opaque==""&&len(u.String())<=8192&&p.mediaOrigins[originKey(u)]}
 func safePathPart(s string)bool{return s!=""&&s!="."&&s!=".."&&len(s)<=512&&!strings.ContainsAny(s,"\x00\r\n/\\")}
 func mediaExt(s string)string{
  s=strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s),"."))
  switch s{case "mp4","mkv","webm","avi","mov","mpeg","mpg","ts","m2ts","m3u8":return s};return ""
 }
 func(p *Provider) mediaURL(a account,kind,key,ext string)(*url.URL,error){
+ if p.mega!=nil{return nil,ErrOrigin}
  folder:="";switch kind{case "Movie":folder="movie";case "Episode":folder="series";case "TvChannel":folder="live"}
  ext=mediaExt(ext)
  if folder==""||ext==""||!safePathPart(a.name)||!safePathPart(a.password)||!safePathPart(key){return nil,errMediaFormat}
@@ -251,6 +252,7 @@ func(p *Provider) openMedia(ctx context.Context,method string,u *url.URL,rangeHe
  for hop:=0;hop<=3;hop++{
   if seen[current.String()]{return nil,ErrOrigin};seen[current.String()]=true
   req,e:=http.NewRequestWithContext(ctx,method,current.String(),nil);if e!=nil{return nil,ErrOrigin}
+  if p.userAgent!=""{req.Header.Set("User-Agent",p.userAgent)}
   req.Header.Set("Accept-Encoding","identity");if rangeHeader!=""{req.Header.Set("Range",rangeHeader)}
   res,e:=p.mediaClient.Do(req);if e!=nil{return nil,ErrOrigin}
   switch res.StatusCode{
@@ -309,7 +311,7 @@ func rewriteHLS(body io.Reader,base *url.URL,allowed func(*url.URL)bool,link fun
 }
 func(b *Bridge) relayHLS(w http.ResponseWriter,r *http.Request,g *playGrant,res *http.Response,body io.Reader){
  targets:=map[string]*url.URL{}
- payload,e:=rewriteHLS(body,res.Request.URL,b.provider.allowedMedia,func(u *url.URL)(string,error){
+ payload,e:=rewriteHLS(body,res.Request.URL,b.sourceFor(g.owner).allowedMedia,func(u *url.URL)(string,error){
   id:=stableID(b.key,"hls-target",g.id,u.String())
   if len(targets)>=maxTargets&&targets[id]==nil{return "",ErrLimit};targets[id]=u
   return "/Videos/"+g.item+"/live/"+id+"?PlaySessionId="+g.id,nil
@@ -378,7 +380,7 @@ func(b *Bridge) streamRoute(w http.ResponseWriter,r *http.Request,item,target st
  release,e:=b.media.acquire(ctx,s,g,limit);if e!=nil{w.WriteHeader(429);return};defer release()
  rc:=http.NewResponseController(w);_=rc.SetWriteDeadline(time.Now().Add(60*time.Second))
  stall:=time.AfterFunc(mediaStall,cancel);defer stall.Stop()
- res,e:=b.provider.openMedia(ctx,r.Method,address,rg);if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
+ res,e:=b.sourceFor(s).openMedia(ctx,r.Method,address,rg);if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
  if res.StatusCode==401||res.StatusCode==403{w.WriteHeader(403);return}
  if res.StatusCode==429{w.WriteHeader(429);return}
  if res.StatusCode==416{if v:=res.Header.Get("Content-Range");contentRange.MatchString(v){w.Header().Set("Content-Range",v)};w.WriteHeader(416);return}
@@ -425,7 +427,7 @@ func(b *Bridge) reportPlay(w http.ResponseWriter,r *http.Request,s *session,stop
  if e:=decodeRequest(w,r,&v,64<<10);e!=nil||v.PositionTicks!=nil&&(*v.PositionTicks<0||*v.PositionTicks>864000000000000){w.WriteHeader(400);return}
  report,ok:=b.media.report(s,v.PlaySessionId,clientGUID(v.ItemId),stop,v.Failed,v.PositionTicks,b.now());if !ok{w.WriteHeader(404);return}
  if report.save&&s.ctx.Err()==nil{
-  _,e:=b.state.change(s.scope,report.item,report.meta.kind,func(m *userMark){
+  _,e:=b.state.change(s.stateScope(),report.item,report.meta.kind,func(m *userMark){
    m.Last=b.now().Unix();m.Runtime=report.meta.runtime
    complete:=stop&&m.Runtime>0&&report.position>=m.Runtime-m.Runtime/10
    if complete{m.Played=true;m.Position=0;if m.Count<1000000{m.Count++}}else{m.Played=false;m.Position=report.position}
@@ -437,7 +439,7 @@ func(b *Bridge) reportPlay(w http.ResponseWriter,r *http.Request,s *session,stop
  if report.active&&report.meta.tracks!=nil&&s.ctx.Err()==nil&&(v.MediaSourceId==""||clientGUID(v.MediaSourceId)==report.item){
   audio:=v.AudioStreamIndex
   if report.meta.remux!=nil&&audio!=nil&&*audio!=report.meta.remux.audio{audio=nil}
-  b.state.rememberTracks(s.scope,report.meta.tracks,audio,v.SubtitleStreamIndex)
+  b.state.rememberTracks(s.stateScope(),report.meta.tracks,audio,v.SubtitleStreamIndex)
  }
  w.WriteHeader(204)
 }

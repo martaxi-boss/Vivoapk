@@ -1,7 +1,5 @@
-# Estado efetivo de produção — 02/12/2026
+# Estado efetivo — 02/12/2026
 
-Arquitetura anterior desinstalada pelo proprietário. Auditoria independente [Ferrari/REA #46777424321](https://github.com/martaxi-boss/VPS/actions/runs/46777424321): relatório interno pass=true, exit 0, sem mutações, /srv/projects/Vivoapk ausente, /srv/projects/jellyfin-server conserva ACME e secrets, serviços dedicados antigos ausentes, Nginx e PostgreSQL ativos, configuração Nginx válida. Espaço livre medido 30 993 403 904 bytes (~28,9 GiB). Auditoria restrita ao âmbito removido, não ao host inteiro nem às bases de dados individuais partilhadas. A rota Nginx antiga só deve ser substituída após aceitação. Nenhum novo conector instalado. IPTV indisponível.
+A instalação privada do candidato 164633fe0f3d629ee0137f305d3d4a45fbca4c09 foi aprovada em [REA #46988646278](https://github.com/martaxi-boss/VPS/actions/runs/46988646278). Serviço dedicado inativo, rota pública inalterada, sem aceitação real. A tentativa de configuração global de origem foi recusada por falta do secret; este procedimento está ultrapassado. [REA #46992958066](https://github.com/martaxi-boss/VPS/actions/runs/46992958066) verificou apenas metadados do cofre dedicado; não certifica validade do token.
 
-A verificação de segredos anterior foi bloqueada; não contornar. Último estado conhecido da infraestrutura: martaxi-boss/VPS main 178400eb9a3390b8d678b82a521730af9fa8fefc. Nenhuma intervenção na VPS nesta revisão. Gate de produção em [BOOTSTRAP](../BOOTSTRAP.md).
-
-[Provas históricas completas](https://github.com/martaxi-boss/Vivoapk/blob/bc27b56683811d96f518c716b643199eb73a3f6d/docs/ESTADO_PRODUCAO.md). Não executar as instruções históricas.
+A revisão de [resolução por subscrição](MEGAOTT_RESOLUCAO.md) é candidata, não instalada. Não reinstalar os componentes oficiais já verificados. Não abrir produção antes dos gates e dos clientes Jellyfin reais. [Estado anterior, histórico](https://github.com/martaxi-boss/Vivoapk/blob/164633fe0f3d629ee0137f305d3d4a45fbca4c09/docs/ESTADO_PRODUCAO.md).

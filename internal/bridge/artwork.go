@@ -26,14 +26,14 @@ func(p *Provider) ConfigureArtworkOrigins(addresses string)error{
 func originKey(u *url.URL)string{return strings.ToLower(u.Scheme)+"://"+strings.ToLower(u.Host)}
 func(p *Provider) allowedArtwork(address string)bool{
  u,e:=url.Parse(address)
- return e==nil&&u.Hostname()!=""&&u.User==nil&&u.Fragment==""&&u.Opaque==""&&len(address)<=4096&&p.artOrigins[originKey(u)]
+ return p.mega==nil&&e==nil&&u.Hostname()!=""&&u.User==nil&&u.Fragment==""&&u.Opaque==""&&len(address)<=4096&&p.artOrigins[originKey(u)]
 }
 func(b *Bridge) artTag(s *session,id,kind string)string{return s.id+stableID(b.key,"artwork",s.scope,s.id,id,kind)}
 func(b *Bridge) setArt(s *session,v map[string]any,id,primary,backdrop string){
  tags:=map[string]string{}
- if b.provider.allowedArtwork(primary){tags["Primary"]=b.artTag(s,id,"primary")}
+ if b.sourceFor(s).allowedArtwork(primary){tags["Primary"]=b.artTag(s,id,"primary")}
  if len(tags)>0{v["ImageTags"]=tags}
- if b.provider.allowedArtwork(backdrop){v["BackdropImageTags"]=[]string{b.artTag(s,id,"backdrop")}}
+ if b.sourceFor(s).allowedArtwork(backdrop){v["BackdropImageTags"]=[]string{b.artTag(s,id,"backdrop")}}
 }
 func(b *Bridge) artworkSession(r *http.Request,id,kind string)(*session,error){
  if readCredentials(r).Token!=""{return b.lookup(r)}
@@ -51,10 +51,10 @@ func(b *Bridge) artworkAddress(r *http.Request,s *session,id,kind string)(string
  }else if e!=errNotFound{return "",e}
  x,release,e:=b.findItem(r,s,id,false);if e!=nil{return "",e};defer release()
  if d:=b.cachedDetails(s,id);d!=nil{
-  if kind=="primary"&&b.provider.allowedArtwork(d.info.poster){return d.info.poster,nil}
-  if kind=="backdrop"&&b.provider.allowedArtwork(d.info.backdrop){return d.info.backdrop,nil}
+  if kind=="primary"&&b.sourceFor(s).allowedArtwork(d.info.poster){return d.info.poster,nil}
+  if kind=="backdrop"&&b.sourceFor(s).allowedArtwork(d.info.backdrop){return d.info.backdrop,nil}
  }
- if kind=="primary"&&b.provider.allowedArtwork(x.image){return x.image,nil}
+ if kind=="primary"&&b.sourceFor(s).allowedArtwork(x.image){return x.image,nil}
  if x.kind!="Movie"&&x.kind!="Series"{return "",errNotFound}
  d,e:=b.getDetails(r,s,x);if e!=nil{return "",e}
  if kind=="primary"{return d.info.poster,nil};if kind=="backdrop"{return d.info.backdrop,nil}
@@ -65,12 +65,13 @@ func(b *Bridge) artwork(w http.ResponseWriter,r *http.Request,id,kind string){
  s,e:=b.artworkSession(r,id,kind);if e!=nil{failure(w,e);return}
  select{case b.artGate<-struct{}{}:defer func(){<-b.artGate}();default:w.WriteHeader(503);return}
  address,e:=b.artworkAddress(r,s,id,kind);if e!=nil{catalogFailure(w,e);return}
- if !b.provider.allowedArtwork(address){w.WriteHeader(404);return}
+ if !b.sourceFor(s).allowedArtwork(address){w.WriteHeader(404);return}
  ctx,cancel:=context.WithTimeout(r.Context(),20*time.Second);defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
  req,e:=http.NewRequestWithContext(ctx,http.MethodGet,address,nil);if e!=nil{w.WriteHeader(502);return}
  req.Header.Set("Accept","image/jpeg,image/png,image/webp,image/gif")
- res,e:=b.provider.artClient.Do(req);if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
+ if agent:=b.sourceFor(s).userAgent;agent!=""{req.Header.Set("User-Agent",agent)}
+ res,e:=b.sourceFor(s).artClient.Do(req);if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
  if res.StatusCode!=200||res.ContentLength>maxArtworkBytes{w.WriteHeader(502);return}
  data,e:=io.ReadAll(io.LimitReader(res.Body,maxArtworkBytes+1));if e!=nil||int64(len(data))>maxArtworkBytes||len(data)==0{w.WriteHeader(502);return}
  mime:=http.DetectContentType(data)

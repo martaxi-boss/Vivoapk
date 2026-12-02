@@ -35,7 +35,7 @@ func (t *wireText) UnmarshalJSON(b []byte) error {
 type account struct { name, password string }
 type entitlement struct { expiry time.Time; connections int; formats []string }
 
-type Provider struct { base *url.URL; client, lists, artClient, mediaClient *http.Client; artOrigins, mediaOrigins map[string]bool }
+type Provider struct { base *url.URL; client, lists, artClient, mediaClient *http.Client; artOrigins, mediaOrigins map[string]bool; mega *megaResolver; userAgent string }
 
 // Only an operator-configured origin is contacted. Never follow a redirect
 // carrying credentials, including same-origin redirects. No proxy from env.
@@ -53,6 +53,7 @@ func NewProvider(address string, allowHTTP bool) (*Provider,error) {
 }
 
 func (p *Provider) request(ctx context.Context,a account,action string,extra url.Values) (*http.Response,error) {
+ if p.mega!=nil{return nil,ErrOrigin}
  u:=*p.base
  u.Path=strings.TrimRight(u.Path,"/")+"/player_api.php"; u.RawPath=""
  q:=url.Values{"username":{a.name},"password":{a.password}}
@@ -62,6 +63,7 @@ func (p *Provider) request(ctx context.Context,a account,action string,extra url
  req,e:=http.NewRequestWithContext(ctx,http.MethodGet,u.String(),nil)
  if e!=nil{return nil,ErrOrigin}
  req.Header.Set("Accept","application/json")
+ if p.userAgent!=""{req.Header.Set("User-Agent",p.userAgent)}
  client:=p.client
  switch action{case "get_live_categories","get_live_streams","get_vod_categories","get_vod_streams","get_series_categories","get_series":client=p.lists}
  res,e:=client.Do(req)

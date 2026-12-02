@@ -181,7 +181,7 @@ func(b *Bridge) openPrivateFile(parent context.Context,u *url.URL,ext string,kno
  listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return nil,nil,nil,ErrOrigin}
  token,e:=randomToken();if e!=nil{listener.Close();return nil,nil,nil,ErrOrigin}
  ctx,cancel:=context.WithCancel(parent)
- p:=&rangeProbe{provider:b.provider,ctx:ctx,source:u,host:listener.Addr().String(),path:"/"+token+"/media."+ext,total:known}
+ p:=&rangeProbe{provider:b.sourceIn(parent),ctx:ctx,source:u,host:listener.Addr().String(),path:"/"+token+"/media."+ext,total:known}
  proxy:="http://"+p.host
  srv:=&http.Server{Handler:p,ReadHeaderTimeout:3*time.Second,MaxHeaderBytes:8192,ErrorLog:log.New(io.Discard,"",0),BaseContext:func(net.Listener)context.Context{return ctx}}
  done:=make(chan struct{})
@@ -250,7 +250,7 @@ func(b *Bridge) streamFile(ctx context.Context,w http.ResponseWriter,r *http.Req
   release,e:=b.media.acquire(blockCtx,s,g,limit);if e!=nil{return "",e}
   defer release()
   blockRange:=fmt.Sprintf("bytes=%d-%d",off,off+n-1)
-  _,typ,e:=b.provider.readRangeBlock(blockCtx,g.source,blockRange,total,buf[:n])
+  _,typ,e:=b.sourceFor(s).readRangeBlock(blockCtx,g.source,blockRange,total,buf[:n])
   return typ,e
  }
  // Establish the original source's MIME and validate the first block

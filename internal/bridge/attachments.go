@@ -164,7 +164,7 @@ func(s *fontSet) load(ctx context.Context,b *Bridge,g *playGrant,offer fontOffer
  if data,e:=s.cached(index);data!=nil||e!=nil{return data,e}
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return nil,ctx.Err()}
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
- r:=&subtitleReader{index:indexReader{b.provider,g.source,g.meta.size},left:subtitleRequests}
+ r:=&subtitleReader{index:indexReader{b.sourceFor(g.owner),g.source,g.meta.size},left:subtitleRequests}
  ranges,e:=s.locate(ctx,r,b.budget);if e!=nil{return nil,e}
  loc,ok:=ranges[index]
  if !ok{return nil,errNotFound}
