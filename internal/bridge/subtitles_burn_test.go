@@ -53,18 +53,21 @@ func TestRealMediaIndexedPGSBurn(t *testing.T){
   seconds,e:=strconv.ParseFloat(stamp,64)
   if e!=nil||math.IsNaN(seconds)||math.Abs(seconds-want[i])>0.05{t.Fatalf("fixture display set %d: %s, expected %.3f",i,stamp,want[i])}
  }
- testRealMediaBurn(t,ff,fp,media,"mkv","pgssub","sup",nil,false)
+ testRealMediaBurn(t,ff,fp,media,"mkv","pgssub","sup",nil,false,nil)
 }
 
 // Test both text and ASS using the exact same playback/segment/cleanup
 // assertions as the previously green PGS burn path.
-func TestRealMediaIndexedTextBurn(t *testing.T){testTextBurn(t,"mkv","srt","subrip",false)}
-func TestRealMediaIndexedASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",false)}
-func TestRealMediaIndexedMP4Burn(t *testing.T){testTextBurn(t,"mp4","srt","mov_text",false)}
-func TestRealMediaCompletedTextBurn(t *testing.T){testTextBurn(t,"mkv","srt","subrip",true)}
-func TestRealMediaCompletedASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",true)}
-func TestRealMediaCompletedSSABurn(t *testing.T){testTextBurn(t,"mkv","ssa","ass",true)}
-func testTextBurn(t *testing.T,ext,format,codec string,completed bool){
+func TestRealMediaIndexedTextBurn(t *testing.T){testTextBurn(t,"mkv","srt","subrip",false,false)}
+func TestRealMediaIndexedASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",false,false)}
+func TestRealMediaIndexedMP4Burn(t *testing.T){testTextBurn(t,"mp4","srt","mov_text",false,false)}
+func TestRealMediaCompletedTextBurn(t *testing.T){testTextBurn(t,"mkv","srt","subrip",true,false)}
+func TestRealMediaCompletedASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",true,false)}
+func TestRealMediaCompletedSSABurn(t *testing.T){testTextBurn(t,"mkv","ssa","ass",true,false)}
+func TestRealMediaAttachedFontASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",false,true)}
+func TestRealMediaAttachedFontSSABurn(t *testing.T){testTextBurn(t,"mkv","ssa","ass",false,true)}
+func TestRealMediaCompletedAttachedFontASSBurn(t *testing.T){testTextBurn(t,"mkv","ass","ass",true,true)}
+func testTextBurn(t *testing.T,ext,format,codec string,completed,withFont bool){
  ff,fp:=realTools(t)
  fixture:="1\n00:00:00,500 --> 00:00:01,500\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n"
  if styledSubtitle(format){
@@ -73,9 +76,17 @@ func testTextBurn(t *testing.T,ext,format,codec string,completed bool){
  }
  dir:=t.TempDir();trackPath:=filepath.Join(dir,"fixture."+format);path:=filepath.Join(dir,"movie."+ext)
  encoder:="copy";if ext=="mp4"{encoder="mov_text"}
+ var fontRef *attachedBurnReference
+ if withFont{
+  fixture=strings.NewReplacer("Arial",fixtureFontFamily,"Hello","iiiiMMMM","World","MMMMiiii").Replace(fixture)
+  fontRef=&attachedBurnReference{font:renamedFixtureFont(t)}
+  if e:=os.WriteFile(filepath.Join(dir,"fixture.ttf"),fontRef.font,0600);e!=nil{t.Fatal(e)}
+ }
  if e:=os.WriteFile(trackPath,[]byte(fixture),0600);e!=nil{t.Fatal(e)}
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
- cmd:=exec.CommandContext(ctx,ff,"-v","error","-f","lavfi","-i","color=black:size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",trackPath,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s",encoder,"-metadata:s:s:0","language=por","-t","6",path)
+ args:=[]string{"-v","error","-f","lavfi","-i","color=black:size=160x90:rate=24","-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-i",trackPath,"-map","0:v:0","-map","1:a:0","-map","2:s:0","-c:v","libx264","-preset","ultrafast","-threads","1","-g","48","-c:a","aac","-c:s",encoder,"-metadata:s:s:0","language=por","-t","6"}
+ if withFont{args=append(args,"-attach",filepath.Join(dir,"fixture.ttf"),"-metadata:s:t:0","mimetype=application/x-truetype-font","-metadata:s:t:0","filename=fixture.ttf")}
+ cmd:=exec.CommandContext(ctx,ff,append(args,path)...)
  raw,e:=cmd.CombinedOutput();cancel();if e!=nil{t.Fatalf("text burn fixture: %v %s",e,raw)}
  media,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
  // Unlike SUP, these demuxers retain their original initial delay.
@@ -95,12 +106,13 @@ func testTextBurn(t *testing.T,ext,format,codec string,completed bool){
   want:=[]float64{0.5,3}[i]
   if e1!=nil||e2!=nil||math.IsNaN(start)||math.IsNaN(duration)||math.Abs(start-want)>0.05||math.Abs(duration-1)>0.05{t.Fatal("unexpected muxed text timing",stamp)}
  }
+ if fontRef!=nil{fontRef.prepare(t,ff,path,trackPath)}
  if completed{media=removeSubtitleFixtureCues(t,media,3)}
  burnFormat:=format;if styledSubtitle(format){burnFormat="ass"}
- testRealMediaBurn(t,ff,fp,media,ext,codec,burnFormat,nil,completed)
+ testRealMediaBurn(t,ff,fp,media,ext,codec,burnFormat,nil,completed,fontRef)
 }
 type burnCheck struct{at time.Duration;visible,seen bool}
-func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnFormat string,checks []burnCheck,completed bool){
+func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnFormat string,checks []burnCheck,completed bool,fontRef *attachedBurnReference){
  t.Helper()
  f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,ext,ext,nil)
  if e:=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
@@ -198,6 +210,7 @@ func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnForm
       upper:=false;for _,y:=range pixels[:160*45]{if y>100{upper=true;break}}
       if !upper{t.Fatal("ASS positioned style lost")}
      }
+     if fontRef!=nil{fontRef.assertFrame(t,check.at,pixels)}
      check.seen=true
     }
     ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
@@ -213,6 +226,12 @@ func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnForm
    case "ass":if cached.script==nil||len(cached.cues)!=0||len(cached.sup)!=0{t.Fatal("styled cache representation")}
    case "srt":if len(cached.cues)!=2||cached.script!=nil||len(cached.sup)!=0{t.Fatal("text cache representation")}
    }
+   if fontRef!=nil{
+    if g.meta.fonts==nil{t.Fatal("font grant missing")}
+    raw,e:=g.meta.fonts.cached(3)
+    if e!=nil||!bytes.Equal(raw,fontRef.font){t.Fatal("burn did not reuse authorized font cache",e)}
+    if cached.script==nil||bytes.Contains(cached.script.Bytes(),[]byte("fontname: attachment_3.ttf")){t.Fatal("burn changed the original cached script")}
+   }
    forbiddenFormat:=burnFormat;if burnFormat=="inband"{forbiddenFormat="sup"}
    forbidden:="/Videos/"+tc.id+"/"+tc.id+"/Subtitles/2/0/Stream."+forbiddenFormat+"?PlaySessionId="+reply.PlaySessionId
    if call(f.b,"GET",forbidden,"","","").Code!=404{t.Fatal("burn track exposed externally")}
@@ -222,6 +241,11 @@ func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnForm
    g.meta.subtitles.mu.Lock();closed:=g.meta.subtitles.closed&&g.meta.subtitles.cachedBytes==0;g.meta.subtitles.mu.Unlock()
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if !closed||active!=0{t.Fatal("burn cache or origin slot leaked")}
+   if fontRef!=nil{
+    g.meta.fonts.mu.Lock();closed:=g.meta.fonts.closed&&g.meta.fonts.cachedBytes==0&&len(g.meta.fonts.cache)==0;g.meta.fonts.mu.Unlock()
+    if !closed{t.Fatal("burn font cache leaked")}
+    t.Logf("ATTACHED_FONT_BURN_CHECK dialect=%s kind=%s output=%s completed=%t native_pixels=true seek=true stop=true",sourceStyleFormat(cached.script),tc.kind,tc.output,completed)
+   }
    if completed{
     if cached.script!=nil{t.Logf("WHOLE_STYLED_BURN_CHECK dialect=%s kind=%s output=%s coverage=true pixels=true seek=true stop=true",sourceStyleFormat(cached.script),tc.kind,tc.output)}else{t.Logf("WHOLE_TEXT_BURN_CHECK kind=%s output=%s coverage=true pixels=true seek=true stop=true",tc.kind,tc.output)}
    }

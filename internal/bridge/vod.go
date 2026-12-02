@@ -218,6 +218,14 @@ func(b *Bridge) runVODSegment(parent context.Context,g *playGrant,n,limit int,ex
     defer b.budget.release(remuxBudget)
    }
    burn,e=subtitleBurnInput(offer,track);if e!=nil{return nil,e}
+   if burn.format=="ass"&&g.meta.fonts!=nil{
+    // Resolve authorized attachments before acquiring the video slot,
+    // just like indexed cues. Keep the original subtitle cache intact.
+    var releaseScript func()
+    burn.data,releaseScript,e=g.meta.fonts.burnScript(ctx,b,g,burn.data,limit)
+    if e!=nil{return nil,e}
+    defer releaseScript()
+   }
   }
  }
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
