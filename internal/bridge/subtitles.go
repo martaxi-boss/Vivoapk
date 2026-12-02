@@ -36,6 +36,7 @@ type subtitleOffer struct{
  codec,method,format,language,title,containerCodec string
  number uint64
  isDefault,forced,hearingImpaired,text bool
+ complete bool // recovered whole plain track, already in the grant cache
 }
 func subtitleCodec(codec string)string{
  switch strings.ToLower(codec){
@@ -242,8 +243,8 @@ func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ex
  }
  // The original Polyfin can extract unlocated text as HLS WebVTT
  // while remuxing. Keep indexed delivery ahead of that fallback.
- // This revision uses only MKV with a verified video seek index:
- // no whole-track External or burn-in claim for partial extraction.
+ // This path uses only MKV with a verified video seek index.
+ // Whole-track promotion is separate and requires complete coverage.
  if transcode&&finite&&ext=="mkv"&&a.fileSize>0&&parent.Err()==nil&&s.ctx.Err()==nil{
   for _,st:=range a.Streams{
    if st.Type!="subtitle"||st.Index<0||b.media.videoCaps.extractText&extractTextBit(st.Codec)==0||slices.ContainsFunc(offers,func(o subtitleOffer)bool{return o.index==st.Index}){continue}
@@ -311,6 +312,7 @@ func subtitleSelected(s *subtitleSet,index *int)bool{
 // Match the located container codec as well as the intended representation.
 func(o subtitleOffer) burnFormat()string{
  if o.method!="Encode"{return ""}
+ if o.complete&&o.format=="srt"&&o.number==0&&o.text&&plainExtractable(o.codec){return "srt"}
  if o.format=="inband"&&o.number==0&&o.containerCodec==""&&o.index>=0&&!o.text{
   switch o.codec{case "pgssub","dvdsub","dvbsub":return "inband"}
   return ""
@@ -372,16 +374,18 @@ func(s *subtitleSet) cached(index int)(subtitleData,bool,error){
  data,ok:=s.cache[index];return data,ok,nil
 }
 func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleOffer,limit int)(subtitleData,error){
- if o.extracted(){return subtitleData{},errMediaFormat}
+ if o.extracted(){
+  if g.meta.vod==nil||g.meta.vod.extraction==nil{return subtitleData{},errNotFound}
+  return g.meta.vod.extraction.wholeTrack(o.index)
+ }
  if data,ok,e:=s.cached(o.index);ok||e!=nil{return data,e}
+ if o.complete{return subtitleData{},errNotFound}
  select{case s.gate<-struct{}{}:defer func(){<-s.gate}();case <-ctx.Done():return subtitleData{},ctx.Err()}
  if data,ok,e:=s.cached(o.index);ok||e!=nil{return data,e}
  if !b.budget.reserve(remuxBudget){return subtitleData{},ErrLimit}
  defer b.budget.release(remuxBudget)
  data,e:=b.readIndexedSubtitles(ctx,g,o,limit);if e!=nil{return subtitleData{},e}
- cost:=int64(96+cap(data.cues)*48+cap(data.sup))
- for _,cue:=range data.cues{cost+=int64(len(cue.text))}
- if data.script!=nil{cost+=scriptRetainedBytes(data.script)}
+ cost:=subtitleDataCost(data)
  if cost>subtitleMaxBytes{return subtitleData{},ErrLimit}
  s.mu.Lock();defer s.mu.Unlock()
  if s.closed||ctx.Err()!=nil||g.ctx.Err()!=nil{return subtitleData{},ErrDenied}
@@ -392,6 +396,12 @@ func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleO
 // Exactly one representation is retained: plain cues, styled script, or SUP.
 type subtitleData struct{cues []subtitleCue;sup []byte;script *subtitles.Script}
 type subtitleCue struct{start,end time.Duration;text string}
+func subtitleDataCost(data subtitleData)int64{
+ cost:=int64(96+cap(data.cues)*48+cap(data.sup))
+ for _,cue:=range data.cues{cost+=int64(len(cue.text))}
+ if data.script!=nil{cost+=scriptRetainedBytes(data.script)}
+ return cost
+}
 func(b *Bridge) readIndexedSubtitles(ctx context.Context,g *playGrant,o subtitleOffer,limit int)(subtitleData,error){
  if (o.method!="External"&&o.method!="Hls"&&o.burnFormat()=="")||o.number==0||g.meta.size<=0{return subtitleData{},errMediaFormat}
  select{case b.media.probeGate<-struct{}{}:defer func(){<-b.media.probeGate}();case <-ctx.Done():return subtitleData{},ctx.Err()}
@@ -615,6 +625,12 @@ func(b *Bridge) subtitleStream(w http.ResponseWriter,r *http.Request,parts []str
  o,ok:=g.meta.subtitles.offer(index);if !ok||(o.method!="External"&&o.method!="Hls"){w.WriteHeader(404);return}
  // Native formats stay native: no lossy text/picture/style reinterpretation.
  if (format=="sup")!=(o.codec=="pgssub")||styledSubtitle(format)!=styledSubtitle(o.codec)||(format=="sup"||styledSubtitle(format))&&o.method!="External"{w.WriteHeader(404);return}
+ // Do not advertise a whole external file (including via HEAD) until
+ // every source interval has actually been covered.
+ if o.extracted(){
+  if g.meta.vod==nil||g.meta.vod.extraction==nil{w.WriteHeader(404);return}
+  if _,e:=g.meta.vod.extraction.wholeTrack(o.index);e!=nil{subtitleReadFailure(w,g,e);return}
+ }
  s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
  if limit<=0{w.WriteHeader(429);return}
  if r.Method=="HEAD"&&format!="sup"{sandbox(w);w.Header().Set("Content-Type",subtitleContentType(format));w.WriteHeader(200);return}
@@ -649,5 +665,6 @@ func subtitleReadFailure(w http.ResponseWriter,g *playGrant,e error){
  switch{case g.ctx.Err()!=nil||errors.Is(e,ErrDenied)||errors.Is(e,errMediaGrant):w.WriteHeader(401)
  case errors.Is(e,errMediaLimit):w.WriteHeader(429)
  case errors.Is(e,ErrLimit):w.WriteHeader(503)
+ case errors.Is(e,errNotFound):w.WriteHeader(404)
  default:w.WriteHeader(502)}
 }

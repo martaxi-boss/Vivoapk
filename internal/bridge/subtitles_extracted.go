@@ -40,9 +40,14 @@ func(s *subtitleSet) extractedIndices()[]int{
  return result
 }
 
-// Immutable output of one successful segment job. Keep only the rendered
-// WebVTT for that cut, never a partial track advertised as a whole file.
-type vodExtractedResult struct{indices []int;renditions map[int][]byte}
+// Immutable output of one successful segment job. Render the current cut
+// and retain its original cue times for optional whole-track coverage.
+type vodExtractedResult struct{
+ indices []int
+ renditions map[int][]byte
+ cues map[int][]subtitleCue
+ covered bool
+}
 type vodExtractedBundle struct{
  video []byte
  renditions map[int][]byte
@@ -64,9 +69,12 @@ type vodExtraction struct{
  entries map[int]*vodExtractedBundle
  order []int
  bytes int64
+ whole wholeTextCoverage
 }
-func newVODExtraction(indices []int)*vodExtraction{
- return &vodExtraction{indices:slices.Clone(indices),gate:make(chan struct{},1),entries:map[int]*vodExtractedBundle{},order:make([]int,0,remuxRing)}
+func newVODExtraction(indices []int,plain []int,segments int)*vodExtraction{
+ x:=&vodExtraction{indices:slices.Clone(indices),gate:make(chan struct{},1),entries:map[int]*vodExtractedBundle{},order:make([]int,0,remuxRing)}
+ if len(plain)>0{x.whole=newWholeTextCoverage(plain,segments)}
+ return x
 }
 func(x *vodExtraction) get(n int)(*vodExtractedBundle,error){
  x.mu.Lock();defer x.mu.Unlock()
@@ -78,6 +86,7 @@ func(x *vodExtraction) close(budget *resourceBudget){
  if x.closed{return}
  x.closed=true
  budget.release(x.bytes);x.entries=nil;x.order=nil;x.bytes=0
+ x.whole.drop(budget)
 }
 func(x *vodExtraction) keep(ctx context.Context,n int,data *vodExtractedBundle,budget *resourceBudget)error{
  cost:=data.cost()
@@ -86,8 +95,13 @@ func(x *vodExtraction) keep(ctx context.Context,n int,data *vodExtractedBundle,b
  if x.closed||ctx.Err()!=nil{return ErrDenied}
  if x.entries[n]!=nil{return errMediaFormat}
  for{
-  if len(x.order)<remuxRing&&x.bytes+cost<=remuxBudget&&budget.reserve(cost){break}
-  if len(x.order)==0{return ErrLimit}
+  if len(x.order)<remuxRing&&x.bytes+x.whole.bytes+cost<=remuxBudget&&budget.reserve(cost){break}
+  if len(x.order)==0{
+   // Whole-track promotion is optional; do not make HLS fail if
+   // its existing ring needs these bytes.
+   if x.whole.bytes>0{x.whole.drop(budget);continue}
+   return ErrLimit
+  }
   old:=x.order[0];x.order=x.order[1:]
   freed:=x.entries[old].cost();delete(x.entries,old)
   x.bytes-=freed;budget.release(freed)
@@ -113,6 +127,11 @@ func(b *Bridge) extractedVODSegment(ctx context.Context,g *playGrant,n,limit int
  if len(video)==0||len(result.renditions)!=len(x.indices){return nil,errMediaFormat}
  bundle:=&vodExtractedBundle{video:video,renditions:result.renditions}
  if e=x.keep(ctx,n,bundle,b.budget);e!=nil{return nil,e}
+ if result.covered{
+  x.mu.Lock()
+  if !x.closed&&ctx.Err()==nil&&g.ctx.Err()==nil{x.whole.add(n,p.starts[n],p.end(n),result.cues,remuxBudget-x.bytes,b.budget)}
+  x.mu.Unlock()
+ }
  return bundle,nil
 }
 
@@ -164,14 +183,16 @@ func(x *vodTextOutputs) err()error{
 func(x *vodTextOutputs) close(){
  for _,pipe:=range x.pipes{_=pipe.r.Close();_=pipe.w.Close()}
 }
-func(x *vodTextOutputs) renditions(p *vodPlan,n int)(map[int][]byte,error){
+func(x *vodTextOutputs) renditions(p *vodPlan,n int)(map[int][]byte,map[int][]subtitleCue,error){
  result:=make(map[int][]byte,len(x.pipes))
+ whole:=make(map[int][]subtitleCue,len(x.pipes))
  for _,pipe:=range x.pipes{
-  cues,e:=parseExtractedVTT(pipe.raw,p.starts[n],p.end(n));if e!=nil{return nil,e}
-  data,e:=vodSubtitleSegment(cues,p,n);if e!=nil{return nil,e}
+  cues,e:=parseExtractedVTT(pipe.raw,p.starts[n],p.end(n));if e!=nil{return nil,nil,e}
+  data,e:=vodSubtitleSegment(cues,p,n);if e!=nil{return nil,nil,e}
   result[pipe.index]=data
+  whole[pipe.index]=cues
  }
- return result,nil
+ return result,whole,nil
 }
 
 // The original parser scans WebVTT blocks and accepts HH:MM:SS.mmm or

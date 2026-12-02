@@ -145,5 +145,5 @@ func testInBandPictureFixture(t *testing.T,codec,encoder string,long bool){
  out,e:=exec.CommandContext(ctx,ff,args...).CombinedOutput();cancel();if e!=nil{t.Fatalf("picture fixture: %v %s",e,out)}
  media,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
  media=removeSubtitleFixtureCues(t,media,3)
- testRealMediaBurn(t,ff,fp,media,"mkv",codec,"inband",checks)
+ testRealMediaBurn(t,ff,fp,media,"mkv",codec,"inband",checks,false)
 }

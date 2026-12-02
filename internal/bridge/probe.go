@@ -58,6 +58,7 @@ type analysis struct{
  }
  Streams []probeStream
  fileSize int64 // verified by the private Range reader, never a catalogue estimate
+ generation *byte // server-side identity of this verified analysis, not a client key
 }
 type analysisKey struct{scope,item,ext string}
 type cachedAnalysis struct{v *analysis;until time.Time}
@@ -308,6 +309,7 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *u
  if len(m.analysis)>=128{var oldest analysisKey;var at time.Time;for key,v:=range m.analysis{if at.IsZero()||v.until.Before(at){oldest,at=key,v.until}};delete(m.analysis,oldest)}
  ttl:=10*time.Minute;if ext=="ts"||ext=="m3u8"{ttl=2*time.Minute}
  if s.ctx.Err()!=nil{return nil,ErrDenied}
+ a.generation=new(byte)
  m.analysis[k]=cachedAnalysis{a,b.now().Add(ttl)}
  return a,nil
 }
@@ -380,10 +382,11 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
   if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,nil){continue}
   subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,false,x.kind!="TvChannel",limit,nil)
+  if x.kind!="TvChannel"{subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,false,nil)}
   if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
   var runtime int64
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}}
-  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize,subtitles:subs});if e!=nil{mediaFailure(w,e);return}
+  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize,subtitles:subs,generation:a.generation});if e!=nil{mediaFailure(w,e);return}
   streams:=[]map[string]any{};audio:=-1
   for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
   streams=appendSubtitleDTOs(streams,g)
@@ -411,6 +414,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    var burnIndex *int
    if !live&&b.media.videoCaps.h264{burnIndex=v.SubtitleStreamIndex}
    subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,true,!live,limit,burnIndex)
+   if !live{subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,true,burnIndex)}
    if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
    burn,burns:=subs.burnOffer(v.SubtitleStreamIndex)
    if !burns&&(live||!gridFileExtension(ext)){
@@ -421,14 +425,14 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    if !ok{plan,ok=hlsTrackPlan(v.DeviceProfile,a,av,cap,true,b.media.videoCaps,"mp4")}
    if !ok{continue}
    if burns{if plan.encode==nil{continue};index:=burn.index;plan.burn=&index}
-   meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs}
+   meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs,generation:a.generation}
    if x.kind!="TvChannel"{
     vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)
     if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
     meta.vod=vod;meta.runtime=int64(vod.duration/100);meta.size=a.fileSize
     if indices:=subs.extractedIndices();len(indices)>0{
      if vod.grid{continue}
-     vod.extraction=newVODExtraction(indices)
+     vod.extraction=newVODExtraction(indices,subs.extractedPlainIndices(),len(vod.starts))
     }
     if subs.hasHLS(){
      subs.shown=selectedSubtitleIndex(v.SubtitleStreamIndex)

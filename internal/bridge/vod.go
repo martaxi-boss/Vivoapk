@@ -47,7 +47,9 @@ type vodPlan struct{
 }
 func(p *vodPlan) cost()int64{
  cost:=int64(cap(p.starts))*8+200
- if p.extraction!=nil{cost+=256+int64(cap(p.extraction.indices))*8}
+ if p.extraction!=nil{
+  cost+=384+int64(cap(p.extraction.indices))*8+p.extraction.whole.baseCost
+ }
  return cost
 }
 func(p *vodPlan) getInit()[]byte{
@@ -374,18 +376,25 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
   if outputs!=nil&&!last&&errors.Is(e,errSegmentDone){cutReached=true;return nil}
   return e
  })
+ var cutTimer *time.Timer
  if splitErr!=nil{
   if outputs!=nil&&cutReached&&errors.Is(splitErr,errSegmentDone)&&ctx.Err()==nil{
    // Give FFmpeg its normal interrupt/trailer path, with the original
    // Polyfin two-second cutWait bound. Both output types are drained.
    _=cmd.Process.Signal(os.Interrupt)
-   timer:=time.AfterFunc(2*time.Second,stopChild)
+   cutTimer=time.AfterFunc(2*time.Second,stopChild)
    _,_=io.Copy(io.Discard,stdout)
-   timer.Stop()
-   stopChild()
   }else{stopChild();_=stdout.Close()}
  }
  waitErr:=cmd.Wait()
+ gracefulCut:=false
+ if cutTimer!=nil{
+  stopped:=cutTimer.Stop()
+  var exit *exec.ExitError
+  // FFmpeg exits 255 on a handled SIGINT, zero on normal EOF.
+  // Never claim full coverage for a forced termination.
+  gracefulCut=stopped&&(waitErr==nil||errors.As(waitErr,&exit)&&exit.ExitCode()==255)
+ }
  if outputs!=nil{outputs.wait()}
  closeInput()
  input.mu.Lock();bad,limited:=input.bad,input.readLimited;input.mu.Unlock()
@@ -400,8 +409,9 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  if !errors.Is(splitErr,errSegmentDone)&&!completeEOF{return nil,errMediaFormat}
  if outputs!=nil{
   if !last&&!cutReached{return nil,errMediaFormat}
-  renditions,e:=outputs.renditions(p,n);if e!=nil{return nil,e}
-  extracted.renditions=renditions
+  renditions,cues,e:=outputs.renditions(p,n);if e!=nil{return nil,e}
+  extracted.renditions,extracted.cues=renditions,cues
+  extracted.covered=completeEOF||gracefulCut
  }
  if fragmented{
   // Commit an init only after a successful job, never after a failed

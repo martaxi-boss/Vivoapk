@@ -78,6 +78,10 @@ func testUnindexedTextHLS(t *testing.T,codec string){
    for _,line:=range strings.Split(w.Body.String(),"\n"){if strings.HasPrefix(line,"/Videos/"){urls=append(urls,line)}}
    if len(urls)<4||g.meta.vod.starts[len(urls)-1]<=10*time.Second{t.Fatal("fixture lacks long seek")}
    last:=len(urls)-1
+   fullURL:="/Videos/"+tc.id+"/"+tc.id+"/Subtitles/2/0/Stream.vtt?PlaySessionId="+g.id
+   for _,method:=range []string{"GET","HEAD"}{
+    if w:=call(f.b,method,fullURL,"","","");w.Code!=404{t.Fatal("incomplete external file advertised",method,w.Code)}
+   }
    // Fetch subtitle first at a nonzero seek, video next, then the
    // other language. One shared remux must satisfy all three requests.
    order:=[]int{last,0,1};for n:=2;n<last;n++{order=append(order,n)}
@@ -97,6 +101,7 @@ func testUnindexedTextHLS(t *testing.T,codec string){
     }
     if strings.Contains(text,"English"){t.Fatal("wrong language")}
     after:=readCount();if after<=before{t.Fatal("no source read on miss")}
+    if n==last&&call(f.b,"GET",fullURL,"","","").Code!=404{t.Fatal("seek alone completed whole track")}
     media:=vodTestMedia(t,f,urls[n],tc.output,init)
     if readCount()!=after{t.Fatal("video repeated source read")}
     w=call(f.b,"GET",renditionURL(g,3,strconv.Itoa(n)+".vtt"),"","","")
@@ -113,14 +118,56 @@ func testUnindexedTextHLS(t *testing.T,codec string){
     dec.Stdin=bytes.NewReader(media);e:=dec.Run();cancel();if e!=nil{t.Fatal("media decode",e)}
    }
    x:=g.meta.vod.extraction
-   x.mu.Lock();retained,count:=x.bytes,len(x.entries);x.mu.Unlock()
+   x.mu.Lock();retained,count:=x.bytes+x.whole.bytes,len(x.entries);x.mu.Unlock()
    if retained<=0||retained>remuxBudget||count>remuxRing{t.Fatal("extraction retention bound")}
-   stopped,_:=json.Marshal(map[string]string{"PlaySessionId":reply.PlaySessionId,"ItemId":tc.id})
+   activeID:=reply.PlaySessionId
+   if codec=="subrip"{
+    before:=readCount()
+    w=call(f.b,"GET",fullURL,"","","")
+    if w.Code!=200||strings.Count(w.Body.String(),"Cross first")!=1||strings.Count(w.Body.String(),"Cross later")!=1||strings.Contains(w.Body.String(),"English")||readCount()!=before{t.Fatalf("complete external VTT %d %s",w.Code,w.Body.String())}
+    shifted:=strings.Replace(fullURL,"/2/0/Stream.vtt","/2/20000000/Stream.srt",1)
+    w=call(f.b,"GET",shifted,"","","")
+    if w.Code!=200||!strings.Contains(w.Body.String(),"00:00:00,000 --> 00:00:01,000")||!strings.Contains(w.Body.String(),"00:00:11,500 --> 00:00:14,500")||readCount()!=before{t.Fatal("complete external seek",w.Code,w.Body.String())}
+    w=call(f.b,"GET",fullURL,"","",other.AccessToken)
+    if w.Code!=401{t.Fatal("complete track crossed device")}
+    // Renegotiate in the same live device/source generation, with an
+    // external-only profile. The original source can now Direct Play.
+    profile.SubtitleProfiles=[]subtitleProfile{{Format:"srt",Method:"External"}}
+    body,_=json.Marshal(playbackRequest{DeviceProfile:&profile,IsPlayback:true,SubtitleStreamIndex:&index})
+    blocked:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",other.AccessToken)
+    if blocked.Code!=200||!strings.Contains(blocked.Body.String(),"NoCompatibleStream"){t.Fatal("another device inherited full track",blocked.Code,blocked.Body.String())}
+    w=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
+    var next struct{PlaySessionId string;MediaSources []struct{
+     Path string
+     SupportsDirectPlay bool
+     MediaStreams []struct{Index int;DeliveryMethod,DeliveryUrl string}
+    }}
+    if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&next)!=nil||len(next.MediaSources)!=1||!next.MediaSources[0].SupportsDirectPlay{t.Fatalf("complete track renegotiation %d %s",w.Code,w.Body.String())}
+    url:=""
+    for _,st:=range next.MediaSources[0].MediaStreams{if st.Index==2&&st.DeliveryMethod=="External"{url=st.DeliveryUrl}}
+    if url==""{t.Fatal("missing external DTO")}
+    w=call(f.b,"GET",strings.TrimPrefix(next.MediaSources[0].Path,"https://bridge.invalid"),"","","")
+    if w.Code!=200||!bytes.Equal(w.Body.Bytes(),media){t.Fatal("promoted Direct Play changed media",w.Code)}
+    before=readCount()
+    w=call(f.b,"GET",url,"","","")
+    if w.Code!=200||strings.Count(w.Body.String(),"Cross first")!=1||strings.Count(w.Body.String(),"Cross later")!=1||readCount()!=before{t.Fatal("promoted cache did not survive grant replacement",w.Code,w.Body.String())}
+    w=call(f.b,"GET",strings.Replace(url,"/Stream.srt","/Stream.js",1),"","","")
+    var events struct{TrackEvents []struct{Text string;StartPositionTicks,EndPositionTicks int64}}
+    if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&events)!=nil||len(events.TrackEvents)!=2||events.TrackEvents[1].StartPositionTicks!=135000000||readCount()!=before{t.Fatal("complete JSON cache",w.Code,w.Body.String())}
+    activeID=next.PlaySessionId
+    t.Logf("WHOLE_TEXT_EXTERNAL_CHECK kind=%s output=%s complete=true same_device=true no_origin_read=true",tc.kind,tc.output)
+   }else if call(f.b,"GET",fullURL,"","","").Code!=404{t.Fatal("flattened ASS advertised as full native track")}
+   stopped,_:=json.Marshal(map[string]string{"PlaySessionId":activeID,"ItemId":tc.id})
    if call(f.b,"POST","/Sessions/Playing/Stopped",string(stopped),"",a.AccessToken).Code!=204{t.Fatal("Stop")}
    if call(f.b,"GET",renditionURL(g,2,"0.vtt"),"","","").Code!=401||call(f.b,"GET",urls[0],"","","").Code!=401{t.Fatal("grant survived stop")}
-   x.mu.Lock();closed:=x.closed&&x.bytes==0&&len(x.entries)==0;x.mu.Unlock()
+   x.mu.Lock();closed:=x.closed&&x.bytes==0&&x.whole.bytes==0&&len(x.entries)==0;x.mu.Unlock()
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if !closed||active!=0{t.Fatal("extraction resources leaked")}
+   if codec=="subrip"{
+    if call(f.b,"GET","/Videos/"+tc.id+"/"+tc.id+"/Subtitles/2/0/Stream.srt?PlaySessionId="+activeID,"","","").Code!=401{t.Fatal("complete track survived Stop")}
+    w=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
+    if w.Code!=200||!strings.Contains(w.Body.String(),"NoCompatibleStream"){t.Fatal("complete track retained after Stop",w.Code,w.Body.String())}
+   }
    t.Logf("UNINDEXED_TEXT_HLS_CHECK codec=%s kind=%s output=%s shared=true overlap=true seek=true stop=true",codec,tc.kind,tc.output)
   })
  }

@@ -67,7 +67,7 @@ func(m *mediaManager) revoke(scope string){
  for _,g:=range m.grants{if g.owner.scope==scope{m.remove(g)}}
  for k:=range m.analysis{if k.scope==scope{delete(m.analysis,k)}}
 }
-type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *vodPlan;subtitles *subtitleSet}
+type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *vodPlan;subtitles *subtitleSet;generation *byte}
 type playReport struct{item string;meta playMeta;position int64;save bool}
 func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time,metadata ...playMeta)(*playGrant,error){
  token,e:=randomToken();if e!=nil{return nil,ErrOrigin}
@@ -85,7 +85,9 @@ func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Ti
   retained+=remuxBudget
  }
  if g.meta.vod!=nil{retained+=g.meta.vod.cost()}
- if g.meta.subtitles!=nil{retained+=g.meta.subtitles.cost()}
+ // Promoted whole tracks are immutable and may be seeded in the
+ // new grant before issue. Charge them before the old grant is retired.
+ if g.meta.subtitles!=nil{retained+=g.meta.subtitles.cost()+g.meta.subtitles.cachedBytes}
  if !m.budget.reserve(retained){cancel();return nil,ErrLimit}
  m.grants[token]=g
  return g,nil
