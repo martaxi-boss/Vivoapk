@@ -73,7 +73,7 @@ func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Ti
  token,e:=randomToken();if e!=nil{return nil,ErrOrigin}
  ctx,cancel:=context.WithCancel(s.ctx)
  g:=&playGrant{id:token,item:item,format:format,owner:s,source:u,ctx:ctx,cancel:cancel,touched:now,targets:map[string]mediaTarget{}}
- if len(metadata)>0{g.meta=metadata[0];if g.meta.remux!=nil{g.remux=*g.meta.remux;if g.meta.vod==nil{g.live=newLiveRemux()}}}
+ if len(metadata)>0{g.meta=metadata[0];if g.meta.remux!=nil{g.remux=*g.meta.remux;if g.meta.vod==nil{g.live=newLiveRemux();g.live.fmp4=g.remux.outputContainer()=="mp4"}}}
  m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
  for _,old:=range m.grants{if old.owner==s&&!old.active{m.remove(old)}}
  if s.ctx.Err()!=nil||len(m.grants)>=maxGrants{cancel();return nil,ErrLimit}

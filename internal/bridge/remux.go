@@ -6,6 +6,7 @@ package bridge
 
 import(
  "context"
+ "encoding/binary"
  "fmt"
  "io"
  "math"
@@ -33,10 +34,17 @@ type transcodeProfile struct{
  MaxAudioChannels wireText
  Conditions []condition
 }
-type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;audioBitrate int64;encode *videoEncoding}
+type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;audioBitrate int64;encode *videoEncoding;container,videoCodec string}
+func(p remuxPlan) outputContainer()string{if p.container=="mp4"{return "mp4"};return "ts"}
 type liveRemux struct{
  mu sync.Mutex
  segments map[string][]byte
+ // Initialization belongs to a run. Keep it while retained media
+ // references it, in the same budget as segments.
+ fmp4 bool
+ runInit string
+ inits map[string][]byte
+ segmentInits map[string]string
  order []string
  bytes int64
  published,pending,offered *remuxPlaylist
@@ -50,7 +58,7 @@ type liveRemux struct{
  discontinuities int
  last,lastOutput time.Time
 }
-func newLiveRemux()*liveRemux{return &liveRemux{segments:map[string][]byte{},changed:make(chan struct{}),last:time.Now(),lastOutput:time.Now()}}
+func newLiveRemux()*liveRemux{return &liveRemux{segments:map[string][]byte{},inits:map[string][]byte{},segmentInits:map[string]string{},changed:make(chan struct{}),last:time.Now(),lastOutput:time.Now()}}
 func(l *liveRemux) notify(){close(l.changed);l.changed=make(chan struct{})}
 func(b *Bridge) ConfigureRemux(path string)error{
  if path==""{return nil}
@@ -62,10 +70,10 @@ func(b *Bridge) ConfigureRemux(path string)error{
  return nil
 }
 func copyVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(remuxPlan,bool){
- return hlsTrackPlan(p,a,req,cap,false,videoConversionCaps{})
+ return hlsTrackPlan(p,a,req,cap,false,videoConversionCaps{},"ts")
 }
 func convertVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,caps videoConversionCaps)(remuxPlan,bool){
- return hlsTrackPlan(p,a,req,cap,true,caps)
+ return hlsTrackPlan(p,a,req,cap,true,caps,"ts")
 }
 // Polyfin v0.100.1 playback/convert.go: ConvertAudio, audioBitrateFor
 // and audioShare. Retain up to 5.1 for AAC when the device takes it.
@@ -96,9 +104,29 @@ func hlsTSAudioCarries(codec string)bool{
  }
  return false
 }
+// Polyfin playback/decide.go appCaps: an HLS codec profile can name
+// HLS as container and its segment format as SubContainer.
+func hlsOutputProfile(p *deviceProfile,output string)*deviceProfile{
+ profile:=*p
+ profile.CodecProfiles=nil
+ for _,c:=range p.CodecProfiles{
+  if strings.EqualFold(c.Container,"hls"){
+   if c.SubContainer!=""&&!containerAllows(c.SubContainer,output){continue}
+   c.Container=output;c.SubContainer=""
+  }
+  profile.CodecProfiles=append(profile.CodecProfiles,c)
+ }
+ profile.ContainerProfiles=nil
+ for _,c:=range p.ContainerProfiles{
+  if strings.EqualFold(c.Container,"hls"){c.Container=output}
+  profile.ContainerProfiles=append(profile.ContainerProfiles,c)
+ }
+ return &profile
+}
 // Keep the same track selection, audio conversion and profile checks for
 // copied and converted video, for both finite VOD and Live TV.
-func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool,caps videoConversionCaps)(remuxPlan,bool){
+func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,encode bool,caps videoConversionCaps,output string)(remuxPlan,bool){
+ if output!="ts"&&(output!="mp4"||!caps.fmp4){return remuxPlan{},false}
  if !profileBounded(p)||!encode&&req.AllowVideoStreamCopy!=nil&&!*req.AllowVideoStreamCopy||req.SubtitleStreamIndex!=nil&&*req.SubtitleStreamIndex>=0{return remuxPlan{},false}
  var video,audio probeStream;haveV,haveA:=false,false
  for _,s:=range a.Streams{
@@ -107,7 +135,8 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
    if req.AudioStreamIndex!=nil&&*req.AudioStreamIndex>=0{if s.Index==*req.AudioStreamIndex{audio=s;haveA=true}}else if !haveA||s.Disposition.Default==1{audio=s;haveA=true}
   }
  }
- if !haveV||!haveA||!encode&&video.Codec!="h264"||video.Width<=0||video.Height<=0||audio.Channels<=0{return remuxPlan{},false}
+ if !haveV||!haveA||!encode&&video.Codec!="h264"&&(output!="mp4"||video.Codec!="hevc")||video.Width<=0||video.Height<=0||audio.Channels<=0{return remuxPlan{},false}
+ p=hlsOutputProfile(p,output)
  if req.AudioStreamIndex!=nil&&*req.AudioStreamIndex>=0&&audio.Index!=*req.AudioStreamIndex{return remuxPlan{},false}
  overall:=positive(a.Format.BitRate)
  for _,n:=range []int64{positive(string(p.MaxStreamingBitrate)),positive(string(p.MaxStaticBitrate))}{if n>0&&(cap==0||n<cap){cap=n}}
@@ -115,7 +144,7 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
  if !encode&&cap>0&&(overall<=0||overall>cap){return remuxPlan{},false}
  outputCodec:=video.Codec;if encode{outputCodec="h264"}
  for _,pr:=range p.TranscodingProfiles{
-  if !strings.EqualFold(pr.Type,"Video")||!strings.EqualFold(pr.Protocol,"hls")||pr.Context!=""&&!strings.EqualFold(pr.Context,"Streaming")||!containerAllows(pr.Container,"ts")||!csvAllows(pr.VideoCodec,outputCodec){continue}
+  if !strings.EqualFold(pr.Type,"Video")||!strings.EqualFold(pr.Protocol,"hls")||pr.Context!=""&&!strings.EqualFold(pr.Context,"Streaming")||!containerAllows(pr.Container,output)||!csvAllows(pr.VideoCodec,outputCodec){continue}
   channels:=audio.Channels
   maxCh:=positive(string(pr.MaxAudioChannels))
   canCopy:=hlsTSAudioCarries(audio.Codec)&&csvAllows(pr.AudioCodec,audio.Codec)&&(maxCh==0||int64(channels)<=maxCh)&&(req.AllowAudioStreamCopy==nil||*req.AllowAudioStreamCopy)
@@ -125,7 +154,7 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
   for _,conversion:=range []bool{false,true}{
    if !conversion&&!canCopy||conversion&&!csvAllows(pr.AudioCodec,"aac"){continue}
    outAudio:=audio
-   plan:=remuxPlan{video:video.Index,audio:audio.Index,channels:channels,audioCodec:audio.Codec}
+   plan:=remuxPlan{video:video.Index,audio:audio.Index,channels:channels,audioCodec:audio.Codec,container:output,videoCodec:outputCodec}
    if conversion{
     plan.convertAudio=true;plan.audioCodec="aac";plan.channels=min(channels,6)
     if maxCh>0&&int64(plan.channels)>maxCh{plan.channels=int(maxCh)}
@@ -143,23 +172,51 @@ func hlsTrackPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64,enc
    }
    if encode{
     var ok bool
-    app:=h264AppCaps(p,pr,video,outAudio,overall)
+    app:=h264AppCaps(p,pr,video,outAudio,overall,output)
     plan.encode,outVideo,outputRate,ok=newVideoEncoding(video,outAudio,cap,caps,app)
     if !ok{continue}
    }
+   // Polyfin RemuxTag: advertise the actual MP4 tag, not the input TS.
+   if output=="mp4"{
+    outVideo.CodecTag="avc1";outVideo.IsAVC="true"
+    if outVideo.Codec=="hevc"{outVideo.CodecTag="hvc1";outVideo.IsAVC=""}
+   }else{outVideo.CodecTag=""}
    if ok,_:=conditions(pr.Conditions,outVideo,outAudio,outputRate);!ok{continue}
    // Reuse device restrictions with the negotiated output track selection.
    candidate:=*a;candidate.Streams=[]probeStream{outVideo,outAudio};candidate.Format.Name="mpegts"
+   if output=="mp4"{candidate.Format.Name="mov,mp4"}
    if encode||plan.convertAudio&&outputRate>0{candidate.Format.BitRate=strconv.FormatInt(outputRate,10)}
-   profile:=*p;profile.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:"ts",VideoCodec:outVideo.Codec,AudioCodec:outAudio.Codec}}
+   profile:=*p;profile.DirectPlayProfiles=[]directProfile{{Type:"Video",Container:output,VideoCodec:outVideo.Codec,AudioCodec:outAudio.Codec}}
    profile.MaxStaticBitrate=""
-   if !profileAccepts(&profile,&candidate,"ts",cap,nil,nil){continue}
+   if !profileAccepts(&profile,&candidate,output,cap,nil,nil){continue}
    return plan,true
   }
  }
  return remuxPlan{},false
 }
-var segmentName=regexp.MustCompile("^seg[0-9]{9,12}\\.ts$")
+var segmentName=regexp.MustCompile("^seg[0-9]{9,12}\\.(ts|m4s)$")
+var liveInitPattern=regexp.MustCompile("^init[0-9]{9,12}\\.mp4$")
+func liveInitName(start int64)string{return fmt.Sprintf("init%09d.mp4",start)}
+func liveMapName(line string)(string,bool){
+ const prefix="#EXT-X-MAP:URI=\""
+ if !strings.HasPrefix(line,prefix)||!strings.HasSuffix(line,"\""){return "",false}
+ name:=strings.TrimSuffix(strings.TrimPrefix(line,prefix),"\"")
+ return name,liveInitPattern.MatchString(name)
+}
+func validLiveInit(data []byte)bool{
+ haveType,haveMovie:=false,false
+ for len(data)>=8{
+  n:=uint64(binary.BigEndian.Uint32(data))
+  if n<8||n>uint64(len(data)){return false}
+  switch string(data[4:8]){
+  case "ftyp":if haveType||haveMovie{return false};haveType=true
+  case "moov":if !haveType||haveMovie{return false};haveMovie=true
+  default:return false
+  }
+  data=data[n:]
+ }
+ return len(data)==0&&haveType&&haveMovie
+}
 
 // Polyfin v0.100.1 internal/hls/live.go uses temp_file, and livebuffer.go
 // takes in only segments already present. Our existing HTTP PUT sink needs
@@ -170,6 +227,7 @@ var segmentName=regexp.MustCompile("^seg[0-9]{9,12}\\.ts$")
 // but a client must never see its advertised sequence number go backwards.
 type livePlaylistSegment struct{
  name string
+ init string
  number int64
  duration float64
  discontinuity bool
@@ -184,17 +242,22 @@ type remuxPlaylist struct{
 }
 func liveSegmentNumber(name string)(int64,bool){
  if !segmentName.MatchString(name){return 0,false}
- n,e:=strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(name,"seg"),".ts"),10,64)
+ n,e:=strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(name,"seg"),filepath.Ext(name)),10,64)
  return n,e==nil
 }
 func parseRemuxPlaylist(data []byte)*remuxPlaylist{
  if len(data)>65536||!strings.HasPrefix(string(data),"#EXTM3U\n"){return nil}
  p:=&remuxPlaylist{first:-1,last:-1}
  var duration float64
+ init:=""
  for _,line:=range strings.Split(strings.TrimSpace(string(data)),"\n"){
   line=strings.TrimSpace(line)
   if line==""{continue}
   if strings.HasPrefix(line,"#"){
+   if strings.HasPrefix(line,"#EXT-X-MAP:"){
+    name,ok:=liveMapName(line);if !ok||duration!=0{return nil}
+    init=name;continue
+   }
    if strings.Contains(line,"URI=")||strings.Contains(line,"://"){return nil}
    switch{
    case strings.HasPrefix(line,"#EXTINF:"):
@@ -217,8 +280,9 @@ func parseRemuxPlaylist(data []byte)*remuxPlaylist{
   name:=filepath.Base(line)
   n,ok:=liveSegmentNumber(name)
   if !ok||duration<=0||p.last>=0&&n!=p.last+1{return nil}
+  if strings.HasSuffix(name,".m4s")!=(init!=""){return nil}
   if p.first<0{p.first=n};p.last=n
-  p.items=append(p.items,livePlaylistSegment{name:name,number:n,duration:duration})
+  p.items=append(p.items,livePlaylistSegment{name:name,init:init,number:n,duration:duration})
   p.target=max(p.target,int(math.Round(duration)),1)
   duration=0
   if len(p.items)>remuxRing{return nil}
@@ -240,13 +304,16 @@ func(p *remuxPlaylist) newerThan(old *remuxPlaylist)bool{
 // after the boundary segment slides out, and never decrease target duration.
 func(p *remuxPlaylist) render()[]byte{
  var out strings.Builder
- fmt.Fprintf(&out,"#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n",p.target,p.first)
+ version:=6;if p.items[0].init!=""{version=7}
+ fmt.Fprintf(&out,"#EXTM3U\n#EXT-X-VERSION:%d\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n",version,p.target,p.first)
  first:=p.items[0];before:=first.discontinuities
  if first.discontinuity{before--}
  if before>0{fmt.Fprintf(&out,"#EXT-X-DISCONTINUITY-SEQUENCE:%d\n",before)}
  if p.independent{out.WriteString("#EXT-X-INDEPENDENT-SEGMENTS\n")}
+ init:=""
  for _,s:=range p.items{
   if s.discontinuity{out.WriteString("#EXT-X-DISCONTINUITY\n")}
+  if s.init!=""&&s.init!=init{fmt.Fprintf(&out,"#EXT-X-MAP:URI=\"%s\"\n",s.init);init=s.init}
   fmt.Fprintf(&out,"#EXTINF:%.6f,\n%s\n",s.duration,s.name)
  }
  if p.end{out.WriteString("#EXT-X-ENDLIST\n")}
@@ -277,7 +344,11 @@ func(l *liveRemux) publishPendingLocked(){
  first:=0
  for first<len(p.items)&&old!=nil&&p.items[first].number<=old.last{first++}
  end:=first
- for end<len(p.items)&&l.segments[p.items[end].name]!=nil{end++}
+ for end<len(p.items)&&l.segments[p.items[end].name]!=nil{
+  s:=p.items[end]
+  if s.init!=""&&(l.inits[s.init]==nil||l.segmentInits[s.name]!=s.init){break}
+  end++
+ }
  if end==first&&first<len(p.items){return}
  if end==first&&old==nil{return}
  next:=&remuxPlaylist{target:p.target,independent:p.independent,end:p.end&&end==len(p.items)}
@@ -333,6 +404,7 @@ func(l *liveRemux) beginRun()(uint64,int64,bool){
  l.generation++
  start:=int64(0)
  if l.published!=nil{start=l.published.last+1;l.restartBoundary=true}
+ if l.fmp4{l.runInit=liveInitName(start)}
  l.lastOutput=time.Now()
  return l.generation,start,true
 }
@@ -347,9 +419,9 @@ func(l *liveRemux) endRun(generation uint64){
  kept:=l.order[:0]
  for _,name:=range l.order{
   n,_:=liveSegmentNumber(name)
-  if n>last{l.bytes-=int64(len(l.segments[name]));delete(l.segments,name)}else{kept=append(kept,name)}
+  if n>last{l.bytes-=int64(len(l.segments[name]));delete(l.segments,name);delete(l.segmentInits,name)}else{kept=append(kept,name)}
  }
- l.order=kept;l.notify()
+ l.order=kept;l.runInit="";l.pruneInitsLocked();l.notify()
 }
 // Polyfin livebuffer.go keeps removed files for a further publication
 // because a viewer may still request them. With a fixed RAM ring, protect
@@ -375,19 +447,36 @@ func(l *liveRemux) readComplete(name string){
   l.unread[name]=time.Time{};l.notify()
  }
 }
+// Account init bytes in the same ring budget, releasing a run's init
+// once its last retained fragment leaves the buffer.
+func(l *liveRemux) pruneInitsLocked(){
+ for init,data:=range l.inits{
+  if init==l.runInit{continue}
+  used:=false
+  for _,name:=range l.segmentInits{if name==init{used=true;break}}
+  if !used{l.bytes-=int64(len(data));delete(l.inits,init)}
+ }
+}
 func(l *liveRemux) store(ctx context.Context,generation uint64,name string,data []byte)bool{
  if name=="index.m3u8"{
   l.mu.Lock();defer l.mu.Unlock()
   if ctx.Err()!=nil||l.closed||l.finished||l.generation!=generation{return false}
   p:=parseRemuxPlaylist(data);if p==nil{return false}
+  for _,s:=range p.items{
+   if strings.HasSuffix(s.name,".m4s")!=l.fmp4||s.init!=l.runInit{return false}
+  }
   l.queuePendingLocked(p);return true
  }
- if !segmentName.MatchString(name)||len(data)==0||int64(len(data))>remuxSegmentMax{return false}
+ isInit:=liveInitPattern.MatchString(name)
+ if len(data)==0||int64(len(data))>remuxSegmentMax{return false}
+ if isInit{
+  if !l.fmp4||!validLiveInit(data){return false}
+ }else if !segmentName.MatchString(name)||strings.HasSuffix(name,".m4s")!=l.fmp4{return false}
  for{
   l.mu.Lock()
-  if ctx.Err()!=nil||l.closed||l.finished||l.generation!=generation||l.segments[name]!=nil{l.mu.Unlock();return false}
+  if ctx.Err()!=nil||l.closed||l.finished||l.generation!=generation||l.segments[name]!=nil||isInit&&(name!=l.runInit||l.inits[name]!=nil){l.mu.Unlock();return false}
   var waitUntil time.Time
-  for len(l.order)>=remuxRing||l.bytes+int64(len(data))>remuxBudget{
+  for !isInit&&len(l.order)>=remuxRing||l.bytes+int64(len(data))>remuxBudget{
    victim:=-1
    now:=time.Now()
    for i,old:=range l.order{
@@ -407,10 +496,14 @@ func(l *liveRemux) store(ctx context.Context,generation uint64,name string,data 
     break
    }
    old:=l.order[victim];l.order=append(l.order[:victim],l.order[victim+1:]...)
-   l.bytes-=int64(len(l.segments[old]));delete(l.segments,old);delete(l.unread,old)
+   l.bytes-=int64(len(l.segments[old]));delete(l.segments,old);delete(l.unread,old);delete(l.segmentInits,old);l.pruneInitsLocked()
   }
-  if len(l.order)<remuxRing&&l.bytes+int64(len(data))<=remuxBudget{
-   l.order=append(l.order,name);l.segments[name]=data;l.bytes+=int64(len(data))
+  if (isInit||len(l.order)<remuxRing)&&l.bytes+int64(len(data))<=remuxBudget{
+   if isInit{l.inits[name]=data}else{
+    l.order=append(l.order,name);l.segments[name]=data
+    if l.fmp4{l.segmentInits[name]=l.runInit}
+   }
+   l.bytes+=int64(len(data))
    l.publishPendingLocked();l.notify();l.mu.Unlock();return true
   }
   changed:=l.changed;l.mu.Unlock()
@@ -434,15 +527,18 @@ func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),err
  // At most one media upload waits for ring space; allow the small
  // playlist PUT independently so out-of-order publication still works.
  uploading:=make(chan struct{},1)
+ initUpload:=make(chan struct{},1)
  srv.Handler=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if ctx.Err()!=nil||r.Host!=listener.Addr().String()||r.Method!="PUT"||!strings.HasPrefix(r.URL.Path,"/"+token+"/")||r.URL.RawQuery!=""{w.WriteHeader(403);return}
   name:=strings.TrimPrefix(r.URL.Path,"/"+token+"/")
   limit:=remuxSegmentMax
-  if name=="index.m3u8"{limit=65536}else if !segmentName.MatchString(name){w.WriteHeader(404);return}
+  if name=="index.m3u8"{limit=65536}else if !segmentName.MatchString(name)&&!liveInitPattern.MatchString(name){w.WriteHeader(404);return}
   if r.ContentLength>limit{w.WriteHeader(413);return}
   if name!="index.m3u8"{
+   gate:=uploading
+   if liveInitPattern.MatchString(name){gate=initUpload}
    select{
-   case uploading<-struct{}{}:defer func(){<-uploading}()
+   case gate<-struct{}{}:defer func(){<-gate}()
    case <-ctx.Done():w.WriteHeader(503);return
    }
   }
@@ -471,7 +567,7 @@ func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),err
   if srv.Shutdown(drain)!=nil{_=srv.Close()}
  })},nil
 }
-func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.order=nil;l.published=nil;l.pending=nil;l.offered=nil;l.unread=nil;l.bytes=0;l.notify()}
+func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.inits=nil;l.segmentInits=nil;l.runInit="";l.order=nil;l.published=nil;l.pending=nil;l.offered=nil;l.unread=nil;l.bytes=0;l.notify()}
 func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pending=nil;l.notify()}
 // Shared track mapping and audio options. VOD and Live TV supply their
 // timing-specific video arguments through the same encoder.
@@ -479,6 +575,12 @@ func remuxOutputArgs(plan remuxPlan)[]string{
  args:=[]string{"-map","0:"+strconv.Itoa(plan.video),"-map","0:"+strconv.Itoa(plan.audio),"-sn","-dn"}
  if plan.encode==nil{args=append(args,"-c:v","copy")}
  if plan.convertAudio{args=append(args,"-c:a",plan.audioCodec,"-b:a",strconv.FormatInt(plan.audioBitrate,10),"-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
+ if plan.outputContainer()=="mp4"{
+  tag:="avc1";if plan.videoCodec=="hevc"{tag="hvc1"}
+  args=append(args,"-tag:v",tag)
+  // Live TS AAC framing changes, not its encoded audio samples.
+  if !plan.convertAudio&&plan.audioCodec=="aac"{args=append(args,"-bsf:a","aac_adtstoasc")}
+ }
  return args
 }
 func(l *liveRemux) watched()bool{
@@ -531,7 +633,13 @@ func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation u
   args=append(args,"-hls_init_time","1")
   flags+="+independent_segments"
  }
- args=append(args,"-map_metadata","-1","-map_chapters","-1","-f","hls","-hls_time",segmentSeconds,"-hls_list_size",strconv.Itoa(livePlaylistWindow),"-hls_flags",flags,"-start_number",strconv.FormatInt(start,10),"-hls_segment_type","mpegts","-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d.ts",base+"index.m3u8")
+ args=append(args,"-map_metadata","-1","-map_chapters","-1","-f","hls","-hls_time",segmentSeconds,"-hls_list_size",strconv.Itoa(livePlaylistWindow),"-hls_flags",flags,"-start_number",strconv.FormatInt(start,10))
+ suffix:=".ts"
+ if l.fmp4{
+  args=append(args,"-hls_segment_type","fmp4","-hls_fmp4_init_filename",liveInitName(start))
+  suffix=".m4s"
+ }else{args=append(args,"-hls_segment_type","mpegts")}
+ args=append(args,"-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d"+suffix,base+"index.m3u8")
  cmd:=exec.CommandContext(ctx,b.media.remuxPath,args...)
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  stdin,e:=cmd.StdinPipe();if e!=nil{return false}
@@ -566,7 +674,7 @@ func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation u
 }
 func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,limit int){
  file:=query(r,"segment")
- if file!=""&&!segmentName.MatchString(file){w.WriteHeader(404);return}
+ if file!=""&&!segmentName.MatchString(file)&&!liveInitPattern.MatchString(file){w.WriteHeader(404);return}
  if r.Header.Get("Range")!=""{w.WriteHeader(416);return}
  l:=g.live
  l.mu.Lock()
@@ -587,7 +695,7 @@ func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,l
     data=l.published.data
     if r.Method=="GET"&&!l.finished&&!l.closed{l.offerLocked(l.published,time.Now())}
    }
-  }else{data=l.segments[file]}
+  }else if liveInitPattern.MatchString(file){data=l.inits[file]}else{data=l.segments[file]}
   finished,changed:=l.finished||l.closed,l.changed;l.mu.Unlock()
   // Once the bounded retry budget is exhausted, do not serve an
   // eternally frozen live manifest. A new play creates a new grant.
@@ -596,13 +704,14 @@ func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,l
    if file==""{
     var out strings.Builder
     for _,line:=range strings.Split(strings.TrimSpace(string(data)),"\n"){
-     if segmentName.MatchString(line){line="/Videos/"+g.item+"/stream.m3u8?PlaySessionId="+g.id+"&segment="+line}
+     path:="/Videos/"+g.item+"/stream.m3u8?PlaySessionId="+g.id+"&segment="
+     if segmentName.MatchString(line){line=path+line}else if name,ok:=liveMapName(line);ok{line="#EXT-X-MAP:URI=\""+path+name+"\""}
      out.WriteString(line);out.WriteByte('\n')
     }
     data=[]byte(out.String())
    }
    sandbox(w)
-   typ:="video/mp2t";if file==""{typ="application/vnd.apple.mpegurl"}
+   typ:="video/mp2t";if file==""{typ="application/vnd.apple.mpegurl"}else if l.fmp4{typ="video/mp4"}
    w.Header().Set("Content-Type",typ);w.Header().Set("Content-Length",strconv.Itoa(len(data)))
    if r.Method=="HEAD"{return}
    n,e:=w.Write(data)

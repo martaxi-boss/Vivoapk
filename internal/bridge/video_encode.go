@@ -16,7 +16,7 @@ import (
 
 // Polyfin internal/hls/capabilities.go: inspect the actual FFmpeg build.
 // Failure to enumerate components leaves conversion disabled, not remux.
-type videoConversionCaps struct{h264,toneMap,deinterlace,setParams,fpsFilter bool}
+type videoConversionCaps struct{h264,toneMap,deinterlace,setParams,fpsFilter,fmp4 bool}
 func probeVideoConversionCaps(ff string)videoConversionCaps{
  list:=func(option string)map[string]bool{
   ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
@@ -31,8 +31,8 @@ func probeVideoConversionCaps(ff string)videoConversionCaps{
   }
   return names
  }
- enc,filters:=list("-encoders"),list("-filters")
- return videoConversionCaps{h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"],fpsFilter:filters["fps"]}
+ enc,filters,muxers:=list("-encoders"),list("-filters"),list("-muxers")
+ return videoConversionCaps{fmp4:muxers["hls"]&&muxers["mp4"],h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"],fpsFilter:filters["fps"]}
 }
 type videoEncoding struct{
  width,height,level int
@@ -124,14 +124,14 @@ func(c *videoAppCaps) apply(cs []condition){
 // As in Polyfin decider.appCaps, obtain applicable codec restrictions
 // using the analyzed source, then add the selected transcoding and
 // container frame limits. No change to the final profile validator.
-func h264AppCaps(p *deviceProfile,pr transcodeProfile,v,a probeStream,overall int64)videoAppCaps{
+func h264AppCaps(p *deviceProfile,pr transcodeProfile,v,a probeStream,overall int64,output string)videoAppCaps{
  var caps videoAppCaps
  for _,profile:=range p.CodecProfiles{
-  if !strings.EqualFold(profile.Type,"Video")||!csvAllows(profile.Codec,"h264")||!containerAllows(profile.Container,"ts")||profile.SubContainer!=""{continue}
+  if !strings.EqualFold(profile.Type,"Video")||!csvAllows(profile.Codec,"h264")||!containerAllows(profile.Container,output)||profile.SubContainer!=""{continue}
   if ok,known:=conditions(profile.ApplyConditions,v,a,overall);ok&&known{caps.apply(profile.Conditions)}
  }
  for _,profile:=range p.ContainerProfiles{
-  if strings.EqualFold(profile.Type,"Video")&&containerAllows(profile.Container,"ts"){caps.apply(profile.Conditions)}
+  if strings.EqualFold(profile.Type,"Video")&&containerAllows(profile.Container,output){caps.apply(profile.Conditions)}
  }
  caps.apply(pr.Conditions)
  return caps

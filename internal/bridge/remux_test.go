@@ -55,8 +55,12 @@ func generatedLiveTSChannels(t *testing.T,ff,audio,video string,duration,channel
 }
 func inspectTS(t *testing.T,fp string,data []byte)(string,string,int,int){
  t.Helper()
+ return inspectRemuxMedia(t,fp,data,"mpegts")
+}
+func inspectRemuxMedia(t *testing.T,fp string,data []byte,format string)(string,string,int,int){
+ t.Helper()
  ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
- cmd:=exec.CommandContext(ctx,fp,"-v","error","-show_entries","stream=codec_type,codec_name,width,height","-of","json","-f","mpegts","-i","pipe:0")
+ cmd:=exec.CommandContext(ctx,fp,"-v","error","-show_entries","stream=codec_type,codec_name,width,height","-of","json","-f",format,"-i","pipe:0")
  cmd.Stdin=bytes.NewReader(data);raw,e:=cmd.Output();if e!=nil{t.Fatal("cannot read generated output")}
  var a analysis;if json.Unmarshal(raw,&a)!=nil{t.Fatal("codec report")}
  var v,c string;var width,height int
@@ -65,7 +69,7 @@ func inspectTS(t *testing.T,fp string,data []byte)(string,string,int,int){
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4 bool;hlsVideo string}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
@@ -86,6 +90,13 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
   {name:"live_main_level31",codec:"aac",video:"hevc",fallback:true,convertVideo:true,h264Profile:"Main",h264Level:31},
   {name:"live_baseline_level30",codec:"aac",video:"hevc",fallback:true,convertVideo:true,h264Profile:"Constrained Baseline",h264Level:30},
   {name:"live_fractional_fps_cap",codec:"aac",video:"h264",fallback:true,convertVideo:true,fpsCap:"12.5"},
+  {name:"live_fmp4_h264_copy",codec:"aac",video:"h264",fallback:true,fmp4:true,hlsVideo:"h264"},
+  {name:"live_fmp4_hevc_copy",codec:"aac",video:"hevc",fallback:true,fmp4:true,hlsVideo:"hevc"},
+  {name:"live_fmp4_hevc_ac3_conversion",codec:"ac3",video:"hevc",fallback:true,fmp4:true,hlsVideo:"h264",convertVideo:true},
+  {name:"live_fmp4_ac3_copy",codec:"ac3",video:"h264",fallback:true,fmp4:true,hlsVideo:"h264",copyAudio:true},
+  {name:"live_fmp4_eac3_copy",codec:"eac3",video:"h264",fallback:true,fmp4:true,hlsVideo:"h264",copyAudio:true},
+  {name:"live_fmp4_mp3_copy",codec:"mp3",video:"h264",fallback:true,fmp4:true,hlsVideo:"h264",copyAudio:true},
+  {name:"live_fmp4_recovery",codec:"aac",video:"h264",fallback:true,fmp4:true,hlsVideo:"h264",held:true,recovery:true},
  }{
   t.Run(tc.name,func(t *testing.T){
    duration:=10;if tc.held{duration=16}
@@ -156,6 +167,16 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    if tc.fpsCap!=""{
     profile.TranscodingProfiles[0].Conditions=append(profile.TranscodingProfiles[0].Conditions,condition{Property:"VideoFramerate",Condition:"LessThanEqual",Value:wireText(tc.fpsCap),IsRequired:true})
    }
+   wantVideo,format:="h264","mpegts"
+   if tc.fmp4{
+    wantVideo,format=tc.hlsVideo,"mp4"
+    profile.TranscodingProfiles[0].Container="mp4"
+    profile.TranscodingProfiles[0].VideoCodec=wantVideo
+    tag:="avc1";if wantVideo=="hevc"{tag="hvc1"}
+    profile.CodecProfiles=[]codecProfile{{Type:"Video",Codec:wantVideo,Container:"hls",SubContainer:"mp4",Conditions:[]condition{
+     {Property:"VideoCodecTag",Condition:"Equals",Value:wireText(tag),IsRequired:true},
+    }}}
+   }
    req:=playbackRequest{DeviceProfile:&profile,IsPlayback:true}
    if tc.forceVideo{allowed:=false;req.AllowVideoStreamCopy=&allowed}
    body,_:=json.Marshal(req)
@@ -164,7 +185,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    if tc.fallback{endpoint+="?EnableDirectStream=false"}
    if tc.forceAudio{endpoint+="&AllowAudioStreamCopy=false"}
    w=call(f.b,"POST",endpoint,string(body),"",a.AccessToken)
-   var reply struct{PlaySessionId string;MediaSources []struct{Path,TranscodingUrl string;SupportsDirectPlay,SupportsTranscoding bool}}
+   var reply struct{PlaySessionId string;MediaSources []struct{Path,TranscodingUrl,TranscodingContainer string;SupportsDirectPlay,SupportsTranscoding bool}}
    if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{t.Fatalf("real analysis rejected %d: %s",w.Code,w.Body.String())}
    src:=reply.MediaSources[0];if strings.Contains(w.Body.String(),"correct-password")||strings.Contains(w.Body.String(),f.server.URL){t.Fatal("source credential leak")}
    if !tc.fallback{
@@ -177,6 +198,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     if src.SupportsDirectPlay||!src.SupportsTranscoding||src.TranscodingUrl==""{t.Fatal("fallback negotiation")}
     f.b.media.mu.Lock();g:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
     if g==nil||g.live==nil||g.remux.convertAudio!=(!tc.copyAudio&&(tc.forceAudio||tc.codec!="aac"))||(g.remux.encode!=nil)!=tc.convertVideo{t.Fatal("negotiated copy/conversion behavior was ignored")}
+    if tc.fmp4&&(!g.live.fmp4||src.TranscodingContainer!="mp4"){t.Fatal("fMP4 profile not negotiated")}
     if tc.video=="interlaced"&&!g.remux.encode.deinterlace{t.Fatal("interlace filter not negotiated")}
     if tc.frameCap&&(g.remux.encode.width!=wantW||g.remux.encode.height!=wantH){t.Fatal("frame cap not negotiated")}
     if tc.sourceChannels==6{
@@ -194,11 +216,15 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     // For the held-open channel require several published segments
     // while the same origin connection is still open, not just EOF.
     var segments []string
+    var maps map[string]string
     g.live.mu.Lock();initialLast:=g.live.published.last;g.live.mu.Unlock()
     deadline:=time.Now().Add(10*time.Second)
     for{
-     segments=nil
-     for _,line:=range strings.Split(w.Body.String(),"\n"){if strings.HasPrefix(line,"/Videos/"){segments=append(segments,line)}}
+     segments=nil;maps=map[string]string{};init:=""
+     for _,line:=range strings.Split(w.Body.String(),"\n"){
+      if strings.HasPrefix(line,"#EXT-X-MAP:URI=\"")&&strings.HasSuffix(line,"\""){init=strings.TrimSuffix(strings.TrimPrefix(line,"#EXT-X-MAP:URI=\""),"\"")}
+      if strings.HasPrefix(line,"/Videos/"){segments=append(segments,line);maps[line]=init}
+     }
      if strings.Contains(w.Body.String(),"127.0.0.1")||strings.Contains(w.Body.String(),"correct-password"){t.Fatal("invalid private HLS playlist")}
      if strings.Contains(w.Body.String(),"#EXT-X-ENDLIST"){t.Fatal("interrupted live stream advertised as finite")}
      recovered:=!tc.recovery||streamRequests.Load()>=4&&strings.Contains(w.Body.String(),"#EXT-X-DISCONTINUITY")
@@ -230,8 +256,20 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
      w=call(f.b,"GET",segment,"","","")
      if w.Code!=200{t.Fatalf("actual HLS segment missing: %d",w.Code)}
      data:=w.Body.Bytes()
-     v,c,width,height:=inspectTS(t,fp,data)
-     if v!="h264"||c!=wantAudio||width!=wantW||height!=wantH{t.Fatalf("fallback changed video resolution or wrong audio: %s/%s %dx%d",v,c,width,height)}
+     if tc.fmp4{
+      if maps[segment]==""||!strings.HasPrefix(maps[segment],"/Videos/")||w.Header().Get("Content-Type")!="video/mp4"{t.Fatal("missing or unsafe fMP4 map")}
+      init:=call(f.b,"GET",maps[segment],"","","")
+      if init.Code!=200||init.Header().Get("Content-Type")!="video/mp4"||!validLiveInit(init.Body.Bytes()){t.Fatal("fMP4 initialization unavailable")}
+      data=append(append([]byte(nil),init.Body.Bytes()...),data...)
+      ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
+      probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mp4","-select_streams","v:0","-show_entries","stream=codec_tag_string","-of","json","-i","pipe:0")
+      probe.Stdin=bytes.NewReader(data);raw,err:=probe.Output();cancel()
+      var info analysis
+      tag:="avc1";if wantVideo=="hevc"{tag="hvc1"}
+      if err!=nil||json.Unmarshal(raw,&info)!=nil||len(info.Streams)!=1||info.Streams[0].CodecTag!=tag{t.Fatalf("incorrect MP4 codec tag: %s",raw)}
+     }
+     v,c,width,height:=inspectRemuxMedia(t,fp,data,format)
+     if v!=wantVideo||c!=wantAudio||width!=wantW||height!=wantH{t.Fatalf("fallback changed video resolution or wrong audio: %s/%s %dx%d",v,c,width,height)}
      if tc.sourceChannels==6{
       ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
       probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","a:0","-show_entries","stream=codec_name,channels","-of","json","-i","pipe:0")
@@ -242,13 +280,14 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
      }
      // Decode actual independently requested media, not MIME/codec only.
      ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
-     cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-xerror","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
+     cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-xerror","-f",format,"-i","pipe:0","-map","0:v:0","-map","0:a:0","-f","null","-")
      cmd.Stdin=bytes.NewReader(data);cmd.Stdout=bytes.NewBuffer(nil);e=cmd.Run();cancel()
      if e!=nil{t.Fatal("HLS video/audio decode failed")}
      if tc.copyAudio{t.Logf("LIVE_AUDIO_COPY_CHECK codec=%s source_channels=%d converted=false decoded_video_audio=true",c,max(tc.sourceChannels,1))}
+     if tc.fmp4{t.Logf("LIVE_FMP4_CHECK video=%s audio=%s conversion=%t recovery=%t map=true decoded_video_audio=true",v,c,tc.convertVideo,tc.recovery)}
      if tc.convertVideo{
       ctx,cancel=context.WithTimeout(context.Background(),10*time.Second)
-      probe:=exec.CommandContext(ctx,fp,"-v","error","-f","mpegts","-select_streams","v:0","-show_entries","stream=field_order,profile,level,avg_frame_rate,r_frame_rate","-of","json","-i","pipe:0")
+      probe:=exec.CommandContext(ctx,fp,"-v","error","-f",format,"-select_streams","v:0","-show_entries","stream=field_order,profile,level,avg_frame_rate,r_frame_rate","-of","json","-i","pipe:0")
       probe.Stdin=bytes.NewReader(data);raw,err:=probe.Output();cancel()
       var a analysis
       if err!=nil||json.Unmarshal(raw,&a)!=nil||len(a.Streams)!=1||a.Streams[0].FieldOrder!="progressive"{t.Fatal("live output not progressive")}
@@ -271,7 +310,7 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    deadline:=time.Now().Add(5*time.Second)
    for{f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock();if active==0{break};if time.Now().After(deadline){t.Fatal("media connection leaked")};time.Sleep(10*time.Millisecond)}
    if tc.held{select{case <-originClosed:case <-time.After(5*time.Second):t.Fatal("Stop did not close the live origin")}}
-   output:="h264";if !tc.fallback{output=tc.video}
+   output:=wantVideo;if !tc.fallback{output=tc.video}
    t.Logf("REAL_MEDIA_TEST case=%s input_video=%s input_audio=%s output=%s+%s size=%dx%d generated_bytes=%d requests=%d elapsed_ms=%d video_conversion=%t held_open=%t",tc.name,tc.video,tc.codec,output,wantAudio,wantW,wantH,len(original),streamRequests.Load(),elapsed,tc.convertVideo,tc.held)
   })
  }
@@ -667,4 +706,53 @@ func TestHLSAudioCopyRespectsCarriageAndProfile(t *testing.T){
    }
   })
  }
+}
+
+
+func TestLiveFMP4InitLifetimeAndRecovery(t *testing.T){
+ l:=newLiveRemux();l.fmp4=true
+ ctx:=context.Background()
+ // Minimal complete top-level boxes, not decodable media.
+ init:=[]byte{0,0,0,8,'f','t','y','p',0,0,0,8,'m','o','o','v'}
+ segment:=func(n int)string{return fmt.Sprintf("seg%09d.m4s",n)}
+ manifest:=func(name string,first,last int)[]byte{
+  var out strings.Builder
+  fmt.Fprintf(&out,"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"%s\"\n",name)
+  for n:=first;n<=last;n++{fmt.Fprintf(&out,"#EXTINF:2,\n%s\n",segment(n))}
+  return []byte(out.String())
+ }
+ gen,start,ok:=l.beginRun();if !ok||start!=0{t.Fatal("first run")}
+ oldInit:=liveInitName(start)
+ if l.store(ctx,gen,oldInit,init[:9])||l.store(ctx,gen,"init000000001.mp4",init){t.Fatal("bad initialization accepted")}
+ if !l.store(ctx,gen,segment(0),[]byte("fragment"))||!l.store(ctx,gen,"index.m3u8",manifest(oldInit,0,0)){t.Fatal("pending fragment refused")}
+ if l.published!=nil{t.Fatal("published without init")}
+ if !l.store(ctx,gen,oldInit,init)||l.published==nil||l.published.last!=0{t.Fatal("completed initialization did not publish")}
+ for i:=1;i<4;i++{if !l.store(ctx,gen,segment(i),[]byte("fragment"))||!l.store(ctx,gen,"index.m3u8",manifest(oldInit,0,i)){t.Fatal("initial window")}}
+ l.endRun(gen)
+ next,start,ok:=l.beginRun();if !ok||start!=4{t.Fatal("restart")}
+ newInit:=liveInitName(start)
+ if l.store(ctx,gen,newInit,init)||l.store(ctx,next,"index.m3u8",manifest(oldInit,4,4)){t.Fatal("stale init accepted")}
+ if !l.store(ctx,next,"index.m3u8",manifest(newInit,4,4))||!l.store(ctx,next,segment(4),[]byte("fragment")){t.Fatal("pending restart")}
+ if l.published.last!=3{t.Fatal("new fragment published with old init")}
+ if !l.store(ctx,next,newInit,init)||l.published.last!=4{t.Fatal("new init refused")}
+ if l.inits[oldInit]==nil||l.inits[newInit]==nil||!strings.Contains(string(l.published.data),"#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\""+newInit+"\""){t.Fatal("restart map or prior init lost")}
+ for i:=5;i<12;i++{if !l.store(ctx,next,segment(i),[]byte("fragment"))||!l.store(ctx,next,"index.m3u8",manifest(newInit,max(4,i-3),i)){t.Fatal("ring advancement")}}
+ if l.inits[oldInit]!=nil||len(l.inits)!=1||len(l.order)!=remuxRing||l.bytes!=int64(len(init)+remuxRing*len("fragment")){t.Fatal("init retention or byte accounting incorrect")}
+ if l.store(ctx,next,"index.m3u8",manifest("https://elsewhere/init.mp4",12,12)){t.Fatal("external init accepted")}
+ l.clear()
+ if l.bytes!=0||len(l.inits)!=0||len(l.segmentInits)!=0{t.Fatal("init leaked after Stop")}
+}
+func TestLiveFMP4Negotiation(t *testing.T){
+ var a analysis
+ a.Format.Name="mpegts";a.Format.BitRate="5000000"
+ a.Streams=[]probeStream{{Index:0,Type:"video",Codec:"hevc",Width:1920,Height:1080,Pixel:"yuv420p",FPS:"25/1"},{Index:1,Type:"audio",Codec:"aac",Channels:2}}
+ p:=&deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Container:"mp4",Protocol:"hls",VideoCodec:"hevc",AudioCodec:"aac"}},CodecProfiles:[]codecProfile{{Type:"Video",Codec:"hevc",Container:"hls",SubContainer:"mp4",Conditions:[]condition{{Property:"VideoCodecTag",Condition:"Equals",Value:"hvc1",IsRequired:true}}}}}
+ if _,ok:=copyVideoPlan(p,&a,playbackRequest{},0);ok{t.Fatal("MP4 profile used for TS")}
+ if _,ok:=hlsTrackPlan(p,&a,playbackRequest{},0,false,videoConversionCaps{},"mp4");ok{t.Fatal("unavailable muxer advertised")}
+ plan,ok:=hlsTrackPlan(p,&a,playbackRequest{},0,false,videoConversionCaps{fmp4:true},"mp4")
+ if !ok||plan.outputContainer()!="mp4"||plan.videoCodec!="hevc"||plan.encode!=nil||plan.convertAudio{t.Fatal("HEVC fMP4 copy not negotiated")}
+ args:=strings.Join(remuxOutputArgs(plan)," ")
+ if !strings.Contains(args,"-c:v copy -c:a copy -tag:v hvc1 -bsf:a aac_adtstoasc"){t.Fatal("wrong original codec/tag/framing")}
+ p.CodecProfiles[0].Conditions[0].Value="hev1"
+ if _,ok=hlsTrackPlan(p,&a,playbackRequest{},0,false,videoConversionCaps{fmp4:true},"mp4");ok{t.Fatal("wrong tag accepted")}
 }

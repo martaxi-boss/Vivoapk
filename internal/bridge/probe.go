@@ -20,12 +20,13 @@ import(
  "time"
 )
 const maxLiveProbeBytes int64=8<<20
-const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,r_frame_rate,pix_fmt,field_order,color_transfer,color_range,color_space,color_primaries,is_avc:stream_disposition=default,attached_pic:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
+const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,codec_tag_string,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,r_frame_rate,pix_fmt,field_order,color_transfer,color_range,color_space,color_primaries,is_avc:stream_disposition=default,attached_pic:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
 type probeStream struct{
  Index int
  Type string `json:"codec_type"`
  Codec string `json:"codec_name"`
  Profile string
+ CodecTag string `json:"codec_tag_string"`
  Level,Width,Height,Channels int
  SampleRate string `json:"sample_rate"`
  BitRate string `json:"bit_rate"`
@@ -179,6 +180,7 @@ func property(name string,v,a probeStream,overall int64)(string,bool){
  case "videolevel":return num(int64(v.Level))
  case "videoprofile":return v.Profile,v.Profile!=""
  case "videocodec":return v.Codec,v.Codec!=""
+ case "videocodectag":return v.CodecTag,v.CodecTag!=""
  case "videoframerate":if n:=v.sourceFrameRate();n>0{return strconv.FormatFloat(n,'f',3,64),true}
  case "videobitrate":return num(positive(v.BitRate))
  case "audiobitrate":return num(positive(a.BitRate))
@@ -392,8 +394,11 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    var ok bool
    // A grid needs encoded video even when the codec itself could be
    // copied. Direct Play was already attempted above.
-   if x.kind=="TvChannel"||!gridFileExtension(ext){plan,ok=copyVideoPlan(v.DeviceProfile,a,v,cap)}
+   live:=x.kind=="TvChannel"
+   if live||!gridFileExtension(ext){plan,ok=copyVideoPlan(v.DeviceProfile,a,v,cap)}
+   if !ok&&live{plan,ok=hlsTrackPlan(v.DeviceProfile,a,v,cap,false,b.media.videoCaps,"mp4")}
    if !ok{plan,ok=convertVideoPlan(v.DeviceProfile,a,v,cap,b.media.videoCaps)}
+   if !ok&&live{plan,ok=hlsTrackPlan(v.DeviceProfile,a,v,cap,true,b.media.videoCaps,"mp4")}
    if !ok{continue}
    meta:=playMeta{kind:x.kind,remux:&plan}
    if x.kind!="TvChannel"{
@@ -404,7 +409,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    g,e:=b.media.issue(s,id,"m3u8",u,b.now(),meta);if e!=nil{mediaFailure(w,e);return}
    streams:=[]map[string]any{};for _,st:=range a.Streams{if (st.Type=="video"||st.Type=="audio")&&st.Disposition.Attached==0{streams=append(streams,st.dto())}}
    path:="/Videos/"+id+"/stream.m3u8?PlaySessionId="+g.id
-   source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":"mpegts","IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":"ts","MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
+   source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":containerFor(plan.outputContainer()),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":plan.outputContainer(),"MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
    if meta.vod!=nil{source["RunTimeTicks"]=meta.runtime;source["Size"]=meta.size}
    writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
   }
