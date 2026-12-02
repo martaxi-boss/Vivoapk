@@ -114,8 +114,11 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     // Use FFmpeg itself to create a finite, complete fMP4 init and media.
     // Test fixture only; the connector creates no media files.
     ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
-    cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-f","mpegts","-i","pipe:0","-c","copy","-movflags","empty_moov+frag_keyframe+default_base_moof","-f","mp4","pipe:1")
-    cmd.Stdin=bytes.NewReader(original);raw,e:=cmd.Output();cancel();if e!=nil{t.Fatal("generate fMP4 input",e)}
+    // MPEG-TS carries AAC in ADTS. MP4 requires AudioSpecificConfig;
+    // delay_moov ensures the first packet supplies it before init is written.
+    cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-f","mpegts","-i","pipe:0","-c","copy","-bsf:a","aac_adtstoasc","-movflags","delay_moov+frag_keyframe+default_base_moof","-f","mp4","pipe:1")
+    var diagnostics bytes.Buffer;cmd.Stderr=&diagnostics
+    cmd.Stdin=bytes.NewReader(original);raw,e:=cmd.Output();cancel();if e!=nil{t.Fatalf("generate fMP4 input: %v: %s",e,diagnostics.String())}
     pos:=0
     for pos+8<=len(raw){
      n:=int(binary.BigEndian.Uint32(raw[pos:pos+4]));if n<8||n>len(raw)-pos{t.Fatal("bad fixture box")}
