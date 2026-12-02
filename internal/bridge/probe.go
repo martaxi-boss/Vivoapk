@@ -249,10 +249,11 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,ext string,u *url.UR
  return &a,nil
 }
 func(b *Bridge) playable(r *http.Request,s *session,id string)(catalogItem,error){
- if d,c,ok:=b.child(s,id);ok{
+ if d,c,e:=b.resolveChild(r,s,id);e==nil{
   if c.season{return catalogItem{},errMediaFormat}
   ep:=d.episodes[c.index];return catalogItem{id:ep.id,key:ep.key,kind:"Episode",name:ep.name,extension:ep.extension},nil
- }
+ }else if e!=errNotFound{return catalogItem{},e}
+ if _,channel,airing,e:=b.resolveProgram(r,s,id);e==nil{if !airing{return catalogItem{},errMediaFormat};return channel,nil}else if e!=errNotFound{return catalogItem{},e}
  x,release,e:=b.findItem(r,s,id,false);if e!=nil{return catalogItem{},e};defer release()
  if x.kind=="Movie"&&mediaExt(x.extension)==""{d,e:=b.getDetails(r,s,x);if e!=nil{return catalogItem{},e};x.extension=d.info.extension}
  if x.kind!="Movie"&&x.kind!="TvChannel"{return catalogItem{},errMediaFormat}
@@ -288,7 +289,9 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
   a,e:=b.analyze(r.Context(),s,id,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
   if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,v.SubtitleStreamIndex){continue}
-  g,e:=b.media.issue(s,id,ext,u,b.now());if e!=nil{mediaFailure(w,e);return}
+  var runtime int64
+  if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}}
+  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime});if e!=nil{mediaFailure(w,e);return}
   streams:=[]map[string]any{};audio:=-1
   for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"&&st.Type!="subtitle"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
   path:=b.publicURL+"/Videos/"+id+"/stream."+ext+"?PlaySessionId="+g.id

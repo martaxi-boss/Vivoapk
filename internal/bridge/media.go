@@ -35,6 +35,10 @@ type playGrant struct{
  inFlight int
  touched time.Time
  targets map[string]mediaTarget
+ meta playMeta
+ position int64
+ hasPosition bool
+ lastSaved time.Time
 }
 type mediaManager struct{
  mu sync.Mutex
@@ -59,10 +63,13 @@ func(m *mediaManager) revoke(scope string){
  for _,g:=range m.grants{if g.owner.scope==scope{m.remove(g)}}
  for k:=range m.analysis{if k.scope==scope{delete(m.analysis,k)}}
 }
-func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time)(*playGrant,error){
+type playMeta struct{kind string;runtime int64}
+type playReport struct{item string;meta playMeta;position int64;save bool}
+func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time,metadata ...playMeta)(*playGrant,error){
  token,e:=randomToken();if e!=nil{return nil,ErrOrigin}
  ctx,cancel:=context.WithCancel(s.ctx)
  g:=&playGrant{id:token,item:item,format:format,owner:s,source:u,ctx:ctx,cancel:cancel,touched:now,targets:map[string]mediaTarget{}}
+ if len(metadata)>0{g.meta=metadata[0]}
  m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
  for _,old:=range m.grants{if old.owner==s&&!old.active{m.remove(old)}}
  if s.ctx.Err()!=nil||len(m.grants)>=maxGrants{cancel();return nil,ErrLimit}
@@ -122,15 +129,23 @@ func(m *mediaManager) overLimit(uid string,limit int)bool{
  n:=0;for _,g:=range m.grants{if g.active&&g.owner.uid==uid&&g.ctx.Err()==nil{n++}}
  return n>limit||m.connections[uid]>limit
 }
-func(m *mediaManager) report(s *session,id,item string,stop bool)bool{
+func(m *mediaManager) report(s *session,id,item string,stop,failed bool,position *int64,now time.Time)(playReport,bool){
  m.mu.Lock();defer m.mu.Unlock()
- if id!=""{
-  g:=m.grants[id];if g==nil||g.owner!=s||item!=""&&g.item!=item{return false}
-  if stop{m.remove(g)}else{g.touched=time.Now()};return true
+ var g *playGrant
+ if id!=""{g=m.grants[id];if g==nil||g.owner!=s||item!=""&&g.item!=item{return playReport{},false}
+ }else{
+  if item==""{return playReport{},false}
+  for _,v:=range m.grants{if v.owner==s&&v.item==item&&v.active{g=v;break}}
  }
- if item==""{return false}
- for _,g:=range m.grants{if g.owner==s&&g.item==item&&g.active{if stop{m.remove(g)}else{g.touched=time.Now()};return true}}
- return false
+ if g==nil||g.ctx.Err()!=nil{return playReport{},false}
+ if position!=nil&&*position>=0&&(g.meta.runtime==0||*position<=g.meta.runtime){g.position=*position;g.hasPosition=true}
+ // Do not write history for probes, abandoned grants or failed playback.
+ // Coalesce progress to at most one save per 10 s; Stop is always final.
+ save:=g.active&&g.hasPosition&&!failed&&(g.meta.kind=="Movie"||g.meta.kind=="Episode")&&(stop||g.lastSaved.IsZero()||now.Sub(g.lastSaved)>=10*time.Second)
+ out:=playReport{g.item,g.meta,g.position,save}
+ if save{g.lastSaved=now}
+ if stop{m.remove(g)}else{g.touched=now}
+ return out,true
 }
 func(m *mediaManager) target(g *playGrant,id string)*url.URL{
  m.mu.Lock();defer m.mu.Unlock();v,ok:=g.targets[id];if !ok{return nil};v.last=time.Now();g.targets[id]=v;return v.u
@@ -292,9 +307,16 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
  }
 }
 func(b *Bridge) reportPlay(w http.ResponseWriter,r *http.Request,s *session,stop bool){
- var v struct{PlaySessionId,ItemId string}
- if e:=decodeRequest(w,r,&v,64<<10);e!=nil{w.WriteHeader(400);return}
- if !b.media.report(s,v.PlaySessionId,strings.ToLower(v.ItemId),stop){w.WriteHeader(404);return}
+ var v struct{PlaySessionId,ItemId string;PositionTicks *int64;Failed bool}
+ if e:=decodeRequest(w,r,&v,64<<10);e!=nil||v.PositionTicks!=nil&&(*v.PositionTicks<0||*v.PositionTicks>864000000000000){w.WriteHeader(400);return}
+ report,ok:=b.media.report(s,v.PlaySessionId,strings.ToLower(v.ItemId),stop,v.Failed,v.PositionTicks,b.now());if !ok{w.WriteHeader(404);return}
+ if report.save&&s.ctx.Err()==nil{
+  _,e:=b.state.change(s.scope,report.item,report.meta.kind,func(m *userMark){
+   m.Last=b.now().Unix();m.Runtime=report.meta.runtime
+   complete:=stop&&m.Runtime>0&&report.position>=m.Runtime-m.Runtime/10
+   if complete{m.Played=true;m.Position=0;if m.Count<1000000{m.Count++}}else{m.Played=false;m.Position=report.position}
+  });if e!=nil{failure(w,e);return}
+ }
  w.WriteHeader(204)
 }
 func mediaFailure(w http.ResponseWriter,e error){

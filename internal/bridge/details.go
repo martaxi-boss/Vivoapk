@@ -222,7 +222,7 @@ func(b *Bridge) getDetails(r *http.Request,s *session,x catalogItem)(*detailEntr
  d.next=time.Now().Add(time.Second)
  ctx,cancel:=context.WithCancel(r.Context());defer cancel()
  stop:=context.AfterFunc(s.ctx,cancel);defer stop()
- v,e:=b.provider.details(ctx,s.account,x,func(parts ...string)string{return stableID(b.key,append([]string{"item",s.uid},parts...)...)})
+ v,e:=b.provider.details(ctx,s.account,x,func(parts ...string)string{return b.linkedChildID(s,x.id,parts...)})
  if e!=nil{if e==ErrDenied{b.revokeScope(s)};return nil,e}
  if s.ctx.Err()!=nil{return nil,ErrDenied}
  v.until=b.now().Add(detailTTL);v.last=b.now()
@@ -271,6 +271,7 @@ func(b *Bridge) detailedDTO(s *session,d *detailEntry)map[string]any{
 func(b *Bridge) seasonDTO(s *session,d *detailEntry,x seasonItem)map[string]any{
  v:=map[string]any{"Id":x.id,"Name":x.name,"Type":"Season","ServerId":b.serverID,"SeriesId":d.root.id,"SeriesName":d.root.name,"ParentId":d.root.id,"IndexNumber":x.number,"IsFolder":true,"ChildCount":x.count}
  b.setArt(s,v,x.id,x.image,"")
+ b.applyUserData(s,v)
  return v
 }
 func(b *Bridge) episodeDTO(s *session,d *detailEntry,x episodeItem)map[string]any{
@@ -279,6 +280,7 @@ func(b *Bridge) episodeDTO(s *session,d *detailEntry,x episodeItem)map[string]an
  v:=map[string]any{"Id":x.id,"Name":x.name,"Type":"Episode","ServerId":b.serverID,"SeriesId":d.root.id,"SeriesName":d.root.name,"SeasonId":seasonID,"SeasonName":seasonName,"ParentId":seasonID,"ParentIndexNumber":x.season,"IndexNumber":x.number,"MediaType":"Video","IsFolder":false,"LocationType":"Remote","CanDownload":false}
  applyInfo(v,itemInfo{plot:x.plot,ticks:x.ticks,date:x.date,extension:x.extension})
  b.setArt(s,v,x.id,x.image,"")
+ b.applyUserData(s,v)
  return v
 }
 func(b *Bridge) childDTO(s *session,d *detailEntry,c childRef)map[string]any{
@@ -294,6 +296,8 @@ func(b *Bridge) showChildren(w http.ResponseWriter,r *http.Request,s *session,id
 }
 func(b *Bridge) writeChildren(w http.ResponseWriter,r *http.Request,s *session,d *detailEntry,seasons bool,seasonID string,start,limit int){
  if query(r,"Limit")==""{limit=maxEpisodes}
+ m,e:=parseMarkFilter(r);if e!=nil{catalogFailure(w,e);return}
+ marks,e:=b.state.snapshot(s.scope);if e!=nil{failure(w,e);return}
  out:=[]map[string]any{};total:=0;season:=-1
  if seasonID!=""{
   child,ok:=d.childIndex[strings.ToLower(seasonID)];if !ok||!child.season{w.WriteHeader(404);return}
@@ -301,9 +305,9 @@ func(b *Bridge) writeChildren(w http.ResponseWriter,r *http.Request,s *session,d
  }
  if n:=query(r,"Season");n!=""{v,ok:=indexNumber(n);if !ok||season>=0&&season!=v{w.WriteHeader(400);return};season=v}
  if seasons{
-  for _,x:=range d.seasons{if total>=start&&len(out)<limit{out=append(out,b.seasonDTO(s,d,x))};total++}
+  for _,x:=range d.seasons{if !m.matches(marks[x.id]){continue};if total>=start&&len(out)<limit{out=append(out,b.seasonDTO(s,d,x))};total++}
  }else{
-  for _,x:=range d.episodes{if season>=0&&x.season!=season{continue};if total>=start&&len(out)<limit{out=append(out,b.episodeDTO(s,d,x))};total++}
+  for _,x:=range d.episodes{if season>=0&&x.season!=season||!m.matches(marks[x.id]){continue};if total>=start&&len(out)<limit{out=append(out,b.episodeDTO(s,d,x))};total++}
  }
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
  writeJSON(w,200,result(out,total,start))

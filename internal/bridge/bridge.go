@@ -37,6 +37,7 @@ type Bridge struct {
  media *mediaManager
  webFiles fs.FS
  guide *guideCache
+ state *userStateStore
 }
 type cacheKey struct{scope,kind string}
 const cacheTTL=15*time.Minute
@@ -46,7 +47,7 @@ const cacheMaxParts=24
 func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  u,e:=url.Parse(publicURL)
  if p==nil||len(key)<32||e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""{return nil,errors.New("invalid bridge configuration")}
- return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(),artGate:make(chan struct{},4),media:newMediaManager(),guide:newGuideCache()},nil
+ return &Bridge{provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(),artGate:make(chan struct{},4),media:newMediaManager(),guide:newGuideCache(),state:newUserState()},nil
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
@@ -77,6 +78,7 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
  c.Token=""
  ctx,cancel:=context.WithCancel(context.Background())
  s:=&session{account:a,device:c,scope:stableID(b.key,"catalog-scope",b.provider.base.String(),a.name,a.password),uid:stableID(b.key,"user",b.provider.base.String(),a.name),id:id[:32],tokenHash:sha256.Sum256([]byte(token)),auth:ent,checked:now,created:now,ctx:ctx,cancel:cancel}
+ if e=b.state.load(s.scope);e!=nil{cancel();failure(w,e);return}
  b.mu.Lock()
  var retired []*session
  for k,old:=range b.sessions{
@@ -205,6 +207,7 @@ func (b *Bridge) dto(s *session,x catalogItem)map[string]any{
  if x.extension!=""{v["Container"]=x.extension}
  if x.kind=="TvChannel"{v["ChannelType"]="TV";v["ChannelNumber"]=x.number;v["Number"]=x.number}
  b.setArt(s,v,x.id,x.image,"")
+ b.applyUserData(s,v)
  return v
 }
 func page(r *http.Request)(int,int,bool){
@@ -275,14 +278,18 @@ func (b *Bridge) list(w http.ResponseWriter,r *http.Request,s *session,live bool
  wholeLive:=live&&query(r,"Limit")==""
  if !live&&query(r,"ParentId")!=""{
   parent:=strings.ToLower(query(r,"ParentId"))
-  if d,c,ok:=b.child(s,parent);ok&&c.season{b.writeChildren(w,r,s,d,false,parent,start,limit);return}
+  if d,c,e:=b.resolveChild(r,s,parent);e==nil&&c.season{b.writeChildren(w,r,s,d,false,parent,start,limit);return}else if e!=nil&&e!=errNotFound{catalogFailure(w,e);return}
   // A known series ID, rather than a library view, exposes its seasons.
   if !containsCSV(b.viewID(s,"Movie")+","+b.viewID(s,"Series")+","+b.viewID(s,"TvChannel"),parent)&&containsCSV(query(r,"IncludeItemTypes"),"Season"){b.showChildren(w,r,s,parent,true);return}
  }
- for _,k:=range []string{"IsFavorite","IsPlayed","IsResumable","OfficialRatings","Filters","Tags","ExcludeItemTypes","MediaTypes","MinCommunityRating","IsFolder","IsNotFolder","IsMissing","IsUnaired","IsInBoxSet","PersonIds","StudioIds"}{if query(r,k)!=""{w.WriteHeader(501);return}}
+ for _,k:=range []string{"OfficialRatings","Tags","ExcludeItemTypes","MinCommunityRating","IsFolder","IsNotFolder","IsMissing","IsUnaired","IsInBoxSet","PersonIds","StudioIds"}{if query(r,k)!=""{w.WriteHeader(501);return}}
+ if mt:=query(r,"MediaTypes");mt!=""&&!containsCSV(mt,"Video"){writeJSON(w,200,result([]map[string]any{},0,start));return}
+ m,e:=parseMarkFilter(r);if e!=nil{if e==errUnsupported{w.WriteHeader(501)}else{w.WriteHeader(400)};return}
+ if m.positive()||strings.EqualFold(query(r,"SortBy"),"DatePlayed"){b.markedList(w,r,s,m,live,false);return}
  order,desc,ok:=sortRequest(r);if !ok{w.WriteHeader(501);return}
  parts,release,e:=b.selectedParts(r,s,live);if e!=nil{catalogFailure(w,e);return};defer release()
  f,e:=b.filters(r,s,parts);if e!=nil{catalogFailure(w,e);return}
+ if e=b.fillMarkFilter(s,&f,m);e!=nil{failure(w,e);return}
  if wholeLive{
   total:=0;for _,p:=range parts{total+=p.count(f)}
   // Explicit overload response rather than reporting a partial channel list.
@@ -342,7 +349,10 @@ func (b *Bridge) findItem(r *http.Request,s *session,id string,live bool)(catalo
 }
 func (b *Bridge) item(w http.ResponseWriter,r *http.Request,s *session,id string,live bool){
  if !live{for _,v:=range b.views(s){if v["Id"]==id{writeJSON(w,200,v);return}}}
- if !live{if d,c,ok:=b.child(s,id);ok{writeJSON(w,200,b.childDTO(s,d,c));return}}
+ if !live{
+  if d,c,e:=b.resolveChild(r,s,id);e==nil{writeJSON(w,200,b.childDTO(s,d,c));return}else if e!=errNotFound{catalogFailure(w,e);return}
+  if v,_,_,e:=b.resolveProgram(r,s,id);e==nil{writeJSON(w,200,v);return}else if e!=errNotFound{catalogFailure(w,e);return}
+ }
  x,release,e:=b.findItem(r,s,id,live);if e!=nil{catalogFailure(w,e);return};defer release()
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
  if x.kind=="Movie"||x.kind=="Series"{d,e:=b.getDetails(r,s,x);if e!=nil{catalogFailure(w,e);return};if s.ctx.Err()!=nil{w.WriteHeader(401);return};writeJSON(w,200,b.detailedDTO(s,d));return}
@@ -385,12 +395,13 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
   if !strings.EqualFold(parts[1],s.uid){w.WriteHeader(403);return}
   if len(parts)>2{parts=parts[2:];p=strings.ToLower(strings.Join(parts,"/"));if p=="views"{p="userviews"}}
  }
- if get&&(p=="items"||p=="livetv/channels"||p=="genres"||p=="items/filters"||p=="items/filters2"){
+ if get&&(p=="items"||p=="livetv/channels"||p=="genres"||p=="items/filters"||p=="items/filters2"||p=="items/resume"||p=="useritems/resume"||p=="items/latest"||p=="shows/nextup"){
   // Large upstream list downloads have their own bounded five-minute
   // transport, not the default 120-second HTTP write deadline.
   _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6*time.Minute))
   ctx,cancel:=context.WithTimeout(r.Context(),6*time.Minute);defer cancel();r=r.WithContext(ctx)
  }
+ if b.userStateRoute(w,r,s,parts,p){return}
  switch {
  case get&&(p=="users/me"||p=="users/"+s.uid):writeJSON(w,200,b.user(s))
  case get&&p=="system/info":writeJSON(w,200,b.publicInfo())

@@ -339,11 +339,7 @@ func(b *Bridge) programs(w http.ResponseWriter,r *http.Request,s *session,recomm
   if recommended&&len(matches)>1{matches=matches[:1]}
   for _,c:=range matches{
    if total>=start&&len(out)<limit{
-    id:=b.guideID(s,c.id,row,v.str(row.title))
-    dto:=map[string]any{"Id":id,"ServerId":b.serverID,"Name":v.str(row.title),"Type":"Program","MediaType":"Video","ChannelId":c.id,"ChannelName":c.name,"ChannelNumber":c.number,"StartDate":time.Unix(row.start,0).UTC(),"EndDate":time.Unix(row.end,0).UTC(),"RunTimeTicks":(row.end-row.start)*10000000,"Overview":v.str(row.description),"EpisodeTitle":v.str(row.subtitle),"Genres":genres}
-    for key,value:=range flags{dto[key]=value}
-    if b.provider.allowedArtwork(c.image){dto["ChannelPrimaryImageTag"]=b.artTag(s,c.id,"primary")}
-    out=append(out,dto)
+    out=append(out,b.programDTO(s,v,row,c,genres,flags))
    }
    total++
   }
@@ -352,9 +348,11 @@ func(b *Bridge) programs(w http.ResponseWriter,r *http.Request,s *session,recomm
  if q.Limit==nil&&!recommended&&total-start>limit{w.WriteHeader(503);return}
  writeJSON(w,200,result(out,total,start))
 }
-func(b *Bridge) guideID(s *session,channel string,r guideRecord,title string)string{return stableID(b.key,"guide-program",s.uid,channel,strconv.FormatInt(r.start,10),strconv.FormatInt(r.end,10),title)}
+func(b *Bridge) guideID(s *session,channel string,r guideRecord,title string)string{return linkedID(programmePrefix,channel,stableID(b.key,"guide-program-v1",s.uid,channel,strconv.FormatInt(r.start,10),strconv.FormatInt(r.end,10),title))}
 func(b *Bridge) guideRoute(w http.ResponseWriter,r *http.Request,p string)bool{
- if p!="livetv/guideinfo"&&p!="livetv/programs"&&p!="livetv/programs/recommended"{return false}
+ programID:=""
+ if strings.HasPrefix(p,"livetv/programs/")&&validID(strings.TrimPrefix(p,"livetv/programs/")){programID=strings.TrimPrefix(p,"livetv/programs/")}
+ if p!="livetv/guideinfo"&&p!="livetv/programs"&&p!="livetv/programs/recommended"&&programID==""{return false}
  if r.Method!="GET"&&r.Method!="POST"&&r.Method!="HEAD"{w.WriteHeader(405);return true}
  select{case b.guide.requests<-struct{}{}:defer func(){<-b.guide.requests}();default:w.WriteHeader(503);return true}
  s,e:=b.lookup(r);if e!=nil{failure(w,e);return true}
@@ -366,6 +364,29 @@ func(b *Bridge) guideRoute(w http.ResponseWriter,r *http.Request,p string)bool{
  }
  _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6*time.Minute))
  ctx,cancel:=context.WithTimeout(r.Context(),6*time.Minute);defer cancel()
+ if programID!=""{if r.Method=="POST"{w.WriteHeader(405);return true};v,_,_,e:=b.resolveProgram(r.WithContext(ctx),s,programID);if e!=nil{catalogFailure(w,e);return true};writeJSON(w,200,v);return true}
  b.programs(w,r.WithContext(ctx),s,p=="livetv/programs/recommended")
  return true
+}
+
+func(b *Bridge) programDTO(s *session,v *guideSnapshot,row guideRecord,c guideChannel,genres []string,flags map[string]bool)map[string]any{
+ dto:=map[string]any{"Id":b.guideID(s,c.id,row,v.str(row.title)),"ServerId":b.serverID,"Name":v.str(row.title),"Type":"Program","MediaType":"Video","ChannelId":c.id,"ChannelName":c.name,"ChannelNumber":c.number,"StartDate":time.Unix(row.start,0).UTC(),"EndDate":time.Unix(row.end,0).UTC(),"RunTimeTicks":(row.end-row.start)*10000000,"Overview":v.str(row.description),"EpisodeTitle":v.str(row.subtitle),"Genres":genres}
+ for key,value:=range flags{dto[key]=value}
+ if b.provider.allowedArtwork(c.image){dto["ChannelPrimaryImageTag"]=b.artTag(s,c.id,"primary")}
+ return dto
+}
+func(b *Bridge) resolveProgram(r *http.Request,s *session,id string)(map[string]any,catalogItem,bool,error){
+ if !validID(id)||!strings.HasPrefix(id,programmePrefix){return nil,catalogItem{},false,errNotFound}
+ p,release,e:=b.catalogPart(r,s,"TvChannel");if e!=nil{return nil,catalogItem{},false,e};defer release()
+ channel,ok,e:=p.linkedParent(id);if e!=nil{return nil,catalogItem{},false,e};if !ok{return nil,catalogItem{},false,errNotFound}
+ v,done,e:=b.guidePart(r,s,p);if e!=nil{return nil,catalogItem{},false,e};defer done()
+ key:=v.keys[strings.TrimSpace(channel.epg)];if key==0{return nil,catalogItem{},false,errNotFound}
+ for _,row:=range v.rows{
+  if row.channel!=key||b.guideID(s,channel.id,row,v.str(row.title))!=id{continue}
+  if s.ctx.Err()!=nil{return nil,catalogItem{},false,ErrDenied}
+  var genres []string;if x:=v.str(row.genres);x!=""{genres=strings.Split(x,"\x1f")}
+  now:=b.now().Unix()
+  return b.programDTO(s,v,row,guideChannel{channel.id,channel.name,channel.number,channel.image},genres,genreFlags(genres)),cloneCatalogItem(channel),row.start<=now&&row.end>now,nil
+ }
+ return nil,catalogItem{},false,errNotFound
 }

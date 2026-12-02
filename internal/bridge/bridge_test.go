@@ -91,7 +91,7 @@ func TestCatalogPagingAndIsolation(t *testing.T){
  if first.Code!=200||!strings.Contains(first.Body.String(),"alice movie")||f.listed.Load()!=1||strings.Contains(first.Body.String(),"secret.invalid"){t.Fatal("catalog not reused, missing result or leaked origin")}
  other:=call(f.b,"GET","/Items?IncludeItemTypes=Movie","","",b.AccessToken)
  if other.Code!=200||strings.Contains(other.Body.String(),"alice movie")||!strings.Contains(other.Body.String(),"bob movie"){t.Fatal("cross-account catalog")}
- if call(f.b,"GET","/Items?IncludeItemTypes=Movie&IsFavorite=true","","",a.AccessToken).Code!=501{t.Fatal("unsupported filter silently ignored")}
+ if w:=call(f.b,"GET","/Items?IncludeItemTypes=Movie&IsFavorite=true","","",a.AccessToken);w.Code!=200||!strings.Contains(w.Body.String(),"\"TotalRecordCount\":0"){t.Fatal("empty favorites must reflect real user state")}
  if call(f.b,"GET","/Items/00000000000000000000000000000000/PlaybackInfo","","",a.AccessToken).Code!=501{t.Fatal("playback misrepresented")}
  if call(f.b,"GET","/Items/"+result.Items[0].Id,"","",b.AccessToken).Code!=404{t.Fatal("foreign item accessible")}
 }

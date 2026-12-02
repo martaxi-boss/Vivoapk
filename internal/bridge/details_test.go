@@ -52,6 +52,19 @@ func TestDetailsAndArtwork(t *testing.T){
  w=call(f.b,"GET","/Items/"+e1.Id,"","",a.AccessToken)
  var ep item;if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&ep)!=nil||ep.Overview!="Episode synopsis"{t.Fatal("episode detail")}
  if detailCalls.Load()!=2{t.Fatal("repeated details fetch")}
+ // New process: no detail cache, same signing key, same authorized account.
+ old:=f.b;f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ fresh:=signIn(t,f,"alice","d1")
+ w=call(f.b,"GET","/Items/"+e1.Id,"","",fresh.AccessToken)
+ if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&ep)!=nil||ep.Id!=e1.Id||detailCalls.Load()!=3{t.Fatal("episode ID failed after restart")}
+ w=call(f.b,"GET","/Items?ParentId="+seasons.Items[0].Id+"&IncludeItemTypes=Episode","","",fresh.AccessToken)
+ if w.Code!=200||!strings.Contains(w.Body.String(),e1.Id){t.Fatal("season resolution after restart")}
+ req:=httptest.NewRequest("GET","/Items/"+e1.Id,nil);req.Header.Set("X-Emby-Token",fresh.AccessToken)
+ ss,e:=f.b.lookup(req);if e!=nil{t.Fatal(e)};x,e:=f.b.playable(req,ss,e1.Id);if e!=nil||x.key!="80"||x.kind!="Episode"{t.Fatal("episode playback lookup")}
+ f.b=old
+ if call(f.b,"POST","/UserPlayedItems/"+e1.Id,"","",""+a.AccessToken).Code!=200{t.Fatal("mark episode played")}
+ w=call(f.b,"GET","/Shows/NextUp","","",a.AccessToken);var next list
+ if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&next)!=nil||next.TotalRecordCount!=1||next.Items[0].Name!="Second episode"{t.Fatal("next episode from real history")}
  if call(f.b,"GET","/Items/"+e1.Id,"","",b.AccessToken).Code!=404{t.Fatal("foreign episode accessible")}
  path:="/Items/"+movie.Id+"/Images/Primary"
  if call(f.b,"GET",path,"","", "").Code!=401{t.Fatal("anonymous artwork")}

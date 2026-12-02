@@ -45,10 +45,10 @@ func(b *Bridge) artworkSession(r *http.Request,id,kind string)(*session,error){
  return b.validateSession(r.Context(),s)
 }
 func(b *Bridge) artworkAddress(r *http.Request,s *session,id,kind string)(string,error){
- if d,c,ok:=b.child(s,id);ok{
+ if d,c,e:=b.resolveChild(r,s,id);e==nil{
   if kind!="primary"{return "",errNotFound}
   if c.season{return d.seasons[c.index].image,nil};return d.episodes[c.index].image,nil
- }
+ }else if e!=errNotFound{return "",e}
  x,release,e:=b.findItem(r,s,id,false);if e!=nil{return "",e};defer release()
  if d:=b.cachedDetails(s,id);d!=nil{
   if kind=="primary"&&b.provider.allowedArtwork(d.info.poster){return d.info.poster,nil}

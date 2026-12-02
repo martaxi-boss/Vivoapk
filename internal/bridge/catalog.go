@@ -148,13 +148,15 @@ type catalogFilter struct {
  genres map[string]bool // folded names from provider category list
  ids map[[16]byte]bool
  years map[int]bool
+ user markFilter
+ marks map[[16]byte]userMark
 }
-func(f catalogFilter) empty()bool{return f.term==""&&len(f.genres)==0&&len(f.ids)==0&&len(f.years)==0}
+func(f catalogFilter) empty()bool{return f.term==""&&len(f.genres)==0&&len(f.ids)==0&&len(f.years)==0&&f.user.empty()}
 func(f catalogFilter) matches(p *part,r catalogRecord)bool{
  if f.term!=""&&!strings.Contains(p.str(r.folded),f.term){return false}
  if len(f.genres)>0&&!f.genres[p.str(p.categories[r.category].folded)]{return false}
  if len(f.ids)>0&&!f.ids[r.id]{return false}
- return len(f.years)==0||f.years[int(r.year)]
+ return (len(f.years)==0||f.years[int(r.year)])&&f.user.matches(f.marks[r.id])
 }
 func(p *part) count(f catalogFilter)int{
  if f.empty(){return len(p.records)}

@@ -63,6 +63,12 @@ func TestXMLTVGuideIsolationPagingAndCache(t *testing.T){
  body,_:=json.Marshal(map[string]any{"UserId":a.User.Id,"ChannelIds":[]string{first.Items[0].ChannelId},"IsAiring":true,"SortBy":[]string{"StartDate"},"Limit":10})
  current:=parse(call(f.b,"POST",path,string(body),"",a.AccessToken))
  if current.TotalRecordCount!=1||current.Items[0].Id!=first.Items[0].Id{t.Fatal("POST query / airing")}
+ w:=call(f.b,"GET","/LiveTv/Programs/"+first.Items[0].Id,"","",a.AccessToken);var single programme
+ if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&single)!=nil||single.Id!=first.Items[0].Id{t.Fatal("program by ID")}
+ req:=httptest.NewRequest("GET","/Items/"+first.Items[0].Id,nil);req.Header.Set("X-Emby-Token",a.AccessToken)
+ ss,e:=f.b.lookup(req);if e!=nil{t.Fatal(e)};item,e:=f.b.playable(req,ss,first.Items[0].Id);if e!=nil||item.kind!="TvChannel"||item.key!="1"{t.Fatal("current program playback lookup")}
+ if _,e=f.b.playable(req,ss,next.Items[0].Id);e!=errMediaFormat{t.Fatal("future program was treated as live")}
+ if call(f.b,"GET","/LiveTv/Programs/"+single.Id,"","",b.AccessToken).Code!=404{t.Fatal("foreign program by ID")}
  other:=parse(call(f.b,"GET",path,"","",b.AccessToken))
  if other.TotalRecordCount!=1||other.Items[0].Name!="Programa B"||other.Items[0].ChannelId==first.Items[0].ChannelId{t.Fatal("foreign programme leaked")}
  if call(f.b,"POST",path,string(body),"",b.AccessToken).Code!=403{t.Fatal("foreign user in POST")}
