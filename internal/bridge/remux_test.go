@@ -156,7 +156,15 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
      if strings.Contains(w.Body.String(),"#EXT-X-ENDLIST"){t.Fatal("interrupted live stream advertised as finite")}
      recovered:=!tc.recovery||streamRequests.Load()>=4&&strings.Contains(w.Body.String(),"#EXT-X-DISCONTINUITY")
      if recovered&&(!tc.held&&len(segments)>0||tc.held&&len(segments)>=3){break}
-     if time.Now().After(deadline)||w.Code!=200{t.Fatal("no complete live segment window")}
+     if time.Now().After(deadline)||w.Code!=200{
+      l:=g.live;l.mu.Lock()
+      first,last,pendingFirst,pendingLast:=int64(-1),int64(-1),int64(-1),int64(-1)
+      if l.published!=nil{first,last=l.published.first,l.published.last}
+      if l.pending!=nil{pendingFirst,pendingLast=l.pending.first,l.pending.last}
+      t.Logf("HLS stalled window: requests=%d generation=%d published=%d..%d pending=%d..%d stored=%v discontinuities=%d bytes=%d",streamRequests.Load(),l.generation,first,last,pendingFirst,pendingLast,l.order,l.discontinuities,l.bytes)
+      l.mu.Unlock()
+      t.Fatal("no complete live segment window")
+     }
      time.Sleep(20*time.Millisecond)
      w=call(f.b,"GET",src.TranscodingUrl,"","","")
     }
@@ -484,4 +492,62 @@ func TestRealMediaLiveSinkCompleteUploads(t *testing.T){
  l.mu.Unlock()
  if count!=5||last!=4||!ready{t.Fatalf("complete FFmpeg PUTs lost: stored=%d last=%d ready=%t",count,last,ready)}
  t.Logf("LIVE_SINK_COMPLETE_PUT_CHECK segments=%d last=%d ready=%t",count,last,ready)
+}
+
+
+// Reproduce the full-ring deadlock independently of FFmpeg scheduling:
+// a restarted muxer's manifests overtake its segment PUTs. All media
+// remains complete, but waiting for the entire newest window cannot
+// make progress with four previous + four incoming segments.
+func TestLiveRecoveryPublishesCompletePrefixes(t *testing.T){
+ l:=newLiveRemux()
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ name:=func(n int)string{return fmt.Sprintf("seg%09d.ts",n)}
+ manifest:=func(first,last int)[]byte{
+  var out strings.Builder;out.WriteString("#EXTM3U\n#EXT-X-TARGETDURATION:2\n")
+  for i:=first;i<=last;i++{fmt.Fprintf(&out,"#EXTINF:2,\n%s\n",name(i))}
+  return []byte(out.String())
+ }
+ gen,_,ok:=l.beginRun();if !ok{t.Fatal("begin")}
+ for i:=0;i<4;i++{if !l.store(ctx,gen,name(i),[]byte(name(i))){t.Fatal("first segment")}}
+ if !l.store(ctx,gen,"index.m3u8",manifest(0,3)){t.Fatal("first playlist")}
+ l.endRun(gen)
+ gen,start,ok:=l.beginRun();if !ok||start!=4{t.Fatal("restart")}
+ // Deliver all the overlapping metadata before the actual uploads.
+ for i:=4;i<=10;i++{if !l.store(ctx,gen,"index.m3u8",manifest(max(4,i-3),i)){t.Fatal("ahead playlist")}}
+ if l.published.last!=3||l.pending==nil||l.pending.first!=4{t.Fatal("lost early metadata or advertised absent media")}
+ for i:=4;i<=10;i++{
+  if !l.store(ctx,gen,name(i),[]byte(name(i))){t.Fatalf("complete upload %d rejected",i)}
+  if l.published.last!=int64(i){t.Fatalf("complete prefix %d not published",i)}
+  if len(l.segments)>remuxRing||l.bytes>remuxBudget{t.Fatal("ring exceeded")}
+  for _,s:=range l.published.items{if l.segments[s.name]==nil{t.Fatal("advertised absent segment")}}
+  if l.discontinuities!=1{t.Fatal("unexpected discontinuity")}
+ }
+ if l.pending!=nil||!strings.Contains(string(l.published.data),"#EXT-X-DISCONTINUITY-SEQUENCE:1\n"){t.Fatal("final window lost recovery marker")}
+ l.clear()
+}
+func TestLiveRecoveryObsoletePendingDoesNotPinRing(t *testing.T){
+ l:=newLiveRemux()
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ name:=func(n int)string{return fmt.Sprintf("seg%09d.ts",n)}
+ manifest:=func(first,last int)[]byte{
+  var out strings.Builder;out.WriteString("#EXTM3U\n#EXT-X-TARGETDURATION:2\n")
+  for i:=first;i<=last;i++{fmt.Fprintf(&out,"#EXTINF:2,\n%s\n",name(i))}
+  return []byte(out.String())
+ }
+ gen,_,_:=l.beginRun()
+ for i:=0;i<4;i++{if !l.store(ctx,gen,name(i),[]byte("old")){t.Fatal("first segment")}}
+ if !l.store(ctx,gen,"index.m3u8",manifest(0,3)){t.Fatal("first playlist")}
+ l.endRun(gen)
+ gen,start,ok:=l.beginRun();if !ok||start!=4{t.Fatal("restart")}
+ if !l.store(ctx,gen,"index.m3u8",manifest(4,7))||!l.store(ctx,gen,"index.m3u8",manifest(5,8)){t.Fatal("ahead playlist")}
+ // Upload 4 never arrives; the newest muxer window has dropped it.
+ for i:=5;i<=8;i++{if !l.store(ctx,gen,name(i),[]byte("new")){t.Fatal("future segment")}}
+ if l.published.last!=3||len(l.segments)!=remuxRing{t.Fatal("fixture did not fill ring behind missing upload")}
+ if !l.store(ctx,gen,name(9),[]byte("new")){t.Fatal("obsolete pending metadata pinned ring")}
+ if !l.store(ctx,gen,"index.m3u8",manifest(6,9)){t.Fatal("next playlist")}
+ if l.published.last!=9||l.published.first!=6||l.discontinuities!=1||l.pending!=nil{t.Fatal("did not recover from obsolete missing upload")}
+ for _,s:=range l.published.items{if l.segments[s.name]==nil{t.Fatal("advertised absent media")}}
+ if len(l.segments)>remuxRing||l.bytes>remuxBudget{t.Fatal("ring exceeded")}
+ l.clear()
 }

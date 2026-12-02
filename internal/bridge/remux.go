@@ -137,7 +137,7 @@ type livePlaylistSegment struct{
 type remuxPlaylist struct{
  data []byte
  items []livePlaylistSegment
- first,last int64
+ first,last,muxFirst int64
  target int
  independent,end bool
 }
@@ -183,6 +183,7 @@ func parseRemuxPlaylist(data []byte)*remuxPlaylist{
   if len(p.items)>remuxRing{return nil}
  }
  if len(p.items)==0||duration!=0{return nil}
+ p.muxFirst=p.first
  return p
 }
 func(p *remuxPlaylist) contains(name string)bool{
@@ -210,22 +211,46 @@ func(p *remuxPlaylist) render()[]byte{
  if p.end{out.WriteString("#EXT-X-ENDLIST\n")}
  return []byte(out.String())
 }
+// Accumulate the bounded metadata for not-yet-published uploads. The
+// newest muxer manifest can arrive before earlier segment PUTs finish.
+// Retain overlapping descriptions, never a second copy of media.
+func(l *liveRemux) queuePendingLocked(p *remuxPlaylist){
+ if !p.newerThan(l.published)||!p.newerThan(l.pending){return}
+ if q:=l.pending;q!=nil&&q.first<p.first&&q.last+1>=p.first{
+  var prefix []livePlaylistSegment
+  for _,s:=range q.items{if s.number<p.first{prefix=append(prefix,s)}}
+  p.items=append(prefix,p.items...)
+  if len(p.items)>remuxRing{p.items=p.items[len(p.items)-remuxRing:]}
+  p.first=p.items[0].number
+  p.target=max(p.target,q.target)
+ }
+ l.pending=p;l.publishPendingLocked()
+}
+// As in Polyfin livebuffer.go takeIn, publish complete media as it
+// becomes available. Do not require the entire latest muxer window to
+// arrive before making room for the rest: old window + pending uploads
+// otherwise exhaust the ring after a restart.
 func(l *liveRemux) publishPendingLocked(){
  p:=l.pending;if p==nil{return}
- for _,s:=range p.items{if l.segments[s.name]==nil{return}}
  old:=l.published
+ first:=0
+ for first<len(p.items)&&old!=nil&&p.items[first].number<=old.last{first++}
+ end:=first
+ for end<len(p.items)&&l.segments[p.items[end].name]!=nil{end++}
+ if end==first&&first<len(p.items){return}
+ if end==first&&old==nil{return}
+ next:=&remuxPlaylist{target:p.target,independent:p.independent,end:p.end&&end==len(p.items)}
  var items []livePlaylistSegment
  if old!=nil{
-  p.target=max(p.target,old.target)
+  next.target=max(next.target,old.target)
   // Carry the previous complete window across a restart. If a
   // delayed muxer playlist actually skipped media, mark the gap too.
-  if p.first<=old.last+1{
+  if first==end||p.items[first].number<=old.last+1{
    items=append(items,old.items...)
-   p.independent=p.independent&&old.independent
+   next.independent=next.independent&&old.independent
   }else{l.restartBoundary=true}
  }
- for _,s:=range p.items{
-  if old!=nil&&s.number<=old.last{continue}
+ for _,s:=range p.items[first:end]{
   if l.restartBoundary{
    s.discontinuity=true;l.discontinuities++;l.restartBoundary=false
   }
@@ -233,13 +258,31 @@ func(l *liveRemux) publishPendingLocked(){
   items=append(items,s)
  }
  if len(items)==0{return}
- // Keep the existing advertised window size and immutable publication.
+ // Keep the advertised window size and immutable publication.
  if len(items)>livePlaylistWindow{items=items[len(items)-livePlaylistWindow:]}
- p.items=append([]livePlaylistSegment(nil),items...)
- p.first=p.items[0].number;p.last=p.items[len(p.items)-1].number
- p.data=p.render()
- if old==nil||p.last>old.last{l.lastOutput=time.Now()}
- l.published=p;l.pending=nil;l.notify()
+ next.items=append([]livePlaylistSegment(nil),items...)
+ next.first=next.items[0].number;next.last=next.items[len(next.items)-1].number
+ next.data=next.render()
+ if old==nil||next.last>old.last{l.lastOutput=time.Now()}
+ l.published=next
+ if end==len(p.items){l.pending=nil}else{
+  p.items=append([]livePlaylistSegment(nil),p.items[end:]...)
+  p.first=p.items[0].number
+ }
+ l.notify()
+}
+// If a missing upload has fallen out of the newest muxer manifest and
+// prevents progress under the ring cap, it can no longer pin the buffer.
+// Only metadata is dropped here; the next complete window marks any gap.
+func(l *liveRemux) discardObsoletePendingLocked()bool{
+ p:=l.pending;if p==nil||p.first>=p.muxFirst{return false}
+ i:=0
+ for i<len(p.items)&&p.items[i].number<p.muxFirst{i++}
+ if i==0||i==len(p.items){return false}
+ p.items=append([]livePlaylistSegment(nil),p.items[i:]...)
+ p.first=p.items[0].number
+ l.publishPendingLocked()
+ return true
 }
 // The generation token invalidates in-flight PUTs from a terminated child.
 // Restart only after its sink/source/slot have been closed.
@@ -296,8 +339,7 @@ func(l *liveRemux) store(ctx context.Context,generation uint64,name string,data 
   l.mu.Lock();defer l.mu.Unlock()
   if ctx.Err()!=nil||l.closed||l.finished||l.generation!=generation{return false}
   p:=parseRemuxPlaylist(data);if p==nil{return false}
-  if !p.newerThan(l.published)||!p.newerThan(l.pending){return true}
-  l.pending=p;l.publishPendingLocked();return true
+  l.queuePendingLocked(p);return true
  }
  if !segmentName.MatchString(name)||len(data)==0||int64(len(data))>remuxSegmentMax{return false}
  for{
@@ -309,17 +351,20 @@ func(l *liveRemux) store(ctx context.Context,generation uint64,name string,data 
    now:=time.Now()
    for i,old:=range l.order{
     if l.published.contains(old)||l.pending.contains(old){continue}
-    // An uploaded but not yet advertised segment is still awaiting
-    // publication; it is not an eligible eviction victim.
+    // Keep an unadvertised upload while it can still be published.
+    // Once the pending window has moved beyond it, it is obsolete.
     number,_:=liveSegmentNumber(old)
-    if l.published==nil||number>l.published.last{continue}
+    if (l.published==nil||number>l.published.last)&&(l.pending==nil||number>=l.pending.first){continue}
     if until:=l.unread[old];until.After(now){
      if waitUntil.IsZero()||until.Before(waitUntil){waitUntil=until}
      continue
     }
     victim=i;break
    }
-   if victim<0{break}
+   if victim<0{
+    if l.discardObsoletePendingLocked(){waitUntil=time.Time{};continue}
+    break
+   }
    old:=l.order[victim];l.order=append(l.order[:victim],l.order[victim+1:]...)
    l.bytes-=int64(len(l.segments[old]));delete(l.segments,old);delete(l.unread,old)
   }
