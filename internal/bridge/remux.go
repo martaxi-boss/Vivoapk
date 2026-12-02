@@ -34,7 +34,7 @@ type liveRemux struct{
  segments map[string][]byte
  order []string
  bytes int64
- playlist []byte
+ published,pending *remuxPlaylist
  changed chan struct{}
  running,finished,closed bool
  last,lastOutput time.Time
@@ -91,37 +91,80 @@ func liveRemuxPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(r
  return remuxPlan{},false
 }
 var segmentName=regexp.MustCompile("^seg[0-9]{9,12}\\.ts$")
+
+// Polyfin v0.100.1 internal/hls/live.go uses temp_file, and livebuffer.go
+// takes in only segments already present. Our existing HTTP PUT sink needs
+// the same publication invariant: independent HTTP requests may complete
+// in a different order than the muxer sends them. Never publish partial media.
+type remuxPlaylist struct{
+ data []byte
+ names []string
+ first,last int64
+ end bool
+}
+func parseRemuxPlaylist(data []byte)*remuxPlaylist{
+ if len(data)>65536||!strings.HasPrefix(string(data),"#EXTM3U\n"){return nil}
+ p:=&remuxPlaylist{first:-1,last:-1}
+ var clean strings.Builder
+ for _,line:=range strings.Split(strings.TrimSpace(string(data)),"\n"){
+  line=strings.TrimSpace(line)
+  if line==""{continue}
+  if strings.HasPrefix(line,"#"){
+   if strings.Contains(line,"URI=")||strings.Contains(line,"://"){return nil}
+   if line=="#EXT-X-ENDLIST"{p.end=true}
+  }else{
+   // Only the strictly named segments of this private muxer are eligible.
+   line=filepath.Base(line)
+   if !segmentName.MatchString(line){return nil}
+   n,e:=strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(line,"seg"),".ts"),10,64)
+   if e!=nil||p.last>=0&&n!=p.last+1{return nil}
+   if p.first<0{p.first=n};p.last=n
+   p.names=append(p.names,line)
+   if len(p.names)>remuxRing{return nil}
+  }
+  clean.WriteString(line);clean.WriteByte('\n')
+ }
+ if len(p.names)==0{return nil}
+ p.data=[]byte(clean.String())
+ return p
+}
+func(p *remuxPlaylist) contains(name string)bool{
+ if p!=nil{for _,n:=range p.names{if n==name{return true}}};return false
+}
+func(p *remuxPlaylist) newerThan(old *remuxPlaylist)bool{
+ if old==nil{return true}
+ if p.last!=old.last{return p.last>old.last}
+ if p.end!=old.end{return p.end}
+ return p.first>=old.first
+}
+func(l *liveRemux) publishPendingLocked(){
+ p:=l.pending;if p==nil{return}
+ for _,name:=range p.names{if l.segments[name]==nil{return}}
+ l.published=p;l.pending=nil;l.notify()
+}
 func(l *liveRemux) store(name string,data []byte)bool{
  l.mu.Lock();defer l.mu.Unlock()
  if l.closed{return false}
  if name=="index.m3u8"{
-  if !strings.HasPrefix(string(data),"#EXTM3U\n"){return false}
-  // The muxer is trusted to produce normal HLS tags, but never expose
-  // its loopback destination or any unrecognized URI.
-  var clean strings.Builder
-  for _,line:=range strings.Split(strings.TrimSpace(string(data)),"\n"){
-   line=strings.TrimSpace(line)
-   if line==""{continue}
-   if strings.HasPrefix(line,"#"){
-    if strings.Contains(line,"URI=")||strings.Contains(line,"://"){return false}
-   }else{
-    // FFmpeg normally writes a basename. Accept its own HTTP output
-    // path only by reducing it to an existing, strictly named segment.
-    line=filepath.Base(line)
-    if !segmentName.MatchString(line)||l.segments[line]==nil{return false}
-   }
-   clean.WriteString(line);clean.WriteByte('\n')
-  }
-  l.playlist=[]byte(clean.String());l.lastOutput=time.Now();l.notify();return true
+  p:=parseRemuxPlaylist(data);if p==nil{return false}
+  // Ignore delayed older playlists rather than rolling the live window back.
+  if !p.newerThan(l.published)||!p.newerThan(l.pending){return true}
+  l.pending=p;l.lastOutput=time.Now();l.publishPendingLocked();return true
  }
  if !segmentName.MatchString(name)||len(data)==0||int64(len(data))>remuxSegmentMax||l.segments[name]!=nil{return false}
- // Never evict a segment still advertised by the current playlist:
- // cancel explicitly if the bounded ring cannot contain the next one.
+ // Protect both the current advertised window and any pending window.
+ // A complete, unrelated old segment is the only eligible eviction.
  for len(l.order)>=remuxRing||l.bytes+int64(len(data))>remuxBudget{
-  if len(l.order)==0||strings.Contains(string(l.playlist),l.order[0]){return false}
-  old:=l.order[0];l.order=l.order[1:];l.bytes-=int64(len(l.segments[old]));delete(l.segments,old)
+  victim:=-1
+  for i,old:=range l.order{
+   if !l.published.contains(old)&&!l.pending.contains(old){victim=i;break}
+  }
+  if victim<0{return false}
+  old:=l.order[victim];l.order=append(l.order[:victim],l.order[victim+1:]...)
+  l.bytes-=int64(len(l.segments[old]));delete(l.segments,old)
  }
- l.order=append(l.order,name);l.segments[name]=data;l.bytes+=int64(len(data));l.lastOutput=time.Now();l.notify();return true
+ l.order=append(l.order,name);l.segments[name]=data;l.bytes+=int64(len(data));l.lastOutput=time.Now()
+ l.publishPendingLocked();l.notify();return true
 }
 func(l *liveRemux) sink(ctx context.Context)(string,func(),error){
  listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return "",nil,ErrOrigin}
@@ -139,10 +182,16 @@ func(l *liveRemux) sink(ctx context.Context)(string,func(),error){
   w.WriteHeader(200)
  })
  go func(){_ = srv.Serve(listener)}()
- return base,func(){_ = srv.Close()},nil
+ var once sync.Once
+ return base,func(){once.Do(func(){
+  // Drain completed uploads before marking the run finished. On Stop the
+  // parent context is cancelled, so Shutdown immediately falls back to Close.
+  drain,stop:=context.WithTimeout(ctx,3*time.Second);defer stop()
+  if srv.Shutdown(drain)!=nil{_=srv.Close()}
+ })},nil
 }
-func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.order=nil;l.playlist=nil;l.bytes=0;l.notify()}
-func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.notify()}
+func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.order=nil;l.published=nil;l.pending=nil;l.bytes=0;l.notify()}
+func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pending=nil;l.notify()}
 func(b *Bridge) runRemux(g *playGrant,l *liveRemux,limit int){
  defer l.finish()
  ctx,cancel:=context.WithCancel(g.ctx);defer cancel()
@@ -177,6 +226,9 @@ func(b *Bridge) runRemux(g *playGrant,l *liveRemux,limit int){
   }}
  }()
  e=cmd.Wait()
+ // The muxer may exit before the HTTP handlers finish processing the final
+ // PUTs. Drain on success before cancelling the sink context.
+ if e==nil{closeSink()}
  cancel();_=res.Body.Close();_=stdin.Close()
  <-inputDone;<-watchdog
  if e!=nil{l.clear()}
@@ -199,7 +251,7 @@ func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,l
  for{
   if g.ctx.Err()!=nil{w.WriteHeader(401);return}
   l.mu.Lock();var data []byte
-  if file==""{data=l.playlist}else{data=l.segments[file]}
+  if file==""{if l.published!=nil{data=l.published.data}}else{data=l.segments[file]}
   finished,changed:=l.finished||l.closed,l.changed;l.mu.Unlock()
   if len(data)>0{
    if file==""{

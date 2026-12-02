@@ -84,7 +84,13 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
    }else{
     if src.SupportsDirectPlay||!src.SupportsTranscoding||src.TranscodingUrl==""{t.Fatal("fallback negotiation")}
     w=call(f.b,"GET",src.TranscodingUrl,"","","")
-    if w.Code!=200{t.Fatalf("real HLS manifest status=%d",w.Code)}
+    if w.Code!=200{
+     f.b.media.mu.Lock();grant:=f.b.media.grants[reply.PlaySessionId];f.b.media.mu.Unlock()
+     if grant!=nil&&grant.live!=nil{
+      l:=grant.live;l.mu.Lock();t.Logf("HLS state: finished=%t closed=%t completed_segments=%d pending=%t published=%t",l.finished,l.closed,len(l.segments),l.pending!=nil,l.published!=nil);l.mu.Unlock()
+     }
+     t.Fatalf("real HLS manifest status=%d",w.Code)
+    }
     var segment string
     for _,line:=range strings.Split(w.Body.String(),"\n"){if strings.HasPrefix(line,"/Videos/"){segment=line}}
     if segment==""||strings.Contains(w.Body.String(),"127.0.0.1")||strings.Contains(w.Body.String(),"correct-password"){t.Fatal("invalid private HLS playlist")}
@@ -124,4 +130,24 @@ func TestLiveRemuxProfileAndBoundedRing(t *testing.T){
  }
  if len(l.segments)!=remuxRing||l.bytes>remuxBudget{t.Fatal("ring unbounded")}
  if l.store("../outside",[]byte("x"))||l.store("index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n")){t.Fatal("unsafe output")}
+}
+
+func TestLiveRemuxPublishesOnlyCompleteWindows(t *testing.T){
+ l:=newLiveRemux()
+ manifest:=func(names ...string)[]byte{
+  return []byte("#EXTM3U\n"+strings.Join(names,"\n")+"\n")
+ }
+ s0,s1,s2:="seg000000000.ts","seg000000001.ts","seg000000002.ts"
+ if !l.store("index.m3u8",manifest(s0,s1)){t.Fatal("valid pending playlist refused")}
+ if l.published!=nil||l.pending==nil{t.Fatal("incomplete playlist published")}
+ if !l.store(s1,[]byte("second"))||l.published!=nil{t.Fatal("partial window published")}
+ if !l.store(s0,[]byte("first"))||l.published==nil||l.pending!=nil||l.published.last!=1{t.Fatal("complete out-of-order window not published")}
+ if !l.store("index.m3u8",manifest(s1,s2))||l.published.last!=1||l.pending==nil{t.Fatal("previous complete window lost")}
+ if !l.store("index.m3u8",manifest(s0))||l.pending.last!=2{t.Fatal("delayed old playlist replaced newer window")}
+ if !l.store(s2,[]byte("third"))||l.published.last!=2||l.pending!=nil{t.Fatal("next complete window not published")}
+ if !l.store("index.m3u8",[]byte("#EXTM3U\n"+s1+"\n"+s2+"\n#EXT-X-ENDLIST\n"))||!l.published.end{t.Fatal("final playlist lost")}
+ if !l.store("index.m3u8",manifest(s1,s2))||!l.published.end{t.Fatal("stale update removed ENDLIST")}
+ if l.store("index.m3u8",manifest(s0,s2))||l.store("index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n"+s2+"\n")){t.Fatal("unsafe or discontinuous manifest accepted")}
+ l.finish()
+ if l.pending!=nil||!l.finished||l.published.last!=2{t.Fatal("finish discarded completed media")}
 }

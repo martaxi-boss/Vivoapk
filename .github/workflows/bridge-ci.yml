@@ -95,7 +95,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VIVOAPK_MEDIA_TEST=1 go test -count=1 -run "^TestRealMedia" -v ./internal/bridge
+          VIVOAPK_MEDIA_TEST=1 go test -race -count=5 -run "^TestRealMedia" -v ./internal/bridge
           echo "LOCAL_MEDIA_CHECK=PASS"
           echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
           echo "DEPLOYMENT=NOT_AUTHORIZED_BY_CI"
