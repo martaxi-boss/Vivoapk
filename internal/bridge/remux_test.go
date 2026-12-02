@@ -71,7 +71,7 @@ func inspectRemuxMedia(t *testing.T,fp string,data []byte,format string)(string,
 }
 func TestRealMediaDirectAndHLSFallback(t *testing.T){
  ff,fp:=realTools(t)
- for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4,sourceHLS,sourceMaster,sourceFragmented bool;hlsVideo string}{
+ for _,tc:=range []struct{name,codec,video string;fallback,forceAudio,forceVideo,convertVideo,held,recovery,copyAudio,frameCap bool;sourceChannels,maxChannels int;h264Profile string;h264Level int;fpsCap string;fmp4,sourceHLS,sourceMaster,sourceFragmented,sourceRanged bool;hlsVideo string}{
   {name:"direct_h264_aac",codec:"aac",video:"h264"},
   {name:"direct_hevc_aac",codec:"aac",video:"hevc"},
   {name:"remux_h264_aac",codec:"aac",video:"h264",fallback:true},
@@ -105,6 +105,9 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
   {name:"source_hls_master_conversion",codec:"ac3",video:"hevc",fallback:true,sourceHLS:true,sourceMaster:true,convertVideo:true},
   {name:"source_hls_fmp4_copy",codec:"aac",video:"h264",fallback:true,sourceHLS:true,sourceFragmented:true},
   {name:"source_hls_fmp4_conversion",codec:"aac",video:"hevc",fallback:true,sourceHLS:true,sourceFragmented:true,convertVideo:true},
+  {name:"source_hls_ts_byterange_copy",codec:"aac",video:"h264",fallback:true,sourceHLS:true,sourceRanged:true},
+  {name:"source_hls_fmp4_byterange_copy",codec:"aac",video:"h264",fallback:true,sourceHLS:true,sourceFragmented:true,sourceRanged:true},
+  {name:"source_hls_fmp4_byterange_conversion",codec:"aac",video:"hevc",fallback:true,sourceHLS:true,sourceFragmented:true,sourceRanged:true,convertVideo:true},
  }{
   t.Run(tc.name,func(t *testing.T){
    duration:=10;if tc.held{duration=16}
@@ -128,6 +131,10 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     sourceInit,sourceFragment=raw[:pos],raw[pos:]
     if !validLiveInit(sourceInit)||len(sourceFragment)<8{t.Fatal("invalid fixture initialization")}
    }
+   var rangedSource []byte
+   if tc.sourceRanged{
+    if tc.sourceFragmented{rangedSource=append(append([]byte(nil),sourceInit...),sourceFragment...)}else{rangedSource=append(make([]byte,188),original...)}
+   }
    var streamRequests atomic.Int32
    var originClosedOnce atomic.Bool
    releaseFixture:=make(chan struct{})
@@ -141,10 +148,24 @@ func TestRealMediaDirectAndHLSFallback(t *testing.T){
     }
     if tc.sourceHLS&&(!tc.sourceMaster&&r.URL.Path=="/live/alice/correct-password/1.m3u8"||tc.sourceMaster&&r.URL.Path=="/live/alice/correct-password/high"){
      w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
-     if tc.sourceFragmented{
+     if tc.sourceRanged{
+      if tc.sourceFragmented{
+       fmt.Fprintf(w,"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"combined\",BYTERANGE=\"%d@0\"\n#EXTINF:10,\n#EXT-X-BYTERANGE:%d@%d\ncombined\n#EXT-X-ENDLIST\n",len(sourceInit),len(sourceFragment),len(sourceInit))
+      }else{
+       fmt.Fprintf(w,"#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10,\n#EXT-X-BYTERANGE:%d@188\ncombined\n#EXT-X-ENDLIST\n",len(original))
+      }
+     }else if tc.sourceFragmented{
       fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"init\"\n#EXTINF:10,\nchunk\n#EXT-X-ENDLIST\n")
      }else{fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10,\nsource.ts\n#EXT-X-ENDLIST\n")}
      return
+    }
+    if tc.sourceRanged&&r.URL.Path=="/live/alice/correct-password/combined"{
+     streamRequests.Add(1)
+     rg:=r.Header.Get("Range");span,ok:=requestedSpan(rg,int64(len(rangedSource)))
+     if rg==""||!ok{w.WriteHeader(416);return}
+     if tc.sourceFragmented{w.Header().Set("Content-Type","video/mp4")}else{w.Header().Set("Content-Type","video/mp2t")}
+     w.Header().Set("Content-Range",fmt.Sprintf("bytes %d-%d/%d",span.start,span.end,span.total))
+     w.Header().Set("Content-Length",fmt.Sprint(span.length()));w.WriteHeader(206);_,_=w.Write(rangedSource[span.start:span.end+1]);return
     }
     if tc.sourceFragmented&&r.URL.Path=="/live/alice/correct-password/init"{w.Header().Set("Content-Type","video/mp4");_,_=w.Write(sourceInit);return}
     if tc.sourceFragmented&&r.URL.Path=="/live/alice/correct-password/chunk"{streamRequests.Add(1);w.Header().Set("Content-Type","video/mp4");_,_=w.Write(sourceFragment);return}

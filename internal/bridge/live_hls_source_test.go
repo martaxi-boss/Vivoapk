@@ -127,7 +127,7 @@ func TestPrivateFragmentedLiveHLSSource(t *testing.T){
   case "/live/alice/correct-password/1.m3u8":
    w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
    switch mode.Load(){
-   case 1:fmt.Fprint(w,"#EXTM3U\n#EXT-X-MAP:URI=\"init\",BYTERANGE=\"16@0\"\n#EXTINF:4,\nchunk\n")
+   case 1:fmt.Fprint(w,"#EXTM3U\n#EXT-X-MAP:URI=\"init\",BYTERANGE=\"16\"\n#EXTINF:4,\nchunk\n")
    case 2:fmt.Fprint(w,"#EXTM3U\n#EXT-X-MAP:URI=\"https://foreign.invalid/init\"\n#EXTINF:4,\nchunk\n")
    case 3:fmt.Fprint(w,"#EXTM3U\n#EXTINF:4,\nchunk\n")
    default:fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"init\"\n#EXTINF:4,\nchunk\n#EXT-X-ENDLIST\n")
@@ -162,4 +162,70 @@ func TestPrivateFragmentedLiveHLSSource(t *testing.T){
  if status,body:=get(fragmentPath);status!=200||!bytes.Equal(body,fragment){t.Fatal("fragment delivery",status)}
  for _,n:=range []int32{1,2,3}{mode.Store(n);if status,_:=get(address);status==200{t.Fatal("unsupported manifest accepted",n)}}
  mode.Store(4);if status,_:=get(fragmentPath);status!=415{t.Fatal("nested playlist served as fragment",status)}
+}
+
+func TestLiveHLSByteRangeManifestAndPrivateDelivery(t *testing.T){
+ init:=[]byte{0,0,0,8,'f','t','y','p',0,0,0,8,'m','o','o','v'}
+ a:=[]byte{0,0,0,8,'m','o','o','f',0,0,0,9,'m','d','a','t',1}
+ b:=append([]byte(nil),a...);b[len(b)-1]=2
+ resource:=append(append(append([]byte(nil),init...),a...),b...)
+ manifest:="#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:BYTERANGE=\"16@0\",URI=\"combined\"\n#EXTINF:4,\n#EXT-X-BYTERANGE:17@16\ncombined\n#EXTINF:4,\n#EXT-X-BYTERANGE:17\ncombined\n#EXT-X-ENDLIST\n"
+ var mode atomic.Int32
+ f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+  switch r.URL.Path{
+  case "/live/alice/correct-password/1.m3u8":
+   w.Header().Set("Content-Type","application/vnd.apple.mpegurl");fmt.Fprint(w,manifest)
+  case "/live/alice/correct-password/combined":
+   w.Header().Set("Content-Type","video/mp4")
+   switch mode.Load(){
+   case 1:_,_=w.Write(resource);return // origin ignores Range
+   case 2:w.Header().Set("Content-Range","bytes 0-15/50");w.WriteHeader(206);_,_=w.Write(init);return
+   case 3:w.Header().Set("Content-Range","bytes 33-48/49");w.WriteHeader(206);_,_=w.Write(b[:16]);return
+   }
+   span,ok:=requestedSpan(r.Header.Get("Range"),int64(len(resource)));if !ok{w.WriteHeader(416);return}
+   w.Header().Set("Content-Range",fmt.Sprintf("bytes %d-%d/%d",span.start,span.end,span.total))
+   w.Header().Set("Content-Length",fmt.Sprint(span.length()));w.WriteHeader(206);_,_=w.Write(resource[span.start:span.end+1])
+  default:w.WriteHeader(404)
+  }
+ })
+ auth:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,auth)
+ u,e:=f.b.provider.mediaURL(s.account,"TvChannel","1","m3u8");if e!=nil{t.Fatal(e)}
+ playlist,selected,e:=f.b.provider.liveProbePlaylist(context.Background(),u)
+ if e!=nil||!playlist.fmp4||playlist.init.rangeHeader()!="bytes=0-15"||playlist.last.rangeHeader()!="bytes=33-49"{t.Fatal("range parsing",e)}
+ args,closeInput,e:=f.b.openPrivateLiveHLS(context.Background(),selected,true);if e!=nil{t.Fatal(e)};defer closeInput()
+ address:=args[len(args)-1];base,_:=url.Parse(address)
+ get:=func(path string)(int,[]byte){
+  t.Helper();target,e:=base.Parse(path);if e!=nil{t.Fatal(e)}
+  r,e:=http.Get(target.String());if e!=nil{t.Fatal(e)};defer r.Body.Close()
+  body,e:=io.ReadAll(r.Body);if e!=nil{t.Fatal(e)};return r.StatusCode,body
+ }
+ status,payload:=get(address)
+ if status!=200||strings.Contains(string(payload),"BYTERANGE")||strings.Contains(string(payload),"combined"){t.Fatal("range not isolated",status,string(payload))}
+ var paths []string
+ for _,line:=range strings.Split(string(payload),"\n"){
+  if strings.HasPrefix(line,"#EXT-X-MAP:URI=\""){paths=append(paths,strings.TrimSuffix(strings.TrimPrefix(line,"#EXT-X-MAP:URI=\""),"\""))}
+  if strings.HasPrefix(line,"/"){paths=append(paths,line)}
+ }
+ if len(paths)!=3||paths[1]==paths[2]{t.Fatal("distinct slices share private path")}
+ for i,want:=range [][]byte{init,a,b}{if status,body:=get(paths[i]);status!=200||!bytes.Equal(body,want){t.Fatal("incorrect range",i,status)}}
+ for _,n:=range []int32{1,2,3}{mode.Store(n);if status,_:=get(paths[2]);status!=415{t.Fatal("inexact origin response accepted",n,status)}}
+}
+func TestLiveHLSByteRangeInvalidManifests(t *testing.T){
+ base,_:=url.Parse("https://allowed.invalid/live/index.m3u8")
+ allowed:=func(u *url.URL)bool{return u.Host=="allowed.invalid"&&u.Scheme=="https"}
+ for _,body:=range []string{
+  "#EXT-X-BYTERANGE:10\nsegment\n",
+  "#EXT-X-BYTERANGE:0@0\nsegment\n",
+  "#EXT-X-BYTERANGE:1@-1\nsegment\n",
+  "#EXT-X-BYTERANGE:2@9223372036854775807\nsegment\n",
+  "#EXT-X-BYTERANGE:10@0\nfirst\n#EXT-X-BYTERANGE:10\nsecond\n",
+  "#EXT-X-BYTERANGE:10@0\nfirst\nfirst\n#EXT-X-BYTERANGE:10\nfirst\n",
+  "#EXT-X-BYTERANGE:10@0\n#EXT-X-BYTERANGE:10@10\nsegment\n",
+  "segment\n#EXT-X-BYTERANGE:10@0\n",
+  "#EXT-X-MAP:URI=\"init\",BYTERANGE=\"10\"\nsegment\n",
+  "#EXT-X-MAP:URI=\"init\",BYTERANGE=\"2097153@0\"\nsegment\n",
+ }{
+  _,e:=parseLiveSourcePlaylist([]byte("#EXTM3U\n"+body),base,allowed,func(p liveSourcePart)string{return p.u.Path+p.rangeHeader()})
+  if e==nil{t.Fatalf("invalid range accepted: %q",body)}
+ }
 }
