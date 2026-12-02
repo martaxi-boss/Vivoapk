@@ -118,9 +118,9 @@ func testHLSSubtitleRenditions(t *testing.T,f *fixture,a,other loginReply,g *pla
     if strings.Contains(text,"Olá")||strings.Contains(text,"Segunda legenda."){t.Fatal("wrong language")}
     if strings.Contains(text,"English track."){seenText=true;englishOverlap++}
    }
-   cues,cached,e:=g.meta.subtitles.cached(index)
-   if e!=nil||!cached||len(cues)==0{t.Fatal("indexed track not cached")}
-   for _,cue:=range cues{
+   track,cached,e:=g.meta.subtitles.cached(index)
+   if e!=nil||!cached||len(track.cues)==0||len(track.sup)!=0{t.Fatal("indexed text track not cached")}
+   for _,cue:=range track.cues{
     want:=cue.end>g.meta.vod.starts[n]&&cue.start<g.meta.vod.end(n)
     stamp:=subtitleTimestamp(cue.start,'.')+" --> "+subtitleTimestamp(cue.end,'.')+"\n"+cue.text
     if strings.Contains(text,stamp)!=want{t.Fatal("wrong segment overlap or timestamp",stamp)}
