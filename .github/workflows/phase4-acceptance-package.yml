@@ -1,0 +1,82 @@
+name: VivoAPK - phase 4 acceptance package
+# Public software and licenses only. No configuration, SSH or credentials.
+on:
+  push:
+    branches: [phase4/package-164633f]
+    paths:
+      - '.github/workflows/phase4-acceptance-package.yml'
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: vivoapk-phase4-acceptance-164633f
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE: 164633fe0f3d629ee0137f305d3d4a45fbca4c09
+      CI_RUN: '46983504458'
+      CANDIDATE_ARTIFACT: '15659688438'
+      CANDIDATE_ZIP_SHA: c0967f80c60c109923d59a0bb153cc5100ae9f5104b72496e0ae2f12e71d2574
+      CANDIDATE_TAR_SHA: f5cbfedaed09615bd5bd3e750f0758a01f2d1af7c587eacb31210621e8fdbf04
+      WEB_RUN: '46782000986'
+      WEB_ARTIFACT: '15556704676'
+      WEB_ZIP_SHA: 0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0
+      TAG: vivoapk-acceptance-164633f
+    steps:
+      - name: Confirm both original jobs and official Web package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" > "$RUNNER_TEMP/ci.json"
+          jq -e --arg sha "$CANDIDATE" '.head_sha == $sha and .status == "completed" and .conclusion == "success"' "$RUNNER_TEMP/ci.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN/jobs" --jq '.jobs | map(select(.conclusion=="success") | .name) | sort' | jq -e '. == ["contract","media"]'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$WEB_RUN" --jq '.status=="completed" and .conclusion=="success"' | grep -Fx true
+          for pair in "$CANDIDATE_ARTIFACT:$CANDIDATE_ZIP_SHA" "$WEB_ARTIFACT:$WEB_ZIP_SHA"; do
+            id="${pair%%:*}"; digest="${pair#*:}"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --arg digest "sha256:$digest" '.expired==false and .digest==$digest' >/dev/null
+          done
+          echo 'APPROVED_SOURCE_AND_WEB=PASS'
+      - name: Download exact artifacts and independently verify bytes
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/phase4"
+          mkdir -p "$dir"
+          for pair in "$CANDIDATE_ARTIFACT:candidate.zip" "$WEB_ARTIFACT:official-web.zip"; do
+            id="${pair%%:*}"; name="${pair#*:}"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dir/$name"
+          done
+          cd "$dir"
+          printf '%s  candidate.zip\n%s  official-web.zip\n' "$CANDIDATE_ZIP_SHA" "$WEB_ZIP_SHA" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          test "$(unzip -Z1 candidate.zip)" = vivoapk-linux-amd64.tar.gz
+          unzip -p candidate.zip vivoapk-linux-amd64.tar.gz > vivoapk-linux-amd64.tar.gz
+          echo "$CANDIDATE_TAR_SHA  vivoapk-linux-amd64.tar.gz" | sha256sum -c -
+          mkdir check-binary check-web
+          tar -xzf vivoapk-linux-amd64.tar.gz -C check-binary
+          test "$(cat check-binary/SOURCE_COMMIT)" = "$CANDIDATE"
+          (cd check-binary; sha256sum -c SHA256SUMS)
+          unzip -q official-web.zip -d check-web
+          (cd check-web/web; sha256sum -c ../compliance/WEB_SHA256SUMS) > "$RUNNER_TEMP/web-verified.txt"
+          test "$(find check-web/web -type f | wc -l)" -eq 2348
+          echo 'APPROVED_ARTIFACT_BYTES=PASS'
+      - name: Publish pinned acceptance transport (not deployment)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$RUNNER_TEMP/phase4"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'RELEASE_ALREADY_EXISTS; refusing to replace assets'
+            exit 1
+          fi
+          gh release create "$TAG" candidate.zip official-web.zip SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$CANDIDATE" --prerelease \
+            --title "VivoAPK 164633f - acceptance package" \
+            --notes "Exact approved CI artifacts: Contract/Media #46983504458 and unmodified official Web #46782000986. Check archive SHA256 before use. FFmpeg 9.1 separately pinned. No credentials. No production authorization; real client acceptance pending."
+          echo 'PHASE4_PACKAGE_PUBLISHED=PASS'
+          echo 'VPS_DEPLOYMENT=NOT_RUN'
