@@ -101,8 +101,8 @@ func TestLiveHLSMasterPinsVerifiedMedia(t *testing.T){
  })
  a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a)
  u,e:=f.b.provider.mediaURL(s.account,"TvChannel","1","m3u8");if e!=nil{t.Fatal(e)}
- segment,selected,e:=f.b.provider.hlsProbeURL(context.Background(),u)
- if e!=nil||segment==nil||selected==nil||!strings.HasSuffix(segment.Path,"/source.ts")||!strings.HasSuffix(selected.Path,"/high"){t.Fatal("wrong analysis source",e)}
+ playlist,selected,e:=f.b.provider.liveProbePlaylist(context.Background(),u)
+ if e!=nil||playlist.last.u==nil||selected==nil||!strings.HasSuffix(playlist.last.u.Path,"/source.ts")||!strings.HasSuffix(selected.Path,"/high"){t.Fatal("wrong analysis source",e)}
  args,closeInput,e:=f.b.openPrivateLiveHLS(context.Background(),selected)
  if e!=nil{t.Fatal(e)};defer closeInput()
  address:=args[len(args)-1]
@@ -228,4 +228,43 @@ func TestLiveHLSByteRangeInvalidManifests(t *testing.T){
   _,e:=parseLiveSourcePlaylist([]byte("#EXTM3U\n"+body),base,allowed,func(p liveSourcePart)string{return p.u.Path+p.rangeHeader()})
   if e==nil{t.Fatalf("invalid range accepted: %q",body)}
  }
+}
+
+func TestFiniteDirectSourceHLS(t *testing.T){
+ data:=make([]byte,188*3)
+ for i:=0;i<len(data);i+=188{data[i]=0x47}
+ var changed atomic.Bool
+ f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+  switch r.URL.Path{
+  case "/movie/alice/correct-password/1.m3u8":
+   w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
+   if changed.Load(){fmt.Fprint(w,"#EXTM3U\n#EXTINF:9,\nclip\n");return}
+   fmt.Fprint(w,"#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-TARGETDURATION:5\n#EXTINF:4.25,\n#EXT-X-BYTERANGE:564@0\nclip\n#EXTINF:4.75,\n#EXT-X-BYTERANGE:564\nclip\n#EXT-X-ENDLIST\n")
+  case "/movie/alice/correct-password/clip":
+   w.Header().Set("Content-Type","video/mp2t")
+   resource:=append(append([]byte(nil),data...),data...)
+   span,ok:=requestedSpan(r.Header.Get("Range"),int64(len(resource)));if !ok{w.WriteHeader(416);return}
+   w.Header().Set("Content-Range",fmt.Sprintf("bytes %d-%d/%d",span.start,span.end,span.total))
+   w.Header().Set("Content-Length",fmt.Sprint(span.length()));w.WriteHeader(206);_,_=w.Write(resource[span.start:span.end+1])
+  default:w.WriteHeader(404)
+  }
+ })
+ auth:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,auth)
+ u,e:=f.b.provider.mediaURL(s.account,"Movie","1","m3u8");if e!=nil{t.Fatal(e)}
+ playlist,source,e:=f.b.provider.liveProbePlaylist(context.Background(),u)
+ if e!=nil||!playlist.finite||playlist.runtime!=90000000{t.Fatal("whole playlist duration",e,playlist.runtime)}
+ id:=strings.Repeat("a",32)
+ g,e:=f.b.media.issue(s,id,"m3u8",source,f.b.now(),playMeta{kind:"Movie",sourceHLS:true,runtime:playlist.runtime});if e!=nil{t.Fatal(e)}
+ path:="/Videos/"+id+"/stream.m3u8?PlaySessionId="+g.id
+ w:=call(f.b,"GET",path,"","","")
+ if w.Code!=200||strings.Contains(w.Body.String(),"BYTERANGE")||strings.Contains(w.Body.String(),"correct-password"){t.Fatal("direct typed manifest",w.Code,w.Body.String())}
+ var links []string
+ for _,line:=range strings.Split(w.Body.String(),"\n"){if strings.HasPrefix(line,"/Videos/"){links=append(links,line)}}
+ if len(links)!=2||links[0]==links[1]||!strings.Contains(links[0],".ts?"){t.Fatal("distinct typed links")}
+ for _,link:=range links{
+  w=call(f.b,"GET",link,"","","");if w.Code!=200||!bytes.Equal(w.Body.Bytes(),data){t.Fatal("direct slice",w.Code)}
+ }
+ changed.Store(true);if call(f.b,"GET",path,"","","").Code!=415{t.Fatal("finite grant accepted live replacement")}
+ body:=fmt.Sprintf("{\"PlaySessionId\":%q,\"ItemId\":%q}",g.id,id)
+ if call(f.b,"POST","/Sessions/Playing/Stopped",body,"",auth.AccessToken).Code!=204||call(f.b,"GET",links[0],"","","").Code!=401{t.Fatal("stop did not revoke typed target")}
 }

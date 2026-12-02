@@ -78,7 +78,8 @@ func nativeIOSPlayer(r *http.Request,profile *deviceProfile)bool{
 func clientStreamingContext(t transcodeProfile)bool{return t.Context==""||strings.EqualFold(t.Context,"Streaming")}
 // Original iosNativeOverHLS: progressive video profiles become HLS in
 // the first HLS container. Preserve codecs/conditions and saved profile.
-// MinSegments and BreakOnNonKeyFrames are not negotiated by this bridge.
+// Retain the requested initial window. Cuts remain independent/keyframe
+// aligned even if the client permits BreakOnNonKeyFrames.
 func iosNativeHLSProfile(profile *deviceProfile)*deviceProfile{
  hls:=transcodeProfile{Container:"ts"}
  for _,t:=range profile.TranscodingProfiles{
@@ -88,7 +89,7 @@ func iosNativeHLSProfile(profile *deviceProfile)*deviceProfile{
  out.TranscodingProfiles=slices.Clone(profile.TranscodingProfiles)
  for i:=range out.TranscodingProfiles{
   t:=&out.TranscodingProfiles[i]
-  if strings.EqualFold(t.Type,"Video")&&strings.EqualFold(t.Protocol,"http")&&clientStreamingContext(*t){t.Protocol,t.Container="hls",hls.Container}
+  if strings.EqualFold(t.Type,"Video")&&strings.EqualFold(t.Protocol,"http")&&clientStreamingContext(*t){t.Protocol,t.Container,t.MinSegments,t.BreakOnNonKeyFrames="hls",hls.Container,hls.MinSegments,hls.BreakOnNonKeyFrames}
  }
  return &out
 }

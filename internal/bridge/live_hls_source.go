@@ -14,6 +14,7 @@ import(
  "fmt"
  "io"
  "log"
+ "math"
  "net"
  "net/http"
  "net/url"
@@ -173,7 +174,7 @@ func parseLiveSourceRange(raw string,previous liveSourcePart,u *url.URL)(start,l
  if start>lastByte-(length-1){return 0,0,errMediaFormat}
  return start,length,nil
 }
-type liveSourcePlaylist struct{payload []byte;parts map[string]liveSourcePart;last,init liveSourcePart;fmp4 bool}
+type liveSourcePlaylist struct{payload []byte;parts map[string]liveSourcePart;last,init liveSourcePart;fmp4,finite bool;runtime int64}
 func parseLiveSourcePlaylist(raw []byte,base *url.URL,allowed func(*url.URL)bool,link func(liveSourcePart)string)(liveSourcePlaylist,error){
  var result liveSourcePlaylist
  if e:=plainLiveSourceManifest(raw);e!=nil{return result,e}
@@ -186,6 +187,8 @@ func parseLiveSourcePlaylist(raw []byte,base *url.URL,allowed func(*url.URL)bool
  var out strings.Builder
  var init,previous liveSourcePart
  pendingRange:=""
+ var duration float64
+ var total float64
  segments:=0
  add:=func(id,kind,rawRange string,prior liveSourcePart)(liveSourcePart,string,error){
   u:=refs[id];if u==nil{return liveSourcePart{},"",errMediaFormat}
@@ -201,6 +204,18 @@ func parseLiveSourcePlaylist(raw []byte,base *url.URL,allowed func(*url.URL)bool
  }
  for _,line:=range strings.Split(string(payload),"\n"){
   if line==""{continue}
+  if line=="#EXT-X-ENDLIST"{
+   if result.finite||duration!=0||pendingRange!=""{return liveSourcePlaylist{},errMediaFormat}
+   result.finite=true
+  }
+  if strings.HasPrefix(line,"#EXTINF:"){
+   if result.finite||duration!=0{return liveSourcePlaylist{},errMediaFormat}
+   value,_,_:=strings.Cut(strings.TrimPrefix(line,"#EXTINF:"),",")
+   n,e:=strconv.ParseFloat(value,64)
+   if e!=nil||!(n>0&&n<=vodMaxDuration.Seconds()){return liveSourcePlaylist{},errMediaFormat}
+   duration=n
+  }
+  if line=="#EXT-X-GAP"{return liveSourcePlaylist{},errMediaFormat}
   if strings.HasPrefix(line,"#EXT-X-BYTERANGE:"){
    if pendingRange!=""{return liveSourcePlaylist{},errMediaFormat}
    pendingRange=strings.TrimPrefix(line,"#EXT-X-BYTERANGE:")
@@ -228,6 +243,9 @@ func parseLiveSourcePlaylist(raw []byte,base *url.URL,allowed func(*url.URL)bool
    init=part;result.fmp4=true
    line="#EXT-X-MAP:URI=\""+name+"\""
   }else if !strings.HasPrefix(line,"#"){
+   if result.finite||duration<=0{return liveSourcePlaylist{},errMediaFormat}
+   total+=duration;duration=0
+   if total>vodMaxDuration.Seconds(){return liveSourcePlaylist{},ErrLimit}
    kind:="ts";if result.fmp4{if init.u==nil{return liveSourcePlaylist{},errMediaFormat};kind="m4s"}
    part,name,e:=add(line,kind,pendingRange,previous);if e!=nil{return liveSourcePlaylist{},e}
    previous=part;pendingRange=""
@@ -236,7 +254,8 @@ func parseLiveSourcePlaylist(raw []byte,base *url.URL,allowed func(*url.URL)bool
   out.WriteString(line);out.WriteByte('\n')
   if int64(out.Len())>2*maxManifest{return liveSourcePlaylist{},ErrLimit}
  }
- if segments==0||pendingRange!=""{return liveSourcePlaylist{},errMediaFormat}
+ if segments==0||pendingRange!=""||duration!=0{return liveSourcePlaylist{},errMediaFormat}
+ if result.finite{result.runtime=int64(math.Round(total*10000000));if result.runtime<=0{return liveSourcePlaylist{},errMediaFormat}}
  result.payload=[]byte(out.String());return result,nil
 }
 // Only recognizable complete init files and plausible fragment headers
@@ -274,6 +293,23 @@ func(p *Provider) openLiveSourcePart(ctx context.Context,part liveSourcePart)(io
  return &liveSourceReader{Reader:rd,Closer:res.Body},nil
 }
 type liveSourceReader struct{io.Reader;io.Closer}
+// Same validated part delivery for the public Direct Play grant and the
+// confined FFmpeg reader. No origin URI or client-supplied origin Range.
+func serveLiveSourcePart(ctx context.Context,w http.ResponseWriter,r *http.Request,provider *Provider,part liveSourcePart,stall *time.Timer){
+ rd,e:=provider.openLiveSourcePart(ctx,part)
+ if e!=nil{w.WriteHeader(415);return};defer rd.Close()
+ if part.kind=="ts"{w.Header().Set("Content-Type","video/mp2t")}else{w.Header().Set("Content-Type","video/mp4")}
+ if part.length>0{w.Header().Set("Content-Length",strconv.FormatInt(part.length,10))}
+ w.WriteHeader(200)
+ if r.Method=="HEAD"{return}
+ buf:=make([]byte,64<<10)
+ for ctx.Err()==nil{
+  stall.Reset(mediaStall)
+  n,e:=rd.Read(buf)
+  if n>0{_=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30*time.Second));if _,err:=w.Write(buf[:n]);err!=nil{return}}
+  if e!=nil{return}
+ }
+}
 type privateLiveTarget struct{part liveSourcePart;last time.Time}
 type privateLiveHLS struct{
  provider *Provider
@@ -319,17 +355,7 @@ func(p *privateLiveHLS) ServeHTTP(w http.ResponseWriter,r *http.Request){
  }
  target,ok:=p.targets[name];if !ok{w.WriteHeader(404);return}
  target.last=time.Now();p.targets[name]=target
- rd,e:=p.provider.openLiveSourcePart(ctx,target.part)
- if e!=nil{w.WriteHeader(415);return};defer rd.Close()
- if target.part.kind=="ts"{w.Header().Set("Content-Type","video/mp2t")}else{w.Header().Set("Content-Type","video/mp4")}
- if target.part.length>0{w.Header().Set("Content-Length",strconv.FormatInt(target.part.length,10))}
- buf:=make([]byte,64<<10)
- for ctx.Err()==nil{
-  stall.Reset(mediaStall)
-  n,e:=rd.Read(buf)
-  if n>0{_=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30*time.Second));if _,err:=w.Write(buf[:n]);err!=nil{return}}
-  if e!=nil{return}
- }
+ serveLiveSourcePart(ctx,w,r,p.provider,target.part,stall)
 }
 func(b *Bridge) openPrivateLiveHLS(parent context.Context,u *url.URL,fragmented ...bool)([]string,func(),error){
  listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return nil,nil,ErrOrigin}
@@ -347,4 +373,37 @@ func(b *Bridge) openPrivateLiveHLS(parent context.Context,u *url.URL,fragmented 
  proxy:="http://"+p.host
  args:=[]string{"-protocol_whitelist","http,tcp","-format_whitelist","hls,mpegts,mpegtsraw,mov","-http_proxy",proxy,"-f","hls","-i",proxy+p.prefix+"source.m3u8"}
  return args,closeInput,nil
+}
+
+// Public Jellyfin direct-play uses the same typed parser as remux, not the
+// permissive generic relay. A finite title must remain finite and retain
+// its analysed timeline. All origin work uses the existing grant lease.
+func(b *Bridge) directSourceHLS(w http.ResponseWriter,r *http.Request,g *playGrant,s *session,target string,limit int){
+ if rg:=r.Header.Get("Range");rg!=""&&rg!="bytes=0-"{w.WriteHeader(416);return}
+ var part liveSourcePart
+ if target!=""{
+  var ok bool
+  part,ok=b.media.directSourcePart(g,target);if !ok{w.WriteHeader(404);return}
+ }
+ ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
+ release,e:=b.media.acquire(ctx,s,g,limit);if e!=nil{w.WriteHeader(429);return};defer release()
+ defer b.watchMediaSession(ctx,cancel,s)()
+ stall:=time.AfterFunc(mediaStall,cancel);defer stall.Stop()
+ sandbox(w)
+ if target!=""{serveLiveSourcePart(ctx,w,r,b.provider,part,stall);return}
+ raw,base,e:=b.provider.readLiveSourceManifest(ctx,g.source);if e!=nil{w.WriteHeader(502);return}
+ // Keep the IDs in the one existing target map; use complete typed URLs
+ // so HLS players need not infer the container from a query parameter.
+ ids:=map[string]liveSourcePart{}
+ playlist,e:=parseLiveSourcePlaylist(raw,base,b.provider.allowedMedia,func(part liveSourcePart)string{
+  id:=stableID(b.key,"direct-hls",g.id,part.kind,part.u.String(),part.rangeHeader())+"."+part.kind
+  ids[id]=part
+  return "/Videos/"+g.item+"/live/"+id+"?PlaySessionId="+g.id
+ })
+ if e!=nil||playlist.fmp4!=g.meta.sourceFMP4||g.meta.kind!="TvChannel"&&(!playlist.finite||playlist.runtime!=g.meta.runtime){w.WriteHeader(415);return}
+ if len(g.owner.account.password)>=8&&strings.Contains(string(playlist.payload),g.owner.account.password){w.WriteHeader(415);return}
+ if e=b.media.addDirectSourceParts(g,ids);e!=nil{w.WriteHeader(503);return}
+ if ctx.Err()!=nil{w.WriteHeader(401);return}
+ w.Header().Set("Content-Type","application/vnd.apple.mpegurl");w.Header().Set("Content-Length",strconv.Itoa(len(playlist.payload)))
+ w.WriteHeader(200);if r.Method!="HEAD"{_,_=w.Write(playlist.payload)}
 }

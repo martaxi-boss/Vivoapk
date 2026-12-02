@@ -32,10 +32,11 @@ const livePlaylistWindow=4 // existing RAM window; no disk buffer
 const liveStall=20*time.Second // Polyfin hls/live.go
 type transcodeProfile struct{
  Container,Type,VideoCodec,AudioCodec,Protocol,Context string
- MaxAudioChannels wireText
+ MaxAudioChannels,MinSegments wireText
+ BreakOnNonKeyFrames bool
  Conditions []condition
 }
-type remuxPlan struct{video,audio int;convertAudio bool;channels int;audioCodec string;audioBitrate int64;encode *videoEncoding;container,videoCodec string;burn *int}
+type remuxPlan struct{video,audio,minSegments int;convertAudio bool;channels int;audioCodec string;audioBitrate int64;encode *videoEncoding;container,videoCodec string;burn *int}
 func(p remuxPlan) outputContainer()string{if p.container=="mp4"{return "mp4"};return "ts"}
 type liveRemux struct{
  mu sync.Mutex
@@ -158,7 +159,7 @@ func hlsTrackPlanMode(p *deviceProfile,a *analysis,req playbackRequest,cap int64
   for _,conversion:=range []bool{false,true}{
    if !conversion&&!canCopy||conversion&&(copyAudioOnly||!csvAllows(pr.AudioCodec,"aac")){continue}
    outAudio:=audio
-   plan:=remuxPlan{video:video.Index,audio:audio.Index,channels:channels,audioCodec:audio.Codec,container:output,videoCodec:outputCodec}
+   plan:=remuxPlan{video:video.Index,audio:audio.Index,minSegments:int(min(positive(string(pr.MinSegments)),int64(livePlaylistWindow))),channels:channels,audioCodec:audio.Codec,container:output,videoCodec:outputCodec}
    if conversion{
     plan.convertAudio=true;plan.audioCodec="aac";plan.channels=min(channels,6)
     if maxCh>0&&int64(plan.channels)>maxCh{plan.channels=int(maxCh)}
@@ -764,6 +765,12 @@ func(b *Bridge) runRemuxAttempt(g *playGrant,l *liveRemux,limit int,generation u
  // the last completed window just because the current child exited.
  return retryable&&g.ctx.Err()==nil
 }
+// Polyfin waits for the requested initial window. Bound it to the
+// existing RAM window; do not make every later refresh wait again.
+// A default request still starts on the first complete segment.
+func(l *liveRemux) readyForViewer(minimum int)bool{
+ return l.published!=nil&&(l.offered!=nil||len(l.published.items)>=max(1,minimum))
+}
 func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,limit int){
  file:=query(r,"segment")
  if file!=""&&!segmentName.MatchString(file)&&!liveInitPattern.MatchString(file){w.WriteHeader(404);return}
@@ -783,7 +790,7 @@ func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,l
   if g.ctx.Err()!=nil{w.WriteHeader(401);return}
   l.mu.Lock();var data []byte
   if file==""{
-   if l.published!=nil{
+   if l.readyForViewer(g.remux.minSegments){
     data=l.published.data
     if r.Method=="GET"&&!l.finished&&!l.closed{l.offerLocked(l.published,time.Now())}
    }

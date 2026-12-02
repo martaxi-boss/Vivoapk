@@ -120,3 +120,18 @@ func TestPlaybackInfoUsesAudioPreference(t *testing.T){
  check(2)
  req.AudioStreamIndex=trackIndex(1);check(1)
 }
+
+func TestPreferredBurnCandidateIsOnlyAVerificationRequest(t *testing.T){
+ var a analysis;a.fileSize=1000
+ a.Streams=[]probeStream{{Index:1,Type:"audio",Codec:"aac"},{Index:2,Type:"subtitle",Codec:"hdmv_pgs_subtitle"},{Index:3,Type:"subtitle",Codec:"unknown"}}
+ a.Streams[1].Tags.Language="por";a.Streams[1].Disposition.Forced=1
+ a.Streams[2].Tags.Language="por";a.Streams[2].Disposition.Default=1
+ c:=clientprefs.DefaultConfiguration();c.SubtitleMode="OnlyForced";c.SubtitleLanguagePreference="pt"
+ prefs:=clientprefs.NewTrackPreferences(c,clientprefs.TrackChoice{})
+ caps:=videoConversionCaps{h264:true,pgsTrackBurn:true}
+ if got:=preferredBurnCandidate(prefs,&a,"mkv",&deviceProfile{},trackIndex(1),caps);got==nil||*got!=2{t.Fatal("forced image candidate")}
+ if got:=preferredBurnCandidate(prefs,&a,"mkv",&deviceProfile{},trackIndex(1),videoConversionCaps{});got!=nil{t.Fatal("unavailable encoder advertised")}
+ if got:=preferredBurnCandidate(prefs,&a,"m3u8",&deviceProfile{},trackIndex(1),caps);got!=nil{t.Fatal("unverified HLS picture candidate")}
+ c.SubtitleMode="None";prefs=clientprefs.NewTrackPreferences(c,clientprefs.TrackChoice{})
+ if got:=preferredBurnCandidate(prefs,&a,"mkv",&deviceProfile{},trackIndex(1),caps);got!=nil{t.Fatal("subtitle disabled")}
+}

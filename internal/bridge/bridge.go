@@ -404,7 +404,12 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  }
  if get&&len(parts)>=3&&len(parts)<=4&&strings.EqualFold(parts[0],"Videos")&&len(parts[1])==32{
   if len(parts)==3&&(strings.EqualFold(parts[2],"stream")||strings.HasPrefix(strings.ToLower(parts[2]),"stream.")){b.stream(w,r,strings.ToLower(parts[1]),"");return}
-  if len(parts)==4&&strings.EqualFold(parts[2],"live")&&len(parts[3])==32{b.stream(w,r,strings.ToLower(parts[1]),strings.ToLower(parts[3]));return}
+  if len(parts)==4&&strings.EqualFold(parts[2],"live"){
+   target:=strings.ToLower(parts[3])
+   id,kind,typed:=strings.Cut(target,".")
+   if validID(id)&&(!typed||kind=="ts"||kind=="mp4"||kind=="m4s"){b.stream(w,r,strings.ToLower(parts[1]),target);return}
+   w.WriteHeader(404);return
+  }
  }
  // Jellyfin's attached fonts share the same authorized media grant.
  if get&&len(parts)==5&&strings.EqualFold(parts[0],"Videos")&&strings.EqualFold(parts[3],"Attachments"){

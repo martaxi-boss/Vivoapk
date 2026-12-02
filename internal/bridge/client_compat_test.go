@@ -34,12 +34,12 @@ func TestPolyfinNativePlayerProfiles(t *testing.T){
    nativeDirectProtocol(r,p,"Movie","mp4",0,10000000)!="Http"{t.Fatal("wrong native protocol")}
  }
  p:=&deviceProfile{Name:"iOS 13+ Native Profile + fMP4",TranscodingProfiles:[]transcodeProfile{
-  {Type:"Video",Protocol:"hls",Container:"mp4",AudioCodec:"aac",VideoCodec:"h264"},
+  {Type:"Video",Protocol:"hls",Container:"mp4",AudioCodec:"aac",VideoCodec:"h264",MinSegments:"3",BreakOnNonKeyFrames:true},
   {Type:"Video",Protocol:"http",Container:"mp4",AudioCodec:"aac,eac3",VideoCodec:"h264"},
   {Type:"Video",Protocol:"http",Container:"mp4",Context:"Static",AudioCodec:"aac"},
  }}
  copy:=iosNativeHLSProfile(p)
- if p.TranscodingProfiles[1].Protocol!="http"||copy.TranscodingProfiles[1].Protocol!="hls"||copy.TranscodingProfiles[1].Container!="mp4"||copy.TranscodingProfiles[1].AudioCodec!="aac,eac3"||copy.TranscodingProfiles[2].Protocol!="http"{t.Fatal("iOS profile translation or original mutated")}
+ if p.TranscodingProfiles[1].Protocol!="http"||copy.TranscodingProfiles[1].Protocol!="hls"||copy.TranscodingProfiles[1].Container!="mp4"||copy.TranscodingProfiles[1].AudioCodec!="aac,eac3"||copy.TranscodingProfiles[1].MinSegments!="3"||!copy.TranscodingProfiles[1].BreakOnNonKeyFrames||copy.TranscodingProfiles[2].Protocol!="http"{t.Fatal("iOS profile translation or original mutated")}
 }
 
 func TestPhase3RootSessionAndGUIDContracts(t *testing.T){

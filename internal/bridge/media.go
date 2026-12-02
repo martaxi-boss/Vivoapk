@@ -24,7 +24,7 @@ const maxManifest int64=2<<20
 var errMediaLimit=errors.New("source connection limit")
 var errMediaFormat=errors.New("no compatible media")
 var errMediaGrant=errors.New("invalid playback grant")
-type mediaTarget struct{u *url.URL;last time.Time}
+type mediaTarget struct{u *url.URL;last time.Time;part liveSourcePart}
 type playGrant struct{
  id,item,format string
  owner *session
@@ -189,7 +189,24 @@ func(m *mediaManager) addTargets(g *playGrant,targets map[string]*url.URL)error{
  now:=time.Now();for k,v:=range g.targets{if now.Sub(v.last)>mediaIdle{delete(g.targets,k)}}
  n:=0;for k:=range targets{if _,ok:=g.targets[k];!ok{n++}}
  if len(g.targets)+n>maxTargets{return ErrLimit}
- for k,v:=range targets{g.targets[k]=mediaTarget{v,now}}
+ for k,v:=range targets{g.targets[k]=mediaTarget{u:v,last:now}}
+ return nil
+}
+func(m *mediaManager) directSourcePart(g *playGrant,id string)(liveSourcePart,bool){
+ m.mu.Lock();defer m.mu.Unlock()
+ if m.grants[g.id]!=g{return liveSourcePart{},false}
+ v,ok:=g.targets[id];if !ok||v.part.u==nil{return liveSourcePart{},false}
+ v.last=time.Now();g.targets[id]=v;return v.part,true
+}
+func(m *mediaManager) addDirectSourceParts(g *playGrant,parts map[string]liveSourcePart)error{
+ m.mu.Lock();defer m.mu.Unlock()
+ if m.grants[g.id]!=g{return errMediaGrant}
+ now:=time.Now()
+ // Keep all bounded finite-title links for seeking after a pause.
+ if g.meta.kind=="TvChannel"{for id,v:=range g.targets{if now.Sub(v.last)>mediaIdle{delete(g.targets,id)}}}
+ count:=len(g.targets);for id:=range parts{if _,ok:=g.targets[id];!ok{count++}}
+ if count>maxTargets{return ErrLimit}
+ for id,part:=range parts{g.targets[id]=mediaTarget{u:part.u,last:now,part:part}}
  return nil
 }
 func(p *Provider) ConfigureMediaOrigins(addresses string)error{
@@ -239,7 +256,7 @@ func sandbox(w http.ResponseWriter){w.Header().Set("Content-Security-Policy","de
 // unknown URI-bearing tags are explicitly refused, not bypassed.
 func rewriteHLS(body io.Reader,base *url.URL,allowed func(*url.URL)bool,link func(*url.URL)(string,error))([]byte,error){
  raw,e:=io.ReadAll(io.LimitReader(body,maxManifest+1));if e!=nil||int64(len(raw))>maxManifest{return nil,ErrLimit}
- lines:=strings.Split(strings.ReplaceAll(string(raw),"\r\n","\n"),"\n")
+ lines,e:=liveManifestLines(raw);if e!=nil{return nil,e}
  if len(lines)==0||strings.TrimSpace(lines[0])!="#EXTM3U"{return nil,errMediaFormat}
  resolve:=func(raw string)(string,error){u,e:=url.Parse(strings.TrimSpace(raw));if e!=nil{return "",errMediaFormat};u=base.ResolveReference(u);if !allowed(u){return "",errMediaFormat};return link(u)}
  var out strings.Builder
@@ -311,7 +328,7 @@ func(b *Bridge) streamRoute(w http.ResponseWriter,r *http.Request,item,target st
   if uid:=query(r,"UserId");uid!=""&&!strings.EqualFold(uid,s.uid){w.WriteHeader(403);return}
   if !hls.valid(g){w.WriteHeader(404);return}
  }
- address:=g.source;if target!=""{address=b.media.target(g,target);if address==nil{w.WriteHeader(404);return}}
+ address:=g.source;if target!=""&&!(g.meta.sourceHLS&&g.meta.remux==nil){address=b.media.target(g,target);if address==nil{w.WriteHeader(404);return}}
  rg:=r.Header.Get("Range");if len(rg)>256||rg!=""&&!byteRange.MatchString(rg){w.WriteHeader(416);return}
  s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
  if e=b.media.admit(g,limit,b.now());e!=nil{w.WriteHeader(429);return}
@@ -320,6 +337,7 @@ func(b *Bridge) streamRoute(w http.ResponseWriter,r *http.Request,item,target st
   b.vodHLS(ctx,w,r,g,limit,hls);return
  }
  if g.live!=nil{if target!=""{w.WriteHeader(404);return};b.remuxStream(w,r,g,limit);return}
+ if g.meta.sourceHLS&&g.meta.remux==nil{b.directSourceHLS(w,r,g,s,target,limit);return}
  ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
  if g.meta.vod!=nil{if target!=""{w.WriteHeader(404);return};b.vodStream(ctx,w,r,g,limit);return}
  if g.meta.size>0&&target==""{b.streamFile(ctx,w,r,g,s);return}

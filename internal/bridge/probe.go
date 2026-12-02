@@ -61,6 +61,7 @@ type analysis struct{
  generation *byte // server-side identity of this verified analysis, not a client key
  hlsSource *url.URL // private media playlist selected and verified for this analysis
  hlsFMP4 bool // verified fragmented MP4 initialization and media
+ hlsRuntime int64 // duration of complete finite manifest, never a segment duration
 }
 type analysisKey struct{scope,item,ext string}
 type cachedAnalysis struct{v *analysis;until time.Time}
@@ -281,12 +282,6 @@ func(p *Provider) liveProbePlaylist(ctx context.Context,u *url.URL)(liveSourcePl
  if e!=nil{return liveSourcePlaylist{},nil,e}
  return playlist,selected,nil
 }
-func(p *Provider) hlsProbeURL(ctx context.Context,u *url.URL)(segment,selected *url.URL,e error){
- playlist,selected,e:=p.liveProbePlaylist(ctx,u)
- if e!=nil{return nil,nil,e}
- if playlist.fmp4{return nil,nil,errMediaFormat}
- return playlist.last.u,selected,nil
-}
 func(b *Bridge) analyze(ctx context.Context,s *session,item,kind,ext string,u *url.URL,limit int)(*analysis,error){
  k:=analysisKey{s.scope,item,ext}
  get:=func()*analysis{m:=b.media;m.mu.Lock();defer m.mu.Unlock();v:=m.analysis[k];if b.now().Before(v.until){return v.v};return nil}
@@ -320,9 +315,10 @@ func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,e
  var body io.ReadCloser
  var init []byte
  fragmented:=false
+ var hlsRuntime int64
  if ext=="m3u8"{
   playlist,source,err:=b.provider.liveProbePlaylist(ctx,u);if err!=nil{return nil,err}
-  selected,fragmented=source,playlist.fmp4
+  selected,fragmented,hlsRuntime=source,playlist.fmp4,playlist.runtime
   if fragmented{
    rd,err:=b.provider.openLiveSourcePart(ctx,playlist.init);if err!=nil{return nil,err}
    init,err=io.ReadAll(rd);rd.Close();if err!=nil{return nil,err}
@@ -347,7 +343,7 @@ func(b *Bridge) probeLive(ctx context.Context,u *url.URL,ext string)(*analysis,e
  if e!=nil{return nil,errMediaFormat}
  var a analysis
  if json.Unmarshal(out.buf.Bytes(),&a)!=nil{return nil,errMediaFormat}
- a.hlsSource=selected;a.hlsFMP4=fragmented
+ a.hlsSource=selected;a.hlsFMP4=fragmented;a.hlsRuntime=hlsRuntime
  return &a,nil
 }
 func(b *Bridge) playable(r *http.Request,s *session,id string)(catalogItem,error){
@@ -401,6 +397,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
   if a.hlsSource!=nil{u=a.hlsSource}
+  if ext=="m3u8"&&x.kind!="TvChannel"&&a.hlsRuntime<=0{continue}
   // Use a fresh request for each source; a previous format's indices
   // must never be imposed on a different stream layout.
   v:=v
@@ -418,8 +415,10 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if v.SubtitleStreamIndex==nil{v.SubtitleStreamIndex=preferences.Subtitle(offered,v.AudioStreamIndex)}
   if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
   var runtime int64
-  if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}}
-  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize,subtitles:subs,fonts:offeredFonts(a,ext,x.kind!="TvChannel"),generation:a.generation,tracks:makeTrackReport(title,offered)});if e!=nil{mediaFailure(w,e);return}
+  if x.kind!="TvChannel"{
+   if ext=="m3u8"{runtime=a.hlsRuntime}else if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}
+  }
+  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize,subtitles:subs,fonts:offeredFonts(a,ext,x.kind!="TvChannel"),generation:a.generation,tracks:makeTrackReport(title,offered),sourceHLS:a.hlsSource!=nil,sourceFMP4:a.hlsFMP4});if e!=nil{mediaFailure(w,e);return}
   streams:=[]map[string]any{};audio:=-1
   for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
   streams=appendSubtitleDTOs(streams,g)
@@ -429,7 +428,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   source["Protocol"]=nativeDirectProtocol(r,v.DeviceProfile,x.kind,ext,a.fileSize,runtime)
   if n:=positive(a.Format.BitRate);n>0{source["Bitrate"]=n}
   if a.fileSize>0{source["Size"]=a.fileSize}
-  if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{source["RunTimeTicks"]=int64(n*10000000)}}
+  if x.kind!="TvChannel"&&runtime>0{source["RunTimeTicks"]=runtime}
   writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
  }
  if allowRemux{
@@ -449,11 +448,15 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    // First verify subtitle delivery, then choose the single A/V plan.
    live:=x.kind=="TvChannel"
    var burnIndex *int
-   if !live&&b.media.videoCaps.h264{burnIndex=v.SubtitleStreamIndex}
+   if !live&&b.media.videoCaps.h264{
+    burnIndex=v.SubtitleStreamIndex
+    if burnIndex==nil{if _,canEncode:=phase3PreferredHLS(v.DeviceProfile,a,av,cap,true,b.media.videoCaps,nativeIOS);canEncode{burnIndex=preferredBurnCandidate(preferences,a,ext,v.DeviceProfile,v.AudioStreamIndex,b.media.videoCaps)}}
+   }
    subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,true,!live,limit,burnIndex)
    if !live{
     subs=b.promoteCompleteSubtitles(s,id,u,a,v.DeviceProfile,subs,true,burnIndex)
-    subs=b.scanSelectedText(r.Context(),s,u,ext,a,v.DeviceProfile,subs,true,limit,v.SubtitleStreamIndex,burnIndex)
+    selected:=v.SubtitleStreamIndex;if selected==nil{selected=burnIndex}
+    subs=b.scanSelectedText(r.Context(),s,u,ext,a,v.DeviceProfile,subs,true,limit,selected,burnIndex)
    }
    offered:=trackStreams(a,subs)
    if v.SubtitleStreamIndex==nil{v.SubtitleStreamIndex=preferences.Subtitle(offered,v.AudioStreamIndex)}

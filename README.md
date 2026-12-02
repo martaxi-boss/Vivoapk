@@ -10,9 +10,10 @@ Fontes alternativas (Jellyfin): a configuração opcional `VIVOAPK_FONTS_DIR` ac
 
 Branch operacional: vivoapk/authorized-http-media-20261126; main espelha a mesma árvore. Não recuperar instaladores antigos, nem reativar serviços históricos.
 
-
 WebSocket Jellyfin: transporte original do Polyfin (`github.com/coder/websocket` v1.8.15, fonte local e licença em `third_party/websocket`), sem serviços adicionais nem downloads durante a compilação. O proxy HTTPS terá de preservar o upgrade WebSocket na aceitação.
 
 Preferências nativas Jellyfin utilizam os codecs de configuração e DisplayPreferences do Polyfin e o mesmo estado privado de favoritos/histórico; não criam base de dados, novo diretório ou catálogo permanente.
 
 A Etapa 3 é exclusivamente desenvolvimento/validação local no GitHub. A Etapa 4 reserva-se à instalação de aceitação controlada na VPS, DuckDNS e testes reais Mega OTT/Jellyfin; nenhum resultado CI autoriza entrada em produção. Ver BOOTSTRAP para limites e divergências da revisão.
+
+Revisão integrada de encerramento da Etapa 3: [auditoria, evidências e divergências](docs/IMPLEMENTACAO_20261202.md#etapa-3--auditoria-conjunta-de-encerramento). Um gate cumulativo Contract/Media; resultados pendentes para a revisão nova. Não confundir com aceitação real.

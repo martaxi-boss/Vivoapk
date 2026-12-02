@@ -72,3 +72,21 @@ func(s *userStateStore) rememberTracks(scope string,report *trackReport,audio,su
  // preferences. It does not interrupt the authorized stream.
  _=s.saveLocked(scope,v)
 }
+
+// Rank one prospective subtitle for an already negotiated finite
+// transcode. This is only a request to verify it: unlocated/unreadable
+// tracks are never advertised just because their codec is burnable.
+// Keep Direct Play ahead of optional burning and honor explicit choices.
+func preferredBurnCandidate(prefs clientprefs.TrackPreferences,a *analysis,ext string,profile *deviceProfile,audio *int,caps videoConversionCaps)*int{
+ if a==nil||a.fileSize<=0||!vodFileExtension(ext)||!caps.h264{return nil}
+ candidates:=&subtitleSet{}
+ for _,st:=range a.Streams{
+  if st.Type!="subtitle"||st.Index<0{continue}
+  method,format:=indexedSubtitleDelivery(profile,st,true)
+  if method==""&&indexedBurnFormat(st,caps)==""&&!inBandPictureBurn(st,caps){continue}
+  candidates.offers=append(candidates.offers,offerOf(st,method,format))
+ }
+ chosen:=prefs.Subtitle(trackStreams(a,candidates),audio)
+ if selectedSubtitleIndex(chosen)<0{return nil}
+ return chosen
+}
