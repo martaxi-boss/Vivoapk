@@ -190,12 +190,22 @@ func(b *Bridge) vodHLS(ctx context.Context,w http.ResponseWriter,r *http.Request
  ctx,cancel:=context.WithTimeout(ctx,subtitleReadTime);defer cancel()
  _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(subtitleReadTime+time.Second))
  o,_:=g.meta.subtitles.offer(route.index)
- track,e:=g.meta.subtitles.load(ctx,b,g,o,limit)
- if e!=nil{subtitleReadFailure(w,g,e);return}
  if !b.budget.reserve(remuxBudget){w.WriteHeader(503);return}
  defer b.budget.release(remuxBudget)
- data,e:=vodSubtitleSegment(track.cues,g.meta.vod,route.segment)
- if e!=nil{subtitleReadFailure(w,g,e);return}
+ var data []byte
+ var e error
+ if o.extracted(){
+  bundle,err:=b.extractedVODSegment(ctx,g,route.segment,limit)
+  if err!=nil{subtitleReadFailure(w,g,err);return}
+  var ok bool
+  data,ok=bundle.renditions[route.index]
+  if !ok{subtitleReadFailure(w,g,errMediaFormat);return}
+ }else{
+  track,err:=g.meta.subtitles.load(ctx,b,g,o,limit)
+  if err!=nil{subtitleReadFailure(w,g,err);return}
+  data,e=vodSubtitleSegment(track.cues,g.meta.vod,route.segment)
+  if e!=nil{subtitleReadFailure(w,g,e);return}
+ }
  if ctx.Err()!=nil{if g.ctx.Err()!=nil{w.WriteHeader(401)};return}
  w.Header().Set("Content-Type",subtitleContentType("vtt"));w.Header().Set("Content-Length",strconv.Itoa(len(data)))
  w.WriteHeader(200);_,_=w.Write(data)

@@ -16,7 +16,10 @@ import (
 
 // Polyfin internal/hls/capabilities.go: inspect the actual FFmpeg build.
 // Failure to enumerate components leaves conversion disabled, not remux.
-type videoConversionCaps struct{h264,toneMap,deinterlace,setParams,fpsFilter,fmp4,pgsBurn,textBurn,pgsTrackBurn,dvdTrackBurn,dvbTrackBurn bool}
+type videoConversionCaps struct{
+ h264,toneMap,deinterlace,setParams,fpsFilter,fmp4,pgsBurn,textBurn,pgsTrackBurn,dvdTrackBurn,dvbTrackBurn bool
+ extractText uint8
+}
 func probeVideoConversionCaps(ff string)videoConversionCaps{
  list:=func(option string)map[string]bool{
   ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
@@ -34,7 +37,13 @@ func probeVideoConversionCaps(ff string)videoConversionCaps{
  enc,filters,muxers:=list("-encoders"),list("-filters"),list("-muxers")
  dec,demux:=list("-decoders"),list("-demuxers")
  picture:=filters["overlay"]&&filters["scale"]&&filters["fps"]
- return videoConversionCaps{pgsTrackBurn:picture&&dec["pgssub"],dvdTrackBurn:picture&&dec["dvdsub"],dvbTrackBurn:picture&&dec["dvbsub"],textBurn:filters["subtitles"]&&demux["srt"]&&demux["ass"]&&dec["subrip"]&&dec["ass"],pgsBurn:dec["pgssub"]&&demux["sup"]&&filters["overlay"]&&filters["scale"],fmp4:muxers["hls"]&&muxers["mp4"],h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"],fpsFilter:filters["fps"]}
+ var extract uint8
+ if enc["webvtt"]&&muxers["webvtt"]{
+  for _,codec:=range []string{"subrip","ass","ssa","webvtt","mov_text","text"}{
+   if dec[codec]{extract|=extractTextBit(codec)}
+  }
+ }
+ return videoConversionCaps{extractText:extract,pgsTrackBurn:picture&&dec["pgssub"],dvdTrackBurn:picture&&dec["dvdsub"],dvbTrackBurn:picture&&dec["dvbsub"],textBurn:filters["subtitles"]&&demux["srt"]&&demux["ass"]&&dec["subrip"]&&dec["ass"],pgsBurn:dec["pgssub"]&&demux["sup"]&&filters["overlay"]&&filters["scale"],fmp4:muxers["hls"]&&muxers["mp4"],h264:enc["libx264"]&&filters["scale"]&&filters["format"],toneMap:filters["zscale"]&&filters["tonemap"],deinterlace:filters["yadif"],setParams:filters["setparams"],fpsFilter:filters["fps"]}
 }
 type videoEncoding struct{
  width,height,level int
@@ -390,10 +399,11 @@ func(e *videoEncoding) skip(p *vodPlan,n int,from time.Duration)string{
 // Original shiftedArgs/encoderArgs: force the planned keyframes a
 // fraction of a frame early, disable scene cuts and pin the source rate.
 // The one-segment RAM job needs only this segment's start and end.
-func(e *videoEncoding) args(p *vodPlan,n int,from time.Duration,burn *videoBurn)[]string{
+func(e *videoEncoding) args(p *vodPlan,n int,from time.Duration,burn *videoBurn,lookAhead bool)[]string{
  seconds:=func(at time.Duration)string{return strconv.FormatFloat(max((at-e.keyframeLead()).Seconds(),0),'f',4,64)}
  keys:=seconds(p.starts[n])
  if n+1<len(p.starts){keys+=","+seconds(p.end(n))}
+ if lookAhead&&n+2<len(p.starts){keys+=","+seconds(p.end(n+1))}
  return e.encoderArgs(keys,e.skip(p,n,from),burn)
 }
 

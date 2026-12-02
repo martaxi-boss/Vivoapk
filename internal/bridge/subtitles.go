@@ -240,6 +240,20 @@ func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ex
    if st.Index==selected&&inBandPictureBurn(st,b.media.videoCaps){offers=append(offers,offerOf(st,"Encode","inband"));break}
   }
  }
+ // The original Polyfin can extract unlocated text as HLS WebVTT
+ // while remuxing. Keep indexed delivery ahead of that fallback.
+ // This revision uses only MKV with a verified video seek index:
+ // no whole-track External or burn-in claim for partial extraction.
+ if transcode&&finite&&ext=="mkv"&&a.fileSize>0&&parent.Err()==nil&&s.ctx.Err()==nil{
+  for _,st:=range a.Streams{
+   if st.Type!="subtitle"||st.Index<0||b.media.videoCaps.extractText&extractTextBit(st.Codec)==0||slices.ContainsFunc(offers,func(o subtitleOffer)bool{return o.index==st.Index}){continue}
+   for _,pr:=range p.SubtitleProfiles{
+    if strings.EqualFold(pr.Method,"Hls")&&textFileFormat(pr.Format)=="vtt"&&subtitleLanguageMatches(pr,st){
+     offers=append(offers,offerOf(st,"Hls","extracted"));break
+    }
+   }
+  }
+ }
  if len(offers)==0{return nil}
  slices.SortFunc(offers,func(a,b subtitleOffer)int{return cmp.Compare(a.index,b.index)})
  return &subtitleSet{offers:offers,cache:map[int]subtitleData{},gate:make(chan struct{},1)}
@@ -358,6 +372,7 @@ func(s *subtitleSet) cached(index int)(subtitleData,bool,error){
  data,ok:=s.cache[index];return data,ok,nil
 }
 func(s *subtitleSet) load(ctx context.Context,b *Bridge,g *playGrant,o subtitleOffer,limit int)(subtitleData,error){
+ if o.extracted(){return subtitleData{},errMediaFormat}
  if data,ok,e:=s.cached(o.index);ok||e!=nil{return data,e}
  select{case s.gate<-struct{}{}:defer func(){<-s.gate}();case <-ctx.Done():return subtitleData{},ctx.Err()}
  if data,ok,e:=s.cached(o.index);ok||e!=nil{return data,e}

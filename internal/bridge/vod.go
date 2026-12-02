@@ -12,6 +12,7 @@ import (
  "math"
  "net/http"
  "net/url"
+ "os"
  "os/exec"
  "strconv"
  "sync"
@@ -42,8 +43,13 @@ type vodPlan struct{
  initData []byte // one immutable fMP4 init, charged by actual bytes
  initDigest [32]byte
  initClosed bool
+ extraction *vodExtraction // only when a text rendition needs remux output
 }
-func(p *vodPlan) cost()int64{return int64(cap(p.starts))*8+192}
+func(p *vodPlan) cost()int64{
+ cost:=int64(cap(p.starts))*8+200
+ if p.extraction!=nil{cost+=256+int64(cap(p.extraction.indices))*8}
+ return cost
+}
 func(p *vodPlan) getInit()[]byte{
  p.initMu.Lock();defer p.initMu.Unlock()
  return p.initData
@@ -62,6 +68,7 @@ func(p *vodPlan) keepInit(data []byte,budget *resourceBudget)([]byte,error){
  return p.initData,nil
 }
 func(p *vodPlan) closeInit(budget *resourceBudget){
+ if p.extraction!=nil{p.extraction.close(budget)}
  p.initMu.Lock();defer p.initMu.Unlock()
  p.initClosed=true
  if p.initData!=nil{budget.release(int64(len(p.initData)));p.initData=nil}
@@ -178,6 +185,14 @@ func vodPTS(at,reference time.Duration)time.Duration{
 // One bounded job per requested segment, with the original searched-input
 // lookback retry inside the same time and subscription-slot budget.
 func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)([]byte,error){
+ if p:=g.meta.vod;p!=nil&&p.extraction!=nil&&n>=0{
+  bundle,e:=b.extractedVODSegment(parent,g,n,limit)
+  if e!=nil{return nil,e}
+  return bundle.video,nil
+ }
+ return b.runVODSegment(parent,g,n,limit,nil)
+}
+func(b *Bridge) runVODSegment(parent context.Context,g *playGrant,n,limit int,extracted *vodExtractedResult)([]byte,error){
  p:=g.meta.vod
  if p==nil||n< -1||n>=len(p.starts)||n==-1&&g.remux.outputContainer()!="mp4"{return nil,errNotFound}
  if n==-1{if data:=p.getInit();len(data)>0{return data,nil}}
@@ -207,7 +222,12 @@ func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)(
  for{
   if ctx.Err()!=nil{return nil,errMediaFormat}
   from:=p.seekForBurn(max(n,0),burn.format)
-  data,e:=b.encodeVODSegment(ctx,g,n,from,burn)
+  if extracted!=nil{
+   // Bounded preroll for a cue that started before the requested cut.
+   // Use the same lead already needed for independent picture jobs.
+   from=min(from,max(p.starts[n]-inBandBurnLead,0))
+  }
+  data,e:=b.encodeVODSegment(ctx,g,n,from,burn,extracted)
   var late *vodSeekLate
   if n<0||!errors.As(e,&late)||ctx.Err()!=nil||!p.learnLookback(n,from,late.at){return data,e}
  }
@@ -216,14 +236,16 @@ func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)(
 // Reuse private input, track mapping, timestamped splitter and limits.
 // No intermediate media files. Unlike original 120s lookahead, only one
 // segment is retained. Real origin latency still needs validation.
-func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from time.Duration,burn burnInput)([]byte,error){
+func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from time.Duration,burn burnInput,extracted *vodExtractedResult)([]byte,error){
  p:=g.meta.vod
  fragmented:=g.remux.outputContainer()=="mp4"
  initOnly:=n==-1
  if initOnly{n=0}
+ if extracted!=nil&&(initOnly||p.grid||len(extracted.indices)==0){return nil,errMediaFormat}
  child,stopChild:=context.WithCancel(ctx);defer stopChild()
  input,args,closeInput,e:=b.openPrivateFile(child,g.source,p.ext,g.meta.size)
  if e!=nil{return nil,e};defer closeInput()
+ if extracted!=nil{input.mu.Lock();input.maxRead=extractedReadLimit;input.mu.Unlock()}
  ff:=[]string{"-hide_banner","-nostdin","-loglevel","error"}
  if from>0{
   ff=append(ff,"-noaccurate_seek","-ss",strconv.FormatFloat(from.Seconds(),'f',6,64))
@@ -256,19 +278,26 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
   }
  }
  ff=append(ff,remuxTrackArgs(g.remux,true)...)
- if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from,graph)...)}
+ if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from,graph,extracted!=nil)...)}
  ff=append(ff,"-map_metadata","-1","-map_chapters","-1","-avoid_negative_ts","disabled","-output_ts_offset",strconv.FormatFloat(timestampOffset.Seconds(),'f',-1,64))
  if fragmented{
   // Original Polyfin Remux.args: independent fMP4 fragments with
   // source timestamps. Pin one video timescale for all seek jobs.
   ff=append(ff,"-use_editlist","0","-video_track_timescale",strconv.Itoa(vodVideoTimescale),"-f","mp4","-movflags","+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont","pipe:1")
  }else{ff=append(ff,"-muxdelay","0","-muxpreload","0","-f","mpegts","pipe:1")}
+ var outputs *vodTextOutputs
+ if extracted!=nil{
+  outputs,e=newVODTextOutputs(extracted.indices);if e!=nil{return nil,e};defer outputs.close()
+  ff=append(ff,outputs.args()...)
+ }
  cmd:=exec.CommandContext(child,b.media.remuxPath,ff...)
+ if outputs!=nil{cmd.ExtraFiles=outputs.files()}
  if graph!=nil&&burn.format=="sup"{cmd.Stdin=bytes.NewReader(burn.data)}
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
  stdout,e:=cmd.StdoutPipe();if e!=nil{return nil,ErrOrigin}
  if e=cmd.Start();e!=nil{return nil,errMediaFormat}
+ if outputs!=nil{outputs.start(stopChild)}
  start,end:=p.starts[n],p.end(n)
  expected:=start;if n==0{expected=p.firstKey}
  tolerance:=vodTolerance
@@ -290,7 +319,7 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  clock:=func(at,reference time.Duration)time.Duration{
   if fragmented{return at};return vodPTS(at,reference)
  }
- splitErr:=split(stdout,func(v piece)error{
+ take:=func(v piece)error{
   if ctx.Err()!=nil{return ctx.Err()}
   if v.init{
    if !fragmented||initData!=nil{return errMediaFormat}
@@ -327,16 +356,53 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
    }
   }
   return nil
+ }
+ // Original Polyfin marks coverage one completed media segment behind
+ // the writer. Retain only the requested A/V cut; read one more cut as
+ // a margin for the parallel WebVTT outputs, then drain the pipes.
+ cutReached:=false
+ splitErr:=split(stdout,func(v piece)error{
+  if ctx.Err()!=nil{return ctx.Err()}
+  if cutReached{
+   if n+2<len(p.starts){
+    coverEnd:=p.end(n+1)
+    if v.keyframe&&clock(v.at,coverEnd)>=coverEnd-tolerance||v.ends&&clock(v.end,coverEnd)>=coverEnd-tolerance{return errSegmentDone}
+   }
+   return nil
+  }
+  e:=take(v)
+  if outputs!=nil&&!last&&errors.Is(e,errSegmentDone){cutReached=true;return nil}
+  return e
  })
- if splitErr!=nil{stopChild();_=stdout.Close()}
- waitErr:=cmd.Wait();closeInput()
- input.mu.Lock();bad:=input.bad;input.mu.Unlock()
+ if splitErr!=nil{
+  if outputs!=nil&&cutReached&&errors.Is(splitErr,errSegmentDone)&&ctx.Err()==nil{
+   // Give FFmpeg its normal interrupt/trailer path, with the original
+   // Polyfin two-second cutWait bound. Both output types are drained.
+   _=cmd.Process.Signal(os.Interrupt)
+   timer:=time.AfterFunc(2*time.Second,stopChild)
+   _,_=io.Copy(io.Discard,stdout)
+   timer.Stop()
+   stopChild()
+  }else{stopChild();_=stdout.Close()}
+ }
+ waitErr:=cmd.Wait()
+ if outputs!=nil{outputs.wait()}
+ closeInput()
+ input.mu.Lock();bad,limited:=input.bad,input.readLimited;input.mu.Unlock()
+ if limited{return nil,ErrLimit}
+ if outputs!=nil{if e:=outputs.err();e!=nil{return nil,e}}
  if ctx.Err()!=nil||bad{return nil,errMediaFormat}
  var late *vodSeekLate
  if errors.As(splitErr,&late){return nil,late}
  if !started&&p.grid&&from>0&&splitErr==nil&&waitErr==nil{return nil,&vodSeekLate{at:p.duration}}
  if !started||len(data)==0{return nil,errMediaFormat}
- if !errors.Is(splitErr,errSegmentDone)&&!(last&&splitErr==nil&&waitErr==nil){return nil,errMediaFormat}
+ completeEOF:=splitErr==nil&&waitErr==nil&&(last||outputs!=nil&&cutReached&&n+2==len(p.starts))
+ if !errors.Is(splitErr,errSegmentDone)&&!completeEOF{return nil,errMediaFormat}
+ if outputs!=nil{
+  if !last&&!cutReached{return nil,errMediaFormat}
+  renditions,e:=outputs.renditions(p,n);if e!=nil{return nil,e}
+  extracted.renditions=renditions
+ }
  if fragmented{
   // Commit an init only after a successful job, never after a failed
   // late seek. Reject incompatible configurations on later jobs.

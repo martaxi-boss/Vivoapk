@@ -67,7 +67,7 @@ func(r burnFixtureReader) ReadAt(ctx context.Context,p []byte,off int64)(int,err
  if e:=ctx.Err();e!=nil{return 0,e}
  return r.Reader.ReadAt(p,off)
 }
-func removePictureFixtureCues(t *testing.T,data []byte)[]byte{
+func removeSubtitleFixtureCues(t *testing.T,data []byte,numbers ...uint64)[]byte{
  t.Helper()
  raw:=bytes.Clone(data)
  var segment,cues burnFixtureElement
@@ -87,7 +87,7 @@ func removePictureFixtureCues(t *testing.T,data []byte)[]byte{
     if entry.id!=0xf7{continue}
     var number uint64
     for _,b:=range raw[entry.start:entry.end]{number=number<<8|uint64(b)}
-    if number==3{selected=append(selected,position)}
+    for _,wanted:=range numbers{if number==wanted{selected=append(selected,position);break}}
    }
   }
   if len(selected)==0{continue}
@@ -99,7 +99,8 @@ func removePictureFixtureCues(t *testing.T,data []byte)[]byte{
  ctx:=context.Background()
  m,e:=container.OpenMatroska(ctx,reader,int64(len(raw)));if e!=nil{t.Fatal("fixture metadata",e)}
  locations,e:=m.SubtitleLocations(ctx)
- if e!=nil||locations[3]!=0{t.Fatal("subtitle index remains",locations,e)}
+ if e!=nil{t.Fatal("fixture subtitle locations",e)}
+ for _,number:=range numbers{if locations[number]!=0{t.Fatal("subtitle index remains",number,locations)}}
  keys,e:=container.Keyframes(ctx,reader,int64(len(raw)))
  if e!=nil||len(keys)<2{t.Fatal("video index damaged",e)}
  return raw
@@ -143,6 +144,6 @@ func testInBandPictureFixture(t *testing.T,codec,encoder string,long bool){
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
  out,e:=exec.CommandContext(ctx,ff,args...).CombinedOutput();cancel();if e!=nil{t.Fatalf("picture fixture: %v %s",e,out)}
  media,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
- media=removePictureFixtureCues(t,media)
+ media=removeSubtitleFixtureCues(t,media,3)
  testRealMediaBurn(t,ff,fp,media,"mkv",codec,"inband",checks)
 }

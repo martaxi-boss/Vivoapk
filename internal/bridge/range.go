@@ -95,6 +95,8 @@ type rangeProbe struct{
  host,path string
  total int64
  bad bool
+ maxRead,readBytes int64 // optional cumulative bound for extraction jobs
+ readLimited bool
  // At most one authorized serialized text track for this FFmpeg job.
  // Set once before the child starts, read under mu, no second relay.
  burnPath string
@@ -140,6 +142,12 @@ func(p *rangeProbe) ServeHTTP(w http.ResponseWriter,r *http.Request){
  // under the downstream socket's lifetime. Only real source errors poison
  // a probe; a failed write to ffprobe must not.
  ctx:=p.ctx;if ctx==nil{ctx=r.Context()}
+ length:=end-start+1
+ if p.total>0{length=min(length,p.total-start)}
+ if p.maxRead>0&&length>p.maxRead-p.readBytes{
+  p.bad,p.readLimited=true,true
+  p.mu.Unlock();w.WriteHeader(503);return
+ }
  buf:=make([]byte,end-start+1)
  s,_,e:=p.provider.readRangeBlock(ctx,p.source,rg,p.total,buf)
  if e!=nil{
@@ -147,6 +155,7 @@ func(p *rangeProbe) ServeHTTP(w http.ResponseWriter,r *http.Request){
   p.mu.Unlock();w.WriteHeader(502);return
  }
  p.total=s.total
+ if p.maxRead>0{p.readBytes+=s.length()}
  p.mu.Unlock()
  if r.Context().Err()!=nil{return}
  w.Header().Set("Content-Type","application/octet-stream")

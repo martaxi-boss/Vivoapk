@@ -426,6 +426,10 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
     vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)
     if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
     meta.vod=vod;meta.runtime=int64(vod.duration/100);meta.size=a.fileSize
+    if indices:=subs.extractedIndices();len(indices)>0{
+     if vod.grid{continue}
+     vod.extraction=newVODExtraction(indices)
+    }
     if subs.hasHLS(){
      subs.shown=selectedSubtitleIndex(v.SubtitleStreamIndex)
      variant,ok:=vodHLSVariant(a,plan,vod)

@@ -26,8 +26,8 @@ func TestPGSBurnGraph(t *testing.T){
  args:=remuxTrackArgs(plan,true)
  if len(args)<4||args[1]!="[video]"||args[3]!="0:1"{t.Fatal("burned video not mapped")}
  p:=&vodPlan{starts:[]time.Duration{0,2*time.Second},duration:6*time.Second}
- normal:=strings.Join(enc.args(p,0,0,nil)," ")
- burned:=strings.Join(enc.args(p,0,0,&videoBurn{video:0})," ")
+ normal:=strings.Join(enc.args(p,0,0,nil,false)," ")
+ burned:=strings.Join(enc.args(p,0,0,&videoBurn{video:0},false)," ")
  if !strings.Contains(normal,"-vf ")||strings.Contains(normal,"-filter_complex")||!strings.Contains(burned,"-filter_complex ")||strings.Contains(burned,"-vf "){t.Fatal("duplicate/incorrect encoding filters")}
  subs:=&subtitleSet{offers:[]subtitleOffer{{index:2,codec:"pgssub",method:"External",format:"sup",containerCodec:"S_HDMV/PGS"}}}
  if _,ok:=subs.burnOffer(&index);ok{t.Fatal("external track burned")}
