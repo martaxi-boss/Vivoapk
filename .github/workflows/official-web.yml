@@ -1,0 +1,59 @@
+name: VivoAPK - official web package
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/official-web.yml'
+      - 'internal/bridge/web.go'
+      - 'internal/bridge/web_test.go'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Extract exact upstream assets, never start the image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771'
+          out="$GITHUB_WORKSPACE/official-web"
+          mkdir -p "$out/web" "$out/compliance"
+          docker pull "$image"
+          cid="$(docker create --entrypoint /bin/false "$image")"
+          trap 'docker rm "$cid" >/dev/null 2>&1 || true' EXIT
+          test "$(docker inspect -f '{{.State.Running}}' "$cid")" = false
+          docker cp "$cid:/jellyfin/jellyfin-web/." "$out/web/"
+          test "$(docker inspect -f '{{.State.Running}}' "$cid")" = false
+          test -s "$out/web/index.html"
+          if find "$out/web" ! -type f ! -type d -print -quit | grep -q .; then
+            echo "Unexpected special asset" >&2
+            exit 1
+          fi
+          curl -fL --retry 3 --connect-timeout 15 --max-time 180 -o "$out/compliance/jellyfin-web-12.4-source.tar.gz" https://github.com/jellyfin/jellyfin-web/archive/refs/tags/v12.4.tar.gz
+          echo "2978d0fbe3bc24d3bef637473c55e2628262fa725600e55788a45d9a42a53d44  $out/compliance/jellyfin-web-12.4-source.tar.gz" | sha256sum -c -
+          tar -xOzf "$out/compliance/jellyfin-web-12.4-source.tar.gz" jellyfin-web-12.4/LICENSE > "$out/compliance/LICENSE"
+          test -s "$out/compliance/LICENSE"
+          printf '%s\n' 'Jellyfin Web 12.4, by the Jellyfin contributors, GPL-2.0.' 'Unmodified official assets extracted from the pinned Jellyfin image. The Jellyfin server is not part of this package and was never started.' 'Complete corresponding upstream source is supplied as jellyfin-web-12.4-source.tar.gz.' 'https://github.com/jellyfin/jellyfin-web/tree/v12.4' > "$out/compliance/NOTICE"
+          (
+            cd "$out/web"
+            find . -type f -print0 | sort -z | xargs -0 sha256sum > "$out/compliance/WEB_SHA256SUMS"
+          )
+          bytes="$(du -sb "$out/web" | cut -f1)"
+          echo "OFFICIAL_WEB_BYTES=$bytes"
+          echo "OFFICIAL_WEB_FILES=$(find "$out/web" -type f | wc -l)"
+          echo "CORRESPONDING_SOURCE_ARCHIVE_BYTES=$(stat -c '%s' "$out/compliance/jellyfin-web-12.4-source.tar.gz")"
+          test "$bytes" -lt 314572800
+          echo "JELLYFIN_SERVER_STARTED=NO"
+          echo "WEB_PACKAGE_READY=YES"
+          echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
+      - name: Keep web assets and corresponding source together
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jellyfin-web-12.4-unmodified
+          path: official-web/
+          if-no-files-found: error
+          retention-days: 7
+          include-hidden-files: true

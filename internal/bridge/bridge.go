@@ -6,6 +6,7 @@ import (
  "encoding/json"
  "errors"
  "io"
+ "io/fs"
  "net/http"
  "net/url"
  "sort"
@@ -34,6 +35,7 @@ type Bridge struct {
  details *detailCache
  artGate chan struct{}
  media *mediaManager
+ webFiles fs.FS
 }
 type cacheKey struct{scope,kind string}
 const cacheTTL=15*time.Minute
@@ -352,6 +354,7 @@ func(b *Bridge) liveInfo(w http.ResponseWriter,r *http.Request,s *session){
 func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
  w.Header().Set("X-Content-Type-Options","nosniff")
+ if b.webRoute(w,r){return}
  path:=strings.Trim(r.URL.Path,"/");parts:=strings.Split(path,"/")
  if len(parts)>0&&strings.EqualFold(parts[0],"jellyfin"){parts=parts[1:]}
  p:=strings.ToLower(strings.Join(parts,"/"))
