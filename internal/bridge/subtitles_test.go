@@ -234,7 +234,7 @@ func TestRealMediaIndexedPGS(t *testing.T){
  media,expected:=realPGSMedia(t,ff,"testsrc2=size=160x90:rate=24")
  var mu sync.Mutex;reads:=0
  f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,"mkv","mkv",func(r *http.Request){mu.Lock();reads++;mu.Unlock()})
- if e=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
+ if e:=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
  other:=signIn(t,f,"alice","d2")
  for _,tc:=range []struct{kind,id,output string}{
   {"Movie",movie,"direct"},{"Episode",episode,"direct"},
