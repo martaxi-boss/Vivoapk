@@ -270,12 +270,11 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
  if e=b.media.admit(g,limit,b.now());e!=nil{w.WriteHeader(429);return}
  if g.live!=nil{if target!=""{w.WriteHeader(404);return};b.remuxStream(w,r,g,limit);return}
  ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
+ if g.meta.size>0&&target==""{b.streamFile(ctx,w,r,g,s);return}
  release,e:=b.media.acquire(ctx,s,g,limit);if e!=nil{w.WriteHeader(429);return};defer release()
  rc:=http.NewResponseController(w);_=rc.SetWriteDeadline(time.Now().Add(60*time.Second))
  stall:=time.AfterFunc(mediaStall,cancel);defer stall.Stop()
- var res *http.Response
- if g.meta.size>0&&target==""{res,e=b.provider.openSeekable(ctx,r.Method,address,rg,g.meta.size)}else{res,e=b.provider.openMedia(ctx,r.Method,address,rg)}
- if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
+ res,e:=b.provider.openMedia(ctx,r.Method,address,rg);if e!=nil{w.WriteHeader(502);return};defer res.Body.Close()
  if res.StatusCode==401||res.StatusCode==403{w.WriteHeader(403);return}
  if res.StatusCode==429{w.WriteHeader(429);return}
  if res.StatusCode==416{if v:=res.Header.Get("Content-Range");contentRange.MatchString(v){w.Header().Set("Content-Range",v)};w.WriteHeader(416);return}
@@ -284,9 +283,7 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
  var span byteSpan
  length:=res.ContentLength
  if res.StatusCode==206{
-  span,e=verifiedPartial(res,rg,g.meta.size);if e!=nil{w.WriteHeader(502);return};length=span.length()
- }else if g.meta.size>0&&target==""{
-  if length>=0&&length!=g.meta.size{w.WriteHeader(502);return};length=g.meta.size
+  span,e=verifiedPartial(res,rg,0);if e!=nil{w.WriteHeader(502);return};length=span.length()
  }
  typ:=validMediaType(res.Header.Get("Content-Type"))
  rawType,_,_:=mime.ParseMediaType(res.Header.Get("Content-Type"))
@@ -318,7 +315,7 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
  if r.Method=="HEAD"&&(manifestType(typ)||strings.HasSuffix(address.Path,".m3u8")){w.Header().Set("Content-Type","application/vnd.apple.mpegurl");w.WriteHeader(200);return}
  if res.StatusCode==206{w.Header().Set("Content-Range",res.Header.Get("Content-Range"))}
  w.Header().Set("Content-Type",typ);if length>=0{w.Header().Set("Content-Length",strconv.FormatInt(length,10))}
- if g.meta.size>0||res.StatusCode==206||strings.EqualFold(res.Header.Get("Accept-Ranges"),"bytes"){w.Header().Set("Accept-Ranges","bytes")}
+ if res.StatusCode==206||strings.EqualFold(res.Header.Get("Accept-Ranges"),"bytes"){w.Header().Set("Accept-Ranges","bytes")}
  w.WriteHeader(res.StatusCode);if r.Method=="HEAD"{return}
  buf:=make([]byte,64<<10)
  for{

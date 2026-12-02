@@ -6,6 +6,7 @@ package bridge
 import (
  "context"
  "encoding/json"
+ "errors"
  "fmt"
  "io"
  "log"
@@ -65,11 +66,30 @@ func(p *Provider) openSeekable(ctx context.Context,method string,u *url.URL,rg s
  }
 }
 
+// Read and validate a complete bounded block before writing anything to a
+// reader. Polyfin source/readers.go and source/ranges.go separate fetching
+// from serving: the reader's socket must never retain the origin connection.
+func(p *Provider) readRangeBlock(ctx context.Context,u *url.URL,rg string,known int64,buf []byte)(byteSpan,string,error){
+ res,e:=p.openSeekable(ctx,"GET",u,rg,known)
+ if e!=nil{return byteSpan{},"",e};defer res.Body.Close()
+ if res.StatusCode==401||res.StatusCode==403{return byteSpan{},"",ErrDenied}
+ if res.StatusCode==429{return byteSpan{},"",errMediaLimit}
+ if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{return byteSpan{},"",errMediaFormat}
+ typ:=validMediaType(res.Header.Get("Content-Type"))
+ if manifestType(typ)||typ==""&&res.Header.Get("Content-Type")!=""{return byteSpan{},"",errMediaFormat}
+ if typ==""{typ="application/octet-stream"}
+ s,e:=verifiedPartial(res,rg,known)
+ if e!=nil||s.length()>int64(len(buf)){return byteSpan{},"",ErrOrigin}
+ if _,e=io.ReadFull(res.Body,buf[:s.length()]);e!=nil{return byteSpan{},"",ErrOrigin}
+ return s,typ,nil
+}
+
 // Only one origin request is active at a time, under the existing
 // subscription slot held by analyze. ffprobe never receives origin URLs.
 type rangeProbe struct{
  mu sync.Mutex
  provider *Provider
+ ctx context.Context
  source *url.URL
  host,path string
  total int64
@@ -87,22 +107,29 @@ func(p *rangeProbe) ServeHTTP(w http.ResponseWriter,r *http.Request){
  a,b,ok:=strings.Cut(strings.TrimPrefix(rg,"bytes="),"-")
  start,e1:=strconv.ParseInt(a,10,64);end,e2:=strconv.ParseInt(b,10,64)
  if !ok||!byteRange.MatchString(rg)||e1!=nil||e2!=nil||start<0||end<start||end-start>=probeRequest{w.WriteHeader(416);return}
- p.mu.Lock();defer p.mu.Unlock()
- if r.Context().Err()!=nil||p.bad{w.WriteHeader(502);return}
- if p.total>0&&start>=p.total{w.Header().Set("Content-Range",fmt.Sprintf("bytes */%d",p.total));w.WriteHeader(416);return}
- res,e:=p.provider.openSeekable(r.Context(),"GET",p.source,rg,p.total)
- if e!=nil{p.bad=true;w.WriteHeader(502);return};defer res.Body.Close()
- if enc:=res.Header.Get("Content-Encoding");enc!=""&&enc!="identity"{p.bad=true;w.WriteHeader(502);return}
- if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{p.bad=true;w.WriteHeader(502);return}
- s,e:=verifiedPartial(res,rg,p.total)
- if e!=nil{p.bad=true;w.WriteHeader(502);return}
+ p.mu.Lock()
+ if r.Context().Err()!=nil||p.bad{p.mu.Unlock();w.WriteHeader(502);return}
+ if p.total>0&&start>=p.total{total:=p.total;p.mu.Unlock();w.Header().Set("Content-Range",fmt.Sprintf("bytes */%d",total));w.WriteHeader(416);return}
+ // The child can abandon a request when seeking without the source being
+ // broken. Complete its at-most-1-MiB fetch under the probe lifetime, not
+ // under the downstream socket's lifetime. Only real source errors poison
+ // a probe; a failed write to ffprobe must not.
+ ctx:=p.ctx;if ctx==nil{ctx=r.Context()}
+ buf:=make([]byte,end-start+1)
+ s,_,e:=p.provider.readRangeBlock(ctx,p.source,rg,p.total,buf)
+ if e!=nil{
+  if ctx.Err()==nil&&r.Context().Err()==nil{p.bad=true}
+  p.mu.Unlock();w.WriteHeader(502);return
+ }
  p.total=s.total
+ p.mu.Unlock()
+ if r.Context().Err()!=nil{return}
  w.Header().Set("Content-Type","application/octet-stream")
  w.Header().Set("Accept-Ranges","bytes")
  w.Header().Set("Content-Range",fmt.Sprintf("bytes %d-%d/%d",s.start,s.end,s.total))
  w.Header().Set("Content-Length",strconv.FormatInt(s.length(),10))
  w.WriteHeader(206)
- if _,e=io.CopyN(w,res.Body,s.length());e!=nil&&r.Context().Err()==nil{p.bad=true}
+ _,_=w.Write(buf[:s.length()])
 }
 
 func(b *Bridge) probeFile(ctx context.Context,u *url.URL,ext string)(*analysis,error){
@@ -120,7 +147,7 @@ func(b *Bridge) probeFile(ctx context.Context,u *url.URL,ext string)(*analysis,e
  listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return nil,ErrOrigin}
  token,e:=randomToken();if e!=nil{listener.Close();return nil,ErrOrigin}
  ctx,cancel:=context.WithCancel(ctx);defer cancel()
- p:=&rangeProbe{provider:b.provider,source:u,host:listener.Addr().String(),path:"/"+token+"/media."+ext}
+ p:=&rangeProbe{provider:b.provider,ctx:ctx,source:u,host:listener.Addr().String(),path:"/"+token+"/media."+ext}
  proxy:="http://"+p.host
  srv:=&http.Server{Handler:p,ReadHeaderTimeout:3*time.Second,MaxHeaderBytes:8192,ErrorLog:log.New(io.Discard,"",0),BaseContext:func(net.Listener)context.Context{return ctx}}
  done:=make(chan struct{})
@@ -144,4 +171,71 @@ func(b *Bridge) probeFile(ctx context.Context,u *url.URL,ext string)(*analysis,e
  if n:=positive(a.Format.Size);n>0&&n!=total{return nil,errMediaFormat}
  a.fileSize=total
  return &a,nil
+}
+
+
+// Serve an original VOD file with its verified size. Each downstream
+// request uses one bounded block buffer, charged to the adaptive pool.
+// Origin slots are acquired only while fetching that block, then released
+// before writing it to a possibly stalled reader. A second seek on the
+// same grant can therefore complete even on a one-connection subscription.
+// No cache, read-ahead files, transcode or extra simultaneous origin slots.
+func(b *Bridge) streamFile(ctx context.Context,w http.ResponseWriter,r *http.Request,g *playGrant,s *session){
+ total:=g.meta.size
+ span:=byteSpan{start:0,end:total-1,total:total}
+ rg:=r.Header.Get("Range")
+ status:=http.StatusOK
+ if rg!=""{
+  var ok bool
+  span,ok=requestedSpan(rg,total)
+  if !ok{w.Header().Set("Content-Range",fmt.Sprintf("bytes */%d",total));w.WriteHeader(416);return}
+  status=http.StatusPartialContent
+ }
+ capacity:=min(probeRequest,span.length())
+ if r.Method=="HEAD"{capacity=1}
+ if !b.budget.reserve(capacity){w.WriteHeader(503);return}
+ defer b.budget.release(capacity)
+ buf:=make([]byte,capacity)
+ fetch:=func(off,n int64)(string,error){
+  check,stop:=context.WithTimeout(ctx,25*time.Second)
+  _,e:=b.validateSession(check,s);stop()
+  if e!=nil{return "",e}
+  s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
+  if limit<=0||b.media.overLimit(s.uid,limit){return "",errMediaLimit}
+  blockCtx,cancel:=context.WithTimeout(ctx,mediaStall);defer cancel()
+  release,e:=b.media.acquire(blockCtx,s,g,limit);if e!=nil{return "",e}
+  defer release()
+  blockRange:=fmt.Sprintf("bytes=%d-%d",off,off+n-1)
+  _,typ,e:=b.provider.readRangeBlock(blockCtx,g.source,blockRange,total,buf[:n])
+  return typ,e
+ }
+ // Establish the original source's MIME and validate the first block
+ // before committing the client's status and full Content-Length.
+ n:=min(capacity,span.length())
+ typ,e:=fetch(span.start,n)
+ if e!=nil{
+  switch{
+  case errors.Is(e,ErrDenied),errors.Is(e,errMediaGrant):w.WriteHeader(403)
+  case errors.Is(e,errMediaLimit):w.WriteHeader(429)
+  default:w.WriteHeader(502)
+  };return
+ }
+ if ctx.Err()!=nil{return}
+ rc:=http.NewResponseController(w);_=rc.SetWriteDeadline(time.Now().Add(30*time.Second))
+ sandbox(w)
+ w.Header().Set("Accept-Ranges","bytes")
+ w.Header().Set("Content-Type",typ)
+ w.Header().Set("Content-Length",strconv.FormatInt(span.length(),10))
+ if status==206{w.Header().Set("Content-Range",fmt.Sprintf("bytes %d-%d/%d",span.start,span.end,total))}
+ w.WriteHeader(status)
+ if r.Method=="HEAD"{return}
+ for off:=span.start;;{
+  if ctx.Err()!=nil{return}
+  _=rc.SetWriteDeadline(time.Now().Add(30*time.Second))
+  written,e:=w.Write(buf[:n]);if e!=nil||int64(written)!=n{return}
+  off+=n
+  if off>span.end{return}
+  n=min(capacity,span.end-off+1)
+  if _,e=fetch(off,n);e!=nil{return}
+ }
 }

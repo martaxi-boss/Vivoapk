@@ -133,7 +133,7 @@ func TestRealMediaVODSeek(t *testing.T){
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&profile,IsPlayback:true})
    w:=call(f.b,"POST","/Items/"+tc.id+"/PlaybackInfo",string(body),"",a.AccessToken)
    var reply struct{PlaySessionId string;MediaSources []struct{Path string;Size,RunTimeTicks int64;SupportsDirectPlay bool}}
-   if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{t.Fatalf("VOD analysis status=%d %s",w.Code,w.Body.String())}
+   if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.MediaSources)!=1{mu.Lock();asked:=append([]string(nil),ranges...);mu.Unlock();t.Fatalf("VOD analysis status=%d %s ranges=%v",w.Code,w.Body.String(),asked)}
    src:=reply.MediaSources[0];if !src.SupportsDirectPlay||src.Size!=int64(len(data))||src.RunTimeTicks<190000000{t.Fatal("wrong VOD profile, size or duration")}
    if strings.Contains(w.Body.String(),"correct-password")||strings.Contains(w.Body.String(),f.server.URL){t.Fatal("private origin leak")}
    mu.Lock();asked:=append([]string(nil),ranges...);mu.Unlock()
@@ -157,7 +157,7 @@ func TestRealMediaVODSeek(t *testing.T){
     ctx,cancel:=context.WithTimeout(context.Background(),20*time.Second)
     cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-xerror","-ss",at,"-i",target,"-t","1","-map","0:v:0","-map","0:a:0","-f","null","-")
     cmd.Stdout=io.Discard;cmd.Stderr=io.Discard;e:=cmd.Run();cancel()
-    if e!=nil{t.Fatalf("VOD seek/decode %s: %v",at,e)}
+    if e!=nil{mu.Lock();asked:=append([]string(nil),ranges...);mu.Unlock();t.Fatalf("VOD seek/decode %s: %v ranges=%v",at,e,asked)}
    }
    stop,_:=json.Marshal(map[string]string{"PlaySessionId":reply.PlaySessionId,"ItemId":tc.id})
    if call(f.b,"POST","/Sessions/Playing/Stopped",string(stop),"",a.AccessToken).Code!=204{t.Fatal("stop")}
@@ -165,4 +165,56 @@ func TestRealMediaVODSeek(t *testing.T){
    t.Logf("VOD_SEEK_CHECK kind=%s bytes=%d analysis_requested=%d requests=%d tail_index=true seek_forward_backward=true original_bytes=true decoded_video_audio=true",tc.kind,len(data),requested,len(asked))
   })
  }
+}
+
+
+// Normal demuxer seeks close sockets before consuming a full block. That
+// is not evidence that the origin failed or that future seeks are unsafe.
+type disconnectedProbeWriter struct{*httptest.ResponseRecorder}
+func(w disconnectedProbeWriter) Write([]byte)(int,error){return 0,io.ErrClosedPipe}
+func TestProbeAbandonedReaderDoesNotPoisonSource(t *testing.T){
+ data:=bytes.Repeat([]byte{0x5a},2*int(probeRequest))
+ srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("Content-Type","video/mp4")
+  http.ServeContent(w,r,"movie.mp4",time.Time{},bytes.NewReader(data))
+ }));defer srv.Close()
+ p,e:=NewProvider(srv.URL,true);if e!=nil{t.Fatal(e)}
+ probe:=&rangeProbe{provider:p,ctx:context.Background(),source:p.base,host:"127.0.0.1:12345",path:"/private/media.mp4"}
+ r:=httptest.NewRequest("GET","http://127.0.0.1:12345/private/media.mp4",nil)
+ r.Header.Set("Range","bytes=0-1048575")
+ probe.ServeHTTP(disconnectedProbeWriter{httptest.NewRecorder()},r)
+ if probe.bad||probe.total!=int64(len(data)){t.Fatal("normal abandoned seek poisoned valid origin")}
+ r=httptest.NewRequest("GET","http://127.0.0.1:12345/private/media.mp4",nil);r.Header.Set("Range","bytes=1048576-1048607")
+ w:=httptest.NewRecorder();probe.ServeHTTP(w,r)
+ if w.Code!=206||!bytes.Equal(w.Body.Bytes(),data[1048576:1048608]){t.Fatal("next seek failed")}
+}
+
+type stalledFileWriter struct{
+ *httptest.ResponseRecorder
+ began chan struct{}
+ resume chan struct{}
+}
+func(w stalledFileWriter) Write([]byte)(int,error){close(w.began);<-w.resume;return 0,io.ErrClosedPipe}
+func TestVODSeekDoesNotHoldConnectionDuringClientWrite(t *testing.T){
+ data:=bytes.Repeat([]byte{0x53},3*int(probeRequest))
+ f:=mediaFixture(t,func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("Content-Type","video/mp4")
+  http.ServeContent(w,r,"movie.mp4",time.Time{},bytes.NewReader(data))
+ })
+ a:=signIn(t,f,"alice","d1");s:=fixtureSession(t,f.b,a);item:=strings.Repeat("3",32)
+ u,e:=f.b.provider.mediaURL(s.account,"Movie","1","mp4");if e!=nil{t.Fatal(e)}
+ g,e:=f.b.media.issue(s,item,"mp4",u,f.b.now(),playMeta{kind:"Movie",size:int64(len(data))});if e!=nil{t.Fatal(e)}
+ path:="/Videos/"+item+"/stream.mp4?PlaySessionId="+g.id
+ first:=httptest.NewRequest("GET",path,nil);first.Header.Set("Range","bytes=0-")
+ stalled:=stalledFileWriter{httptest.NewRecorder(),make(chan struct{}),make(chan struct{})}
+ done:=make(chan struct{})
+ go func(){defer close(done);f.b.ServeHTTP(stalled,first)}()
+ defer func(){close(stalled.resume);<-done}()
+ select{case <-stalled.began:case <-time.After(3*time.Second):t.Fatal("first block not delivered")}
+ f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
+ if active!=0{t.Fatal("stalled downstream writer retained upstream slot")}
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ next:=httptest.NewRequest("GET",path,nil).WithContext(ctx);next.Header.Set("Range","bytes=2097152-2097183")
+ w:=httptest.NewRecorder();f.b.ServeHTTP(w,next)
+ if w.Code!=206||!bytes.Equal(w.Body.Bytes(),data[2097152:2097184]){t.Fatalf("second seek blocked: %d",w.Code)}
 }
