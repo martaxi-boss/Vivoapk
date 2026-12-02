@@ -32,6 +32,7 @@ type Bridge struct {
  loading map[cacheKey]chan struct{}
  fetchGate chan struct{}
  requestGate chan struct{}
+ socketGate chan struct{}
  details *detailCache
  artGate chan struct{}
  media *mediaManager
@@ -48,7 +49,7 @@ func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  u,e:=url.Parse(publicURL)
  if p==nil||len(key)<32||e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""{return nil,errors.New("invalid bridge configuration")}
  budget:=newResourceBudget()
- return &Bridge{budget:budget,provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),details:newDetailCache(budget),artGate:make(chan struct{},4),media:newMediaManager(budget),guide:newGuideCache(budget),state:newUserState()},nil
+ return &Bridge{budget:budget,provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),socketGate:make(chan struct{},maxSessions*clientSocketsPerSession),details:newDetailCache(budget),artGate:make(chan struct{},4),media:newMediaManager(budget),guide:newGuideCache(budget),state:newUserState()},nil
 }
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
@@ -378,6 +379,8 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if len(parts)>0&&strings.EqualFold(parts[0],"jellyfin"){parts=parts[1:]}
  for i,part:=range parts{parts[i]=clientGUID(part)}
  p:=strings.ToLower(strings.Join(parts,"/"))
+ // Keep upgraded sockets out of the short-lived HTTP request gate.
+ if p=="socket"{if isClientSocket(r){b.serveClientSocket(w,r)}else{w.WriteHeader(404)};return}
  get:=r.Method=="GET"||r.Method=="HEAD"
  if b.guideRoute(w,r,p){return}
  switch p{

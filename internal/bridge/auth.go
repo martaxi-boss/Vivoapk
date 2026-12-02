@@ -85,6 +85,7 @@ type session struct {
  auth entitlement
  profile *deviceProfile
  caps *sessionCapabilities
+ sockets map[*clientSocket]struct{}
  checked,created,lastActivity time.Time
  ctx context.Context
  cancel context.CancelFunc

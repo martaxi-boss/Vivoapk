@@ -222,6 +222,7 @@ func(b *Bridge) userStateRoute(w http.ResponseWriter,r *http.Request,s *session,
   }
  })
  if e!=nil{failure(w,e);return true}
+ b.notifyUserData(s,id)
  writeJSON(w,200,userDataDTO(id,m));return true
 }
 // Positive mark queries are naturally sparse. Revalidate each matching

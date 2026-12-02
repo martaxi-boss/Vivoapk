@@ -9,3 +9,6 @@ A arquitetura anterior foi desinstalada em 02/12/2026. Não há novo conector in
 Fontes alternativas (Jellyfin): a configuração opcional `VIVOAPK_FONTS_DIR` aceita uma pasta absoluta, dedicada e só de leitura com fontes já autorizadas pelo operador. Sem essa configuração (ou se a pasta não existir), a lista é vazia. Não instala, copia nem procura automaticamente fontes no sistema. O limite original de listagem é inferior a 20 MiB.
 
 Branch operacional: vivoapk/authorized-http-media-20261126; main espelha a mesma árvore. Não recuperar instaladores antigos, nem reativar serviços históricos.
+
+
+WebSocket Jellyfin: transporte original do Polyfin (`github.com/coder/websocket` v1.8.15, fonte local e licença em `third_party/websocket`), sem serviços adicionais nem downloads durante a compilação. O proxy HTTPS terá de preservar o upgrade WebSocket na aceitação.

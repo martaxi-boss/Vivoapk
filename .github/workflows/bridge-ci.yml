@@ -6,6 +6,7 @@ on:
       - 'cmd/**'
       - 'internal/**'
       - 'go.mod'
+      - 'third_party/websocket/**'
       - '.github/workflows/bridge-ci.yml'
   workflow_dispatch:
 permissions:

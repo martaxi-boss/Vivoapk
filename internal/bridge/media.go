@@ -376,13 +376,14 @@ func(b *Bridge) streamRoute(w http.ResponseWriter,r *http.Request,item,target st
 func(b *Bridge) reportPlay(w http.ResponseWriter,r *http.Request,s *session,stop bool){
  var v struct{PlaySessionId,ItemId string;PositionTicks *int64;Failed bool}
  if e:=decodeRequest(w,r,&v,64<<10);e!=nil||v.PositionTicks!=nil&&(*v.PositionTicks<0||*v.PositionTicks>864000000000000){w.WriteHeader(400);return}
- report,ok:=b.media.report(s,v.PlaySessionId,strings.ToLower(v.ItemId),stop,v.Failed,v.PositionTicks,b.now());if !ok{w.WriteHeader(404);return}
+ report,ok:=b.media.report(s,v.PlaySessionId,clientGUID(v.ItemId),stop,v.Failed,v.PositionTicks,b.now());if !ok{w.WriteHeader(404);return}
  if report.save&&s.ctx.Err()==nil{
   _,e:=b.state.change(s.scope,report.item,report.meta.kind,func(m *userMark){
    m.Last=b.now().Unix();m.Runtime=report.meta.runtime
    complete:=stop&&m.Runtime>0&&report.position>=m.Runtime-m.Runtime/10
    if complete{m.Played=true;m.Position=0;if m.Count<1000000{m.Count++}}else{m.Played=false;m.Position=report.position}
   });if e!=nil{failure(w,e);return}
+  b.notifyUserData(s,report.item)
  }
  w.WriteHeader(204)
 }
