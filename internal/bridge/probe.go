@@ -20,7 +20,7 @@ import(
  "time"
 )
 const maxLiveProbeBytes int64=8<<20
-const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,codec_tag_string,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,r_frame_rate,pix_fmt,field_order,color_transfer,color_range,color_space,color_primaries,is_avc:stream_disposition=default,attached_pic:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
+const probeEntries="format=format_name,bit_rate,duration,size:stream=index,codec_type,codec_name,profile,level,codec_tag_string,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,r_frame_rate,pix_fmt,field_order,color_transfer,color_range,color_space,color_primaries,is_avc:stream_disposition=default,attached_pic,forced,hearing_impaired:stream_tags=language,title:stream_side_data=side_data_type,dv_profile,dv_bl_signal_compatibility_id"
 type probeStream struct{
  Index int
  Type string `json:"codec_type"`
@@ -45,7 +45,8 @@ type probeStream struct{
   DVCompatibility int `json:"dv_bl_signal_compatibility_id"`
  } `json:"side_data_list"`
  IsAVC string `json:"is_avc"`
- Disposition struct{Default int;Attached int `json:"attached_pic"`}
+ Disposition struct{Default,Forced int;Attached int `json:"attached_pic"`;HearingImpaired int `json:"hearing_impaired"`}
+ Tags struct{Language,Title string}
 }
 type analysis struct{
  Format struct{
@@ -68,6 +69,7 @@ type deviceProfile struct{
  TranscodingProfiles []transcodeProfile
  CodecProfiles []codecProfile
  ContainerProfiles []containerProfile
+ SubtitleProfiles []subtitleProfile
  MaxStreamingBitrate,MaxStaticBitrate wireText
 }
 type playbackRequest struct{
@@ -165,7 +167,7 @@ func containerAllows(list,ext string)bool{
  return ext=="m3u8"&&containsCSV(list,"hls")
 }
 func profileBounded(p *deviceProfile)bool{
- if p==nil||len(p.DirectPlayProfiles)>256||len(p.CodecProfiles)>256||len(p.ContainerProfiles)>256||len(p.TranscodingProfiles)>256{return false}
+ if p==nil||len(p.DirectPlayProfiles)>256||len(p.CodecProfiles)>256||len(p.ContainerProfiles)>256||len(p.TranscodingProfiles)>256||len(p.SubtitleProfiles)>256{return false}
  for _,c:=range p.TranscodingProfiles{if len(c.Conditions)>64{return false}}
  for _,c:=range p.CodecProfiles{if len(c.Conditions)>64||len(c.ApplyConditions)>64{return false}}
  for _,c:=range p.ContainerProfiles{if len(c.Conditions)>64{return false}}
@@ -227,7 +229,11 @@ func conditions(cs []condition,v,a probeStream,overall int64)(bool,bool){
 }
 func profileAccepts(p *deviceProfile,a *analysis,ext string,requestedCap int64,videoAudioIndex *int,subtitleIndex *int)bool{
  if !profileBounded(p)||!formatMatches(a,ext){return false}
- if subtitleIndex!=nil&&*subtitleIndex>=0{return false} // no subtitle delivery negotiation yet
+ if subtitleIndex!=nil&&*subtitleIndex>=0{
+  found:=false
+  for _,st:=range a.Streams{if st.Index==*subtitleIndex&&st.Type=="subtitle"&&embeddedSubtitle(p,st,ext){found=true;break}}
+  if !found{return false}
+ }
  var videos,audios []probeStream
  for _,s:=range a.Streams{if s.Codec==""{continue};switch s.Type{case "video":if s.Disposition.Attached==0{videos=append(videos,s)};case "audio":audios=append(audios,s)}}
  if len(videos)==0||len(audios)==0{return false}
@@ -371,15 +377,18 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if !has{continue}
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
-  if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,v.SubtitleStreamIndex){continue}
+  if !profileAccepts(v.DeviceProfile,a,ext,cap,v.AudioStreamIndex,nil){continue}
+  subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,false,x.kind!="TvChannel",limit)
+  if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
   var runtime int64
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{runtime=int64(n*10000000)}}
-  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize});if e!=nil{mediaFailure(w,e);return}
+  g,e:=b.media.issue(s,id,ext,u,b.now(),playMeta{kind:x.kind,runtime:runtime,size:a.fileSize,subtitles:subs});if e!=nil{mediaFailure(w,e);return}
   streams:=[]map[string]any{};audio:=-1
-  for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"&&st.Type!="subtitle"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
+  for _,st:=range a.Streams{if st.Type!="video"&&st.Type!="audio"{continue};if st.Disposition.Attached!=0{continue};streams=append(streams,st.dto());if st.Type=="audio"&&(audio<0||st.Disposition.Default==1){audio=st.Index}}
+  streams=appendSubtitleDTOs(streams,g)
   if v.AudioStreamIndex!=nil&&*v.AudioStreamIndex>=0{audio=*v.AudioStreamIndex}
   path:=b.publicURL+"/Videos/"+id+"/stream."+ext+"?PlaySessionId="+g.id
-  source:=map[string]any{"Id":id,"Name":x.name,"Path":path,"Protocol":"Http","Type":"Default","Container":containerFor(ext),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":true,"SupportsDirectStream":enabled(v.EnableDirectStream),"SupportsTranscoding":false,"SupportsProbing":true,"RequiresOpening":false,"RequiresClosing":false,"MediaStreams":streams,"DefaultAudioStreamIndex":audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile"}
+  source:=map[string]any{"Id":id,"Name":x.name,"Path":path,"Protocol":"Http","Type":"Default","Container":containerFor(ext),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":true,"SupportsDirectStream":enabled(v.EnableDirectStream),"SupportsTranscoding":false,"SupportsProbing":true,"RequiresOpening":false,"RequiresClosing":false,"MediaStreams":streams,"DefaultAudioStreamIndex":audio,"DefaultSubtitleStreamIndex":selectedSubtitleIndex(v.SubtitleStreamIndex),"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile"}
   if n:=positive(a.Format.BitRate);n>0{source["Bitrate"]=n}
   if a.fileSize>0{source["Size"]=a.fileSize}
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{source["RunTimeTicks"]=int64(n*10000000)}}
@@ -392,17 +401,22 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
    var plan remuxPlan
    var ok bool
+   // A/V planning must not mistake an unverified selected subtitle for
+   // a deliverable one. Check its actual delivery before issuing a grant.
+   av:=v;av.SubtitleStreamIndex=nil
    // A grid needs encoded video even when the codec itself could be
    // copied. Direct Play was already attempted above.
    live:=x.kind=="TvChannel"
    if live||!gridFileExtension(ext){
-    plan,ok=copyVideoPlan(v.DeviceProfile,a,v,cap)
-    if !ok{plan,ok=hlsTrackPlan(v.DeviceProfile,a,v,cap,false,b.media.videoCaps,"mp4")}
+    plan,ok=copyVideoPlan(v.DeviceProfile,a,av,cap)
+    if !ok{plan,ok=hlsTrackPlan(v.DeviceProfile,a,av,cap,false,b.media.videoCaps,"mp4")}
    }
-   if !ok{plan,ok=convertVideoPlan(v.DeviceProfile,a,v,cap,b.media.videoCaps)}
-   if !ok{plan,ok=hlsTrackPlan(v.DeviceProfile,a,v,cap,true,b.media.videoCaps,"mp4")}
+   if !ok{plan,ok=convertVideoPlan(v.DeviceProfile,a,av,cap,b.media.videoCaps)}
+   if !ok{plan,ok=hlsTrackPlan(v.DeviceProfile,a,av,cap,true,b.media.videoCaps,"mp4")}
    if !ok{continue}
-   meta:=playMeta{kind:x.kind,remux:&plan}
+   subs:=b.prepareSubtitles(r.Context(),s,u,ext,a,v.DeviceProfile,true,!live,limit)
+   if !subtitleSelected(subs,v.SubtitleStreamIndex){continue}
+   meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs}
    if x.kind!="TvChannel"{
     vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)
     if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
@@ -410,8 +424,9 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    }
    g,e:=b.media.issue(s,id,"m3u8",u,b.now(),meta);if e!=nil{mediaFailure(w,e);return}
    streams:=[]map[string]any{};for _,st:=range a.Streams{if (st.Type=="video"||st.Type=="audio")&&st.Disposition.Attached==0{streams=append(streams,st.dto())}}
+   streams=appendSubtitleDTOs(streams,g)
    path:="/Videos/"+id+"/stream.m3u8?PlaySessionId="+g.id
-   source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":containerFor(plan.outputContainer()),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":plan.outputContainer(),"MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
+   source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":containerFor(plan.outputContainer()),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":plan.outputContainer(),"MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":selectedSubtitleIndex(v.SubtitleStreamIndex),"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
    if meta.vod!=nil{source["RunTimeTicks"]=meta.runtime;source["Size"]=meta.size}
    writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
   }

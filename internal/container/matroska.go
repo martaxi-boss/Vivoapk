@@ -11,6 +11,7 @@ import (
 	"math/bits"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -109,6 +110,8 @@ type Matroska struct {
 	// whose Cues come first, also hold its Cues and Attachments.
 	head [2]held
 
+	mu sync.Mutex
+	cues *cueIndex
 }
 
 // OpenMatroska reads a Matroska or WebM file's head through r: the EBML

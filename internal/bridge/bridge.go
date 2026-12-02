@@ -383,6 +383,10 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
   if len(parts)==3&&(strings.EqualFold(parts[2],"stream")||strings.HasPrefix(strings.ToLower(parts[2]),"stream.")){b.stream(w,r,strings.ToLower(parts[1]),"");return}
   if len(parts)==4&&strings.EqualFold(parts[2],"live")&&len(parts[3])==32{b.stream(w,r,strings.ToLower(parts[1]),strings.ToLower(parts[3]));return}
  }
+ // Jellyfin's subtitle routes share the authorized media grant.
+ if get&&(len(parts)==6||len(parts)==7)&&strings.EqualFold(parts[0],"Videos")&&strings.EqualFold(parts[3],"Subtitles"){
+  b.subtitleStream(w,r,parts);return
+ }
  if get&&len(parts)>=4&&len(parts)<=5&&strings.EqualFold(parts[0],"Items")&&strings.EqualFold(parts[2],"Images"){
   if len(parts)==5&&parts[4]!="0"{w.WriteHeader(404);return};b.artwork(w,r,strings.ToLower(parts[1]),strings.ToLower(parts[3]));return
  }
