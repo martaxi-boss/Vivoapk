@@ -24,6 +24,7 @@ func main(){
  if e=p.ConfigureMediaOrigins(os.Getenv("VIVOAPK_MEDIA_ORIGINS"));e!=nil{log.Fatal("invalid media origins")}
  b,e:=bridge.New(p,key,os.Getenv("VIVOAPK_PUBLIC_URL"));if e!=nil{log.Fatal("invalid bridge configuration")}
  if e=b.ConfigureProbe(os.Getenv("VIVOAPK_FFPROBE"));e!=nil{log.Fatal("invalid probe configuration")}
+ if e=b.ConfigureRemux(os.Getenv("VIVOAPK_FFMPEG"));e!=nil{log.Fatal("invalid optional FFmpeg configuration")}
  if e=b.ConfigureWeb(os.Getenv("VIVOAPK_WEB_DIR"));e!=nil{log.Fatal("invalid official web directory")}
  if e=b.ConfigureState(os.Getenv("VIVOAPK_STATE_DIR"));e!=nil{log.Fatal("invalid private user state directory")}
  // Not a hard RSS cap. Bound process memory separately before deployment.

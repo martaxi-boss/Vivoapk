@@ -51,6 +51,7 @@ type codecProfile struct{Type,Codec,Container,SubContainer string;Conditions,App
 type containerProfile struct{Type,Container string;Conditions []condition}
 type deviceProfile struct{
  DirectPlayProfiles []directProfile
+ TranscodingProfiles []transcodeProfile
  CodecProfiles []codecProfile
  ContainerProfiles []containerProfile
  MaxStreamingBitrate,MaxStaticBitrate wireText
@@ -58,7 +59,7 @@ type deviceProfile struct{
 type playbackRequest struct{
  DeviceProfile *deviceProfile
  MediaSourceId string
- EnableDirectPlay,EnableDirectStream,AllowAudioStreamCopy,AllowVideoStreamCopy *bool
+ EnableDirectPlay,EnableDirectStream,EnableTranscoding,AllowAudioStreamCopy,AllowVideoStreamCopy *bool
  IsPlayback bool
  MaxStreamingBitrate wireText
  AudioStreamIndex,SubtitleStreamIndex *int
@@ -118,7 +119,8 @@ func containerAllows(list,ext string)bool{
  return ext=="m3u8"&&containsCSV(list,"hls")
 }
 func profileBounded(p *deviceProfile)bool{
- if p==nil||len(p.DirectPlayProfiles)>256||len(p.CodecProfiles)>256||len(p.ContainerProfiles)>256{return false}
+ if p==nil||len(p.DirectPlayProfiles)>256||len(p.CodecProfiles)>256||len(p.ContainerProfiles)>256||len(p.TranscodingProfiles)>256{return false}
+ for _,c:=range p.TranscodingProfiles{if len(c.Conditions)>64{return false}}
  for _,c:=range p.CodecProfiles{if len(c.Conditions)>64||len(c.ApplyConditions)>64{return false}}
  for _,c:=range p.ContainerProfiles{if len(c.Conditions)>64{return false}}
  return true
@@ -235,9 +237,14 @@ func(b *Bridge) analyze(ctx context.Context,s *session,item,ext string,u *url.UR
  if typ:=res.Header.Get("Content-Type");typ!=""&&validMediaType(typ)==""{return nil,errMediaFormat}
  // No provider URL or password appears in argv, stdout or stderr.
  cmd:=exec.CommandContext(ctx,b.media.probePath,"-v","error","-protocol_whitelist","pipe","-probesize","2000000","-analyzeduration","3000000","-show_entries","format=format_name,bit_rate,duration:stream=index,codec_type,codec_name,profile,level,width,height,channels,sample_rate,bit_rate,bits_per_raw_sample,avg_frame_rate,pix_fmt,field_order,color_transfer,is_avc:stream_disposition=default,attached_pic","-of","json","-i","pipe:0")
- cmd.Stdin=io.LimitReader(res.Body,maxProbeBytes)
+ stdin,e:=cmd.StdinPipe();if e!=nil{return nil,ErrOrigin}
+ cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  out:=&limitedOutput{left:256<<10};cmd.Stdout=out;cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
- if e=cmd.Run();e!=nil{return nil,errMediaFormat}
+ if e=cmd.Start();e!=nil{stdin.Close();return nil,errMediaFormat}
+ done:=make(chan struct{})
+ go func(){defer close(done);defer stdin.Close();_,_=io.CopyBuffer(stdin,io.LimitReader(res.Body,maxProbeBytes),make([]byte,64<<10))}()
+ e=cmd.Wait();_=res.Body.Close();_=stdin.Close();<-done
+ if e!=nil{return nil,errMediaFormat}
  var a analysis
  if json.Unmarshal(out.buf.Bytes(),&a)!=nil||len(a.Streams)==0||len(a.Streams)>64||!formatMatches(&a,ext){return nil,errMediaFormat}
  if s.ctx.Err()!=nil{return nil,ErrDenied}
@@ -269,7 +276,9 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if !profileBounded(v.DeviceProfile){w.WriteHeader(400);return}
   s.mu.Lock();s.profile=v.DeviceProfile;s.mu.Unlock()
  }else{s.mu.Lock();v.DeviceProfile=s.profile;s.mu.Unlock()}
- if !profileBounded(v.DeviceProfile)||v.EnableDirectPlay!=nil&&!*v.EnableDirectPlay||strings.EqualFold(query(r,"EnableDirectPlay"),"false")||v.AllowAudioStreamCopy!=nil&&!*v.AllowAudioStreamCopy||v.AllowVideoStreamCopy!=nil&&!*v.AllowVideoStreamCopy{mediaFailure(w,errMediaFormat);return}
+ if !profileBounded(v.DeviceProfile){mediaFailure(w,errMediaFormat);return}
+ allowDirect:=(v.EnableDirectPlay==nil||*v.EnableDirectPlay)&&!strings.EqualFold(query(r,"EnableDirectPlay"),"false")&&(v.AllowAudioStreamCopy==nil||*v.AllowAudioStreamCopy)&&(v.AllowVideoStreamCopy==nil||*v.AllowVideoStreamCopy)
+ allowRemux:=b.media.remuxPath!=""&&(v.EnableTranscoding==nil||*v.EnableTranscoding)&&!strings.EqualFold(query(r,"EnableTranscoding"),"false")&&!strings.EqualFold(query(r,"EnableDirectStream"),"false")&&!strings.EqualFold(query(r,"AllowVideoStreamCopy"),"false")
  x,e:=b.playable(r,s,id);if e!=nil{mediaFailure(w,e);return}
  s.mu.Lock();limit:=s.auth.connections;formats:=append([]string(nil),s.auth.formats...);s.mu.Unlock()
  if limit<=0{mediaFailure(w,errMediaLimit);return}
@@ -282,8 +291,9 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  cap:=positive(string(v.MaxStreamingBitrate));if q:=positive(query(r,"MaxStreamingBitrate"));q>0&&(cap==0||q<cap){cap=q}
  if v.IsPlayback||strings.EqualFold(query(r,"IsPlayback"),"true"){b.media.stopOther(s,id)}
  last:=errMediaFormat
+ // Always try all direct provider formats before considering remux.
  for _,ext:=range exts{
-  if ext==""{continue}
+  if ext==""||!allowDirect{continue}
   has:=false;for _,d:=range v.DeviceProfile.DirectPlayProfiles{if strings.EqualFold(d.Type,"Video")&&containerAllows(d.Container,ext){has=true}}
   if !has{continue}
   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
@@ -299,6 +309,21 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if n:=positive(a.Format.BitRate);n>0{source["Bitrate"]=n}
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{source["RunTimeTicks"]=int64(n*10000000)}}
   writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
+ }
+ if allowRemux&&x.kind=="TvChannel"&&(len(formats)==0||containsCSV(strings.Join(formats,","),"ts")){
+  u,e:=b.provider.mediaURL(s.account,x.kind,x.key,"ts")
+  if e==nil{
+   a,e:=b.analyze(r.Context(),s,id,"ts",u,limit)
+   if e==nil{
+    if plan,ok:=liveRemuxPlan(v.DeviceProfile,a,v,cap);ok{
+     g,e:=b.media.issue(s,id,"m3u8",u,b.now(),playMeta{kind:x.kind,remux:&plan});if e!=nil{mediaFailure(w,e);return}
+     streams:=[]map[string]any{};for _,st:=range a.Streams{if st.Type=="video"||st.Type=="audio"{streams=append(streams,st.dto())}}
+     path:="/Videos/"+id+"/stream.m3u8?PlaySessionId="+g.id
+     source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":"mpegts","IsRemote":true,"IsInfiniteStream":true,"SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":"ts","MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
+     writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
+    }
+   }else{last=e}
+  }else{last=e}
  }
  mediaFailure(w,last)
 }
