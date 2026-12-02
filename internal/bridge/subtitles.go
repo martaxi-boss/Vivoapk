@@ -1,7 +1,7 @@
 // Embedded and indexed Matroska/MP4 text/ASS/PGS subtitles, based on Polyfin v0.100.1
 // internal/playback/{decide,indexed,streams}.go and
 // internal/jellyfin/{playback,subtitletext}.go. MIT, third_party/polyfin/LICENSE.
-// No full-file fill, external search or OCR. Selected indexed tracks can be burned in.
+// No full-file fill, external search or OCR. Selected tracks can be burned in.
 package bridge
 
 import (
@@ -127,6 +127,19 @@ func indexedBurnFormat(st probeStream,caps videoConversionCaps)string{
  }
  return ""
 }
+// Polyfin v0.100.1 playback/extracted.go BurnableSubtitle: a selected
+// image stream can be decoded in the same FFmpeg input as the video.
+// Gate each decoder and the original fps/scale/overlay graph separately
+// from the SUP demuxer used for indexed picture files.
+func inBandPictureBurn(st probeStream,caps videoConversionCaps)bool{
+ if st.Type!="subtitle"||st.Index<0||!caps.h264{return false}
+ switch subtitleCodec(st.Codec){
+ case "pgssub":return caps.pgsTrackBurn
+ case "dvdsub":return caps.dvdTrackBurn
+ case "dvbsub":return caps.dvbTrackBurn
+ }
+ return false
+}
 func offerOf(st probeStream,method,format string)subtitleOffer{
  title:=strings.ToValidUTF8(strings.TrimSpace(st.Tags.Title),"")
  if len(title)>1024{title=strings.ToValidUTF8(title[:1024],"")}
@@ -218,6 +231,15 @@ func(b *Bridge) prepareSubtitles(parent context.Context,s *session,u *url.URL,ex
   }
  }
  if len(candidates)>0{offers=append(offers,b.locateSubtitles(parent,s,u,ext,a,candidates,limit)...)}
+ // Prefer all verified indexed offers. If the selected bitmap stream
+ // has none, burn it directly from the authorized input, without a
+ // subtitle fetch or cache. This is not a full-track External offer.
+ selected:=selectedSubtitleIndex(burnIndex)
+ if transcode&&finite&&a.fileSize>0&&vodFileExtension(ext)&&selected>=0&&!slices.ContainsFunc(offers,func(o subtitleOffer)bool{return o.index==selected}){
+  for _,st:=range a.Streams{
+   if st.Index==selected&&inBandPictureBurn(st,b.media.videoCaps){offers=append(offers,offerOf(st,"Encode","inband"));break}
+  }
+ }
  if len(offers)==0{return nil}
  slices.SortFunc(offers,func(a,b subtitleOffer)int{return cmp.Compare(a.index,b.index)})
  return &subtitleSet{offers:offers,cache:map[int]subtitleData{},gate:make(chan struct{},1)}
@@ -275,6 +297,10 @@ func subtitleSelected(s *subtitleSet,index *int)bool{
 // Match the located container codec as well as the intended representation.
 func(o subtitleOffer) burnFormat()string{
  if o.method!="Encode"{return ""}
+ if o.format=="inband"&&o.number==0&&o.containerCodec==""&&o.index>=0&&!o.text{
+  switch o.codec{case "pgssub","dvdsub","dvbsub":return "inband"}
+  return ""
+ }
  switch o.containerCodec{
  case "S_HDMV/PGS":
   if o.codec=="pgssub"&&o.format=="sup"{return "sup"}

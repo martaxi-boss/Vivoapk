@@ -19,15 +19,15 @@ import(
 
 func TestPGSBurnGraph(t *testing.T){
  enc:=&videoEncoding{width:160,height:90,level:30,profile:"high",fps:24,bitrate:1000000,peak:1500000,buffer:1500000}
- graph:=enc.burnGraph(0,"","")
+ graph:=enc.burnGraph(&videoBurn{video:0},"")
  if !strings.Contains(graph,"[1:0]scale=160:-2[subtitle]")||!strings.Contains(graph,"overlay=x=0:y=main_h-overlay_h:eof_action=pass[video]"){t.Fatal("picture graph")}
  index:=2
  plan:=remuxPlan{video:0,audio:1,encode:enc,burn:&index}
  args:=remuxTrackArgs(plan,true)
  if len(args)<4||args[1]!="[video]"||args[3]!="0:1"{t.Fatal("burned video not mapped")}
  p:=&vodPlan{starts:[]time.Duration{0,2*time.Second},duration:6*time.Second}
- normal:=strings.Join(enc.args(p,0,0,-1,"")," ")
- burned:=strings.Join(enc.args(p,0,0,0,"")," ")
+ normal:=strings.Join(enc.args(p,0,0,nil)," ")
+ burned:=strings.Join(enc.args(p,0,0,&videoBurn{video:0})," ")
  if !strings.Contains(normal,"-vf ")||strings.Contains(normal,"-filter_complex")||!strings.Contains(burned,"-filter_complex ")||strings.Contains(burned,"-vf "){t.Fatal("duplicate/incorrect encoding filters")}
  subs:=&subtitleSet{offers:[]subtitleOffer{{index:2,codec:"pgssub",method:"External",format:"sup",containerCodec:"S_HDMV/PGS"}}}
  if _,ok:=subs.burnOffer(&index);ok{t.Fatal("external track burned")}
@@ -53,7 +53,7 @@ func TestRealMediaIndexedPGSBurn(t *testing.T){
   seconds,e:=strconv.ParseFloat(stamp,64)
   if e!=nil||math.IsNaN(seconds)||math.Abs(seconds-want[i])>0.05{t.Fatalf("fixture display set %d: %s, expected %.3f",i,stamp,want[i])}
  }
- testRealMediaIndexedBurn(t,ff,fp,media,"mkv","pgssub","sup")
+ testRealMediaBurn(t,ff,fp,media,"mkv","pgssub","sup",nil)
 }
 
 // Test both text and ASS using the exact same playback/segment/cleanup
@@ -91,21 +91,31 @@ func testTextBurn(t *testing.T,ext,format,codec string){
   want:=[]float64{0.5,3}[i]
   if e1!=nil||e2!=nil||math.IsNaN(start)||math.IsNaN(duration)||math.Abs(start-want)>0.05||math.Abs(duration-1)>0.05{t.Fatal("unexpected muxed text timing",stamp)}
  }
- testRealMediaIndexedBurn(t,ff,fp,media,ext,codec,format)
+ testRealMediaBurn(t,ff,fp,media,ext,codec,format,nil)
 }
-func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnFormat string){
+type burnCheck struct{at time.Duration;visible,seen bool}
+func testRealMediaBurn(t *testing.T,ff,fp string,media []byte,ext,codec,burnFormat string,checks []burnCheck){
  t.Helper()
  f,a,movie,episode:=vodFixtureFormats(t,fp,media,media,ext,ext,nil)
  if e:=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
- if burnFormat=="sup"&&!f.b.media.videoCaps.pgsBurn||burnFormat!="sup"&&!f.b.media.videoCaps.textBurn{t.Fatal("required FFmpeg subtitle capability unavailable")}
+ caps:=f.b.media.videoCaps
+ switch burnFormat{
+ case "sup":if !caps.pgsBurn{t.Fatal("required SUP capability unavailable")}
+ case "inband":if !inBandPictureBurn(probeStream{Type:"subtitle",Codec:codec,Index:2},caps){t.Fatal("required picture decoder unavailable",codec)}
+ default:if !caps.textBurn{t.Fatal("required libass capability unavailable")}
+ }
+ if checks==nil{checks=[]burnCheck{{250*time.Millisecond,false,false},{750*time.Millisecond,true,false},{1750*time.Millisecond,false,false},{3250*time.Millisecond,true,false},{4500*time.Millisecond,false,false}}}
  for _,tc:=range []struct{kind,id,output string}{
   {"Movie",movie,"ts"},{"Episode",episode,"ts"},{"Movie",movie,"mp4"},{"Episode",episode,"mp4"},
  }{
   t.Run(tc.kind+"_"+tc.output,func(t *testing.T){
+   method:="Encode"
+   // PGS external preference must also fall back if its index is absent.
+   if burnFormat=="inband"&&codec=="pgssub"{method="External"}
    p:=deviceProfile{
     DirectPlayProfiles:[]directProfile{{Type:"Video",Container:ext,VideoCodec:"h264",AudioCodec:"aac"}},
     TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Context:"Streaming",Container:tc.output,VideoCodec:"h264",AudioCodec:"aac"}},
-    SubtitleProfiles:[]subtitleProfile{{Format:codec,Method:"Encode"}},
+    SubtitleProfiles:[]subtitleProfile{{Format:codec,Method:method}},
    }
    index:=2
    body,_:=json.Marshal(playbackRequest{DeviceProfile:&p,IsPlayback:true,SubtitleStreamIndex:&index})
@@ -137,11 +147,8 @@ func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,ext,codec,b
    if len(urls)<2||len(urls)!=len(g.meta.vod.starts){t.Fatal("burn segments")}
    order:=[]int{len(urls)-1,0}
    for n:=1;n<len(urls)-1;n++{order=append(order,n)}
-   checks:=[]struct{at time.Duration;visible bool;seen bool}{
-    {250*time.Millisecond,false,false},{750*time.Millisecond,true,false},
-    {1750*time.Millisecond,false,false},{3250*time.Millisecond,true,false},
-    {4500*time.Millisecond,false,false},
-   }
+   points:=append([]burnCheck(nil),checks...)
+   if burnFormat=="inband"&&g.meta.vod.duration>16*time.Second&&g.meta.vod.seekForBurn(len(urls)-1,burnFormat)<=0{t.Fatal("long fixture did not exercise a nonzero preroll seek")}
    for _,n:=range order{
     segment:=vodTestMedia(t,f,urls[n],tc.output,init)
     format:="mpegts";if tc.output=="mp4"{format="mp4"}
@@ -152,8 +159,8 @@ func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,ext,codec,b
     cmd.Stdin=bytes.NewReader(segment);frames,e:=cmd.Output();cancel()
     if e!=nil||len(frames)==0||len(frames)%(160*90)!=0{t.Fatal("burn video decode",e)}
     start,end:=g.meta.vod.starts[n],g.meta.vod.end(n)
-    for i:=range checks{
-     check:=&checks[i]
+    for i:=range points{
+     check:=&points[i]
      if check.at<start||check.at>=end{continue}
      frame:=int((check.at-start)*24/time.Second)
      if frame>=len(frames)/(160*90){t.Fatal("missing timed frame")}
@@ -170,15 +177,17 @@ func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,ext,codec,b
     cmd=exec.CommandContext(ctx,ff,"-v","error","-xerror","-f",format,"-i","pipe:0","-map","0:a:0","-f","null","-")
     cmd.Stdin=bytes.NewReader(segment);e=cmd.Run();cancel();if e!=nil{t.Fatal("burn audio decode",e)}
    }
-   for _,check:=range checks{if !check.seen{t.Fatal("missing subtitle timing check",check.at)}}
+   for _,check:=range points{if !check.seen{t.Fatal("missing subtitle timing check",check.at)}}
    cached,ok,e:=g.meta.subtitles.cached(index)
-   if e!=nil||!ok{t.Fatal("burn did not reuse authorized subtitle cache")}
+   if e!=nil||ok!=(burnFormat!="inband"){t.Fatal("incorrect picture/text cache use",e)}
    switch burnFormat{
+   case "inband":if len(cached.sup)!=0||len(cached.cues)!=0||cached.script!=nil{t.Fatal("in-band burn created a subtitle cache")}
    case "sup":if len(cached.sup)==0||len(cached.cues)!=0||cached.script!=nil{t.Fatal("picture cache representation")}
    case "ass":if cached.script==nil||len(cached.cues)!=0||len(cached.sup)!=0{t.Fatal("styled cache representation")}
    case "srt":if len(cached.cues)!=2||cached.script!=nil||len(cached.sup)!=0{t.Fatal("text cache representation")}
    }
-   forbidden:="/Videos/"+tc.id+"/"+tc.id+"/Subtitles/2/0/Stream."+burnFormat+"?PlaySessionId="+reply.PlaySessionId
+   forbiddenFormat:=burnFormat;if burnFormat=="inband"{forbiddenFormat="sup"}
+   forbidden:="/Videos/"+tc.id+"/"+tc.id+"/Subtitles/2/0/Stream."+forbiddenFormat+"?PlaySessionId="+reply.PlaySessionId
    if call(f.b,"GET",forbidden,"","","").Code!=404{t.Fatal("burn track exposed externally")}
    stopped,_:=json.Marshal(map[string]string{"PlaySessionId":reply.PlaySessionId,"ItemId":tc.id})
    if call(f.b,"POST","/Sessions/Playing/Stopped",string(stopped),"",a.AccessToken).Code!=204{t.Fatal("burn stop")}
@@ -186,7 +195,7 @@ func testRealMediaIndexedBurn(t *testing.T,ff,fp string,media []byte,ext,codec,b
    g.meta.subtitles.mu.Lock();closed:=g.meta.subtitles.closed&&g.meta.subtitles.cachedBytes==0;g.meta.subtitles.mu.Unlock()
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if !closed||active!=0{t.Fatal("burn cache or origin slot leaked")}
-   if burnFormat=="sup"{t.Logf("PGS_BURN_CHECK kind=%s output=%s pixels=true seek=true audio=true stop=true",tc.kind,tc.output)}else{t.Logf("TEXT_BURN_CHECK codec=%s kind=%s output=%s pixels=true seek=true audio=true stop=true",codec,tc.kind,tc.output)}
+   if burnFormat=="inband"{t.Logf("INBAND_BURN_CHECK codec=%s kind=%s output=%s pixels=true seek=true audio=true stop=true cache=false",codec,tc.kind,tc.output)}else if burnFormat=="sup"{t.Logf("PGS_BURN_CHECK kind=%s output=%s pixels=true seek=true audio=true stop=true",tc.kind,tc.output)}else{t.Logf("TEXT_BURN_CHECK codec=%s kind=%s output=%s pixels=true seek=true audio=true stop=true",codec,tc.kind,tc.output)}
   })
  }
 }
@@ -208,7 +217,7 @@ func TestIndexedTextBurnInput(t *testing.T){
  o.method="External"
  if _,e=subtitleBurnInput(o,subtitleData{script:script});e==nil{t.Fatal("external track burned")}
  enc:=&videoEncoding{width:160,height:90,fps:24,level:30}
- graph:=enc.burnGraph(0,"","http://127.0.0.1:12345/token/media.mkv/subtitle.ass")
+ graph:=enc.burnGraph(&videoBurn{video:0,textURL:"http://127.0.0.1:12345/token/media.mkv/subtitle.ass"},"")
  if !strings.Contains(graph,"subtitles=filename='http\\://127.0.0.1\\:12345/token/media.mkv/subtitle.ass'[video]")||strings.Contains(graph,"overlay=")||strings.Contains(graph,"[1:0]"){t.Fatal("text burn graph",graph)}
 }
 

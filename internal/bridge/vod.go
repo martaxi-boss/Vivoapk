@@ -30,6 +30,7 @@ const (
  vodTolerance=2*time.Millisecond
  vodMaxDuration=240*time.Hour
  vodStall=20*time.Second
+ inBandBurnLead=10*time.Second // Polyfin burnLead, applied to the source seek
 )
 type vodPlan struct{
  starts []time.Duration
@@ -92,6 +93,15 @@ func(p *vodPlan) seekTime(n int)time.Duration{
  if !p.grid{return p.starts[n]+vodSeekPast}
  if n==1{return 0}
  return max(min(p.starts[n-1]+vodSeekPast,p.starts[n]-time.Duration(p.lookback.Load())),0)
+}
+// The single-segment jobs cannot retain a decoder's picture state across
+// cuts. Re-read bounded preroll for in-band burn only; the original
+// Polyfin separate picture file uses the same ten-second burnLead.
+// A picture whose display set precedes this window may still be missed.
+func(p *vodPlan) seekForBurn(n int,format string)time.Duration{
+ from:=p.seekTime(n)
+ if format=="inband"{from=min(from,max(p.starts[n]-inBandBurnLead,0))}
+ return from
 }
 // Original encoding.searchFurther: learn from the missed seek and move
 // at least twice as far back. Scoped to this grant and shared by its jobs.
@@ -179,19 +189,24 @@ func(b *Bridge) makeVODSegment(parent context.Context,g *playGrant,n,limit int)(
   // connection. Its own load uses the same subscription slot.
   offer,ok:=g.meta.subtitles.burnOffer(g.remux.burn)
   if !ok||g.remux.encode==nil{return nil,errMediaFormat}
-  track,e:=g.meta.subtitles.load(ctx,b,g,offer,limit);if e!=nil{return nil,e}
-  // Charge the temporary serialized text separately from the retained
-  // subtitle cache and the existing VOD segment reservation.
-  if offer.burnFormat()!="sup"{
-   if !b.budget.reserve(remuxBudget){return nil,ErrLimit}
-   defer b.budget.release(remuxBudget)
+  if offer.burnFormat()=="inband"{
+   // The image stream is decoded from input zero; no retained subtitle
+   // data, extra connection or pre-extraction is necessary.
+   burn.format="inband"
+  }else{
+   track,e:=g.meta.subtitles.load(ctx,b,g,offer,limit);if e!=nil{return nil,e}
+   // Charge temporary serialized text separately from retained cues.
+   if offer.burnFormat()!="sup"{
+    if !b.budget.reserve(remuxBudget){return nil,ErrLimit}
+    defer b.budget.release(remuxBudget)
+   }
+   burn,e=subtitleBurnInput(offer,track);if e!=nil{return nil,e}
   }
-  burn,e=subtitleBurnInput(offer,track);if e!=nil{return nil,e}
  }
  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
  for{
   if ctx.Err()!=nil{return nil,errMediaFormat}
-  from:=p.seekTime(max(n,0))
+  from:=p.seekForBurn(max(n,0),burn.format)
   data,e:=b.encodeVODSegment(ctx,g,n,from,burn)
   var late *vodSeekLate
   if n<0||!errors.As(e,&late)||ctx.Err()!=nil||!p.learnLookback(n,from,late.at){return data,e}
@@ -212,7 +227,9 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  ff:=[]string{"-hide_banner","-nostdin","-loglevel","error"}
  if from>0{
   ff=append(ff,"-noaccurate_seek","-ss",strconv.FormatFloat(from.Seconds(),'f',6,64))
-  if !p.grid{ff=append(ff,"-probesize","2M","-analyzeduration","1M")}
+  // As in Polyfin Remux.seekArgs, an embedded image stream may need
+  // normal probing to establish its subtitle canvas.
+  if !p.grid&&burn.format!="inband"{ff=append(ff,"-probesize","2M","-analyzeduration","1M")}
  }
  ff=append(ff,args...)
  ff=append(ff,"-copyts")
@@ -220,24 +237,26 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  // to the analysed file's start, not its transport clock.
  if p.grid{ff=append(ff,"-start_at_zero")}
  ff=append(ff,"-i",input.address())
- burnVideo:=-1
- burnTextURL:=""
+ var graph *videoBurn
  if g.remux.burn!=nil{
-  if len(burn.data)==0||g.remux.encode==nil{return nil,errMediaFormat}
+  if g.remux.encode==nil{return nil,errMediaFormat}
+  graph=&videoBurn{video:g.remux.video}
   switch burn.format{
+  case "inband":
+   graph.stream=g.remux.burn
   case "sup":
    // Only the authorized SUP bytes are available on stdin.
+   if len(burn.data)==0{return nil,errMediaFormat}
    ff=append(ff,"-protocol_whitelist","pipe","-format_whitelist","sup","-f","sup","-i","pipe:0")
   case "srt","ass":
    // libass's filter may read the same subtitle twice. Reuse the
    // existing private listener with a bounded immutable RAM response.
-   burnTextURL,e=input.setBurnText(burn);if e!=nil{return nil,e}
+   graph.textURL,e=input.setBurnText(burn);if e!=nil{return nil,e}
   default:return nil,errMediaFormat
   }
-  burnVideo=g.remux.video
  }
  ff=append(ff,remuxTrackArgs(g.remux,true)...)
- if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from,burnVideo,burnTextURL)...)}
+ if g.remux.encode!=nil{ff=append(ff,g.remux.encode.args(p,n,from,graph)...)}
  ff=append(ff,"-map_metadata","-1","-map_chapters","-1","-avoid_negative_ts","disabled","-output_ts_offset",strconv.FormatFloat(timestampOffset.Seconds(),'f',-1,64))
  if fragmented{
   // Original Polyfin Remux.args: independent fMP4 fragments with
@@ -245,7 +264,7 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
   ff=append(ff,"-use_editlist","0","-video_track_timescale",strconv.Itoa(vodVideoTimescale),"-f","mp4","-movflags","+frag_keyframe+empty_moov+delay_moov+default_base_moof+frag_discont","pipe:1")
  }else{ff=append(ff,"-muxdelay","0","-muxpreload","0","-f","mpegts","pipe:1")}
  cmd:=exec.CommandContext(child,b.media.remuxPath,ff...)
- if burnVideo>=0&&burn.format=="sup"{cmd.Stdin=bytes.NewReader(burn.data)}
+ if graph!=nil&&burn.format=="sup"{cmd.Stdin=bytes.NewReader(burn.data)}
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
  stdout,e:=cmd.StdoutPipe();if e!=nil{return nil,ErrOrigin}
