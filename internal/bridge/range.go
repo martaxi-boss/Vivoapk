@@ -132,9 +132,9 @@ func(p *rangeProbe) ServeHTTP(w http.ResponseWriter,r *http.Request){
  _,_=w.Write(buf[:s.length()])
 }
 
-func(b *Bridge) probeFile(ctx context.Context,u *url.URL,ext string)(*analysis,error){
- // Only file demuxers supported by our direct-play contract; no playlist,
- // concat, image sequence, script, device, UDP, or filesystem protocol.
+// One private seekable input for both analysis and on-demand file remux.
+// All reads are checked by the existing rangeProbe; no new origin relay.
+func(b *Bridge) openPrivateFile(parent context.Context,u *url.URL,ext string,known int64)(*rangeProbe,[]string,func(),error){
  format:=""
  switch ext{
  case "mp4","mov":format="mov"
@@ -142,29 +142,39 @@ func(b *Bridge) probeFile(ctx context.Context,u *url.URL,ext string)(*analysis,e
  case "avi":format="avi"
  case "mpeg","mpg":format="mpeg"
  case "ts","m2ts":format="mpegts"
- default:return nil,errMediaFormat
+ default:return nil,nil,nil,errMediaFormat
  }
- listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return nil,ErrOrigin}
- token,e:=randomToken();if e!=nil{listener.Close();return nil,ErrOrigin}
- ctx,cancel:=context.WithCancel(ctx);defer cancel()
- p:=&rangeProbe{provider:b.provider,ctx:ctx,source:u,host:listener.Addr().String(),path:"/"+token+"/media."+ext}
+ listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return nil,nil,nil,ErrOrigin}
+ token,e:=randomToken();if e!=nil{listener.Close();return nil,nil,nil,ErrOrigin}
+ ctx,cancel:=context.WithCancel(parent)
+ p:=&rangeProbe{provider:b.provider,ctx:ctx,source:u,host:listener.Addr().String(),path:"/"+token+"/media."+ext,total:known}
  proxy:="http://"+p.host
  srv:=&http.Server{Handler:p,ReadHeaderTimeout:3*time.Second,MaxHeaderBytes:8192,ErrorLog:log.New(io.Discard,"",0),BaseContext:func(net.Listener)context.Context{return ctx}}
  done:=make(chan struct{})
  go func(){defer close(done);_=srv.Serve(listener)}()
- defer func(){cancel();_=srv.Close();<-done;p.mu.Lock();p.mu.Unlock()}()
+ var once sync.Once
+ closeInput:=func(){once.Do(func(){cancel();_=srv.Close();<-done;p.mu.Lock();p.mu.Unlock()})}
  size:=strconv.FormatInt(probeRequest,10)
- // Reuse the Polyfin file analysis parameters and HTTP proxy restriction.
- args:=[]string{"-v","error","-probesize","20M","-analyzeduration","10M","-initial_request_size",size,"-request_size",size,"-protocol_whitelist","http,tcp","-format_whitelist","mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mpegtsraw,mpegvideo","-http_proxy",proxy,"-f",format}
+ // The same restricted demuxers, bounded HTTP reads and proxy as before.
+ args:=[]string{"-initial_request_size",size,"-request_size",size,"-protocol_whitelist","http,tcp","-format_whitelist","mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mpegtsraw,mpegvideo","-http_proxy",proxy,"-f",format}
  if format=="mov"{args=append(args,"-enable_drefs","0","-use_absolute_path","0")}
- args=append(args,"-show_entries",probeEntries,"-of","json","-i",proxy+p.path)
+ return p,args,closeInput,nil
+}
+func(p *rangeProbe) address()string{return "http://"+p.host+p.path}
+
+func(b *Bridge) probeFile(ctx context.Context,u *url.URL,ext string)(*analysis,error){
+ p,input,closeInput,e:=b.openPrivateFile(ctx,u,ext,0)
+ if e!=nil{return nil,e};defer closeInput()
+ args:=[]string{"-v","error","-probesize","20M","-analyzeduration","10M"}
+ args=append(args,input...)
+ args=append(args,"-show_entries",probeEntries,"-of","json","-i",p.address())
  cmd:=exec.CommandContext(ctx,b.media.probePath,args...)
  // No inherited no_proxy exceptions or origin credentials.
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}
  out:=&limitedOutput{left:256<<10};cmd.Stdout=out;cmd.Stderr=io.Discard;cmd.WaitDelay=time.Second
  if e=cmd.Run();e!=nil{return nil,errMediaFormat}
  // All HTTP requests have finished or are cancelled before releasing the slot.
- cancel();_=srv.Close();<-done
+ closeInput()
  p.mu.Lock();total,bad:=p.total,p.bad;p.mu.Unlock()
  var a analysis
  if bad||total<=0||json.Unmarshal(out.buf.Bytes(),&a)!=nil{return nil,errMediaFormat}

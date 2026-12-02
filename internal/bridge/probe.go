@@ -332,20 +332,25 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if x.kind!="TvChannel"{if n,e:=strconv.ParseFloat(a.Format.Duration,64);e==nil&&n>0&&n<86400000{source["RunTimeTicks"]=int64(n*10000000)}}
   writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
  }
- if allowRemux&&x.kind=="TvChannel"&&(len(formats)==0||containsCSV(strings.Join(formats,","),"ts")){
-  u,e:=b.provider.mediaURL(s.account,x.kind,x.key,"ts")
-  if e==nil{
-   a,e:=b.analyze(r.Context(),s,id,x.kind,"ts",u,limit)
-   if e==nil{
-    if plan,ok:=liveRemuxPlan(v.DeviceProfile,a,v,cap);ok{
-     g,e:=b.media.issue(s,id,"m3u8",u,b.now(),playMeta{kind:x.kind,remux:&plan});if e!=nil{mediaFailure(w,e);return}
-     streams:=[]map[string]any{};for _,st:=range a.Streams{if st.Type=="video"||st.Type=="audio"{streams=append(streams,st.dto())}}
-     path:="/Videos/"+id+"/stream.m3u8?PlaySessionId="+g.id
-     source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":"mpegts","IsRemote":true,"IsInfiniteStream":true,"SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":"ts","MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
-     writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
-    }
-   }else{last=e}
-  }else{last=e}
+ if allowRemux{
+  for _,ext:=range exts{
+   if x.kind=="TvChannel"&&ext!="ts"||x.kind!="TvChannel"&&!indexedFileExtension(ext){continue}
+   u,e:=b.provider.mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
+   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+   plan,ok:=copyVideoPlan(v.DeviceProfile,a,v,cap);if !ok{continue}
+   meta:=playMeta{kind:x.kind,remux:&plan}
+   if x.kind!="TvChannel"{
+    vod,e:=b.indexedVOD(r.Context(),s,u,ext,a,limit)
+    if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+    meta.vod=vod;meta.runtime=int64(vod.duration/100);meta.size=a.fileSize
+   }
+   g,e:=b.media.issue(s,id,"m3u8",u,b.now(),meta);if e!=nil{mediaFailure(w,e);return}
+   streams:=[]map[string]any{};for _,st:=range a.Streams{if (st.Type=="video"||st.Type=="audio")&&st.Disposition.Attached==0{streams=append(streams,st.dto())}}
+   path:="/Videos/"+id+"/stream.m3u8?PlaySessionId="+g.id
+   source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":"mpegts","IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":"ts","MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":-1,"MediaAttachments":[]any{},"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
+   if meta.vod!=nil{source["RunTimeTicks"]=meta.runtime;source["Size"]=meta.size}
+   writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
+  }
  }
  mediaFailure(w,last)
 }

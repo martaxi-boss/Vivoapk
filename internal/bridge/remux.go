@@ -49,7 +49,7 @@ func(b *Bridge) ConfigureRemux(path string)error{
  b.media.remuxPath=real
  return nil
 }
-func liveRemuxPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(remuxPlan,bool){
+func copyVideoPlan(p *deviceProfile,a *analysis,req playbackRequest,cap int64)(remuxPlan,bool){
  if !profileBounded(p)||req.AllowVideoStreamCopy!=nil&&!*req.AllowVideoStreamCopy||req.SubtitleStreamIndex!=nil&&*req.SubtitleStreamIndex>=0{return remuxPlan{},false}
  var video,audio probeStream;haveV,haveA:=false,false
  for _,s:=range a.Streams{
@@ -192,6 +192,13 @@ func(l *liveRemux) sink(ctx context.Context)(string,func(),error){
 }
 func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.order=nil;l.published=nil;l.pending=nil;l.bytes=0;l.notify()}
 func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pending=nil;l.notify()}
+// Shared track mapping: the only conversion in this plan is AAC audio
+// when the selected device profile does not accept a copy.
+func remuxOutputArgs(plan remuxPlan)[]string{
+ args:=[]string{"-map","0:"+strconv.Itoa(plan.video),"-map","0:"+strconv.Itoa(plan.audio),"-c:v","copy","-sn","-dn"}
+ if plan.convertAudio{args=append(args,"-c:a","aac","-b:a","128k","-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
+ return args
+}
 func(b *Bridge) runRemux(g *playGrant,l *liveRemux,limit int){
  defer l.finish()
  ctx,cancel:=context.WithCancel(g.ctx);defer cancel()
@@ -201,9 +208,8 @@ func(b *Bridge) runRemux(g *playGrant,l *liveRemux,limit int){
  base,closeSink,e:=l.sink(ctx);if e!=nil{return};defer closeSink()
  // Kill the child and close source immediately on session cancellation.
  // No provider URL, credentials or user-controlled arguments enter argv.
- plan:=g.remux
- args:=[]string{"-hide_banner","-loglevel","error","-nostdin","-protocol_whitelist","pipe","-f","mpegts","-probesize","2000000","-analyzeduration","3000000","-i","pipe:0","-map","0:"+strconv.Itoa(plan.video),"-map","0:"+strconv.Itoa(plan.audio),"-c:v","copy","-sn","-dn"}
- if plan.convertAudio{args=append(args,"-c:a","aac","-b:a","128k","-ac",strconv.Itoa(plan.channels),"-ar","48000")}else{args=append(args,"-c:a","copy")}
+ args:=[]string{"-hide_banner","-loglevel","error","-nostdin","-protocol_whitelist","pipe","-f","mpegts","-probesize","2000000","-analyzeduration","3000000","-i","pipe:0"}
+ args=append(args,remuxOutputArgs(g.remux)...)
  args=append(args,"-f","hls","-hls_time","2","-hls_list_size","4","-hls_segment_type","mpegts","-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d.ts",base+"index.m3u8")
  cmd:=exec.CommandContext(ctx,b.media.remuxPath,args...)
  cmd.Env=[]string{"LANG=C","LC_ALL=C"}

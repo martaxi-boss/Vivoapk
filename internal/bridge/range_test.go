@@ -97,33 +97,7 @@ func TestRealMediaVODSeek(t *testing.T){
  ff,fp:=realTools(t);data,moov:=movieWithTailIndex(t,ff)
  var mu sync.Mutex
  var ranges []string
- f:=&fixture{}
- f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-  switch r.URL.Path{
-  case "/movie/alice/correct-password/1.mp4","/series/alice/correct-password/80.mp4":
-   mu.Lock();ranges=append(ranges,r.Header.Get("Range"));mu.Unlock()
-   w.Header().Set("Content-Type","video/mp4")
-   http.ServeContent(w,r,"movie.mp4",time.Time{},bytes.NewReader(data));return
-  }
-  q:=r.URL.Query();if r.URL.Path!="/player_api.php"||q.Get("password")!="correct-password"{w.WriteHeader(403);return}
-  switch q.Get("action"){
-  case "":fmt.Fprint(w,"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":1}}")
-  case "get_vod_categories","get_series_categories","get_live_categories","get_live_streams":fmt.Fprint(w,"[]")
-  case "get_vod_streams":fmt.Fprint(w,"[{\"stream_id\":1,\"name\":\"Authorized movie\",\"container_extension\":\"mp4\"}]")
-  case "get_series":fmt.Fprint(w,"[{\"series_id\":9,\"name\":\"Authorized series\"}]")
-  case "get_series_info":fmt.Fprint(w,"{\"info\":{\"plot\":\"Fixture\"},\"episodes\":{\"1\":[{\"id\":80,\"episode_num\":1,\"title\":\"Episode\",\"container_extension\":\"mp4\"}]}}")
-  default:w.WriteHeader(400)
-  }
- }));defer f.server.Close()
- p,e:=NewProvider(f.server.URL,true);if e!=nil{t.Fatal(e)}
- f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
- if e=f.b.ConfigureProbe(fp);e!=nil{t.Fatal(e)}
- a:=signIn(t,f,"alice","d1")
- getID:=func(path string)string{
-  t.Helper();w:=call(f.b,"GET",path,"","",a.AccessToken);var l struct{Items []struct{Id string}}
-  if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&l)!=nil||len(l.Items)!=1{t.Fatalf("catalog status %d",w.Code)};return l.Items[0].Id
- }
- movie:=getID("/Items?IncludeItemTypes=Movie");series:=getID("/Items?IncludeItemTypes=Series");episode:=getID("/Shows/"+series+"/Episodes")
+ f,a,movie,episode:=vodFixture(t,fp,data,data,"mp4",func(r *http.Request){mu.Lock();ranges=append(ranges,r.Header.Get("Range"));mu.Unlock()})
  bridgeServer:=httptest.NewServer(f.b);defer bridgeServer.Close()
  client:=bridgeServer.Client()
  for _,tc:=range []struct{kind,id string}{{"Movie",movie},{"Episode",episode}}{
@@ -217,4 +191,41 @@ func TestVODSeekDoesNotHoldConnectionDuringClientWrite(t *testing.T){
  next:=httptest.NewRequest("GET",path,nil).WithContext(ctx);next.Header.Set("Range","bytes=2097152-2097183")
  w:=httptest.NewRecorder();f.b.ServeHTTP(w,next)
  if w.Code!=206||!bytes.Equal(w.Body.Bytes(),data[2097152:2097184]){t.Fatalf("second seek blocked: %d",w.Code)}
+}
+
+func vodFixture(t *testing.T,fp string,movieData,episodeData []byte,episodeExt string,observe func(*http.Request))(*fixture,loginReply,string,string){
+ t.Helper()
+ f:=&fixture{}
+ f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  var data []byte;ext:="mp4"
+  switch r.URL.Path{
+  case "/movie/alice/correct-password/1.mp4":data=movieData
+  case "/series/alice/correct-password/80."+episodeExt:data=episodeData;ext=episodeExt
+  }
+  if data!=nil{
+   if observe!=nil{observe(r)}
+   typ:="video/mp4";if ext=="mkv"{typ="video/x-matroska"}
+   w.Header().Set("Content-Type",typ)
+   http.ServeContent(w,r,"movie."+ext,time.Time{},bytes.NewReader(data));return
+  }
+  q:=r.URL.Query();if r.URL.Path!="/player_api.php"||q.Get("password")!="correct-password"{w.WriteHeader(403);return}
+  switch q.Get("action"){
+  case "":fmt.Fprint(w,"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":1}}")
+  case "get_vod_categories","get_series_categories","get_live_categories","get_live_streams":fmt.Fprint(w,"[]")
+  case "get_vod_streams":fmt.Fprint(w,"[{\"stream_id\":1,\"name\":\"Authorized movie\",\"container_extension\":\"mp4\"}]")
+  case "get_series":fmt.Fprint(w,"[{\"series_id\":9,\"name\":\"Authorized series\"}]")
+  case "get_series_info":fmt.Fprintf(w,"{\"info\":{\"plot\":\"Fixture\"},\"episodes\":{\"1\":[{\"id\":80,\"episode_num\":1,\"title\":\"Episode\",\"container_extension\":%q}]}}",episodeExt)
+  default:w.WriteHeader(400)
+  }
+ }));t.Cleanup(f.server.Close)
+ p,e:=NewProvider(f.server.URL,true);if e!=nil{t.Fatal(e)}
+ f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ if e=f.b.ConfigureProbe(fp);e!=nil{t.Fatal(e)}
+ a:=signIn(t,f,"alice","d1")
+ getID:=func(path string)string{
+  t.Helper();w:=call(f.b,"GET",path,"","",a.AccessToken);var l struct{Items []struct{Id string}}
+  if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&l)!=nil||len(l.Items)!=1{t.Fatalf("catalog status %d",w.Code)};return l.Items[0].Id
+ }
+ movie:=getID("/Items?IncludeItemTypes=Movie");series:=getID("/Items?IncludeItemTypes=Series");episode:=getID("/Shows/"+series+"/Episodes")
+ return f,a,movie,episode
 }

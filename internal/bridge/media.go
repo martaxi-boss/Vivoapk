@@ -55,7 +55,7 @@ type mediaManager struct{
 }
 func newMediaManager(budget *resourceBudget)*mediaManager{return &mediaManager{budget:budget,grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
 func(m *mediaManager) signal(){close(m.changed);m.changed=make(chan struct{})}
-func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)}};g.cancel();m.signal()}
+func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{m.budget.release(g.meta.vod.cost())}};g.cancel();m.signal()}
 func(m *mediaManager) pruneLocked(now time.Time){
  for _,g:=range m.grants{if g.ctx.Err()!=nil||g.inFlight==0&&now.Sub(g.touched)>mediaIdle{m.remove(g)}}
  for k,v:=range m.analysis{if !now.Before(v.until){delete(m.analysis,k)}}
@@ -66,13 +66,13 @@ func(m *mediaManager) revoke(scope string){
  for _,g:=range m.grants{if g.owner.scope==scope{m.remove(g)}}
  for k:=range m.analysis{if k.scope==scope{delete(m.analysis,k)}}
 }
-type playMeta struct{kind string;runtime,size int64;remux *remuxPlan}
+type playMeta struct{kind string;runtime,size int64;remux *remuxPlan;vod *indexedVODPlan}
 type playReport struct{item string;meta playMeta;position int64;save bool}
 func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Time,metadata ...playMeta)(*playGrant,error){
  token,e:=randomToken();if e!=nil{return nil,ErrOrigin}
  ctx,cancel:=context.WithCancel(s.ctx)
  g:=&playGrant{id:token,item:item,format:format,owner:s,source:u,ctx:ctx,cancel:cancel,touched:now,targets:map[string]mediaTarget{}}
- if len(metadata)>0{g.meta=metadata[0];if g.meta.remux!=nil{g.remux=*g.meta.remux;g.live=newLiveRemux()}}
+ if len(metadata)>0{g.meta=metadata[0];if g.meta.remux!=nil{g.remux=*g.meta.remux;if g.meta.vod==nil{g.live=newLiveRemux()}}}
  m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
  for _,old:=range m.grants{if old.owner==s&&!old.active{m.remove(old)}}
  if s.ctx.Err()!=nil||len(m.grants)>=maxGrants{cancel();return nil,ErrLimit}
@@ -82,6 +82,7 @@ func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Ti
   for _,old:=range m.grants{if old.owner==s&&old.live!=nil{m.remove(old)}}
   if !m.budget.reserve(remuxBudget){cancel();return nil,ErrLimit}
  }
+ if g.meta.vod!=nil&&!m.budget.reserve(g.meta.vod.cost()){cancel();return nil,ErrLimit}
  m.grants[token]=g
  return g,nil
 }
@@ -170,7 +171,7 @@ func(m *mediaManager) stopEncoding(s *session,id string,now time.Time)bool{
  if id==""{return true}
  m.mu.Lock();defer m.mu.Unlock();m.pruneLocked(now)
  g:=m.grants[id];if g==nil||g.owner!=s{return false}
- if g.live!=nil{m.remove(g)}
+ if g.live!=nil||g.meta.vod!=nil{m.remove(g)}
  return true
 }
 func(m *mediaManager) target(g *playGrant,id string)*url.URL{
@@ -287,6 +288,7 @@ func(b *Bridge) stream(w http.ResponseWriter,r *http.Request,item,target string)
  if e=b.media.admit(g,limit,b.now());e!=nil{w.WriteHeader(429);return}
  if g.live!=nil{if target!=""{w.WriteHeader(404);return};b.remuxStream(w,r,g,limit);return}
  ctx,cancel:=mediaContext(r.Context(),g);defer cancel()
+ if g.meta.vod!=nil{if target!=""{w.WriteHeader(404);return};b.indexedVODStream(ctx,w,r,g,limit);return}
  if g.meta.size>0&&target==""{b.streamFile(ctx,w,r,g,s);return}
  release,e:=b.media.acquire(ctx,s,g,limit);if e!=nil{w.WriteHeader(429);return};defer release()
  rc:=http.NewResponseController(w);_=rc.SetWriteDeadline(time.Now().Add(60*time.Second))

@@ -123,10 +123,10 @@ func TestLiveRemuxProfileAndBoundedRing(t *testing.T){
  var a analysis
  a.Format.Name="mpegts";a.Format.BitRate="5000000";a.Streams=[]probeStream{{Index:0,Type:"video",Codec:"h264",Width:1920,Height:1080,Pixel:"yuv420p"},{Index:1,Type:"audio",Codec:"ac3",Channels:6}}
  p:=&deviceProfile{TranscodingProfiles:[]transcodeProfile{{Type:"Video",Protocol:"hls",Container:"ts",VideoCodec:"h264",AudioCodec:"aac",MaxAudioChannels:"2"}}}
- plan,ok:=liveRemuxPlan(p,&a,playbackRequest{},6000000)
+ plan,ok:=copyVideoPlan(p,&a,playbackRequest{},6000000)
  if !ok||!plan.convertAudio||plan.channels!=2||plan.video!=0{t.Fatal("audio-only fallback")}
- if _,ok=liveRemuxPlan(p,&a,playbackRequest{},4000000);ok{t.Fatal("bitrate cap ignored")}
- a.Streams[0].Codec="hevc";if _,ok=liveRemuxPlan(p,&a,playbackRequest{},0);ok{t.Fatal("unimplemented video conversion accepted")}
+ if _,ok=copyVideoPlan(p,&a,playbackRequest{},4000000);ok{t.Fatal("bitrate cap ignored")}
+ a.Streams[0].Codec="hevc";if _,ok=copyVideoPlan(p,&a,playbackRequest{},0);ok{t.Fatal("unimplemented video conversion accepted")}
  l:=newLiveRemux()
  for i:=0;i<20;i++{
   name:=fmt.Sprintf("seg%09d.ts",i)
