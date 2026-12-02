@@ -5,6 +5,8 @@ import(
  "context"
  "encoding/json"
  "fmt"
+ "io"
+ "net"
  "net/http"
  "net/http/httptest"
  "os"
@@ -410,4 +412,76 @@ func TestLiveOfferedLeaseExpiresAndCancels(t *testing.T){
    }
   })
  }
+}
+
+
+// The FFmpeg HTTP protocol can close after its final PUT byte, without
+// waiting for a response. Exercise the actual sink via TCP, both with
+// complete bodies and a deliberately truncated one.
+func TestLiveSinkPublishesCompletedPutAfterPeerClose(t *testing.T){
+ l:=newLiveRemux()
+ ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
+ gen,_,ok:=l.beginRun();if !ok{t.Fatal("begin")}
+ base,closeSink,e:=l.sink(ctx,gen);if e!=nil{t.Fatal("sink")};defer closeSink()
+ host,path,ok:=strings.Cut(strings.TrimPrefix(base,"http://"),"/")
+ if !ok{t.Fatal("sink address")}
+ put:=func(name,body string,length int)error{
+  c,e:=net.DialTimeout("tcp",host,time.Second);if e!=nil{return e}
+  defer c.Close()
+  _=c.SetWriteDeadline(time.Now().Add(time.Second))
+  _,e=fmt.Fprintf(c,"PUT /%s%s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",path,name,host,length,body)
+  if e!=nil{return e}
+  return c.(*net.TCPConn).CloseWrite()
+ }
+ // Hold publication until the sending socket is gone, exactly the
+ // lifetime race seen with fast independent PUT handlers.
+ l.mu.Lock()
+ e=put("seg000000000.ts","complete",8)
+ if e==nil{
+  manifest:="#EXTM3U\n#EXTINF:2,\nseg000000000.ts\n"
+  e=put("index.m3u8",manifest,len(manifest))
+ }
+ time.Sleep(30*time.Millisecond)
+ l.mu.Unlock()
+ if e!=nil{t.Fatal(e)}
+ deadline:=time.Now().Add(2*time.Second)
+ for{
+  l.mu.Lock();ready:=l.published!=nil&&l.published.last==0&&string(l.segments["seg000000000.ts"])=="complete";l.mu.Unlock()
+  if ready{break}
+  if time.Now().After(deadline){t.Fatal("complete PUT lost when its sender disconnected")}
+  time.Sleep(5*time.Millisecond)
+ }
+ if e=put("seg000000001.ts","cut",100);e!=nil{t.Fatal(e)}
+ // A normally completed following request is a barrier for the
+ // serialized segment uploads, not a sleep-based assertion of success.
+ req,e:=http.NewRequestWithContext(ctx,"PUT",base+"seg000000002.ts",strings.NewReader("valid"))
+ if e!=nil{t.Fatal(e)}
+ res,e:=http.DefaultClient.Do(req);if e!=nil{t.Fatal(e)}
+ _,_=io.Copy(io.Discard,res.Body);res.Body.Close()
+ if res.StatusCode!=200{t.Fatalf("following upload %d",res.StatusCode)}
+ l.mu.Lock();cut:=l.segments["seg000000001.ts"];l.mu.Unlock()
+ if cut!=nil{t.Fatal("truncated PUT accepted")}
+}
+
+
+func TestRealMediaLiveSinkCompleteUploads(t *testing.T){
+ ff,_:=realTools(t)
+ original:=generatedTS(t,ff,"aac")
+ l:=newLiveRemux()
+ ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+ gen,start,ok:=l.beginRun();if !ok||start!=0{t.Fatal("begin")}
+ base,closeSink,e:=l.sink(ctx,gen);if e!=nil{t.Fatal("sink")};defer closeSink()
+ cmd:=exec.CommandContext(ctx,ff,"-hide_banner","-loglevel","error","-nostdin","-protocol_whitelist","pipe","-f","mpegts","-i","pipe:0","-map","0:v:0","-map","0:a:0","-c","copy","-f","hls","-hls_time","2","-hls_list_size","4","-hls_flags","omit_endlist","-hls_segment_type","mpegts","-method","PUT","-http_persistent","0","-hls_segment_filename",base+"seg%09d.ts",base+"index.m3u8")
+ cmd.Stdin=bytes.NewReader(original)
+ if out,e:=cmd.CombinedOutput();e!=nil{t.Fatalf("fixture mux failed: %v %s",e,out)}
+ // The process has exited. Drain completed PUTs before inspecting.
+ closeSink()
+ l.mu.Lock()
+ count:=len(l.segments);last:=int64(-1)
+ if l.published!=nil{last=l.published.last}
+ ready:=l.pending==nil&&l.published!=nil
+ if ready{for _,s:=range l.published.items{if len(l.segments[s.name])==0{ready=false;break}}}
+ l.mu.Unlock()
+ if count!=5||last!=4||!ready{t.Fatalf("complete FFmpeg PUTs lost: stored=%d last=%d ready=%t",count,last,ready)}
+ t.Logf("LIVE_SINK_COMPLETE_PUT_CHECK segments=%d last=%d ready=%t",count,last,ready)
 }

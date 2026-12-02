@@ -358,14 +358,16 @@ func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),err
    select{
    case uploading<-struct{}{}:defer func(){<-uploading}()
    case <-ctx.Done():w.WriteHeader(503);return
-   case <-r.Context().Done():return
    }
   }
   data,e:=io.ReadAll(io.LimitReader(r.Body,limit+1))
   if e!=nil||int64(len(data))>limit{w.WriteHeader(413);return}
+  // A complete PUT is an object handed to the live buffer. FFmpeg may
+  // close its HTTP connection without waiting for the response, which
+  // cancels r.Context even though every byte arrived successfully.
+  // Only the child/session lifetime, generation and storage deadline
+  // may cancel publication after successful body receipt.
   wait,stop:=context.WithTimeout(ctx,remuxIdle);defer stop()
-  disconnect:=context.AfterFunc(r.Context(),stop);defer disconnect()
-  // Only an internal completed PUT may wait for a leased segment.
   // Stop, child cancellation and the watchdog still bound the wait.
   _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(remuxIdle+time.Second))
   if !l.store(wait,generation,name,data){
