@@ -212,11 +212,11 @@ func TestLiveRemuxProfileAndBoundedRing(t *testing.T){
  l:=newLiveRemux()
  for i:=0;i<20;i++{
   name:=fmt.Sprintf("seg%09d.ts",i)
-  if !l.store(0,name,[]byte("synthetic segment")){t.Fatal("ring refused valid segment")}
-  if !l.store(0,"index.m3u8",[]byte("#EXTM3U\n#EXTINF:2,\n"+name+"\n")){t.Fatal("ring refused valid playlist")}
+  if !l.store(context.Background(),0,name,[]byte("synthetic segment")){t.Fatal("ring refused valid segment")}
+  if !l.store(context.Background(),0,"index.m3u8",[]byte("#EXTM3U\n#EXTINF:2,\n"+name+"\n")){t.Fatal("ring refused valid playlist")}
  }
  if len(l.segments)!=remuxRing||l.bytes>remuxBudget{t.Fatal("ring unbounded")}
- if l.store(0,"../outside",[]byte("x"))||l.store(0,"index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n")){t.Fatal("unsafe output")}
+ if l.store(context.Background(),0,"../outside",[]byte("x"))||l.store(context.Background(),0,"index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n")){t.Fatal("unsafe output")}
 }
 
 func TestLiveRemuxPublishesOnlyCompleteWindows(t *testing.T){
@@ -225,16 +225,16 @@ func TestLiveRemuxPublishesOnlyCompleteWindows(t *testing.T){
   return []byte("#EXTM3U\n#EXTINF:2,\n"+strings.Join(names,"\n#EXTINF:2,\n")+"\n")
  }
  s0,s1,s2:="seg000000000.ts","seg000000001.ts","seg000000002.ts"
- if !l.store(0,"index.m3u8",manifest(s0,s1)){t.Fatal("valid pending playlist refused")}
+ if !l.store(context.Background(),0,"index.m3u8",manifest(s0,s1)){t.Fatal("valid pending playlist refused")}
  if l.published!=nil||l.pending==nil{t.Fatal("incomplete playlist published")}
- if !l.store(0,s1,[]byte("second"))||l.published!=nil{t.Fatal("partial window published")}
- if !l.store(0,s0,[]byte("first"))||l.published==nil||l.pending!=nil||l.published.last!=1{t.Fatal("complete out-of-order window not published")}
- if !l.store(0,"index.m3u8",manifest(s1,s2))||l.published.last!=1||l.pending==nil{t.Fatal("previous complete window lost")}
- if !l.store(0,"index.m3u8",manifest(s0))||l.pending.last!=2{t.Fatal("delayed old playlist replaced newer window")}
- if !l.store(0,s2,[]byte("third"))||l.published.last!=2||l.pending!=nil{t.Fatal("next complete window not published")}
- if !l.store(0,"index.m3u8",append(manifest(s1,s2),[]byte("#EXT-X-ENDLIST\n")...))||!l.published.end{t.Fatal("final playlist lost")}
- if !l.store(0,"index.m3u8",manifest(s1,s2))||!l.published.end{t.Fatal("stale update removed ENDLIST")}
- if l.store(0,"index.m3u8",manifest(s0,s2))||l.store(0,"index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n"+s2+"\n")){t.Fatal("unsafe or discontinuous manifest accepted")}
+ if !l.store(context.Background(),0,s1,[]byte("second"))||l.published!=nil{t.Fatal("partial window published")}
+ if !l.store(context.Background(),0,s0,[]byte("first"))||l.published==nil||l.pending!=nil||l.published.last!=1{t.Fatal("complete out-of-order window not published")}
+ if !l.store(context.Background(),0,"index.m3u8",manifest(s1,s2))||l.published.last!=1||l.pending==nil{t.Fatal("previous complete window lost")}
+ if !l.store(context.Background(),0,"index.m3u8",manifest(s0))||l.pending.last!=2{t.Fatal("delayed old playlist replaced newer window")}
+ if !l.store(context.Background(),0,s2,[]byte("third"))||l.published.last!=2||l.pending!=nil{t.Fatal("next complete window not published")}
+ if !l.store(context.Background(),0,"index.m3u8",append(manifest(s1,s2),[]byte("#EXT-X-ENDLIST\n")...))||!l.published.end{t.Fatal("final playlist lost")}
+ if !l.store(context.Background(),0,"index.m3u8",manifest(s1,s2))||!l.published.end{t.Fatal("stale update removed ENDLIST")}
+ if l.store(context.Background(),0,"index.m3u8",manifest(s0,s2))||l.store(context.Background(),0,"index.m3u8",[]byte("#EXTM3U\n#EXT-X-KEY:URI=\"private\"\n"+s2+"\n")){t.Fatal("unsafe or discontinuous manifest accepted")}
  l.finish()
  if l.pending!=nil||!l.finished||l.published.last!=2{t.Fatal("finish discarded completed media")}
 }
@@ -269,23 +269,23 @@ func TestLiveRecoveryPublication(t *testing.T){
  name:=func(n int)string{return fmt.Sprintf("seg%09d.ts",n)}
  gen,start,ok:=l.beginRun()
  if !ok||start!=0{t.Fatal("initial run")}
- for i:=0;i<4;i++{if !l.store(gen,name(i),[]byte("complete")){t.Fatal("segment")}}
- if !l.store(gen,"index.m3u8",manifest(0,3)){t.Fatal("publication")}
- if !l.store(gen,name(4),[]byte("unpublished")){t.Fatal("unpublished fixture")}
+ for i:=0;i<4;i++{if !l.store(context.Background(),gen,name(i),[]byte("complete")){t.Fatal("segment")}}
+ if !l.store(context.Background(),gen,"index.m3u8",manifest(0,3)){t.Fatal("publication")}
+ if !l.store(context.Background(),gen,name(4),[]byte("unpublished")){t.Fatal("unpublished fixture")}
  l.endRun(gen)
  if l.segments[name(4)]!=nil||l.segments[name(3)]==nil||l.published.last!=3{t.Fatal("cleanup removed published media or retained orphan")}
  next,start,ok:=l.beginRun()
- if !ok||start!=4||l.store(gen,name(4),[]byte("stale upload")){t.Fatal("restart reused stale child or sequence")}
- if !l.store(next,"index.m3u8",manifest(4,4))||l.published.last!=3{t.Fatal("incomplete restart published")}
- if !l.store(next,name(4),[]byte("new"))||l.published.last!=4||l.published.first!=1||!strings.Contains(string(l.published.data),"#EXT-X-DISCONTINUITY\n#EXTINF:3.000000,\n"+name(4)){t.Fatal("restart boundary or old window lost")}
+ if !ok||start!=4||l.store(context.Background(),gen,name(4),[]byte("stale upload")){t.Fatal("restart reused stale child or sequence")}
+ if !l.store(context.Background(),next,"index.m3u8",manifest(4,4))||l.published.last!=3{t.Fatal("incomplete restart published")}
+ if !l.store(context.Background(),next,name(4),[]byte("new"))||l.published.last!=4||l.published.first!=1||!strings.Contains(string(l.published.data),"#EXT-X-DISCONTINUITY\n#EXTINF:3.000000,\n"+name(4)){t.Fatal("restart boundary or old window lost")}
  for i:=5;i<=8;i++{
-  if !l.store(next,name(i),[]byte("new"))||!l.store(next,"index.m3u8",manifest(max(4,i-3),i)){t.Fatal("recovered slide")}
+  if !l.store(context.Background(),next,name(i),[]byte("new"))||!l.store(context.Background(),next,"index.m3u8",manifest(max(4,i-3),i)){t.Fatal("recovered slide")}
  }
  data:=string(l.published.data)
  if l.published.first!=5||l.published.last!=8||!strings.Contains(data,"#EXT-X-DISCONTINUITY-SEQUENCE:1\n")||strings.Contains(data,"#EXT-X-DISCONTINUITY\n")||strings.Contains(data,"#EXT-X-ENDLIST"){t.Fatal("discontinuity count lost after boundary slides")}
  if l.bytes>remuxBudget||len(l.segments)>remuxRing{t.Fatal("recovery exceeded retained budget")}
  l.clear()
- if l.store(next,name(9),[]byte("after Stop"))||len(l.segments)!=0||l.bytes!=0{t.Fatal("Stop retained media")}
+ if l.store(context.Background(),next,name(9),[]byte("after Stop"))||len(l.segments)!=0||l.bytes!=0{t.Fatal("Stop retained media")}
 }
 
 
@@ -329,6 +329,85 @@ func TestRealMediaDirectLiveRecovery(t *testing.T){
    f.b.media.mu.Lock();active=f.b.media.total;f.b.media.mu.Unlock()
    if active!=0{t.Fatal("recovered feed retained source slot")}
    t.Logf("DIRECT_LIVE_RECOVERY_CHECK video=%s requests=%d original_bytes=true decoded_video_audio=true new_request=true stop=true",codec,requests.Load())
+  })
+ }
+}
+
+
+// Deterministic regression of the race seen with fast H.264 live recovery:
+// a viewer obtains a window, FFmpeg publishes four more segments before
+// the viewer fetches the first. The ninth PUT must wait, not evict it.
+func TestLiveRetainsOfferedWindow(t *testing.T){
+ l:=newLiveRemux()
+ name:=func(n int)string{return fmt.Sprintf("seg%09d.ts",n)}
+ manifest:=func(first,last int)[]byte{
+  var out strings.Builder;out.WriteString("#EXTM3U\n#EXT-X-TARGETDURATION:2\n")
+  for i:=first;i<=last;i++{fmt.Fprintf(&out,"#EXTINF:2,\n%s\n",name(i))}
+  return []byte(out.String())
+ }
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ gen,_,ok:=l.beginRun();if !ok{t.Fatal("begin")}
+ for i:=0;i<4;i++{if !l.store(ctx,gen,name(i),[]byte(name(i))){t.Fatal("initial segment")}}
+ if !l.store(ctx,gen,"index.m3u8",manifest(0,3)){t.Fatal("initial playlist")}
+ l.mu.Lock();l.offerLocked(l.published,time.Now());l.mu.Unlock()
+ for i:=4;i<8;i++{
+  if !l.store(ctx,gen,name(i),[]byte(name(i)))||!l.store(ctx,gen,"index.m3u8",manifest(i-3,i)){t.Fatal("advance")}
+ }
+ result:=make(chan bool,1)
+ go func(){result<-l.store(ctx,gen,name(8),[]byte(name(8)))}()
+ select{
+ case <-result:t.Fatal("overwrote unread advertised segment")
+ case <-time.After(30*time.Millisecond):
+ }
+ l.mu.Lock()
+ for i:=0;i<4;i++{if string(l.segments[name(i)])!=name(i){l.mu.Unlock();t.Fatal("offered segment missing")}}
+ if len(l.segments)!=remuxRing||l.bytes>remuxBudget{l.mu.Unlock();t.Fatal("ring cap exceeded")}
+ l.mu.Unlock()
+ // After a complete GET, release only this segment's protection.
+ l.readComplete(name(0))
+ select{
+ case ok:=<-result:if !ok{t.Fatal("did not resume after successful GET")}
+ case <-ctx.Done():t.Fatal("PUT did not wake")
+ }
+ l.mu.Lock()
+ if l.segments[name(0)]!=nil||l.segments[name(8)]==nil||len(l.segments)!=remuxRing{l.mu.Unlock();t.Fatal("wrong eviction")}
+ for i:=1;i<4;i++{if l.segments[name(i)]==nil{l.mu.Unlock();t.Fatal("another unread segment evicted")}}
+ l.mu.Unlock()
+ // A newer playlist supersedes the old lease without extra allocation.
+ if !l.store(ctx,gen,"index.m3u8",manifest(5,8)){t.Fatal("new playlist")}
+ l.mu.Lock();l.offerLocked(l.published,time.Now());l.mu.Unlock()
+ if !l.store(ctx,gen,name(9),[]byte(name(9))){t.Fatal("superseded lease held producer")}
+ l.clear()
+ if l.offered!=nil||l.unread!=nil||l.bytes!=0{t.Fatal("Stop retained lease/media")}
+}
+func TestLiveOfferedLeaseExpiresAndCancels(t *testing.T){
+ for _,mode:=range []string{"expiry","stop"}{
+  t.Run(mode,func(t *testing.T){
+   l:=newLiveRemux()
+   ctx,cancel:=context.WithTimeout(context.Background(),2*time.Second);defer cancel()
+   name:=func(n int)string{return fmt.Sprintf("seg%09d.ts",n)}
+   for i:=0;i<8;i++{
+    if !l.store(ctx,0,name(i),[]byte("x"))||!l.store(ctx,0,"index.m3u8",[]byte("#EXTM3U\n#EXTINF:2,\n"+name(i)+"\n")){t.Fatal("fill")}
+    if i==3{
+     at:=time.Now()
+     if mode=="expiry"{at=at.Add(-time.Hour)}
+     l.mu.Lock();l.offerLocked(l.published,at);l.mu.Unlock()
+    }
+   }
+   if mode=="expiry"{
+    if !l.store(ctx,0,name(8),[]byte("x")){t.Fatal("expired lease blocked upload")}
+   }else{
+    // Use all noncurrent slots as unread leases, simulating a viewer
+    // that did not fetch its previous window. Stop must wake a PUT.
+    l.mu.Lock()
+    for i:=0;i<4;i++{l.unread[name(i)]=time.Now().Add(time.Minute)}
+    l.mu.Unlock()
+    done:=make(chan bool,1)
+    go func(){done<-l.store(ctx,0,name(8),[]byte("x"))}()
+    select{case <-done:t.Fatal("evicted leased window");case <-time.After(30*time.Millisecond):}
+    l.clear()
+    select{case ok:=<-done:if ok{t.Fatal("accepted after Stop")};case <-ctx.Done():t.Fatal("Stop did not wake PUT")}
+   }
   })
  }
 }

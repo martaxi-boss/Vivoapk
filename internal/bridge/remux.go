@@ -39,7 +39,10 @@ type liveRemux struct{
  segments map[string][]byte
  order []string
  bytes int64
- published,pending *remuxPlaylist
+ published,pending,offered *remuxPlaylist
+ // One viewer per grant. Retain the latest offered, unread window
+ // while the player fetches it, within the existing ring and byte cap.
+ unread map[string]time.Time
  changed chan struct{}
  running,finished,closed bool
  generation uint64
@@ -264,42 +267,111 @@ func(l *liveRemux) endRun(generation uint64){
  }
  l.order=kept;l.notify()
 }
-func(l *liveRemux) store(generation uint64,name string,data []byte)bool{
+// Polyfin livebuffer.go keeps removed files for a further publication
+// because a viewer may still request them. With a fixed RAM ring, protect
+// the most recent window actually sent to this viewer instead of increasing
+// the buffer. A newer GET supersedes the older window, and a completed
+// segment GET releases its lease. Do not renew leases on playlist polling.
+func(l *liveRemux) offerLocked(p *remuxPlaylist,now time.Time){
+ if p==nil||l.offered==p{return}
+ seconds:=float64(p.target)
+ for _,s:=range p.items{seconds+=s.duration}
+ until:=now.Add(time.Duration(min(seconds,remuxIdle.Seconds())*float64(time.Second)))
+ unread:=make(map[string]time.Time,len(p.items))
+ for _,s:=range p.items{
+  if previous,ok:=l.unread[s.name];ok{unread[s.name]=previous}else{unread[s.name]=until}
+ }
+ l.offered=p;l.unread=unread;l.notify()
+}
+func(l *liveRemux) readComplete(name string){
  l.mu.Lock();defer l.mu.Unlock()
- if l.closed||l.finished||l.generation!=generation{return false}
+ if until,ok:=l.unread[name];ok&&!until.IsZero(){
+  // Retain a zero entry so a later overlapping manifest does not
+  // re-pin a segment the same viewer has already downloaded.
+  l.unread[name]=time.Time{};l.notify()
+ }
+}
+func(l *liveRemux) store(ctx context.Context,generation uint64,name string,data []byte)bool{
  if name=="index.m3u8"{
+  l.mu.Lock();defer l.mu.Unlock()
+  if ctx.Err()!=nil||l.closed||l.finished||l.generation!=generation{return false}
   p:=parseRemuxPlaylist(data);if p==nil{return false}
-  // Ignore delayed older playlists rather than rolling the window back.
   if !p.newerThan(l.published)||!p.newerThan(l.pending){return true}
   l.pending=p;l.publishPendingLocked();return true
  }
- if !segmentName.MatchString(name)||len(data)==0||int64(len(data))>remuxSegmentMax||l.segments[name]!=nil{return false}
- // Protect both the current advertised window and any pending window.
- for len(l.order)>=remuxRing||l.bytes+int64(len(data))>remuxBudget{
-  victim:=-1
-  for i,old:=range l.order{
-   if !l.published.contains(old)&&!l.pending.contains(old){victim=i;break}
+ if !segmentName.MatchString(name)||len(data)==0||int64(len(data))>remuxSegmentMax{return false}
+ for{
+  l.mu.Lock()
+  if ctx.Err()!=nil||l.closed||l.finished||l.generation!=generation||l.segments[name]!=nil{l.mu.Unlock();return false}
+  var waitUntil time.Time
+  for len(l.order)>=remuxRing||l.bytes+int64(len(data))>remuxBudget{
+   victim:=-1
+   now:=time.Now()
+   for i,old:=range l.order{
+    if l.published.contains(old)||l.pending.contains(old){continue}
+    // An uploaded but not yet advertised segment is still awaiting
+    // publication; it is not an eligible eviction victim.
+    number,_:=liveSegmentNumber(old)
+    if l.published==nil||number>l.published.last{continue}
+    if until:=l.unread[old];until.After(now){
+     if waitUntil.IsZero()||until.Before(waitUntil){waitUntil=until}
+     continue
+    }
+    victim=i;break
+   }
+   if victim<0{break}
+   old:=l.order[victim];l.order=append(l.order[:victim],l.order[victim+1:]...)
+   l.bytes-=int64(len(l.segments[old]));delete(l.segments,old);delete(l.unread,old)
   }
-  if victim<0{return false}
-  old:=l.order[victim];l.order=append(l.order[:victim],l.order[victim+1:]...)
-  l.bytes-=int64(len(l.segments[old]));delete(l.segments,old)
+  if len(l.order)<remuxRing&&l.bytes+int64(len(data))<=remuxBudget{
+   l.order=append(l.order,name);l.segments[name]=data;l.bytes+=int64(len(data))
+   l.publishPendingLocked();l.notify();l.mu.Unlock();return true
+  }
+  changed:=l.changed;l.mu.Unlock()
+  // Backpressure is needed only if a reader's outstanding lease is
+  // the limiting factor. Never exceed the ring or retained-byte cap,
+  // and do not hold the mutex while the viewer reads the old segment.
+  if waitUntil.IsZero(){return false}
+  timer:=time.NewTimer(max(time.Until(waitUntil),0))
+  select{
+  case <-ctx.Done():timer.Stop();return false
+  case <-changed:timer.Stop()
+  case <-timer.C:
+  }
  }
- l.order=append(l.order,name);l.segments[name]=data;l.bytes+=int64(len(data))
- l.publishPendingLocked();l.notify();return true
 }
 func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),error){
  listener,e:=net.Listen("tcp","127.0.0.1:0");if e!=nil{return "",nil,ErrOrigin}
  token,e:=randomToken();if e!=nil{listener.Close();return "",nil,ErrOrigin}
  base:="http://"+listener.Addr().String()+"/"+token+"/"
  srv:=&http.Server{ReadHeaderTimeout:3*time.Second,ReadTimeout:15*time.Second,WriteTimeout:5*time.Second,IdleTimeout:5*time.Second,MaxHeaderBytes:8192}
+ // At most one media upload waits for ring space; allow the small
+ // playlist PUT independently so out-of-order publication still works.
+ uploading:=make(chan struct{},1)
  srv.Handler=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if ctx.Err()!=nil||r.Host!=listener.Addr().String()||r.Method!="PUT"||!strings.HasPrefix(r.URL.Path,"/"+token+"/")||r.URL.RawQuery!=""{w.WriteHeader(403);return}
   name:=strings.TrimPrefix(r.URL.Path,"/"+token+"/")
   limit:=remuxSegmentMax
   if name=="index.m3u8"{limit=65536}else if !segmentName.MatchString(name){w.WriteHeader(404);return}
   if r.ContentLength>limit{w.WriteHeader(413);return}
+  if name!="index.m3u8"{
+   select{
+   case uploading<-struct{}{}:defer func(){<-uploading}()
+   case <-ctx.Done():w.WriteHeader(503);return
+   case <-r.Context().Done():return
+   }
+  }
   data,e:=io.ReadAll(io.LimitReader(r.Body,limit+1))
-  if e!=nil||int64(len(data))>limit||!l.store(generation,name,data){w.WriteHeader(413);return}
+  if e!=nil||int64(len(data))>limit{w.WriteHeader(413);return}
+  wait,stop:=context.WithTimeout(ctx,remuxIdle);defer stop()
+  disconnect:=context.AfterFunc(r.Context(),stop);defer disconnect()
+  // Only an internal completed PUT may wait for a leased segment.
+  // Stop, child cancellation and the watchdog still bound the wait.
+  _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(remuxIdle+time.Second))
+  if !l.store(wait,generation,name,data){
+   if wait.Err()!=nil{w.WriteHeader(503)}else{w.WriteHeader(413)}
+   return
+  }
   w.WriteHeader(200)
  })
  go func(){_ = srv.Serve(listener)}()
@@ -311,7 +383,7 @@ func(l *liveRemux) sink(ctx context.Context,generation uint64)(string,func(),err
   if srv.Shutdown(drain)!=nil{_=srv.Close()}
  })},nil
 }
-func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.order=nil;l.published=nil;l.pending=nil;l.bytes=0;l.notify()}
+func(l *liveRemux) clear(){l.mu.Lock();defer l.mu.Unlock();l.closed=true;l.segments=map[string][]byte{};l.order=nil;l.published=nil;l.pending=nil;l.offered=nil;l.unread=nil;l.bytes=0;l.notify()}
 func(l *liveRemux) finish(){l.mu.Lock();defer l.mu.Unlock();l.finished=true;l.pending=nil;l.notify()}
 // Shared track mapping and audio options. VOD and Live TV supply their
 // timing-specific video arguments through the same encoder.
@@ -422,7 +494,12 @@ func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,l
  for{
   if g.ctx.Err()!=nil{w.WriteHeader(401);return}
   l.mu.Lock();var data []byte
-  if file==""{if l.published!=nil{data=l.published.data}}else{data=l.segments[file]}
+  if file==""{
+   if l.published!=nil{
+    data=l.published.data
+    if r.Method=="GET"&&!l.finished&&!l.closed{l.offerLocked(l.published,time.Now())}
+   }
+  }else{data=l.segments[file]}
   finished,changed:=l.finished||l.closed,l.changed;l.mu.Unlock()
   // Once the bounded retry budget is exhausted, do not serve an
   // eternally frozen live manifest. A new play creates a new grant.
@@ -439,7 +516,10 @@ func(b *Bridge) remuxStream(w http.ResponseWriter,r *http.Request,g *playGrant,l
    sandbox(w)
    typ:="video/mp2t";if file==""{typ="application/vnd.apple.mpegurl"}
    w.Header().Set("Content-Type",typ);w.Header().Set("Content-Length",strconv.Itoa(len(data)))
-   if r.Method=="HEAD"{return};_,_=w.Write(data);return
+   if r.Method=="HEAD"{return}
+   n,e:=w.Write(data)
+   if file!=""&&e==nil&&n==len(data){l.readComplete(file)}
+   return
   }
   if file!=""{w.WriteHeader(404);return}
   if finished{w.WriteHeader(502);return}
