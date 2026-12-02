@@ -1,0 +1,33 @@
+package main
+
+import (
+ "context"
+ "encoding/hex"
+ "errors"
+ "log"
+ "net"
+ "net/http"
+ "os"
+ "os/signal"
+ "syscall"
+ "time"
+ "runtime/debug"
+
+ "github.com/martaxi-boss/Vivoapk/internal/bridge"
+)
+
+func main(){
+ // The signing key is supplied via a private service configuration, not Git.
+ key,e:=hex.DecodeString(os.Getenv("VIVOAPK_ID_KEY_HEX"));if e!=nil{log.Fatal("invalid signing key")}
+ p,e:=bridge.NewProvider(os.Getenv("VIVOAPK_XTREAM_ORIGIN"),os.Getenv("VIVOAPK_ALLOW_HTTP_ORIGIN")=="1");if e!=nil{log.Fatal("invalid provider configuration")}
+ b,e:=bridge.New(p,key,os.Getenv("VIVOAPK_PUBLIC_URL"));if e!=nil{log.Fatal("invalid bridge configuration")}
+ // Not a hard RSS cap. Bound process memory separately before deployment.
+ debug.SetMemoryLimit(384<<20)
+ // No public listener. Existing Nginx will own HTTPS after acceptance.
+ l,e:=net.Listen("tcp","127.0.0.1:18096");if e!=nil{log.Fatal("cannot bind local listener")}
+ srv:=&http.Server{Handler:b,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:120*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16<<10,ErrorLog:log.New(os.Stderr,"http: ",0)}
+ ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer cancel()
+ go func(){t:=time.NewTicker(30*time.Second);defer t.Stop();for{select{case <-ctx.Done():return;case <-t.C:b.Sweep()}}}()
+ go func(){<-ctx.Done();c,stop:=context.WithTimeout(context.Background(),10*time.Second);defer stop();_ = srv.Shutdown(c)}()
+ if e=srv.Serve(l);e!=nil&&!errors.Is(e,http.ErrServerClosed){log.Fatal("local server failed")}
+}

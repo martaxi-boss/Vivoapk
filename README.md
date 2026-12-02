@@ -9,3 +9,7 @@
 - [Histórico — não executar](docs/ARQUIVO.md)
 
 A branch operacional é `vivoapk/authorized-http-media-20261126`; `main` espelha a mesma árvore. O código antigo permanece apenas no histórico; não recuperar nem executar os instaladores anteriores. 
+
+## Nova base do conector (não instalada)
+
+[Estudo do Polyfin, limites e gate de produção](docs/IMPLEMENTACAO_20261202.md). O código Go está em `cmd/vivoapk` e `internal/bridge`; não é ainda uma release para reprodução ou implantação. A CI verifica somente o contrato offline.

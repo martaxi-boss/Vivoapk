@@ -1,0 +1,38 @@
+name: VivoAPK - offline contract CI
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'go.mod'
+      - '.github/workflows/bridge-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile and verify local contract (no VPS or real provider)
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          go vet ./...
+          go test -count=1 -race -v ./...
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/vivoapk" ./cmd/vivoapk
+          size="$(stat -c '%s' "$RUNNER_TEMP/vivoapk")"
+          echo "CONNECTOR_BINARY_BYTES=$size"
+          test "$size" -lt 150000000
+          echo "OFFLINE_CONTRACT_CHECK=PASS"
+          echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
+          echo "DEPLOYMENT=NOT_AUTHORIZED_BY_CI"

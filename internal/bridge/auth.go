@@ -1,0 +1,111 @@
+// Jellyfin MediaBrowser credential parsing adapted from Polyfin v0.100.1,
+// internal/jellyfin/auth.go. Copyright (c) 2026 moodiness and contributors.
+// MIT; see third_party/polyfin/LICENSE.
+package bridge
+
+import (
+ "context"
+ "crypto/hmac"
+ "crypto/rand"
+ "crypto/sha256"
+ "encoding/hex"
+ "encoding/binary"
+ "net/http"
+ "net/url"
+ "strings"
+ "sync"
+ "time"
+)
+
+type credentials struct { Client,Device,DeviceID,Version,Token string }
+func (c credentials) complete()bool{return c.Client!=""&&c.Device!=""&&c.DeviceID!=""&&c.Version!=""}
+func atMost(s string,n int)string{if len(s)>n{return ""};return s}
+func parseParameters(input string) credentials {
+ var c credentials
+ for input!=""{
+  input=strings.TrimLeft(input," ,")
+  key,rest,found:=strings.Cut(input,"=");if !found{break}
+  rest=strings.TrimLeft(rest," ")
+  var value string
+  if strings.HasPrefix(rest,"\""){
+   end:=strings.IndexByte(rest[1:],'"');if end<0{return credentials{}}
+   value,input=rest[1:end+1],rest[end+2:]
+  }else{value,input,_=strings.Cut(rest,",");value=strings.TrimSpace(value)}
+  if decoded,e:=url.QueryUnescape(value);e==nil{value=decoded}else{return credentials{}}
+  switch strings.ToLower(strings.TrimSpace(key)){
+   case "client":c.Client=atMost(value,256)
+   case "device":c.Device=atMost(value,256)
+   case "deviceid":c.DeviceID=atMost(value,256)
+   case "version":c.Version=atMost(value,128)
+   case "token":c.Token=atMost(value,128)
+  }
+ }
+ return c
+}
+func query(r *http.Request,name string)string{for k,v:=range r.URL.Query(){if strings.EqualFold(k,name)&&len(v)==1{return v[0]}};return ""}
+func readCredentials(r *http.Request) credentials {
+ var c credentials
+ header:=r.Header.Get("Authorization")
+ if header==""{header=r.Header.Get("X-Emby-Authorization")}
+ scheme,params,_:=strings.Cut(strings.TrimSpace(header)," ")
+ if strings.EqualFold(scheme,"MediaBrowser")||strings.EqualFold(scheme,"Emby"){c=parseParameters(params)}
+ if c.Token==""{c.Token=query(r,"ApiKey")}
+ if c.Token==""{c.Token=r.Header.Get("X-Emby-Token")}
+ if c.Token==""{c.Token=r.Header.Get("X-MediaBrowser-Token")}
+ if c.Token==""{c.Token=query(r,"api_key")}
+ c.Token=atMost(c.Token,128)
+ return c
+}
+
+func stableID(key []byte,parts ...string)string{
+ h:=hmac.New(sha256.New,key)
+ for _,p:=range parts{var n [8]byte;binary.BigEndian.PutUint64(n[:],uint64(len(p)));h.Write(n[:]);h.Write([]byte(p))}
+ return hex.EncodeToString(h.Sum(nil)[:16])
+}
+func randomToken()(string,error){
+ var b [32]byte
+ if _,e:=rand.Read(b[:]);e!=nil{return "",e}
+ return hex.EncodeToString(b[:]),nil
+}
+type session struct {
+ mu sync.Mutex
+ account account
+ device credentials
+ id,uid string
+ tokenHash [32]byte
+ auth entitlement
+ checked,created time.Time
+ ctx context.Context
+ cancel context.CancelFunc
+}
+const maxSessions=64
+const sessionTTL=24*time.Hour
+const checkTTL=60*time.Second
+
+func (s *session) expired(now time.Time)bool{return s.ctx.Err()!=nil||now.Sub(s.created)>=sessionTTL||(!s.auth.expiry.IsZero()&&!now.Before(s.auth.expiry))}
+func (b *Bridge) deleteSession(s *session){
+ b.mu.Lock()
+ if b.sessions[s.tokenHash]==s{delete(b.sessions,s.tokenHash)}
+ b.mu.Unlock()
+ s.cancel()
+ b.dropCatalog(s.tokenHash)
+}
+func (b *Bridge) lookup(r *http.Request)(*session,error){
+ c:=readCredentials(r)
+ if len(c.Token)!=64{return nil,ErrDenied}
+ hash:=sha256.Sum256([]byte(c.Token))
+ b.mu.Lock();s:=b.sessions[hash];b.mu.Unlock()
+ if s==nil{return nil,ErrDenied}
+ s.mu.Lock();defer s.mu.Unlock()
+ if s.expired(b.now())||c.DeviceID!=""&&c.DeviceID!=s.device.DeviceID{
+  if s.expired(b.now()){b.deleteSession(s)}
+  return nil,ErrDenied
+ }
+ if b.now().Sub(s.checked)>=checkTTL{
+  a,e:=b.provider.validate(r.Context(),s.account,b.now())
+  if e!=nil{if e==ErrDenied{b.deleteSession(s)};return nil,e}
+  s.auth=a;s.checked=b.now()
+ }
+ if s.expired(b.now()){b.deleteSession(s);return nil,ErrDenied}
+ return s,nil
+}

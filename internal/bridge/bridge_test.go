@@ -1,0 +1,131 @@
+package bridge
+
+import (
+ "context"
+ "encoding/json"
+ "fmt"
+ "net/http"
+ "net/http/httptest"
+ "strings"
+ "sync/atomic"
+ "testing"
+ "time"
+)
+
+const deviceHeader = "MediaBrowser Client=\"Jellyfin\", Device=\"Test%20device\", DeviceId=\"d1\", Version=\"1\""
+type fixture struct{b *Bridge;server *httptest.Server;calls,listed atomic.Int32;revoked atomic.Bool}
+func setup(t *testing.T)*fixture{
+ t.Helper()
+ f:=&fixture{}
+ f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  q:=r.URL.Query();if r.URL.Path!="/player_api.php"||q.Get("password")!="correct-password"{w.WriteHeader(403);return}
+  switch q.Get("action"){
+  case "":
+   f.calls.Add(1)
+   if f.revoked.Load(){fmt.Fprint(w,"{\"user_info\":{\"auth\":0,\"status\":\"Disabled\"}}");return}
+   fmt.Fprint(w,"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":\"1\",\"allowed_output_formats\":[\"ts\"]}}")
+  case "get_vod_categories","get_live_categories","get_series_categories":fmt.Fprint(w,"[{\"category_id\":\"7\",\"category_name\":\"Category\"}]")
+  case "get_vod_streams":
+   f.listed.Add(1)
+   fmt.Fprintf(w,"[{\"stream_id\":1,\"name\":%q,\"category_id\":7,\"stream_icon\":\"http://secret.invalid/password\"},{\"stream_id\":\"2\",\"name\":\"Second\",\"category_id\":7},{\"stream_id\":3,\"name\":\"Third\"}]",q.Get("username")+" movie")
+  case "get_series":fmt.Fprint(w,"[{\"series_id\":9,\"name\":\"Series\"}]")
+  case "get_live_streams":fmt.Fprint(w,"[{\"stream_id\":1,\"name\":\"Channel\",\"num\":1}]")
+  default:w.WriteHeader(400)
+  }
+ }))
+ t.Cleanup(f.server.Close)
+ p,e:=NewProvider(f.server.URL,true);if e!=nil{t.Fatal(e)}
+ f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ return f
+}
+func call(b *Bridge,method,path,body,header,token string)*httptest.ResponseRecorder{
+ r:=httptest.NewRequest(method,path,strings.NewReader(body));if header!=""{r.Header.Set("Authorization",header)}
+ if token!=""{r.Header.Set("X-Emby-Token",token)}
+ w:=httptest.NewRecorder();b.ServeHTTP(w,r);return w
+}
+type loginReply struct{AccessToken string;User struct{Id,Name string};ServerId string}
+func signIn(t *testing.T,f *fixture,name,device string)loginReply{
+ t.Helper()
+ body,_:=json.Marshal(map[string]string{"Username":name,"Pw":"correct-password"})
+ w:=call(f.b,"POST","/Users/AuthenticateByName",string(body),strings.Replace(deviceHeader,"d1",device,1),"")
+ if w.Code!=200{t.Fatalf("login status %d",w.Code)}
+ var reply loginReply
+ if e:=json.Unmarshal(w.Body.Bytes(),&reply);e!=nil||len(reply.AccessToken)!=64||len(reply.User.Id)!=32{t.Fatal("invalid authentication result")}
+ for _,secret:=range []string{"correct-password",f.server.URL,"secret.invalid"}{if strings.Contains(w.Body.String(),secret){t.Fatal("private origin exposed")}}
+ return reply
+}
+func TestDiscoveryAndSessionIsolation(t *testing.T){
+ f:=setup(t)
+ w:=call(f.b,"GET","/JeLLyFiN/System/Info/Public","","","")
+ if w.Code!=200||!strings.Contains(w.Body.String(),"https://bridge.invalid"){t.Fatal("discovery")}
+ a:=signIn(t,f,"alice","d1");b:=signIn(t,f,"bob","d2")
+ if a.User.Id==b.User.Id||a.AccessToken==b.AccessToken{t.Fatal("identities shared")}
+ for _,path:=range []string{"/Users/"+b.User.Id,"/UserViews?UserId="+b.User.Id}{
+  if w=call(f.b,"GET",path,"","",a.AccessToken);w.Code!=403{t.Fatalf("cross-user request %d",w.Code)}
+ }
+ w=call(f.b,"GET","/Users/Me","",strings.Replace(deviceHeader,"d1","d2",1),a.AccessToken)
+ if w.Code!=401{t.Fatal("token usable with mismatched device")}
+ a2:=signIn(t,f,"alice","d1")
+ if a2.User.Id!=a.User.Id||a2.AccessToken==a.AccessToken{t.Fatal("unstable ID or reused token")}
+ if call(f.b,"GET","/Users/Me","","",a.AccessToken).Code!=401{t.Fatal("replaced token still works")}
+ if call(f.b,"POST","/Sessions/Logout","","",a2.AccessToken).Code!=204||call(f.b,"GET","/Users/Me","","",a2.AccessToken).Code!=401{t.Fatal("logout did not revoke")}
+ if call(f.b,"GET","/Users/Me","","",b.AccessToken).Code!=200{t.Fatal("other account revoked")}
+}
+func TestExpirationAndOriginRevocation(t *testing.T){
+ f:=setup(t);now:=time.Now();f.b.now=func()time.Time{return now}
+ a:=signIn(t,f,"alice","d1")
+ f.revoked.Store(true);now=now.Add(61*time.Second)
+ if call(f.b,"GET","/Users/Me","","",a.AccessToken).Code!=401{t.Fatal("revocation not enforced")}
+ f.revoked.Store(false)
+ if call(f.b,"GET","/Users/Me","","",a.AccessToken).Code!=401{t.Fatal("revoked token resurrected")}
+ b:=signIn(t,f,"alice","d1");now=now.Add(25*time.Hour);f.b.Sweep()
+ if call(f.b,"GET","/Users/Me","","",b.AccessToken).Code!=401{t.Fatal("expired local session accepted")}
+}
+func TestCatalogPagingAndIsolation(t *testing.T){
+ f:=setup(t);a:=signIn(t,f,"alice","d1");b:=signIn(t,f,"bob","d2")
+ path:="/Items?IncludeItemTypes=Movie&Limit=1&StartIndex=1"
+ w:=call(f.b,"GET",path,"","",a.AccessToken)
+ var result struct{Items []struct{Id,Name string};TotalRecordCount,StartIndex int}
+ if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&result)!=nil||result.TotalRecordCount!=3||result.StartIndex!=1||len(result.Items)!=1||result.Items[0].Name!="Second"{t.Fatalf("bad page: status %d",w.Code)}
+ first:=call(f.b,"GET","/Items?IncludeItemTypes=Movie&SearchTerm=alice","","",a.AccessToken)
+ if first.Code!=200||!strings.Contains(first.Body.String(),"alice movie")||f.listed.Load()!=1||strings.Contains(first.Body.String(),"secret.invalid"){t.Fatal("catalog not reused, missing result or leaked origin")}
+ other:=call(f.b,"GET","/Items?IncludeItemTypes=Movie","","",b.AccessToken)
+ if other.Code!=200||strings.Contains(other.Body.String(),"alice movie")||!strings.Contains(other.Body.String(),"bob movie"){t.Fatal("cross-account catalog")}
+ if call(f.b,"GET","/Items?IncludeItemTypes=Movie&IsFavorite=true","","",a.AccessToken).Code!=501{t.Fatal("unsupported filter silently ignored")}
+ if call(f.b,"GET","/Items/00000000000000000000000000000000/PlaybackInfo","","",a.AccessToken).Code!=501{t.Fatal("playback misrepresented")}
+ if call(f.b,"GET","/Items/"+result.Items[0].Id,"","",b.AccessToken).Code!=404{t.Fatal("foreign item accessible")}
+}
+func TestProviderValidationAndRedirect(t *testing.T){
+ cases:=[]struct{json string;want error}{
+  {"{\"user_info\":{\"auth\":\"1\",\"status\":\"Active\",\"exp_date\":\"1\",\"max_connections\":\"1\"}}",ErrDenied},
+  {"{\"user_info\":{\"auth\":1,\"status\":\"Expired\",\"exp_date\":null,\"max_connections\":1}}",ErrDenied},
+  {"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"max_connections\":1}}",ErrOrigin},
+  {"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":\"1\"}} trailing",ErrOrigin},
+ }
+ for _,c:=range cases{
+  t.Run(c.json,func(t *testing.T){s:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprint(w,c.json)}));defer s.Close()
+   p,e:=NewProvider(s.URL,true);if e!=nil{t.Fatal(e)}
+   _,e=p.validate(context.Background(),account{"a","p"},time.Now());if e!=c.want{t.Fatalf("unexpected error %v",e)}
+  })
+ }
+ var redirected atomic.Bool
+ dst:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){redirected.Store(true)}));defer dst.Close()
+ src:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){http.Redirect(w,r,dst.URL,302)}));defer src.Close()
+ p,_:=NewProvider(src.URL,true);_,e:=p.validate(context.Background(),account{"a","p"},time.Now())
+ if e!=ErrOrigin||redirected.Load(){t.Fatal("unsafe redirect")}
+ if _,e=NewProvider(src.URL,false);e==nil{t.Fatal("HTTP not explicitly authorized")}
+}
+func TestArrayCompleteness(t *testing.T){
+ for _,v:=range []string{"[{\"stream_id\":1}", "[{\"stream_id\":1}] garbage","[{\"stream_id\":1}] []"}{
+  res:=&http.Response{Body:ioNop(v),ContentLength:int64(len(v))}
+  _,e:=decodeBounded(res,1024,func(d *json.Decoder)(int,error){n:=0;e:=eachItem(d,10,func(_ titleWire)error{n++;return nil});return n,e})
+  if e==nil{t.Fatal("accepted incomplete/extra JSON")}
+ }
+ v:="[{},{}]"
+ res:=&http.Response{Body:ioNop(v),ContentLength:int64(len(v))}
+ _,e:=decodeBounded(res,1024,func(d *json.Decoder)(int,error){return 0,eachItem(d,1,func(_ titleWire)error{return nil})})
+ if e!=ErrLimit{t.Fatal("did not reject over-limit list")}
+}
+type closeReader struct{*strings.Reader}
+func(closeReader)Close()error{return nil}
+func ioNop(s string)closeReader{return closeReader{strings.NewReader(s)}}
