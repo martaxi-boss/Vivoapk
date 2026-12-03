@@ -61,3 +61,57 @@ jobs:
           go test -mod=readonly -race -timeout=18m ./internal/accounts ./internal/iptv ./internal/library ./internal/source ./internal/playback ./internal/xmltv ./internal/database ./internal/jellyfin
           echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
           echo "DEPLOYMENT=NOT_AUTHORIZED"
+  postgres16:
+    # Matches the VPS major version (16.15 was measured by REA).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: third_party/polyfin-core
+    env:
+      GOTOOLCHAIN: local
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Prepare disposable PostgreSQL 16 on runner only
+        run: |
+          set -euo pipefail
+          sudo pg_ctlcluster 16 main start || pg_isready -q
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
+          sudo -u postgres createdb -O polyfin polyfin
+          psql "$POLYFIN_TEST_DATABASE_URL" -Atc 'SHOW server_version'
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc 'SHOW server_version_num')" -ge 160000
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc 'SHOW server_version_num')" -lt 170000
+      - name: Verify pinned Go dependencies
+        run: |
+          set -euo pipefail
+          GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+      - name: Test native subscription and session with real PostgreSQL migrations
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/megaott -run '^TestNativeProvisionAndPersistentDevice$' | tee "$RUNNER_TEMP/megaott-pg16.log"
+          grep -F -- '--- PASS: TestNativeProvisionAndPersistentDevice' "$RUNNER_TEMP/megaott-pg16.log"
+          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/jellyfin -run '^TestSubscriptionLoginUsesNativeDeviceSession$' | tee "$RUNNER_TEMP/jellyfin-pg16.log"
+          grep -F -- '--- PASS: TestSubscriptionLoginUsesNativeDeviceSession' "$RUNNER_TEMP/jellyfin-pg16.log"
+      - name: Native database, IPTV and account regression on PostgreSQL 16
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          go test -mod=readonly -race -count=1 -timeout=18m -p 2 ./internal/database ./internal/iptv ./internal/accounts
+          echo "DATABASE_MAJOR_COMPATIBILITY=16"
+          echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
+          echo "DEPLOYMENT=NOT_AUTHORIZED"

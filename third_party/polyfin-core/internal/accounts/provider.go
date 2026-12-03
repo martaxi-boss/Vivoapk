@@ -35,6 +35,8 @@ type ProviderIdentity struct {
 	Name          string
 	Email         string
 	Administrator bool
+	// ExactSubjectOnly never links another account by name or email.
+	ExactSubjectOnly bool
 }
 
 // ProviderLinked tells whether the account is linked to someone at the
@@ -102,7 +104,11 @@ func (s *Store) ProviderUser(ctx context.Context, identity ProviderIdentity, cre
 // ProviderUser); without an account of either name, it creates one when
 // create is set.
 func matchProviderUser(ctx context.Context, tx pgx.Tx, identity ProviderIdentity, create bool) (User, bool, error) {
-	for _, name := range []string{identity.Name, identity.Email} {
+	names := []string{identity.Name, identity.Email}
+	if identity.ExactSubjectOnly {
+		names = nil
+	}
+	for _, name := range names {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			continue

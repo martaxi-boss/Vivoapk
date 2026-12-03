@@ -269,6 +269,8 @@ type UserChanges struct {
 	// (ErrAdministratorEnds), and making a user an administrator clears
 	// both. See User.
 	EndsOn *time.Time
+	// EndsAt sets an exact commercial subscription expiry; zero clears it.
+	EndsAt *time.Time
 	// CanShare, see User.
 	CanShare *bool
 	// TorrentStreams, see User.
@@ -789,6 +791,9 @@ type userUpdate struct {
 // prepare checks changes and normalizes what they set.
 func (changes UserChanges) prepare() (userUpdate, error) {
 	var u userUpdate
+	if changes.EndsOn != nil && changes.EndsAt != nil {
+		return u, errors.New("conflicting account end dates")
+	}
 	if changes.Parental != nil {
 		normalized, err := changes.Parental.normalized()
 		if err != nil {
@@ -908,12 +913,18 @@ func applyUserChanges(ctx context.Context, tx pgx.Tx, id ID, changes UserChanges
 	if changes.EndsOn != nil {
 		endsOn, endsAt = endDate(*changes.EndsOn), nil
 	}
+	if changes.EndsAt != nil {
+		endsOn, endsAt = nil, nil
+		if !changes.EndsAt.IsZero() {
+			endsAt = new(changes.EndsAt.UTC())
+		}
+	}
 	administrator := current.IsAdministrator
 	if changes.IsAdministrator != nil {
 		administrator = *changes.IsAdministrator
 	}
 	if administrator {
-		if changes.EndsOn != nil && endsOn != nil {
+		if (changes.EndsOn != nil && endsOn != nil) || (changes.EndsAt != nil && endsAt != nil) {
 			return User{}, nil, ErrAdministratorEnds
 		}
 		endsOn, endsAt = nil, nil

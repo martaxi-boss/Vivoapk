@@ -18,5 +18,13 @@ func Policy(s accounts.Settings) accounts.Settings {
  s.SendToSource = accounts.SendToSourceNone
  s.PreferDirectPlay = true
  s.Recording = false
+ s.UpdateCheck = false
+ s.IncludePrereleases = false
+ s.LocalDiscovery = false
+ s.DLNA = false
+ s.QuickConnectEnabled = false
+ s.PersonalAddons = true
+ s.ServerImports = false
+ s.ShareLinks = false
  return s
 }

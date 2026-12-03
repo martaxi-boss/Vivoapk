@@ -2,6 +2,7 @@
 package jellyfin
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -57,6 +58,10 @@ const (
 type Options struct {
 	ServerID     string
 	Accounts     *accounts.Store
+	// SubscriptionLogin optionally validates a commercial subscription and
+	// returns its native account; original device registration and sign-in
+	// throttling, policy checks and response remain unchanged.
+	SubscriptionLogin func(context.Context, string, string, accounts.DeviceInfo, string) (accounts.User, error)
 	QuickConnect *quickconnect.Store
 	// SignIns throttles failed password sign-ins per client address.
 	SignIns *throttle.Failures

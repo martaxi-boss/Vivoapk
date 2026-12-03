@@ -718,6 +718,20 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 	return err
 }
 
+// NativeAccount is for trusted internal provisioning, never for a client
+// response or a log. The original source address and User-Agent are opened
+// only after verifying ownership of the source.
+func (s *Service) NativeAccount(ctx context.Context, scope addons.Scope, id accounts.ID) (Account, error) {
+	addon, err := s.addons.InScope(ctx, scope, id)
+	if err != nil {
+		return Account{}, err
+	}
+	if addon.Kind != addons.KindXtream {
+		return Account{}, ErrInvalidAddress
+	}
+	return s.storedAccount(ctx, addon)
+}
+
 // storedAccount reads back a source's account: the one its address
 // stores (see accountOf), with its User-Agent.
 func (s *Service) storedAccount(ctx context.Context, addon addons.Addon) (Account, error) {

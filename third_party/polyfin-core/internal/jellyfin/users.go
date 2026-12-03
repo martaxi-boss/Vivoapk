@@ -84,10 +84,19 @@ func (h *Handler) authenticateByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer attempt.Cancel()
-	user, err := h.Accounts.AuthenticateFrom(r.Context(), body.Username, body.Pw, accounts.DeviceInfo{DeviceID: c.DeviceID, RemoteAddress: key})
 	// The app and device signing in, as the activity log and the block's
 	// notification name them.
 	from := accounts.DeviceInfo{DeviceID: c.DeviceID, DeviceName: c.Device, Client: c.Client, ClientVersion: c.Version, RemoteAddress: key}
+	var user accounts.User
+	var err error
+	if h.SubscriptionLogin != nil {
+		user, err = h.SubscriptionLogin(r.Context(), body.Username, body.Pw, from, r.UserAgent())
+		if err == nil && (user.ID == (accounts.ID{}) || user.IsAdministrator || user.Refused(h.now())) {
+			err = accounts.ErrDisabled
+		}
+	} else {
+		user, err = h.Accounts.AuthenticateFrom(r.Context(), body.Username, body.Pw, accounts.DeviceInfo{DeviceID: c.DeviceID, RemoteAddress: key})
+	}
 	var blocked *accounts.BlockError
 	if errors.As(err, &blocked) && h.AccountBlocked != nil {
 		h.AccountBlocked(blocked.User, from)
