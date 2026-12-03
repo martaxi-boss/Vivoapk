@@ -18,4 +18,6 @@ Domínios normais fornecidos pelo proprietário na fotografia: zvpnm.com, pinkip
 
 ## Gate
 
+**Permissão mínima:** `subscription_read`. `user_read` corresponde a `/v1/user`, não é utilizada pelo conector e não constitui pré-condição para validar a leitura de subscrições. O token antigo PINK tinha apenas `subscription_read`. O novo token devolveu 403 na consulta da conta, mas a consulta de subscrições com ele ainda não foi executada. Distinguir a falha da conta da falha de subscrição e manter a produção fechada enquanto a autorização necessária não estiver confirmada. Não recuperar tokens, contornar recusas nem inferir um DNS.
+
 A revisão `d2c81da` passou Contract e Media (#46995160449), foi empacotada (#46997281321) e instalada privadamente, inativa, em REA #46997406270; Web/FFmpeg preservados e resíduos de atualização ausentes. No REA #46997992201, a consulta de pré-validação de `subscription_read` recebeu HTTP 403. O resultado interno é negativo, sem arranque do conector ou rota pública. Regularizar a autorização da conta/token no fornecedor; não substituir ou procurar outros tokens, não contornar restrições. Após autorização, repetir o gate privado, testar subscrição autorizada e origens reais, login e reprodução nas aplicações oficiais. Não alegar aceitação real sem testes reais. Ver [estado efetivo](ESTADO_PRODUCAO.md).
