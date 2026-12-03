@@ -6,7 +6,14 @@
 
 ### Correção integrada — candidata, não autorizada para produção
 
-Implementação das lacunas de armazenamento Xtream, reserva comercial comum entre origens, autorização de imagens, cache de imagens a pedido, publicação transacional, Retry-After e retirada dos catálogos expirados. A prova de escala passa pela fonte privada diferida e não pelo catálogo partilhado. Ver [registo de implementação e critérios de aceitação](docs/CORRECAO_INTEGRADA_20261203.md). A CI consolidada deve confirmar o resultado; não promover o artefacto histórico nem considerar a implementação validada até obter evidência. Mantém-se NO-GO, inclusive para preparação na VPS.
+Implementação das lacunas de armazenamento Xtream, reserva comercial comum entre origens, autorização de imagens, cache de imagens a pedido, publicação transacional, Retry-After e retirada dos catálogos expirados. A prova de escala passa pela fonte privada diferida e não pelo catálogo partilhado. Ver [registo de implementação e critérios de aceitação](docs/CORRECAO_INTEGRADA_20261203.md). A CI consolidada e o smoke isolado do pacote exato passaram. O alcance das provas e as lacunas residuais encontram-se no registo integrado; não promover o artefacto histórico nem considerar a aceitação comercial completa. Mantém-se NO-GO, inclusive para preparação na VPS.
+
+## Evidência atual — candidato corrigido, 03/12/2026 às 19:30 UTC
+
+- Código `278fc691d1327593f705bd824c5651c4c832ba87`, CI [#47174062949](https://github.com/martaxi-boss/Vivoapk/actions/runs/47174062949) success nos três jobs; pacote [#15760244012](https://github.com/martaxi-boss/Vivoapk/actions/runs/47174062949/artifacts/15760244012) verificado integralmente no [smoke #47185616310](https://github.com/martaxi-boss/Vivoapk/actions/runs/47185616310). Executável 62722208 bytes, SHA256 `e50e6c3475519c4961d12c969d3a67656d6f34b7a32b79e9dcf91a5c6ac41040`, ZIP SHA256 `d507830401167631080fd4e8948828338f2496bfac75342083d1b66b78922160`.
+- Catálogo privado sintético e diferido: 163466 filmes, 65713 séries e 7611 entradas TV, 13,31 s, 131783703 bytes SQL e 410640 KiB de pico RSS. Não são medições de VPS/Mega OTT real.
+- Dois arranques com identidade persistente, isolamento, Web/FFmpeg originais, role PostgreSQL restrita e egress externo bloqueado; limpeza do runner comprovada. Auxiliares one-shot removidos da árvore vigente, preservados no commit `548d466c248950cf3ed14159340fa8140b5eb77b`. Nenhuma escrita na VPS.
+- **NO-GO mantido:** CI e smoke não provam ainda quota física de todas as ligações, isolamento/revogação HTTP de imagens em todos os percursos, concorrência revogação/COPY, pesquisa sem pg_trgm, limpeza/renovação SQL com dados pessoais ou aceitação real. Ver [registo de evidência e lacunas residuais](docs/CORRECAO_INTEGRADA_20261203.md). Corrigir/validar lacunas aplicáveis ao GitHub antes de pedir autorização expressa para a VPS. Não alterar dois tokens, cofres ou serviço ativo.
 
 ## Evidência histórica — CI e pré-gate anteriores, não executar
 
