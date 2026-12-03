@@ -45,6 +45,9 @@ jobs:
           sudo pg_ctlcluster 16 main start || pg_isready -q
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vivoapk_ci LOGIN PASSWORD 'vivoapk-ci-only' NOSUPERUSER NOCREATEDB NOCREATEROLE"
           sudo -u postgres createdb -O vivoapk_ci vivoapk_ci
+          # Both Go test packages use this disposable schema. Provision it
+          # once to prevent concurrent CREATE SCHEMA IF NOT EXISTS races.
+          sudo -u postgres psql -d vivoapk_ci -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA vivoapk_catalog AUTHORIZATION vivoapk_ci'
           echo 'VIVOAPK_TEST_DATABASE_URL=postgresql://vivoapk_ci:vivoapk-ci-only@127.0.0.1:5432/vivoapk_ci?sslmode=disable' >> "$GITHUB_ENV"
       - name: Compile and verify local contract (no VPS or real provider)
         shell: bash
