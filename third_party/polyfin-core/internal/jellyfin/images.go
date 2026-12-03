@@ -1128,6 +1128,10 @@ func resizable(contentType string) bool {
 // generatedArtwork).
 func (h *Handler) image(w http.ResponseWriter, r *http.Request) {
 	tag := query(r, "tag")
+	if h.SubscriptionUser != nil {
+		h.subscriptionArtwork(w, r, tag)
+		return
+	}
 	h.taggedArtwork(w, r, tag, tag != "", false)
 }
 
@@ -1404,7 +1408,8 @@ func (a artwork) decodeConfig() (image.Config, string, error) {
 // imageDir is where relayed artwork is kept on disk, none without a
 // cache folder.
 func (h *Handler) imageDir() string {
-	if h.CacheDir == "" {
+	// Commercial artwork stays on demand in the bounded native memory cache.
+	if h.SubscriptionUser != nil || h.CacheDir == "" {
 		return ""
 	}
 	return filepath.Join(h.CacheDir, "images")

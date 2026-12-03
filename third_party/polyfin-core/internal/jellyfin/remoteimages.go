@@ -346,6 +346,11 @@ func (h *Handler) fetchRemoteImage(ctx context.Context, image remoteImage) (artw
 // artwork is: its address is signed for the item. A thumbnail is resized
 // to its width.
 func (h *Handler) remoteImage(w http.ResponseWriter, r *http.Request) {
+	// Commercial clients do not use administrative remote-image previews.
+	if h.SubscriptionUser != nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
 	id, ok := parseGUID(r.PathValue("itemId"))
 	image, listed := h.listedImage(id, query(r, "image"))
 	if !ok || !listed {

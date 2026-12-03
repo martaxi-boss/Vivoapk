@@ -1,29 +1,108 @@
 package iptv
 
 import (
- "os"
- "testing"
- "time"
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
 
- "github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/secrets"
+	"github.com/moodiness/polyfin/internal/stremio"
 )
 
-// Same list cardinality as the last measured bridge catalog. Synthetic
-// entries and an actual disposable PostgreSQL, never provider content.
+// Only test code can replace the opener. This fixture accepts precisely its
+// local synthetic provider and requires the native confined flag on every call.
+// The production constructor still uses the original confined stremio client.
+type privateFixtureOpener struct {
+	host string
+	client *http.Client
+}
+func (f privateFixtureOpener) OpenSource(ctx context.Context, method, address string, headers http.Header, confined bool) (*http.Response,error) {
+	u,err:=url.Parse(address)
+	if err!=nil || !confined || method!=http.MethodGet || u.Scheme!="http" || u.Host!=f.host || u.User!=nil || u.Path!="/player_api.php" {
+		return nil,fmt.Errorf("unexpected private fixture request")
+	}
+	req,err:=http.NewRequestWithContext(ctx,method,address,nil)
+	if err!=nil{return nil,err}
+	req.Header=headers.Clone()
+	return f.client.Do(req)
+}
+
+func TestVivoAPKPrivateCatalogue(t *testing.T) {
+	testPrivateCatalogue(t,12,4,50,5)
+}
+
+// Match the observed bridge cardinality through the native private,
+// deferred registration and publication path, not a shared synchronous source.
 func TestVivoAPKRealScaleCatalog(t *testing.T){
- if os.Getenv("VIVOAPK_SCALE_TEST")!="1"{t.Skip("explicit scale gate")}
- e:=newEnv(t)
- ctx:=t.Context()
- data:=newSynthetic(7611,58).withVOD(163466,65713)
- server:=newSyntheticServer(data,nil);server.Start();t.Cleanup(server.Close)
- start:=time.Now()
- a,err:=e.service.Add(ctx,addons.Shared(),NewSource{Name:"Fixture scale",Account:Account{Kind:addons.KindXtream,Server:server.URL,Username:"user",Password:"secret"},Options:&OptionsPatch{LiveTv:new(true),Movies:new(true),Series:new(true)}},false)
- if err!=nil{t.Fatal(err)}
- var movies,series,live int
- if err=e.service.db.QueryRow(ctx,"SELECT count(*) FILTER(WHERE type='movie'),count(*) FILTER(WHERE type='series') FROM iptv_titles WHERE addon_id=$1",a.ID).Scan(&movies,&series);err!=nil{t.Fatal(err)}
- if err=e.service.db.QueryRow(ctx,"SELECT count(*) FROM iptv_entries WHERE addon_id=$1",a.ID).Scan(&live);err!=nil{t.Fatal(err)}
- if movies!=163466||series!=65713||live!=len(data.streams){t.Fatalf("catalog count mismatch: %d %d %d",movies,series,live)}
- var bytes int64
- if err=e.service.db.QueryRow(ctx,"SELECT pg_database_size(current_database())").Scan(&bytes);err!=nil{t.Fatal(err)}
- t.Logf("SCALE_CATALOG movies=%d series=%d live_entries=%d database_bytes=%d elapsed=%s",movies,series,live,bytes,time.Since(start))
+	if os.Getenv("VIVOAPK_SCALE_TEST")!="1"{t.Skip("explicit scale gate")}
+	testPrivateCatalogue(t,163466,65713,7611,58)
+}
+
+func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,groups int) {
+	t.Helper()
+	accounts.LowerPasswordCostForTests()
+	e:=newEnv(t)
+	ctx:=t.Context()
+	box,err:=secrets.New(bytes.Repeat([]byte{7},secrets.KeySize))
+	if err!=nil{t.Fatal(err)}
+	e.addons=addons.New(e.service.db,stremio.NewClient("test"),addons.Sealing(box))
+	e.service.addons=e.addons
+	data:=newSynthetic(channelCount,groups).withVOD(movieCount,seriesCount)
+	server:=newSyntheticServer(data,nil)
+	server.Start()
+	t.Cleanup(server.Close)
+	u,err:=url.Parse(server.URL)
+	if err!=nil{t.Fatal(err)}
+	client:=server.Client()
+	client.CheckRedirect=func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}
+	e.service.client=privateFixtureOpener{host:u.Host,client:client}
+	user,_,err:=e.users.ProviderUser(ctx,accounts.ProviderIdentity{Issuer:accounts.MegaOTTIssuer,Subject:"fixture-private-scale",Name:"fixture-private-scale",ExactSubjectOnly:true},true)
+	if err!=nil{t.Fatal(err)}
+	user,err=e.users.UpdateUser(ctx,user.ID,accounts.UserChanges{EndsAt:new(time.Now().Add(time.Hour)),MaxPlaybacks:new(1)},nil)
+	if err!=nil{t.Fatal(err)}
+	scope:=addons.Personal(user.ID)
+	start:=time.Now()
+	a,err:=e.service.Add(ctx,scope,NewSource{Name:"Fixture scale",Account:Account{Kind:addons.KindXtream,Server:server.URL,Username:"user",Password:"secret"},Options:&OptionsPatch{LiveTv:new(true),Movies:new(true),Series:new(true)},InitiallyDisabled:true,DeferredImport:true},true)
+	if err!=nil||a.Enabled{t.Fatal("private deferred registration failed",err)}
+	var fetched *time.Time
+	if err=e.service.db.QueryRow(ctx,"SELECT fetched_at FROM iptv_sources WHERE addon_id=$1",a.ID).Scan(&fetched);err!=nil||fetched!=nil{t.Fatal("catalogue marked complete prematurely",err)}
+	if _,err=e.addons.SetEnabled(ctx,scope,a.ID,true);err!=nil{t.Fatal(err)}
+	user.LoginSource=a.ID
+	if _,_,err=e.users.SignInBoundProviderDevice(ctx,user,accounts.DeviceInfo{DeviceID:"fixture-device",Client:"Jellyfin"});err!=nil{t.Fatal(err)}
+	if err=e.service.RefreshPending(ctx);err!=nil{t.Fatal(err)}
+	var movies,series,live int
+	if err=e.service.db.QueryRow(ctx,"SELECT count(*) FILTER(WHERE type='movie'),count(*) FILTER(WHERE type='series') FROM iptv_titles WHERE addon_id=$1",a.ID).Scan(&movies,&series);err!=nil{t.Fatal(err)}
+	if err=e.service.db.QueryRow(ctx,"SELECT count(*) FROM iptv_entries WHERE addon_id=$1",a.ID).Scan(&live);err!=nil{t.Fatal(err)}
+	if movies!=movieCount||series!=seriesCount||live!=len(data.streams){t.Fatalf("catalog count mismatch: %d %d %d",movies,series,live)}
+	rows,err:=e.service.db.Query(ctx,"SELECT url FROM iptv_entries WHERE addon_id=$1",a.ID)
+	if err!=nil{t.Fatal(err)}
+	for rows.Next(){
+		var stored string
+		if err=rows.Scan(&stored);err!=nil{rows.Close();t.Fatal(err)}
+		if !secrets.Sealed(stored)||strings.Contains(stored,"/live/user/secret/"){rows.Close();t.Fatal("unsealed Xtream stream address")}
+	}
+	rows.Close()
+	if err=rows.Err();err!=nil{t.Fatal(err)}
+	channels,err:=e.service.Channels(ctx,a.ID)
+	if err!=nil||len(channels)==0{t.Fatal("published channel catalogue missing",err)}
+	streams,err:=e.service.Streams(ctx,a.ID,channels[0].ID)
+	if err!=nil||len(streams)==0||!strings.Contains(streams[0].URL,"/live/user/secret/"){t.Fatal("native playback address not restored",err)}
+	if err=e.service.ReportStream(ctx,a.ID,channels[0].ID,streams[0].URL,"");err!=nil{t.Fatal(err)}
+	var healthy int
+	if err=e.service.db.QueryRow(ctx,"SELECT count(*) FROM iptv_streams WHERE addon_id=$1 AND ok_at IS NOT NULL",a.ID).Scan(&healthy);err!=nil||healthy==0{t.Fatal("sealed stream health update missing",err)}
+	limit,err:=e.service.Connections(ctx,a.ID)
+	if err!=nil||limit.Connections!=1||limit.Subscription!=user.ID{t.Fatal("commercial source quota not bound",err)}
+	if err=e.users.EndProviderSubscription(ctx,user.ID,accounts.MegaOTTIssuer,"fixture-private-scale",time.Now().Add(-time.Second));err!=nil{t.Fatal(err)}
+	if _,err=e.service.Connections(ctx,a.ID);err==nil{t.Fatal("revoked source quota still grants access")}
+	var size int64
+	if err=e.service.db.QueryRow(ctx,"SELECT pg_database_size(current_database())").Scan(&size);err!=nil{t.Fatal(err)}
+	t.Logf("SCALE_CATALOG movies=%d series=%d live_entries=%d database_bytes=%d elapsed=%s",movies,series,live,size,time.Since(start))
 }

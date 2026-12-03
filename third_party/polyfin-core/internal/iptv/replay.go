@@ -185,6 +185,10 @@ func (s *Service) replayStreams(ctx context.Context, source accounts.ID, key str
 	if sourceKind != addons.KindXtream {
 		zone = ""
 	}
+	stream = s.addons.OpenAddress(stream)
+	if stream == "" {
+		return nil, nil
+	}
 	address, ok := catchupAddress(Catchup{Type: kind, Days: days, Source: template}, stream, start, end, now, providerZone(zone))
 	if !ok {
 		return nil, nil

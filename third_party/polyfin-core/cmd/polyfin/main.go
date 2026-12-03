@@ -400,6 +400,17 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	if err := box.Prepare(ctx, pool, logger); err != nil {
 		return fmt.Errorf("seal the stored secrets: %w", err)
 	}
+	if resolver != nil {
+		// No commercial instance may start against old plaintext Xtream
+		// channel rows. A fresh native schema imports them sealed.
+		var unsealed bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM iptv_entries e
+			JOIN addons a ON a.id=e.addon_id JOIN users u ON u.id=a.owner_id
+			WHERE a.kind='xtream' AND u.provider_issuer=$1 AND e.url NOT LIKE 'enc:v1:%')`,
+			accounts.MegaOTTIssuer).Scan(&unsealed); err != nil || unsealed {
+			return errors.New("vivoapk: commercial stream storage requires sealed addresses")
+		}
+	}
 	store, err := accounts.Open(ctx, pool, accounts.Sealing(box))
 	if err != nil {
 		return fmt.Errorf("load settings: %w", err)

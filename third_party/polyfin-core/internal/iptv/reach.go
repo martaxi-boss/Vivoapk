@@ -2,6 +2,7 @@ package iptv
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,6 +36,14 @@ func (s *Service) located(ctx context.Context, account Account, confined bool, k
 func (s *Service) stored(ctx context.Context, tx pgx.Tx, source accounts.ID, list downloaded, at time.Time) error {
 	if err := s.addons.SetNetwork(ctx, tx, source, list.network); err != nil {
 		return err
+	}
+	// The native secret box also protects credential-bearing Xtream channel URLs.
+	// Copy the list before sealing: callers can retain the original in memory.
+	if list.xtream {
+		list.entries = slices.Clone(list.entries)
+		for i := range list.entries {
+			list.entries[i].URL = s.addons.SealGuide(list.entries[i].URL)
+		}
 	}
 	return storeDownload(ctx, tx, source, list, at)
 }

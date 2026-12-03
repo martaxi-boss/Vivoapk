@@ -107,18 +107,38 @@ func (s *Service) ReportStream(ctx context.Context, source accounts.ID, channel,
 	if failure == TunerFailureBusy {
 		failure = FailureRefused
 	}
+	// Compare opened addresses but update only the exact persisted values.
+	// A refresh can replace ciphertext concurrently; its newer rows are left alone.
+	rows, err := s.db.Query(ctx, `SELECT coalesce(s.custom_url, e.url, '')
+		FROM iptv_streams s LEFT JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
+		WHERE s.addon_id = $1 AND s.channel_id = $2`, source, key)
+	if err != nil {
+		return err
+	}
+	var stored string
+	var matches []string
+	if _, err := pgx.ForEachRow(rows, []any{&stored}, func() error {
+		if address != "" && s.addons.OpenAddress(stored) == address {
+			matches = append(matches, stored)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if len(matches) == 0 {
+		return nil
+	}
 	hash := addressHash(address)
 	match := `s.addon_id = $1 AND s.channel_id = $2 AND coalesce(s.custom_url,
-		(SELECT e.url FROM iptv_entries e WHERE e.addon_id = s.addon_id AND e.key = s.key)) = $3`
-	var err error
+		(SELECT e.url FROM iptv_entries e WHERE e.addon_id = s.addon_id AND e.key = s.key)) = ANY($3::text[])`
 	if failure == "" {
 		_, err = s.db.Exec(ctx, `UPDATE iptv_streams s SET health_url = $4, ok_at = $5, failure = NULL, failed_at = NULL, failures = 0
-			WHERE `+match, source, key, address, hash, s.now())
+			WHERE `+match, source, key, matches, hash, s.now())
 	} else {
 		// The time it played belongs to the address: a failure at another
 		// one forgets it.
 		_, err = s.db.Exec(ctx, `UPDATE iptv_streams s SET failures = CASE WHEN s.health_url = $4 AND s.failure = $6 THEN s.failures + 1 ELSE 1 END,
-			ok_at = CASE WHEN s.health_url = $4 THEN s.ok_at END, health_url = $4, failure = $6, failed_at = $5 WHERE `+match, source, key, address, hash, s.now(), failure)
+			ok_at = CASE WHEN s.health_url = $4 THEN s.ok_at END, health_url = $4, failure = $6, failed_at = $5 WHERE `+match, source, key, matches, hash, s.now(), failure)
 	}
 	return err
 }
@@ -173,7 +193,8 @@ func (s *Service) DeadChannels(ctx context.Context, items []accounts.ID) (map[ac
 	var address, checked string
 	var h health
 	_, err = pgx.ForEachRow(rows, []any{&item, &address, &checked, &h.failure, &h.failedAt, &h.failures}, func() error {
-		if checked != addressHash(address) || !h.hidden(now) {
+		address = s.addons.OpenAddress(address)
+		if address != "" && (checked != addressHash(address) || !h.hidden(now)) {
 			playing[item] = true
 		}
 		dead[item] = true
@@ -216,14 +237,35 @@ func (s *Service) ForgetStreamHealth(ctx context.Context, scope addons.Scope, so
 // not say; a tuner's tuner count. An unknown source has no limit.
 func (s *Service) Connections(ctx context.Context, source accounts.ID) (Limit, error) {
 	var limit *int
-	var kind string
-	err := s.db.QueryRow(ctx, "SELECT i.max_connections, a.kind FROM iptv_sources i JOIN addons a ON a.id = i.addon_id WHERE i.addon_id = $1", source).
-		Scan(&limit, &kind)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && limit == nil {
+	var kind, issuer string
+	var owner *accounts.ID
+	var entitled int
+	var active bool
+	err := s.db.QueryRow(ctx, `SELECT i.max_connections, a.kind, a.owner_id,
+		coalesce(u.provider_issuer, ''), coalesce(u.max_playbacks, 0),
+		a.enabled AND coalesce(NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at > clock_timestamp()), true)
+		FROM iptv_sources i JOIN addons a ON a.id = i.addon_id
+		LEFT JOIN users u ON u.id = a.owner_id WHERE i.addon_id = $1`, source).
+		Scan(&limit, &kind, &owner, &issuer, &entitled, &active)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return Limit{}, nil
 	}
 	if err != nil {
 		return Limit{}, err
+	}
+	if issuer == accounts.MegaOTTIssuer {
+		if !active || owner == nil || entitled <= 0 {
+			return Limit{}, ErrLoginRefused
+		}
+		// Use the authorization limit shared by both origins. A lower
+		// limit reported by the selected source remains authoritative.
+		if limit != nil && *limit > 0 {
+			entitled = min(entitled, *limit)
+		}
+		return Limit{Connections: entitled, Subscription: *owner}, nil
+	}
+	if limit == nil {
+		return Limit{}, nil
 	}
 	return Limit{Connections: *limit, Tuners: kind == addons.KindHDHomeRun}, nil
 }

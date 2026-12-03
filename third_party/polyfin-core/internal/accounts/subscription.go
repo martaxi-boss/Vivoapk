@@ -17,7 +17,7 @@ type ProviderSubject struct {
 // No provider bearer, password, URL or native token is returned.
 func(s *Store)ProviderSubjects(ctx context.Context,issuer string)([]ProviderSubject,error){
  if issuer==""{return nil,ErrNoProviderAccount}
- rows,e:=s.db.Query(ctx,"SELECT id,name,provider_subject FROM users WHERE provider_issuer=$1 AND provider_only AND NOT is_administrator ORDER BY id",issuer)
+ rows,e:=s.db.Query(ctx,"SELECT u.id,u.name,u.provider_subject FROM users u WHERE u.provider_issuer=$1 AND u.provider_only AND NOT u.is_administrator AND ($1<>$2 OR (NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>now())) OR EXISTS (SELECT 1 FROM addons a WHERE a.owner_id=u.id) OR EXISTS (SELECT 1 FROM devices d WHERE d.user_id=u.id)) ORDER BY u.id",issuer,MegaOTTIssuer)
  if e!=nil{return nil,e}
  return pgx.CollectRows(rows,func(row pgx.CollectableRow)(ProviderSubject,error){
   var sub ProviderSubject

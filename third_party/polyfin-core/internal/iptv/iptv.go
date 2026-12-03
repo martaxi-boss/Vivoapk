@@ -76,7 +76,7 @@ func failureCode(err error) string {
 type Service struct {
 	db       *pgxpool.Pool
 	addons   *addons.Store
-	client   *stremio.Client
+	client   sourceOpener
 	logger   *slog.Logger
 	settings func() accounts.Settings
 	now      func() time.Time
@@ -740,12 +740,30 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 			var permitted bool
 			if e:=tx.QueryRow(ctx,`SELECT u.provider_issuer IS DISTINCT FROM $2 OR (a.enabled AND NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>now())) FROM addons a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=$1 FOR UPDATE OF a`,addon.ID,accounts.MegaOTTIssuer).Scan(&permitted);e!=nil{return e}
 			if !permitted{return nil}
-			published=true
 			if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {
 				return err
 			}
-			return s.reconcile(ctx, tx, addon.ID, at)
+			if err := s.reconcile(ctx, tx, addon.ID, at); err != nil {
+				return err
+			}
+			// Recheck after the potentially long COPY. Lock the commercial
+			// owner through commit so revocation cannot race publication.
+			var active bool
+			err := tx.QueryRow(ctx, `SELECT NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at > clock_timestamp())
+				FROM users u JOIN addons a ON a.owner_id=u.id
+				WHERE a.id=$1 AND u.provider_issuer=$2 FOR SHARE OF u`, addon.ID, accounts.MegaOTTIssuer).Scan(&active)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if err == nil && !active {
+				return errPublicationRevoked
+			}
+			published = true
+			return nil
 		})
+		if errors.Is(err, errPublicationRevoked) {
+			return nil, nil
+		}
 		if err == nil && published {
 			s.analyzeTitles(ctx)
 			s.lineupChanged(ctx, addon.ID)
@@ -1149,6 +1167,11 @@ func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([
 	var custom, member bool
 	if _, err := pgx.ForEachRow(rows, []any{&label, &address, &headers, &protection, &checked, &h.okAt, &h.failure, &h.failedAt, &h.failures,
 		&custom, &member}, func() error {
+		address = s.addons.OpenAddress(address)
+		if address == "" {
+			headers, protection = nil, nil
+			return nil
+		}
 		stream := stremio.Stream{Name: meta.Name, Description: label, URL: address, Protection: protection}
 		if custom {
 			stream.Confined = new(member)
@@ -1173,3 +1196,6 @@ func(s *Service)acquireCatalog(ctx context.Context)error{
  select{case s.catalogSlot<-struct{}{}:return nil;case <-ctx.Done():return ctx.Err()}
 }
 func(s *Service)releaseCatalog(){<-s.catalogSlot}
+
+// A revoked subscription cannot publish a downloaded catalogue.
+var errPublicationRevoked = errors.New("subscription revoked before catalogue publication")

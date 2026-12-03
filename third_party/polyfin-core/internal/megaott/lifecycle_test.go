@@ -68,6 +68,7 @@ func TestSubscriptionLifecycleNativePostgres(t *testing.T){
  mode="deleted"
  if e=p.RevalidateSubscriptions(ctx);e!=nil{t.Fatal(e)}
  if _,_,e=users.DeviceByToken(ctx,renewed,"");!errors.Is(e,accounts.ErrNotFound){t.Fatal("removed subscription still signed in")}
+ if len(rec.entries[u.ID])!=0{t.Fatal("retired subscription catalog retained")}
  if calls!=4{t.Fatalf("unexpected API requests: %d",calls)}
 }
 func TestCommercialBackoff(t *testing.T){

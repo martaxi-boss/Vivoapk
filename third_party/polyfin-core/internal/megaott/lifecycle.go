@@ -38,7 +38,7 @@ func(p *Provisioner)revalidateOne(ctx context.Context,sub accounts.ProviderSubje
  scope:=addons.Personal(u.ID)
  owned,e:=p.addons.Addons(ctx,scope)
  if e!=nil{return ErrOrigin}
- if u.Refused(now){return p.end(ctx,sub,scope,owned,now)}
+ if u.Refused(now){return p.retire(ctx,sub,scope,owned,now)}
  if len(owned)==0||len(owned)>2{return p.end(ctx,sub,scope,owned,now)}
  limit:=accounts.MaxMaxPlaybacks
  var expiry time.Time
@@ -50,9 +50,8 @@ func(p *Provisioner)revalidateOne(ctx context.Context,sub accounts.ProviderSubje
   stored,e:=p.sources.NativeAccount(ctx,scope,entry.ID)
   if e!=nil{return ErrOrigin}
   g,e:=p.resolver.CheckStored(ctx,id,stored,now)
-  if errors.Is(e,ErrDenied)||errors.Is(e,ErrSourceChange){
-   return p.end(ctx,sub,scope,owned,now)
-  }
+  if errors.Is(e,ErrDenied){return p.retire(ctx,sub,scope,owned,now)}
+  if errors.Is(e,ErrSourceChange){return p.end(ctx,sub,scope,owned,now)}
   if e!=nil{return ErrOrigin} // Keep the last confirmed, unexpired state.
   if g.Connections()<=0{return p.end(ctx,sub,scope,owned,now)}
   limit=min(limit,g.Connections())
@@ -80,4 +79,20 @@ func(p *Provisioner)end(ctx context.Context,sub accounts.ProviderSubject,scope a
  }
  if failed{return ErrOrigin}
  return nil
+}
+
+// Retire only the expired/denied customer's own native sources after
+// invalidating all its devices. The account and personal state are retained.
+func (p *Provisioner) retire(ctx context.Context, sub accounts.ProviderSubject, scope addons.Scope, owned []addons.Addon, now time.Time) error {
+	if err := p.end(ctx, sub, scope, owned, now); err != nil {
+		return err
+	}
+	failed := false
+	for _, a := range owned {
+		if _, err := p.addons.Remove(ctx, scope, a.ID); err != nil {
+			failed = true
+		}
+	}
+	if failed { return ErrOrigin }
+	return nil
 }

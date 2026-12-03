@@ -389,7 +389,7 @@ func (s *Service) channels(ctx context.Context, source accounts.ID, filter strin
 		if custom != nil {
 			stream.Address = Redact(*custom)
 		}
-		stream.Health = streamHealth(address, checked, h, now)
+		stream.Health = streamHealth(s.addons.OpenAddress(address), checked, h, now)
 		if protection.Unsupported() {
 			stream.DRM = protection.Name()
 		}

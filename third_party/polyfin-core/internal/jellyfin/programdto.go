@@ -39,7 +39,7 @@ func (h *Handler) writeLeanPrograms(w http.ResponseWriter, r *http.Request, page
 		if marks != nil {
 			m = marks[i]
 		}
-		s.buf = h.appendLeanProgram(s.buf, page[i], asked, m, callerFrom(r.Context()).User.ID)
+		s.buf = h.appendLeanProgram(s.buf, page[i], asked, m, callerFrom(r.Context()).User.ID, callerFrom(r.Context()).Device.ID)
 		if !s.spill() {
 			return
 		}
@@ -101,7 +101,7 @@ func askedProgramFields(fields fieldSet) programFields {
 // Polyfin keeps its own value where Jellyfin's differs by origin: the
 // media type is Video, as the full description says, where Jellyfin says
 // the channel's with ChannelInfo and Unknown without.
-func (h *Handler) appendLeanProgram(b []byte, item library.Item, f programFields, marks timerMarks, reader accounts.ID) []byte {
+func (h *Handler) appendLeanProgram(b []byte, item library.Item, f programFields, marks timerMarks, reader accounts.ID, devices ...accounts.ID) []byte {
 	channel := item.Channel
 	b = append(b, '{')
 	b = appendJSONKey(b, "Name", true)
@@ -273,7 +273,11 @@ func (h *Handler) appendLeanProgram(b []byte, item library.Item, f programFields
 	}
 	if f.channelImage && channel.Images.Primary != "" {
 		b = appendJSONKey(b, "ChannelPrimaryImageTag", false)
-		b = appendJSONString(b, library.ImageTag(channel.Images.Primary))
+		tag := library.ImageTag(channel.Images.Primary)
+		if len(devices) != 0 {
+			tag = h.protectArtworkTag(devices[0], channel.ID.String(), tag)
+		}
+		b = appendJSONString(b, tag)
 	}
 	b = appendJSONKey(b, "StartDate", false)
 	b = appendJSONTime(b, *item.StartDate)

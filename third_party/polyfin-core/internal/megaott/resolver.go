@@ -298,7 +298,7 @@ func (r *Resolver) Revalidate(ctx context.Context, previous Grant, now time.Time
 func (r *Resolver) resolve(ctx context.Context,v megaMetadata,username,password string,id int64,tv bool,now time.Time)(Grant,error){
  meta,e:=r.meta.metadata(v,username,id,tv,now);if e!=nil{return Grant{},e}
  origin,e:=r.meta.selected(meta.binding);if e!=nil{return Grant{},e}
- p:=authSource{base:origin,client:r.auth,userAgent:r.userAgent}
+ p:=authSource{base:origin,client:r.auth,userAgent:r.userAgent,limited:func(header string){r.meta.backoff(time.Now(),header)}}
  auth,e:=p.validate(ctx,account{name:username,password:password},now);if e!=nil{return Grant{},e}
  if !meta.expiry.IsZero()&&(auth.expiry.IsZero()||meta.expiry.Before(auth.expiry)){auth.expiry=meta.expiry}
  if meta.connections<auth.connections{auth.connections=meta.connections}
@@ -307,14 +307,14 @@ func (r *Resolver) resolve(ctx context.Context,v megaMetadata,username,password 
  source:iptv.Account{Kind:addons.KindXtream,Server:origin.String(),Username:username,Password:password,UserAgent:r.userAgent}},nil
 }
 
-type authSource struct{base *url.URL;client *http.Client;userAgent string}
+type authSource struct{base *url.URL;client *http.Client;userAgent string;limited func(string)}
 func(p *authSource)request(ctx context.Context,a account)(*http.Response,error){
  u:=*p.base;u.Path="/player_api.php";u.RawPath=""
  u.RawQuery=url.Values{"username":{a.name},"password":{a.password}}.Encode()
  req,e:=http.NewRequestWithContext(ctx,http.MethodGet,u.String(),nil);if e!=nil{return nil,ErrOrigin}
  req.Header.Set("Accept","application/json");req.Header.Set("User-Agent",p.userAgent)
  res,e:=p.client.Do(req);if e!=nil{return nil,ErrOrigin}
- if res.StatusCode!=http.StatusOK{res.Body.Close();if res.StatusCode==401||res.StatusCode==403{return nil,ErrDenied};return nil,ErrOrigin}
+ if res.StatusCode!=http.StatusOK{if p.limited!=nil&&(res.StatusCode==http.StatusTooManyRequests||res.StatusCode==http.StatusServiceUnavailable){p.limited(res.Header.Get("Retry-After"))};res.Body.Close();if res.StatusCode==401||res.StatusCode==403{return nil,ErrDenied};return nil,ErrOrigin}
  return res,nil
 }
 

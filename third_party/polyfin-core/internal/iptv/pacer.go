@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/moodiness/polyfin/internal/stremio"
 )
 
 // RequestGap is the least time between two requests to one provider host
@@ -128,8 +127,12 @@ func RateLimited(response *http.Response) *RateLimitError {
 // for the source, as Jellyfin's M3U tuners download their list with
 // theirs (M3uParser.GetListingsStream, Jellyfin 12.4). Without, the
 // client's own is sent.
+type sourceOpener interface {
+	OpenSource(context.Context, string, string, http.Header, bool) (*http.Response, error)
+}
+
 type requester struct {
-	client    *stremio.Client
+	client    sourceOpener
 	pacer     *Pacer
 	userAgent string
 }

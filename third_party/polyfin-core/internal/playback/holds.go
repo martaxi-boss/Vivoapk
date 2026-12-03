@@ -2,9 +2,11 @@ package playback
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 )
 
@@ -18,6 +20,7 @@ type hold struct {
 	st      *liveState
 	version accounts.ID
 	source  accounts.ID
+	subscription accounts.ID // guarded by the live-state mutex
 	opened  opening
 	// ready is closed once room was made for the hold, or not: failed
 	// then tells why, and the requests that joined it meanwhile fail too.
@@ -67,10 +70,41 @@ func (h *hold) dropLocked() {
 // the source's connections are all in use, the feeds and holds no one
 // uses are ended, then the oldest channel the same user alone watches;
 // else it fails with ErrSlotsInUse.
-func (s *Service) Hold(ctx context.Context, version library.Version) (release func(), err error) {
-	if !version.HoldsConnection || version.Origin.Addon == (accounts.ID{}) {
+func (s *Service) Hold(ctx context.Context, version library.Version) (func(), error) {
+	if version.Origin.Addon == (accounts.ID{}) {
 		return func() {}, nil
 	}
+	if version.HoldsConnection {
+		return s.holdConnection(ctx, version)
+	}
+	if strings.HasPrefix(version.Origin.ID, iptv.IDPrefix) &&
+		(version.Origin.Type == "movie" || version.Origin.Type == "series") {
+		return s.holdCommercial(ctx, version)
+	}
+	return func() {}, nil
+}
+
+// VOD and segmented live playback share the native connection accounting.
+// Ordinary IPTV and noncommercial add-ons retain their upstream behavior.
+func (s *Service) holdCommercial(ctx context.Context, version library.Version) (func(), error) {
+	st := &s.feeds
+	st.mu.Lock()
+	limits := st.connections
+	st.mu.Unlock()
+	if limits == nil || version.Origin.Addon == (accounts.ID{}) {
+		return func() {}, nil
+	}
+	bound, err := limits(ctx, version.Origin.Addon)
+	if err != nil {
+		return nil, err
+	}
+	if bound.Subscription == (accounts.ID{}) {
+		return func() {}, nil
+	}
+	return s.holdConnection(ctx, version)
+}
+
+func (s *Service) holdConnection(ctx context.Context, version library.Version) (release func(), err error) {
 	st := &s.feeds
 	st.mu.Lock()
 	if st.holds == nil {

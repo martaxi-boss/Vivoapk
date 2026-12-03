@@ -280,6 +280,7 @@ type feed struct {
 	s       *Service
 	version library.Version
 	source  accounts.ID
+	subscription accounts.ID // guarded by the live-state mutex
 	opened  opening
 	times   liveTimes
 	// closed is closed once the connection to the source is.
@@ -842,21 +843,31 @@ func (s *Service) makeRoom(ctx context.Context, source accounts.ID, self occupan
 		inUse = ErrTunersInUse
 	}
 	st.mu.Lock()
+	// The same commercial entitlement applies across both assigned origins.
+	switch current := self.(type) {
+	case *feed:
+		current.subscription = bound.Subscription
+	case *hold:
+		current.subscription = bound.Subscription
+	}
+	same := func(id, subscription accounts.ID) bool {
+		return id == source || (bound.Subscription != (accounts.ID{}) && subscription == bound.Subscription)
+	}
 	awaiting := st.awaiting
 	var open []occupant
 	var closing []*feed
 	for _, other := range st.feeds {
-		if other != self && other.source == source && !other.finished() && !st.closing[other] {
+		if other != self && same(other.source, other.subscription) && !other.finished() && !st.closing[other] {
 			open = append(open, other)
 		}
 	}
 	for _, other := range st.holds {
-		if other != self && other.source == source {
+		if other != self && same(other.source, other.subscription) {
 			open = append(open, other)
 		}
 	}
 	for other := range st.closing {
-		if other.source == source {
+		if same(other.source, other.subscription) {
 			closing = append(closing, other)
 		}
 	}

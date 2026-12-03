@@ -126,6 +126,10 @@ jobs:
           check ./internal/playback TestVivoAPKSealedHLSLink
           check ./internal/iptv TestVivoAPKStagedNativeSource
           check ./internal/iptv TestVivoAPKDeferredNativeCatalog
+          check ./internal/iptv TestVivoAPKPrivateCatalogue
+          check ./internal/playback TestSubscriptionQuotaAcrossOrigins
+          check ./internal/jellyfin TestSubscriptionArtworkTag
+          check ./internal/megaott TestVivoAPKAuthRetry
           check ./cmd/polyfin TestVivoAPKNativeSchemaIsolation
           check ./internal/backup TestVivoAPKSharedDatabaseBackupGuard
       - name: Measure native importer at observed real catalog cardinality

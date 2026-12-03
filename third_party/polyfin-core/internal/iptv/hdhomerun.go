@@ -128,7 +128,7 @@ type lineupJSON struct {
 // tunerGet reads a tuner's JSON document at address into into: a request
 // to the source itself, confined to public addresses or else made to
 // local addresses only (see stremio.Client.OpenSource).
-func tunerGet(ctx context.Context, client *stremio.Client, address string, confined bool, into any) error {
+func tunerGet(ctx context.Context, client sourceOpener, address string, confined bool, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, tunerAnswer)
 	defer cancel()
 	response, err := client.OpenSource(ctx, http.MethodGet, address, nil, confined)
@@ -153,7 +153,7 @@ func tunerGet(ctx context.Context, client *stremio.Client, address string, confi
 }
 
 // describeTuner reads a tuner's discover.json.
-func describeTuner(ctx context.Context, client *stremio.Client, base string, confined bool) (Tuner, error) {
+func describeTuner(ctx context.Context, client sourceOpener, base string, confined bool) (Tuner, error) {
 	var d discoverJSON
 	if err := tunerGet(ctx, client, base+"/discover.json", confined, &d); err != nil {
 		return Tuner{}, err
@@ -217,6 +217,9 @@ func storeTuner(ctx context.Context, tx pgx.Tx, source accounts.ID, tuner Tuner)
 type Limit struct {
 	Connections int
 	Tuners      bool
+	// Subscription groups the assigned normal and smart-TV origins.
+	// Zero preserves the native per-source quota for ordinary IPTV.
+	Subscription accounts.ID
 }
 
 // TunerState is what the admin app shows of a tuner: its device and model,

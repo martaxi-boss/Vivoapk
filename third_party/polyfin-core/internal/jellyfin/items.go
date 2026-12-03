@@ -616,6 +616,7 @@ func (h *Handler) newItemDto(item library.Item, fields fieldSet, detail bool, st
 	// card rather than their placeholder.
 	item.AlbumPoster = h.withoutDead(library.Images{Primary: item.AlbumPoster}).Primary
 	describeMusic(&dto, item, fields, detail, state.lyrics[item.ID], gain)
+	h.protectItemArtwork(&dto, state.artworkDevice)
 	return dto
 }
 

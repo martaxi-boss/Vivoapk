@@ -59,6 +59,7 @@ type userState struct {
 	// reader is the user, to whom genres' names are given (see
 	// namedItems).
 	reader accounts.ID
+	artworkDevice accounts.ID
 	data   map[accounts.ID]userdata.Data
 	// counts are the played and resumable episodes under series and
 	// seasons.
@@ -142,7 +143,7 @@ func (h *Handler) userState(ctx context.Context, user accounts.User, items []lib
 		}
 		counts[item.ID] = c
 	}
-	state := userState{reader: user.ID, data: data, counts: counts, contents: map[accounts.ID]*library.Contents{}, lyrics: h.Lyrics.Known(ctx, songs),
+	state := userState{reader: user.ID, artworkDevice: callerFrom(ctx).Device.ID, data: data, counts: counts, contents: map[accounts.ID]*library.Contents{}, lyrics: h.Lyrics.Known(ctx, songs),
 		gains: h.gains(ctx, items), collectionLibraries: h.collectionLibrariesByType(ctx), badges: h.posterBadges(ctx, items)}
 	var incomplete []accounts.ID
 	for _, item := range items {

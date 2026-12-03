@@ -509,6 +509,13 @@ func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, version libr
 			return err
 		}
 	}
+	// A playlist and its segments share the version's native reservation.
+	release, err := s.holdCommercial(r.Context(), version)
+	if err != nil {
+		http.Error(w, "source unavailable", http.StatusServiceUnavailable)
+		return err
+	}
+	defer release()
 	if target == "" {
 		target = version.URL
 	}
