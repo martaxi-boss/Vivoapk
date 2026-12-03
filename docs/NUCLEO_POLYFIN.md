@@ -1,5 +1,10 @@
 # Native Polyfin core replacement — candidate, NOT deployed
 
+## Estado vigente — consolidação pré-instalação, 03/12/2026
+
+**Não instalar na VPS.** Código reconciliado em 4185d25874285a8a9516cb7f9e482514842c2262, upstream Polyfin v0.101.1 (0d5f5adbf1f13b9355c74187268a9356531df80e, árvore cddbce60ace4de8d3d0ea007f64939bfa7e21ce5), [CI agrupada #47146857351](https://github.com/martaxi-boss/Vivoapk/actions/runs/47146857351). O job reconcile passou; nova comparação exata confirma 3643 blobs originais, 3622 idênticos, 21 modificados, 21 adicionados e zero removidos. Todas as cinco migrações upstream 0299–0303 presentes; ledger comercial separado. Jobs de validação ainda em curso nesta revisão, sem aceite real. Referência de correções: [CONSOLIDACAO_PRE_INSTALACAO](CONSOLIDACAO_PRE_INSTALACAO.md). Preservar old branch/main e VPS; não reinstalar bridge. A revisão presente só limpa auxiliares one-shot já concluídos e atualiza estado. CI testa o SHA de código pinado, não esta revisão documental. Não afirmar validação integral ou instalação autorizada enquanto os jobs não passarem. Quota real das origens, preparação inicial, rotação e segurança multimédia permanecem gates de aceitação.
+
+
 ## Gate vigente — auditoria pré-instalação de 03/12/2026
 
 **NÃO PROMOVER o candidato 291f585547bbeb25bf9065fbab37474af760e08a**, apesar de CI #47137594340 verde. O [relatório de auditoria pré-instalação](AUDITORIA_PRE_INSTALACAO_20261203.md) é a referência vigente e prevalece sobre descrições antigas. A base importada é v0.100.1; upstream v0.101.1 contém correções de reprodução e segurança. Foram confirmadas colisões das migrações 0299/0300, backup/restauro não confinado ao schema partilhado, login inicial síncrono e ausência de artefacto de promoção. Fechar os gates documentados antes de instalar. Não recuperar bridge, não fazer merge/promoção e não alterar VPS/cofres nesta auditoria. CI refere-se ao SHA de código auditado; a presente revisão só modifica documentação.
