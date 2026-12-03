@@ -2,7 +2,7 @@
 
 ## Ativo (não confundir com o destino)
 
-App oficial Jellyfin ↔ HTTPS/Nginx/DuckDNS ↔ conector Go VivoAPK ↔ resolução Mega OTT por subscrição ↔ origem Xtream individual autorizada. VPS com 7b8f8e1 ativo em aceitação controlada. O código fdccb62 ainda usa snapshots de catálogo em RAM e TTL de 15 minutos. Não existe implementação SQL no conector. Sem nova instalação nesta revisão.
+App oficial Jellyfin ↔ HTTPS/Nginx/DuckDNS ↔ conector Go VivoAPK ↔ resolução Mega OTT por subscrição ↔ origem Xtream individual autorizada. VPS com 7b8f8e1 ativo em aceitação controlada. O código fdccb62 ainda usa snapshots de catálogo em RAM e TTL de 15 minutos. O componente SQL VOD inicial existe em `internal/polyfiniptv`, sem ligação ao conector ativo. Sem nova instalação nesta revisão.
 
 ## Destino autorizado em 03/12/2026
 

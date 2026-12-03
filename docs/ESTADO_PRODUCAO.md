@@ -2,7 +2,7 @@
 
 ## Primeira integração SQL — 03/12/2026
 
-Componente VOD extraído diretamente do Polyfin v0.100.1: schema, storeTitles/CopyFrom, CatalogWindow, Backoff/Due, testes PostgreSQL 16 e proveniência em `internal/polyfiniptv`. CI pendente desta revisão; ainda não ligado ao conector, sem instalação. REA #47080002547 confirmou base existente com quatro objetos legados, sem role vivoapk; não apagar dados ou reutilizar tabelas antigas. Esquema dedicado necessário. Não confundir esta componente com a conclusão da migração, lineup, detalhes, cache ou aceitação real.
+Componente VOD extraído diretamente do Polyfin v0.100.1: schema, storeTitles/CopyFrom, CatalogWindow, Backoff/Due, testes PostgreSQL 16 e proveniência em `internal/polyfiniptv`. A primeira [CI #47080640262](https://github.com/martaxi-boss/Vivoapk/actions/runs/47080640262) parou antes dos testes por sete checksums de metadados transitivos ausentes, apesar de `go mod verify` aprovado. Os sete valores exatos do go.sum Polyfin foram incluídos em 21434cf; [CI #47080768599](https://github.com/martaxi-boss/Vivoapk/actions/runs/47080768599) confirmou setup-go, módulos e PostgreSQL 16 descartável, Contract/Media em execução à data desta atualização. Ainda não ligado ao conector, sem instalação. REA #47080002547 confirmou base existente com quatro objetos legados, sem role vivoapk, CONNECT público e outro proprietário; não apagar dados ou reutilizar tabelas antigas. Pedido pontual retirado da árvore ativa, prova [VPS b33c661](https://github.com/martaxi-boss/VPS/commit/b33c66195d26272239ff1ee4715bc5073cbe5e6d). Esquema dedicado necessário. Não confundir esta componente com a conclusão da migração, lineup, detalhes, cache ou aceitação real.
 
 
 ## Revisão de contrato e auditoria 03/12/2026
