@@ -1,4 +1,6 @@
-# Implementação corrente — referência Polyfin v0.100.1
+# Matriz histórica de implementação — referência Polyfin v0.100.1
+
+> **03/12/2026:** esta matriz documenta código anterior e divergências ainda existentes. O [BOOTSTRAP vigente](../BOOTSTRAP.md) autoriza PostgreSQL persistente e substitui quaisquer restrições anteriores à persistência. A migração não está implementada nesta revisão documental. Não usar regras históricas para bloquear ou substituir o novo contrato.
 
 A ordem de 02/12/2026 em BOOTSTRAP é vinculativa. Esta revisão corrige divergências antes de qualquer implantação. Referência imutável: [Polyfin v0.100.1](https://github.com/moodiness/polyfin/tree/v0.100.1), árvore 6ef232102a6a6886d6a643713fddb3be09f8895a, MIT.
 

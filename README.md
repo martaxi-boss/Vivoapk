@@ -1,27 +1,11 @@
 # VivoAPK — ligação Xtream Codes ↔ API Jellyfin
 
-[BOOTSTRAP.md](BOOTSTRAP.md) é o contrato único. Interface Go especializada baseada em mecanismos comprovados do Polyfin v0.100.1: login Mega OTT com https://serveriptv.duckdns.org nas aplicações oficiais Jellyfin. Sem Jellyfin Server, Polyfin integral, outra APK ou painel.
+[BOOTSTRAP.md](BOOTSTRAP.md) é o contrato vinculativo, atualizado em 03/12/2026. Objetivo: ligação especializada Mega OTT às aplicações oficiais Jellyfin por https://serveriptv.duckdns.org, reutilizando os mecanismos originais Polyfin v0.100.1, incluindo catálogo persistente no PostgreSQL partilhado da VPS, sem servidor novo ou Polyfin integral, outra APK/leitor/painel.
 
-[Arquitetura](docs/ARQUITETURA_VIVOAPK.md) · [Implementação corrente e divergências](docs/IMPLEMENTACAO_20261202.md) · [Estado de produção](docs/ESTADO_PRODUCAO.md) · [Histórico não executável](docs/ARQUIVO.md).
+[Arquitetura](docs/ARQUITETURA_VIVOAPK.md) · [Estado efetivo](docs/ESTADO_PRODUCAO.md) · [Implementação e divergências históricas](docs/IMPLEMENTACAO_20261202.md) · [Histórico não executável](docs/ARQUIVO.md).
 
-A arquitetura anterior foi desinstalada em 02/12/2026. Não há novo conector instalado. A CI verifica contrato offline e reprodução de amostras locais, não compatibilidade real. Produção bloqueada até à aceitação definida no BOOTSTRAP.
+**Estado atual:** VPS com candidato 7b8f8e1 em aceitação controlada; candidato de código fdccb62 com Contract e Media verdes, não instalado. O catálogo atual ainda é RAM. A migração PostgreSQL e as configurações de cache/sincronização autorizadas não estão implementadas. Não confundir a atualização deste contrato com implantação. CI local não certifica clientes reais nem acesso a conteúdos Mega OTT.
 
-Fontes alternativas (Jellyfin): a configuração opcional `VIVOAPK_FONTS_DIR` aceita uma pasta absoluta, dedicada e só de leitura com fontes já autorizadas pelo operador. Sem essa configuração (ou se a pasta não existir), a lista é vazia. Não instala, copia nem procura automaticamente fontes no sistema. O limite original de listagem é inferior a 20 MiB.
+Manter Web/FFmpeg oficiais, autenticação por subscrição, dois tokens/cofres e DNS protegidos. Usar apenas mecanismos autorizados de entrega. Não recuperar instaladores ou serviços PINK. Provas detalhadas de compatibilidade e segurança anteriores permanecem no histórico.
 
-Branch operacional: vivoapk/authorized-http-media-20261126; main espelha a mesma árvore. Não recuperar instaladores antigos, nem reativar serviços históricos.
-
-WebSocket Jellyfin: transporte original do Polyfin (`github.com/coder/websocket` v1.8.15, fonte local e licença em `third_party/websocket`), sem serviços adicionais nem downloads durante a compilação. O proxy HTTPS terá de preservar o upgrade WebSocket na aceitação.
-
-Preferências nativas Jellyfin utilizam os codecs de configuração e DisplayPreferences do Polyfin e o mesmo estado privado de favoritos/histórico; não criam base de dados, novo diretório ou catálogo permanente.
-
-A Etapa 3 é exclusivamente desenvolvimento/validação local no GitHub. A Etapa 4 reserva-se à instalação de aceitação controlada na VPS, DuckDNS e testes reais Mega OTT/Jellyfin; nenhum resultado CI autoriza entrada em produção. Ver BOOTSTRAP para limites e divergências da revisão.
-
-Revisão integrada de encerramento da Etapa 3: [auditoria, evidências e divergências](docs/IMPLEMENTACAO_20261202.md#etapa-3--auditoria-conjunta-de-encerramento). Um gate cumulativo Contract/Media; validado em #46962948795 para a752d29. Não confundir com aceitação real.
-
-Revisão pós-auditoria: sessão persistente cifrada em `VIVOAPK_STATE_DIR`, capacidade configurável, handoff de análise TS, metadados de áudio e negociação de bitrate; gate cumulativo desta revisão pendente. Consulte BOOTSTRAP para a configuração e limites. Não instalar antes da CI verde.
-
-Fecho da segunda auditoria: arranque TS progressivo, recuperação de mudança, perfis persistentes e proteção por endereço. Configuração e limitações no BOOTSTRAP. Uma revisão cumulativa, CI pendente; sem implantação.
-
-A CI retém o executável exato da revisão candidata com SHA256, proveniência e licenças. A implantação exige a aprovação conjunta e a Etapa 4 explícita.
-
-Correções da terceira auditoria: contrato Android integrado para live TS e `/Search/Hints` sobre o catálogo existente. Gate cumulativo da nova revisão pendente; não instalar sem ambos os jobs verdes e autorização da fase 4.
+Branches operacionais: main e vivoapk/authorized-http-media-20261126. Alinhar código e VPS após gate integrado e aceitação real. 

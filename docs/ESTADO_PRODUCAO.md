@@ -1,5 +1,18 @@
 # Estado efetivo — 03/12/2026
 
+## Revisão de contrato e auditoria 03/12/2026
+
+A ordem atual autoriza catálogo PostgreSQL persistente no serviço já existente; substitui a proibição histórica. Ver [BOOTSTRAP](../BOOTSTRAP.md). Esta revisão é **documental**, sem implementação ou implantação da nova arquitetura. O estado atual continua com catálogo RAM e TTL 15 min; persistência, sincronização 12h e cache original ainda não implementadas.
+
+- VPS: 7b8f8e1 ativo, instalação #47069631017. Auditoria [#47070599438](https://github.com/martaxi-boss/VPS/actions/runs/47070599438) às 08:53: login 200, 6 erros 503 em detalhes, 3 em Items e 6 em recomendações LiveTV, RSS do conector 25 808 KiB. Não gerou novos pedidos reais autorizados.
+- GitHub: [fdccb62](https://github.com/martaxi-boss/Vivoapk/commit/fdccb62e8c1f19a1166ca10c982f4fc2260cb503), [CI #47071321703](https://github.com/martaxi-boss/Vivoapk/actions/runs/47071321703) aprovada nos jobs Contract e Media, incluindo a correção de On Now e importação. Binário 9 330 850 bytes, artefacto 15701382926. Não instalado e não prova catálogo Mega OTT real.
+- Teste sintético CI: 235 000 entradas, 65 548 040 bytes retidos, 346 764 KiB de pico do comando de teste; não é ocupação real da VPS nem da base de dados.
+- Auditoria do código original: SQL via pgxpool, CopyFrom e transações, CatalogWindow paginado, refresh com retenção do último válido e Backoff respeitando Retry-After. O conector ainda diverge. Não alterar autenticação, tokens ou DNS para resolver esta divergência.
+- Auditoria de recursos REA solicitada via [VPS ddf61ce](https://github.com/martaxi-boss/VPS/commit/ddf61ce533bf921fc4518bb6f8b6cec3ed8d9bb9), execução [#47078638380](https://github.com/martaxi-boss/VPS/actions/runs/47078638380). Resultado a confirmar no relatório interno, sem mutações previstas. A medição atual de PostgreSQL/cache e a validação real dos cinco clientes não estão certificadas.
+
+As secções abaixo são evidência histórica. Regras incompatíveis com a nova ordem não estão vigentes.
+
+
 ## Estado vigente — atualização 03/12/2026
 
 Revisão instalada e ativa para aceitação controlada: `7b8f8e166db571dd69a586a1befd9fa12090d623`. [CI #47045887140](https://github.com/martaxi-boss/Vivoapk/actions/runs/47045887140): Contract e Media aprovados, artefacto 15690780708. [Pacote #47069099696](https://github.com/martaxi-boss/Vivoapk/actions/runs/47069099696): ZIP e TAR verificados, SOURCE_COMMIT e manifesto SHA256 coincidentes. Binário: 9 314 466 bytes, SHA256 `566e0eb978ffa81c582fc25b6a5c1f67db863de280427df8b10f4813cf61cc15`, mesmo tamanho do anterior.
