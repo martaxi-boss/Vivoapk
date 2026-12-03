@@ -1,0 +1,359 @@
+/* Polyfin (MIT License). The page of a share link, in the « Salon » look
+   of the admin app: a warm graphite room, big type, soft rounded tiles
+   with no borders, and one strong focus that lights what the keyboard is
+   on. Figtree is served with the page (see third_party/figtree). */
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url('figtree-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url('figtree-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+:root {
+  color-scheme: dark;
+  /* The same values as the admin app's tokens (web/src/index.css). */
+  --bg: #151419;
+  --bg-2: #1c1a21;
+  --surface: rgba(255, 255, 255, 0.055);
+  --ink: #f4f2f7;
+  --ink-2: rgba(244, 242, 247, 0.74);
+  --ink-3: rgba(244, 242, 247, 0.6);
+  --accent: #5b63f6;
+  --accent-hover: #6970ff;
+  --on-accent: #ffffff;
+  --focus: #f1eff8;
+  --on-focus: #1c1a21;
+  --spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --lift: 0 34px 70px -30px rgba(8, 6, 12, 0.85);
+}
+* {
+  box-sizing: border-box;
+}
+/* The density, as in the admin app: sizes are in rem, 16 px to the rem
+   on a phone and 15 % denser from 48rem up; the page keeps its width. */
+html {
+  font-size: 100%;
+  min-height: 100%;
+  background: var(--bg-2) linear-gradient(180deg, var(--bg), var(--bg-2)) no-repeat 0 0 / 100% 100vh;
+}
+@media (min-width: 48rem) {
+  html {
+    font-size: 85%;
+  }
+}
+body {
+  position: relative;
+  min-height: 100vh;
+  margin: 0;
+  /* The room: a soft indigo glow at the top left. */
+  background: radial-gradient(1100px 620px at 8% -8%, rgba(91, 99, 246, 0.16), transparent 70%);
+  color: var(--ink);
+  font:
+    400 1.03125rem/1.45 'Figtree',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+/* The room takes a little of the colour of the title: its backdrop,
+   blurred far, at the top of the page. */
+.room {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 45rem;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent);
+  mask-image: linear-gradient(180deg, #000 30%, transparent);
+}
+.room img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  filter: blur(90px) saturate(1.2);
+  transform: scale(1.2);
+  transition: opacity 1.2s var(--spring);
+}
+.room img.on {
+  opacity: 0.22;
+}
+.share {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 3rem 4rem;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 3.375rem;
+  padding-top: 0.75rem;
+  margin-bottom: 1rem;
+}
+.mark {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+}
+.from {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 1.0625rem;
+}
+.from strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+.player {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 1.375rem;
+  background: #000;
+  box-shadow: var(--lift);
+}
+.player video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+/* The buttons that start the playback: Play, or Resume above From the
+   beginning when the page kept where the guest stopped. */
+.start {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.625rem;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.play {
+  min-height: 2.75rem;
+  padding: 0 1.75rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: 1.09375rem;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    transform 0.35s var(--spring),
+    background-color 0.3s var(--spring),
+    color 0.3s var(--spring),
+    box-shadow 0.35s var(--spring);
+}
+.play:hover {
+  background: var(--accent-hover);
+}
+.play.secondary {
+  min-height: 2.375rem;
+  background: rgba(21, 20, 25, 0.62);
+  color: var(--ink);
+  font-size: 1.03125rem;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.play.secondary:hover {
+  background: rgba(60, 58, 68, 0.78);
+}
+/* Lit: the keyboard's focus turns a button pale with dark words, and
+   lifts it. */
+.play:focus-visible {
+  outline: none;
+  background: var(--focus);
+  color: var(--on-focus);
+  transform: scale(1.05);
+  box-shadow: var(--lift);
+}
+.play:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.play[hidden] {
+  display: none;
+}
+.message {
+  max-width: 66ch;
+  margin: 1rem 0 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.875rem;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1.03125rem;
+}
+.message[hidden] {
+  display: none;
+}
+.title {
+  display: flex;
+  gap: 1.75rem;
+  margin-top: 2.25rem;
+}
+.poster {
+  flex: none;
+  align-self: flex-start;
+  width: 10rem;
+  height: auto;
+  border-radius: 0.875rem;
+  background: var(--surface);
+}
+.poster[hidden] {
+  display: none;
+}
+h1 {
+  margin: 0;
+  font-size: 2.125rem;
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -0.014em;
+  overflow-wrap: anywhere;
+}
+.subtitle {
+  margin: 0.375rem 0 0;
+  color: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 550;
+}
+.facts {
+  margin: 0.375rem 0 0;
+  color: var(--ink-2);
+  font-size: 1.03125rem;
+}
+.facts span + span::before {
+  content: ' · ';
+}
+.overview {
+  max-width: 66ch;
+  margin: 1rem 0 0;
+  color: var(--ink-2);
+  font-size: 1.03125rem;
+  line-height: 1.5;
+}
+.expires {
+  margin: 1rem 0 0;
+  color: var(--ink-3);
+  font-size: 0.96875rem;
+}
+/* A link that does not open its title: its heading and why, on the room. */
+.share > h1 {
+  margin-top: 12vh;
+  max-width: 20ch;
+  font-size: 2.5rem;
+}
+.share > h1 + .message {
+  margin-top: 0.5rem;
+  padding: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 1.03125rem;
+}
+@media (max-width: 1400px) {
+  .share {
+    padding: 0 2.5rem 3.5rem;
+  }
+}
+@media (max-width: 760px) {
+  body {
+    font-size: 1rem;
+  }
+  .share {
+    padding: 0 1rem 3rem;
+  }
+  .top {
+    min-height: 3.5rem;
+    padding-top: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .mark {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+  .from {
+    font-size: 1rem;
+  }
+  .player {
+    border-radius: 1.125rem;
+  }
+  .start {
+    gap: 0.5rem;
+  }
+  .play {
+    min-height: 2.75rem;
+    padding: 0 1.25rem;
+    border-radius: 0.625rem;
+    font-size: 1.0625rem;
+  }
+  .play.secondary {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+  .message {
+    padding: 0.75rem 1rem;
+    font-size: 1rem;
+  }
+  .title {
+    flex-direction: column;
+    gap: 1.25rem;
+    margin-top: 1.5rem;
+  }
+  .poster {
+    width: 7rem;
+    border-radius: 0.75rem;
+  }
+  h1 {
+    font-size: 1.75rem;
+  }
+  .subtitle {
+    font-size: 1.0625rem;
+  }
+  .facts,
+  .overview {
+    font-size: 1rem;
+  }
+  .expires {
+    font-size: 0.875rem;
+  }
+  .share > h1 {
+    margin-top: 6vh;
+    font-size: 2rem;
+  }
+  .share > h1 + .message {
+    font-size: 1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play,
+  .room img {
+    transition: none;
+  }
+  .play:focus-visible {
+    transform: none;
+  }
+}

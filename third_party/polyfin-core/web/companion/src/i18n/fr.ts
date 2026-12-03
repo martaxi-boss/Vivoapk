@@ -1,0 +1,72 @@
+import type { Messages } from './en.ts'
+
+const fr: Messages = {
+  badgeLabel: 'Polyfin',
+  badgeOpen: 'Polyfin\u202f: ouvrir le menu',
+  pageWorld: 'Polyfin désactivé ici\u202f: utilisez Violentmonkey',
+  pageWorldHelp:
+    'Votre gestionnaire de scripts exécute le script Polyfin dans cette page, qui pourrait y lire votre connexion\u202f: le script reste donc désactivé. Installez-le avec Violentmonkey, ou sur Safari avec l’app Userscripts.',
+  menuLooking: 'Recherche de ce titre dans Polyfin…',
+  menuSignedOut: 'Connectez-vous à Polyfin pour l’utiliser sur cette page.',
+  menuExpired: 'Votre connexion a pris fin. Reconnectez-vous.',
+  menuMissing: 'Aucune de vos sources ne décrit ce titre.',
+  menuSearch: 'Rechercher dans Polyfin',
+  menuUnidentified: 'Polyfin ne sait pas quel titre cette page montre.',
+  menuTraktOff:
+    'Ce serveur ne peut pas reconnaître les pages de Trakt\u202f: un administrateur ajoute une application Trakt dans Paramètres › Suivi.',
+  menuUnreachable: 'Polyfin n’a pas répondu à {host}.',
+  menuTryAgain: 'Réessayer',
+  menuOpen: 'Ouvrir dans Polyfin',
+  menuPlay: 'Lire',
+  menuPlayWeb: 'Dans le lecteur web',
+  menuPlayHint: 'Ouvrez Polyfin dans une application sur votre TV pour l’y lire.',
+  menuPrepare: 'Préparer la lecture',
+  menuFavoriteAdd: 'Ajouter aux favoris',
+  menuFavoriteRemove: 'Retirer des favoris',
+  menuWatchlistAdd: 'Ajouter à «\u202fÀ regarder\u202f»',
+  menuWatchlistRemove: 'Retirer de «\u202fÀ regarder\u202f»',
+  menuPlaylist: 'Ajouter à une liste de lecture',
+  menuPlaylistNew: 'Nouvelle liste de lecture…',
+  menuPlaylistName: 'Nom de la liste de lecture',
+  menuPlaylistCreate: 'Créer',
+  menuPlaylistNone: 'Vous n’avez encore aucune liste de lecture.',
+  menuPlaylistSeries: 'Une série ajoute ses épisodes déjà diffusés.',
+  menuBack: 'Retour',
+  menuLoading: 'Chargement…',
+  menuEpisode: 'S{season}:E{episode} · {series}',
+  menuSignOut: 'Se déconnecter de Polyfin ({name})',
+  doneFavoriteAdded: 'Ajouté aux favoris',
+  doneFavoriteRemoved: 'Retiré des favoris',
+  doneWatchlistAdded: 'Ajouté à «\u202fÀ regarder\u202f»',
+  doneWatchlistRemoved: 'Retiré de «\u202fÀ regarder\u202f»',
+  donePlaylist: 'Ajouté à {name}',
+  donePlaying: 'Lecture sur {device}',
+  donePreparing: 'Préparation en cours\u202f: la lecture démarrera aussitôt',
+  donePrepared: 'Prêt\u202f: préparé récemment, ou la préparation est désactivée sur ce serveur',
+
+  signIn: 'Se connecter avec Quick Connect',
+  signInCode: 'Votre code',
+  signInCovered: 'Quelque chose couvre ce menu\u202f: découvrez-le pour voir votre code.',
+  signInHelp:
+    'Ouvrez Polyfin, saisissez-y ce code et approuvez-le. Cette page se connecte d’elle-même.',
+  signInApprove: 'Ouvrir Polyfin pour approuver',
+  signInWaiting: 'En attente d’approbation. Le code expire dans {time}.',
+  signInExpired: 'Ce code a expiré.',
+  signInNewCode: 'Nouveau code',
+  signInOff:
+    'Quick Connect est désactivé sur ce serveur. Un administrateur active «\u202fAutoriser Quick Connect\u202f» dans Paramètres › Général.',
+  signInRefused:
+    'Polyfin a refusé de connecter ce compte. Il est peut-être désactivé, ou hors de ses heures ou de son réseau autorisés\u202f: demandez à un administrateur.',
+  signInTooMany: 'Trop de tentatives. Attendez quelques minutes, puis réessayez.',
+
+  errorReadOnly: 'Cette liste de lecture est en lecture seule pour vous.',
+  errorDevice: 'Cet appareil n’accepte plus de commandes.',
+  errorForbidden: 'Polyfin a refusé.',
+  errorNotFound: 'Polyfin ne trouve plus ce titre.',
+  errorCannotPrepare: 'Polyfin ne peut pas préparer ce titre.',
+  errorUnreachable: 'Polyfin n’a pas répondu.',
+  errorServer: 'Polyfin a rencontré un problème. Réessayez plus tard.',
+  errorUnknown: 'Une erreur s’est produite. Réessayez.',
+}
+
+export default fr
