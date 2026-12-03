@@ -34,6 +34,11 @@ func main(){
  if e=b.ConfigureState(os.Getenv("VIVOAPK_STATE_DIR"));e!=nil{log.Fatal("invalid private user state directory")}
  // Same cgroup/GOMEMLIMIT planning as Polyfin; its cache share governs the shared retained-data budget.
  if e=b.ConfigureMemoryShare(limitMemory(slog.Default()));e!=nil{log.Fatal("invalid memory plan")}
+ // Original Polyfin Off source cache, in its dedicated private directory.
+ cacheDir:=os.Getenv("VIVOAPK_SOURCE_CACHE_DIR")
+ if cacheDir==""{cacheDir="/srv/projects/Vivoapk/sources"}
+ if e=b.ConfigureSourceCache(cacheDir);e!=nil{log.Fatal("dedicated VivoAPK source cache unavailable")}
+ defer b.CloseSourceCache()
  // The production executable requires the dedicated local PostgreSQL
  // schema. A failed database configuration never falls back to RAM.
  dbCtx,dbCancel:=context.WithTimeout(context.Background(),30*time.Second)

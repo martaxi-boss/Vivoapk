@@ -1,6 +1,6 @@
 // Private seekable file analysis. The request size, ffprobe options and
 // proxy isolation follow Polyfin v0.100.1 internal/media/probe.go and opens.go
-// (MIT; see third_party/polyfin/LICENSE). No persistent source cache.
+// (MIT; see third_party/polyfin/LICENSE). Playback can use the transient source cache.
 package bridge
 
 import (
@@ -19,6 +19,8 @@ import (
  "strings"
  "sync"
  "time"
+
+ "github.com/martaxi-boss/Vivoapk/internal/polyfinsource"
 )
 
 const probeRequest int64=1<<20
@@ -90,6 +92,7 @@ func(p *Provider) readRangeBlock(ctx context.Context,u *url.URL,rg string,known 
 type rangeProbe struct{
  mu sync.Mutex
  provider *Provider
+ cached *source.Source
  ctx context.Context
  source *url.URL
  host,path string
@@ -149,7 +152,12 @@ func(p *rangeProbe) ServeHTTP(w http.ResponseWriter,r *http.Request){
   p.mu.Unlock();w.WriteHeader(503);return
  }
  buf:=make([]byte,end-start+1)
- s,_,e:=p.provider.readRangeBlock(ctx,p.source,rg,p.total,buf)
+ var s byteSpan
+ var e error
+ if p.cached!=nil{
+  s=byteSpan{start:start,end:start+length-1,total:p.total}
+  if p.total<=0{e=ErrOrigin}else{e=readCachedBlock(ctx,p.cached,buf[:length],start)}
+ }else{s,_,e=p.provider.readRangeBlock(ctx,p.source,rg,p.total,buf)}
  if e!=nil{
   if ctx.Err()==nil&&r.Context().Err()==nil{p.bad=true}
   p.mu.Unlock();w.WriteHeader(502);return
@@ -223,7 +231,7 @@ func(b *Bridge) probeFile(ctx context.Context,u *url.URL,ext string)(*analysis,e
 // Origin slots are acquired only while fetching that block, then released
 // before writing it to a possibly stalled reader. A second seek on the
 // same grant can therefore complete even on a one-connection subscription.
-// No cache, read-ahead files, transcode or extra simultaneous origin slots.
+// The native source cache is enabled in production only for authorized VOD.
 func(b *Bridge) streamFile(ctx context.Context,w http.ResponseWriter,r *http.Request,g *playGrant,s *session){
  total:=g.meta.size
  span:=byteSpan{start:0,end:total-1,total:total}
@@ -240,6 +248,12 @@ func(b *Bridge) streamFile(ctx context.Context,w http.ResponseWriter,r *http.Req
  if !b.budget.reserve(capacity){w.WriteHeader(503);return}
  defer b.budget.release(capacity)
  buf:=make([]byte,capacity)
+ var cached *source.Source
+ if b.media.sourceCache!=nil&&g.cacheID!=(sourceIDZero())&&r.Method!="HEAD"{
+  var releaseCache func();var e error
+  cached,releaseCache,e=b.openGrantSource(g);if e!=nil{w.WriteHeader(503);return}
+  defer releaseCache()
+ }
  fetch:=func(off,n int64)(string,error){
   check,stop:=context.WithTimeout(ctx,25*time.Second)
   _,e:=b.validateSession(check,s);stop()
@@ -247,6 +261,11 @@ func(b *Bridge) streamFile(ctx context.Context,w http.ResponseWriter,r *http.Req
   s.mu.Lock();limit:=s.auth.connections;s.mu.Unlock()
   if limit<=0||b.media.overLimit(s.uid,limit){return "",errMediaLimit}
   blockCtx,cancel:=context.WithTimeout(ctx,mediaStall);defer cancel()
+  if cached!=nil{
+   if e=readCachedBlock(blockCtx,cached,buf[:n],off);e!=nil{return "",e}
+   typ:=validMediaType(cached.ContentType());if typ==""{typ="application/octet-stream"}
+   return typ,nil
+  }
   release,e:=b.media.acquire(blockCtx,s,g,limit);if e!=nil{return "",e}
   defer release()
   blockRange:=fmt.Sprintf("bytes=%d-%d",off,off+n-1)

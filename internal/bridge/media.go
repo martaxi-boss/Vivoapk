@@ -1,5 +1,5 @@
 // Private media relay, modeled on the Polyfin v0.100.1 playback grants,
-// Range forwarding and signed HLS links. No media storage on disk.
+// Range forwarding and signed HLS links. VOD may use the original transient source cache.
 package bridge
 
 import(
@@ -15,6 +15,9 @@ import(
  "strings"
  "sync"
  "time"
+
+ "github.com/martaxi-boss/Vivoapk/internal/polyfinaccounts"
+ "github.com/martaxi-boss/Vivoapk/internal/polyfinsource"
 )
 const mediaIdle=90*time.Second
 const mediaStall=45*time.Second
@@ -42,6 +45,7 @@ type playGrant struct{
  remux remuxPlan
  live *liveRemux
  prepared *preparedLive
+ cacheID accounts.ID
 }
 type mediaManager struct{
  mu sync.Mutex
@@ -55,10 +59,11 @@ type mediaManager struct{
  videoCaps videoConversionCaps
  budget *resourceBudget
  analysis map[analysisKey]cachedAnalysis
+ sourceCache *source.Cache
 }
 func newMediaManager(budget *resourceBudget)*mediaManager{return &mediaManager{budget:budget,grantLimit:maxGrants,originLimit:32,grants:map[string]*playGrant{},connections:map[string]int{},changed:make(chan struct{}),probeGate:make(chan struct{},2),analysis:map[analysisKey]cachedAnalysis{}}}
 func(m *mediaManager) signal(){close(m.changed);m.changed=make(chan struct{})}
-func(m *mediaManager) remove(g *playGrant){if m.grants[g.id]==g{if g.meta.kind=="TvChannel"&&(g.active||g.inFlight>0||g.prepared!=nil){g.owner.lastLiveClose.Store(time.Now().UnixNano())};delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{g.meta.vod.closeInit(m.budget);m.budget.release(g.meta.vod.cost())};if g.meta.subtitles!=nil{g.meta.subtitles.close(m.budget)};if g.meta.fonts!=nil{g.meta.fonts.close(m.budget)}};g.cancel();m.signal()}
+func(m *mediaManager) remove(g *playGrant){g.cancel();if m.grants[g.id]==g{if m.sourceCache!=nil&&g.cacheID!=(accounts.ID{}){m.sourceCache.Forget(g.cacheID)};if g.meta.kind=="TvChannel"&&(g.active||g.inFlight>0||g.prepared!=nil){g.owner.lastLiveClose.Store(time.Now().UnixNano())};delete(m.grants,g.id);if g.live!=nil{g.live.clear();m.budget.release(remuxBudget)};if g.meta.vod!=nil{g.meta.vod.closeInit(m.budget);m.budget.release(g.meta.vod.cost())};if g.meta.subtitles!=nil{g.meta.subtitles.close(m.budget)};if g.meta.fonts!=nil{g.meta.fonts.close(m.budget)}};m.signal()}
 func(m *mediaManager) pruneLocked(now time.Time){
  for _,g:=range m.grants{if g.ctx.Err()!=nil||g.inFlight==0&&now.Sub(g.touched)>mediaIdle{m.remove(g)}}
  for k,v:=range m.analysis{if !now.Before(v.until){delete(m.analysis,k)}}
@@ -92,6 +97,7 @@ func(m *mediaManager) issue(s *session,item,format string,u *url.URL,now time.Ti
  if g.meta.subtitles!=nil{retained+=g.meta.subtitles.cost()+g.meta.subtitles.cachedBytes}
  if g.meta.fonts!=nil{retained+=g.meta.fonts.cost()}
  if !m.budget.reserve(retained){cancel();return nil,ErrLimit}
+ if m.sourceCache!=nil&&(g.meta.kind=="Movie"||g.meta.kind=="Episode")&&g.meta.size>0{g.cacheID=grantSourceID(g.id)}
  m.grants[token]=g
  return g,nil
 }

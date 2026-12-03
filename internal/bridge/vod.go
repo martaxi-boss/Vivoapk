@@ -237,7 +237,9 @@ func(b *Bridge) runVODSegment(parent context.Context,g *playGrant,n,limit int,ex
    }
   }
  }
- release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
+ if b.media.sourceCache==nil||g.cacheID==sourceIDZero(){
+  release,e:=b.media.acquire(ctx,g.owner,g,limit);if e!=nil{return nil,e};defer release()
+ }
  for{
   if ctx.Err()!=nil{return nil,errMediaFormat}
   from:=p.seekForBurn(max(n,0),burn.format)
@@ -264,6 +266,11 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  child,stopChild:=context.WithCancel(ctx);defer stopChild()
  input,args,closeInput,e:=b.openPrivateFile(b.withSource(child,g.owner),g.source,p.ext,g.meta.size)
  if e!=nil{return nil,e};defer closeInput()
+ if b.media.sourceCache!=nil&&g.cacheID!=sourceIDZero(){
+  cached,releaseCache,e:=b.openGrantSource(g);if e!=nil{return nil,e}
+  input.cached=cached
+  defer func(){closeInput();releaseCache()}()
+ }
  if extracted!=nil{input.mu.Lock();input.maxRead=extractedReadLimit;input.mu.Unlock()}
  ff:=[]string{"-hide_banner","-nostdin","-loglevel","error"}
  if from>0{
