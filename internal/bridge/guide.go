@@ -446,7 +446,7 @@ func(b *Bridge) guideRoute(w http.ResponseWriter,r *http.Request,p string)bool{
   if b.sqlCatalog!=nil{
    ctx,stop:=sqlContext(r.Context(),s);defer stop()
    st,e:=b.sqlCatalog.store.GuideState(ctx,sqlUUID(s.scope),now)
-   if e!=nil{failure(w,ErrOrigin);return}
+   if e!=nil{failure(w,ErrOrigin);return true}
    if st.Fetched{from,to=st.From,st.To}
   }else{
    b.guide.mu.Lock();if v:=b.guide.entries[s.scope];v!=nil&&!v.invalid&&now.Before(v.until){from,to=v.from,v.to};b.guide.mu.Unlock()
