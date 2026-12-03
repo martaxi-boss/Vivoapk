@@ -43,7 +43,7 @@ CREATE TABLE vivoapk_title_refs (
 CREATE INDEX vivoapk_title_refs_set ON vivoapk_title_refs(set_id);
 -- Attachments hold the set row lock before writing a reference.
 -- The last removed or replaced reference collects the unused set.
-CREATE FUNCTION vivoapk_collect_title_set() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION vivoapk_collect_title_set() RETURNS trigger LANGUAGE plpgsql AS $vivoapk_gc$
 BEGIN
     IF TG_OP='UPDATE' THEN
         IF NEW.set_id=OLD.set_id THEN RETURN NULL; END IF;
@@ -54,7 +54,8 @@ BEGIN
         (SELECT 1 FROM %1$I.vivoapk_title_refs r WHERE r.set_id=s.id)',TG_TABLE_SCHEMA)
         USING OLD.set_id;
     RETURN NULL;
-END $;
+END;
+$vivoapk_gc$;
 CREATE TRIGGER vivoapk_title_ref_removed AFTER DELETE OR UPDATE OF set_id ON vivoapk_title_refs
     FOR EACH ROW EXECUTE FUNCTION vivoapk_collect_title_set();
 -- Native reads address the actual addon, never the physical set ID.
