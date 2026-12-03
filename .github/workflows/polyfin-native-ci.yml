@@ -1,10 +1,9 @@
 name: VivoAPK - consolidated native candidate validation
 on:
   push:
-    branches: ['vivoapk/polyfin-core-20261203']
+    branches: ['vivoapk/polyfin-core-20261203', 'vivoapk/native-preflight-20261203']
     paths:
       - 'third_party/polyfin-core/**'
-      - '.github/workflows/polyfin-native-ci.yml'
   workflow_call:
     inputs:
       revision:

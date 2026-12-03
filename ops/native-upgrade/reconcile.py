@@ -177,16 +177,12 @@ with tempfile.TemporaryDirectory() as tmp:
     for official in ("0299_title_name_index.sql","0300_music_borrowed_artwork.sql","0301_provider_link_email.sql","0302_provider_allow_http.sql","0303_api_key_makers.sql"):
         if not pathlib.Path(PREFIX+"internal/database/migrations/"+official).is_file():
             raise RuntimeError("missing official migration: "+official)
-    # Enable future push-triggered CI on the consolidated branch, only
-    # after the exact tree reconciliation. The bootstrap run calls it with
-    # the exact generated commit; GITHUB_TOKEN pushes do not trigger CI.
-    ci=pathlib.Path(".github/workflows/polyfin-native-ci.yml")
-    ci.write_bytes(replace_once(ci.read_bytes(),
-        b"branches: ['vivoapk/polyfin-core-20261203']",
-        b"branches: ['vivoapk/polyfin-core-20261203', 'vivoapk/native-preflight-20261203']",str(ci)))
-    run("git","add","--",str(ci))
-    # No preparation script or one-shot workflow remains on the final tree.
-    run("git","rm","--","ops/native-upgrade/reconcile.py",".github/workflows/polyfin-native-upgrade.yml")
+    # The runner's token only has contents:write, not workflows permission.
+    # Do not change any root workflow in this generated commit. The owner
+    # already configured the reusable validation via the authorized connector.
+    changed = git("diff","--cached","--name-only").decode().splitlines()
+    if any(path.startswith(".github/workflows/") for path in changed):
+        raise RuntimeError("workflow change in generated core commit")
     run("git","diff","--cached","--check")
     run("git","-c","user.name=VivoAPK CI","-c","user.email=41898282+github-actions[bot]@users.noreply.github.com",
         "commit","-m","Integrate exact Polyfin v0.101.1 and audited VivoAPK corrections")

@@ -8,3 +8,5 @@
 - Permanecem por provar os limites de ligação reais dos dois DNS, todas as rotas reais de media e imagens, o arranque/reabertura nas aplicações originais, medição na VPS, recuperação privada de dados, e higiene final do legado depois de aceitação. Nenhum token, ficheiro privado ou catálogo real foi alterado.
 
 Referência de auditoria: [relatório pré-instalação](AUDITORIA_PRE_INSTALACAO_20261203.md). A presente revisão corrige código, não substitui a necessidade de evidência de aceitação.
+
+A primeira reconciliação #47146623524 verificou a árvore e reaplicou 42 adaptações, mas o GitHub recusou o push por alteração de workflow sem permissão. Não houve alteração de ref nem instalação. Corrigido: o runner não escreve workflows; a configuração do CI é feita pelo conector autorizado, sem ampliar permissões. Os auxiliares one-shot serão retirados numa revisão documental depois do commit reconciliado, sem repetir a importação.
