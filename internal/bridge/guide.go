@@ -199,7 +199,9 @@ func(p *Provider) xmltv(ctx context.Context,a account,keys map[string]uint32,now
  r.Header.Set("Accept","application/xml, text/xml, application/gzip")
  if p.userAgent!=""{r.Header.Set("User-Agent",p.userAgent)}
  res,e:=p.lists.Do(r);if e!=nil{return nil,ErrOrigin};defer res.Body.Close()
- switch res.StatusCode{case 404,410,204:return nil,errNoGuide;case 401,403:return nil,ErrDenied;case 200:default:return nil,ErrOrigin}
+ switch res.StatusCode{case 404,410,204:return nil,errNoGuide;case 401,403:return nil,ErrDenied;case 200:
+ case 429,503:if after:=providerRetryAfter(res.Header.Get("Retry-After"),time.Now());after>0{return nil,retryOriginError{after}};return nil,ErrOrigin
+ default:return nil,ErrOrigin}
  if res.ContentLength>guideWireLimit{return nil,ErrLimit}
  return readGuide(ctx,res.Body,keys,now,retainedLimit)
 }
@@ -328,16 +330,10 @@ type guideChannel struct{id,name,number,image string}
 // data; a missing guide is fetched for the next request, not this one.
 // Only the existing authorized channel/guide snapshots are used.
 func(b *Bridge) keptGuide(s *session)(*part,func(),*guideSnapshot,func()){
- var p *part;var release func();var e error
- if b.sqlCatalog!=nil{
-  ctx,cancel:=context.WithTimeout(s.ctx,2*time.Second);defer cancel()
-  p,release,e=b.sqlGuidePart(ctx,s,false)
- }else{
-  k:=cacheKey{s.scope,"TvChannel"}
-  p,e=b.cachedPart(k)
-  release=func(){b.releasePart(k,p)}
- }
+ k:=cacheKey{s.scope,"TvChannel"}
+ p,e:=b.cachedPart(k)
  if e!=nil||p==nil{return nil,nil,nil,nil}
+ release:=func(){b.releasePart(k,p)}
  keys,e:=guideKeys(p);if e!=nil{release();return nil,nil,nil,nil}
  g:=b.guide
  g.mu.Lock()
@@ -365,7 +361,7 @@ func(b *Bridge) queueGuide(s *session){
   ctx,cancel:=context.WithTimeout(s.ctx,6*time.Minute);defer cancel()
   if _,e:=b.validateSession(ctx,s);e!=nil{return}
   r:=(&http.Request{}).WithContext(ctx)
-  p,release,e:=b.guideCatalogPart(r,s)
+  p,release,e:=b.catalogPart(r,s,"TvChannel")
   if e!=nil{if ctx.Err()==nil{log.Print("guide refresh: channel catalog unavailable")};return};defer release()
   _,done,e:=b.guidePart(r,s,p)
   if e!=nil{if ctx.Err()==nil{log.Print("guide refresh: programme data unavailable")};return}
@@ -384,6 +380,7 @@ func(b *Bridge) programs(w http.ResponseWriter,r *http.Request,s *session,recomm
  q,e:=readGuideQuery(w,r);if e!=nil{if errors.Is(e,errUnsupported){w.WriteHeader(501)}else{w.WriteHeader(400)};return}
  if q.UserId!=""&&!strings.EqualFold(q.UserId,s.uid){w.WriteHeader(403);return}
  f,e:=makeGuideFilter(q,b.now());if e!=nil{w.WriteHeader(400);return}
+ if b.sqlCatalog!=nil{b.sqlPrograms(w,r,s,f,recommended);return}
  var p *part
  var v *guideSnapshot
  var release,done func()
@@ -398,7 +395,7 @@ func(b *Bridge) programs(w http.ResponseWriter,r *http.Request,s *session,recomm
   }
  }else{
   if !b.waitGuideRequest(w,r,s){return};defer func(){<-b.guide.requests}()
-  p,release,e=b.guideCatalogPart(r,s);if e!=nil{catalogFailure(w,e);return}
+  p,release,e=b.catalogPart(r,s,"TvChannel");if e!=nil{catalogFailure(w,e);return}
   defer release()
   v,done,e=b.guidePart(r,s,p);if e!=nil{catalogFailure(w,e);return}
  }
@@ -446,7 +443,14 @@ func(b *Bridge) guideRoute(w http.ResponseWriter,r *http.Request,p string)bool{
  if uid:=query(r,"UserId");uid!=""&&!strings.EqualFold(uid,s.uid){w.WriteHeader(403);return true}
  if p=="livetv/guideinfo"{
   now:=b.now().UTC();from,to:=now.Add(-guidePast),now.Add(guideAhead)
-  b.guide.mu.Lock();if v:=b.guide.entries[s.scope];v!=nil&&!v.invalid&&now.Before(v.until){from,to=v.from,v.to};b.guide.mu.Unlock()
+  if b.sqlCatalog!=nil{
+   ctx,stop:=sqlContext(r.Context(),s);defer stop()
+   st,e:=b.sqlCatalog.store.GuideState(ctx,sqlUUID(s.scope),now)
+   if e!=nil{failure(w,ErrOrigin);return}
+   if st.Fetched{from,to=st.From,st.To}
+  }else{
+   b.guide.mu.Lock();if v:=b.guide.entries[s.scope];v!=nil&&!v.invalid&&now.Before(v.until){from,to=v.from,v.to};b.guide.mu.Unlock()
+  }
   writeJSON(w,200,map[string]any{"StartDate":from,"EndDate":to});return true
  }
  _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6*time.Minute))
@@ -464,7 +468,8 @@ func(b *Bridge) programDTO(s *session,v *guideSnapshot,row guideRecord,c guideCh
 }
 func(b *Bridge) resolveProgram(r *http.Request,s *session,id string)(map[string]any,catalogItem,bool,error){
  if !validID(id)||!strings.HasPrefix(id,programmePrefix){return nil,catalogItem{},false,errNotFound}
- p,release,e:=b.guideCatalogPart(r,s);if e!=nil{return nil,catalogItem{},false,e};defer release()
+ if b.sqlCatalog!=nil{return b.resolveSQLProgram(r,s,id)}
+ p,release,e:=b.catalogPart(r,s,"TvChannel");if e!=nil{return nil,catalogItem{},false,e};defer release()
  channel,ok,e:=p.linkedParent(id);if e!=nil{return nil,catalogItem{},false,e};if !ok{return nil,catalogItem{},false,errNotFound}
  v,done,e:=b.guidePart(r,s,p);if e!=nil{return nil,catalogItem{},false,e};defer done()
  key:=v.keys[strings.TrimSpace(channel.epg)];if key==0{return nil,catalogItem{},false,errNotFound}

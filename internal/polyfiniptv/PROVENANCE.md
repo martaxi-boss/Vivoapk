@@ -27,3 +27,7 @@ The production main now requires the existing local PostgreSQL instance and the 
 ## Persistent Xtream title details
 
 The original Polyfin `vodserve.go` details JSON structure and SQL SELECT/upsert on `iptv_details` are reused, with exact native Jellyfin runtime ticks and season/episode IDs/names. The authenticated adapter checks current title identity/version, uses the existing bounded on-demand parser and pacing, commits detail data synchronously, and never saves a raw provider reply. SQL hints/counts use the current same-version known details rather than a retained RAM index. The test repeats the original native detail/artwork/hierarchy scenario with PostgreSQL and checks persistent episode IDs and search after a new bridge instance. No production installation authorised by this change alone.
+
+## Persistent original guide generations
+
+Migration 4 uses the original Polyfin live guide generation tables, retry state, exact channel maps and folded programme search. The existing bounded XMLTV decoder feeds CopyFrom; only the committed generation is queryable. Generation publication, exact mapping, old-row deletion and empty-guide retention are transactional. Native Jellyfin guide pages and programme lookups use the current authorized mappings directly in SQL; no retained full guide snapshot in production. Guide tests run both the original contract and PostgreSQL variant, including restart and nonblocking home On Now. Actual provider/physical client acceptance and production provisioning remain pending.

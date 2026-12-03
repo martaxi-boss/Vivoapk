@@ -4,7 +4,6 @@ import (
  "context"
  "encoding/hex"
  "errors"
- "net/http"
  "net/url"
  "strconv"
  "strings"
@@ -24,14 +23,14 @@ type sqlCatalog struct{
  ctx context.Context
  cancel context.CancelFunc
  mu sync.Mutex
- jobs map[string]chan struct{}
- gate chan struct{}
+ jobs,guideJobs map[string]chan struct{}
+ gate,guideGate chan struct{}
  wg sync.WaitGroup
  closed bool
 }
 func newSQLCatalog(pool *pgxpool.Pool)*sqlCatalog{
  ctx,cancel:=context.WithCancel(context.Background())
- return &sqlCatalog{store:polyfiniptv.NewStore(pool),pool:pool,ctx:ctx,cancel:cancel,jobs:map[string]chan struct{}{},gate:make(chan struct{},1)}
+ return &sqlCatalog{store:polyfiniptv.NewStore(pool),pool:pool,ctx:ctx,cancel:cancel,jobs:map[string]chan struct{}{},guideJobs:map[string]chan struct{}{},gate:make(chan struct{},1),guideGate:make(chan struct{},1)}
 }
 
 // Startup only. Same already-installed PostgreSQL server, local peer
@@ -193,6 +192,7 @@ func(b *Bridge) sweepSQL(sessions []*session){
   if s.ctx.Err()!=nil||seen[s.scope]{continue};seen[s.scope]=true
   st,e:=c.store.RefreshState(ctx,sqlUUID(s.scope),b.now())
   if e==nil&&st.Due{b.queueSQLRefresh(s)}
+  if e==nil&&st.Fetched{if g,e:=c.store.GuideState(ctx,sqlUUID(s.scope),b.now());e==nil&&g.Due{b.queueSQLGuide(s)}}
  }
 }
 func(b *Bridge) deleteSQLCatalog(scope string){
@@ -256,24 +256,3 @@ func(b *Bridge) sqlNavigationCounts(ctx context.Context,s *session,counts *navig
  return nil
 }
 
-// Until the original XMLTV SQL reader is attached, its existing guide
-// consumes only a transient, budgeted projection of EPG-linked SQL rows.
-// No full VOD or retained live catalogue is materialised.
-func(b *Bridge) guideCatalogPart(r *http.Request,s *session)(*part,func(),error){
- if b.sqlCatalog==nil{return b.catalogPart(r,s,"TvChannel")}
- return b.sqlGuidePart(r.Context(),s,true)
-}
-func(b *Bridge) sqlGuidePart(ctx context.Context,s *session,wait bool)(*part,func(),error){
- if e:=b.ensureSQL(ctx,s,wait);e!=nil{return nil,nil,e}
- ctx,stop:=sqlContext(ctx,s);defer stop()
- rows,e:=b.sqlCatalog.store.GuideItems(ctx,sqlUUID(s.scope));if e!=nil{return nil,nil,sqlError(e)}
- builder:=newPartBuilder("TvChannel",b.budget.limit)
- seen:=map[string]bool{}
- for _,raw:=range rows{
-  x:=sqlItem(raw);cat:=""
-  if x.category!=""{cat=stableID(b.key,"guide-category",x.category);if !seen[cat]{if e=builder.addCategory(cat,x.category);e!=nil{return nil,nil,e};seen[cat]=true}}
-  if e=builder.add(x.id,x.key,x.name,cat,x.number,x.image,x.extension,x.epg,x.modified,x.added,x.year);e!=nil{return nil,nil,e}
- }
- p,e:=builder.finish();if e!=nil{return nil,nil,e};if !b.budget.reserve(p.cost){return nil,nil,ErrLimit}
- return p,func(){b.budget.release(p.cost)},nil
-}

@@ -20,7 +20,9 @@ func guideDocument(now time.Time)string{
  later:=now.Add(60*time.Minute).Format("20060102150405 -0700")
  return fmt.Sprintf("<?xml version=\"1.0\"?><tv><channel id=\"epg.a\"><display-name>Channel A</display-name></channel><programme channel=\"epg.a\" start=\"%s\" stop=\"%s\"><title lang=\"en\">News</title><title lang=\"pt\">Notícias</title><desc>Programa A</desc><category>News</category></programme><programme channel=\"epg.a\" start=\"%s\" stop=\"%s\"><title>Documentário</title></programme><programme channel=\"epg.b\" start=\"%s\" stop=\"%s\"><title>Programa B</title></programme><programme channel=\"foreign\" start=\"%s\" stop=\"%s\"><title>Não autorizado</title></programme></tv>",start,end,end,later,start,end,start,end)
 }
-func TestXMLTVGuideIsolationPagingAndCache(t *testing.T){
+func TestXMLTVGuideIsolationPagingAndCache(t *testing.T){testXMLTVGuide(t,false)}
+func TestXMLTVGuidePostgreSQL(t *testing.T){testXMLTVGuide(t,true)}
+func testXMLTVGuide(t *testing.T,sqlMode bool){
  now:=time.Date(2026,12,2,12,0,0,0,time.UTC)
  var xmlCalls atomic.Int32
  f:=&fixture{}
@@ -35,7 +37,7 @@ func TestXMLTVGuideIsolationPagingAndCache(t *testing.T){
   if r.URL.Path!="/player_api.php"{w.WriteHeader(404);return}
   switch q.Get("action"){
   case "":fmt.Fprint(w,"{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"exp_date\":null,\"max_connections\":1}}")
-  case "get_live_categories":fmt.Fprint(w,"[]")
+  case "get_live_categories","get_vod_categories","get_series_categories","get_vod_streams","get_series":fmt.Fprint(w,"[]")
   case "get_live_streams":
    id:="epg.a";if q.Get("username")=="bob"{id="epg.b"}
    fmt.Fprintf(w,"[{\"stream_id\":1,\"name\":\"Channel\",\"num\":1,\"epg_channel_id\":%q}]",id)
@@ -46,6 +48,7 @@ func TestXMLTVGuideIsolationPagingAndCache(t *testing.T){
  p,e:=NewProvider(f.server.URL,true);if e!=nil{t.Fatal(e)}
  f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
  f.b.now=func()time.Time{return now}
+ if sqlMode{attachTestSQL(t,f.b)}
  a:=signIn(t,f,"alice","d1");b:=signIn(t,f,"bob","d2");c:=signIn(t,f,"alice","d3");none:=signIn(t,f,"none","d4")
  type programme struct{Id,Name,ChannelId,Overview string;IsNews bool}
  type page struct{Items []programme;TotalRecordCount,StartIndex int}
@@ -78,6 +81,16 @@ func TestXMLTVGuideIsolationPagingAndCache(t *testing.T){
  if parse(call(f.b,"GET",path,"","",none.AccessToken)).TotalRecordCount!=0{t.Fatal("missing guide")}
  if parse(call(f.b,"GET",path,"","",none.AccessToken)).TotalRecordCount!=0||xmlCalls.Load()!=3{t.Fatal("negative cache")}
  if call(f.b,"GET","/LiveTv/GuideInfo","","",a.AccessToken).Code!=200{t.Fatal("guide info")}
+ if sqlMode{
+  old:=f.b
+  f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+  f.b.now=func()time.Time{return now};attachTestSQL(t,f.b)
+  fresh:=signIn(t,f,"alice","d1")
+  persisted:=parse(call(f.b,"GET",path+"?Limit=1","","",fresh.AccessToken))
+  if persisted.TotalRecordCount!=2||persisted.Items[0].Id!=single.Id||xmlCalls.Load()!=3{t.Fatal("persistent guide after restart")}
+  f.b=old
+  t.Log("POSTGRESQL_NATIVE_GUIDE_GENERATION_PAGING_RESTART_ISOLATION=PASS")
+ }
  if call(f.b,"POST","/Sessions/Logout","","",a.AccessToken).Code!=204||call(f.b,"GET",path,"","",a.AccessToken).Code!=401{t.Fatal("guide remained accessible after logout")}
 }
 func TestXMLTVCompletenessGzipAndLimits(t *testing.T){
@@ -98,7 +111,9 @@ func TestXMLTVCompletenessGzipAndLimits(t *testing.T){
 
 // Exercise the exact home ordering: Jellyfin Web waits for its On Now
 // probe before it starts Latest Media. Slow XMLTV must not block it.
-func TestPolyfinHomeGuideDoesNotBlockLatest(t *testing.T){
+func TestPolyfinHomeGuideDoesNotBlockLatest(t *testing.T){testHomeGuide(t,false)}
+func TestSQLHomeGuideDoesNotBlockLatest(t *testing.T){testHomeGuide(t,true)}
+func testHomeGuide(t *testing.T,sqlMode bool){
  now:=time.Now().UTC()
  var once sync.Once
  entered:=make(chan struct{});unblock:=make(chan struct{})
@@ -125,6 +140,7 @@ func TestPolyfinHomeGuideDoesNotBlockLatest(t *testing.T){
  t.Cleanup(f.server.Close);defer releaseXML()
  p,e:=NewProvider(f.server.URL,true);if e!=nil{t.Fatal(e)}
  f.b,e=New(p,bytes.Repeat([]byte("x"),32),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ if sqlMode{attachTestSQL(t,f.b)}
  a:=signIn(t,f,"alice","d1")
  defer func(){call(f.b,"POST","/Sessions/Logout","","",a.AccessToken)}()
  path:="/LiveTv/Programs/Recommended?IsAiring=true&Limit=1"

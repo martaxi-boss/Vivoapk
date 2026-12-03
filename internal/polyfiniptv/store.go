@@ -26,6 +26,9 @@ var schemaLive string
 //go:embed schema_jellyfin.sql
 var schemaJellyfin string
 
+//go:embed schema_guide.sql
+var schemaGuide string
+
 type Store struct { db *pgxpool.Pool }
 func NewStore(db *pgxpool.Pool) *Store { return &Store{db:db} }
 
@@ -46,7 +49,7 @@ func (s *Store) Init(ctx context.Context) error {
   if _,e:=tx.Exec(ctx,"CREATE TABLE IF NOT EXISTS catalog_schema_version (version integer PRIMARY KEY CHECK (version=1))");e!=nil{return e}
   var count,version int
   if e:=tx.QueryRow(ctx,"SELECT count(*),coalesce(max(version),0) FROM catalog_schema_version").Scan(&count,&version);e!=nil{return e}
-  if count!=version||version>3{return errors.New("unknown catalog schema version")}
+  if count!=version||version>4{return errors.New("unknown catalog schema version")}
   if version==0{
    if _,e:=tx.Exec(ctx,schema);e!=nil{return e}
    if _,e:=tx.Exec(ctx,"INSERT INTO catalog_schema_version(version) VALUES(1)");e!=nil{return e}
@@ -62,6 +65,12 @@ func (s *Store) Init(ctx context.Context) error {
    if _,e:=tx.Exec(ctx,schemaJellyfin);e!=nil{return e}
    if _,e:=tx.Exec(ctx,"ALTER TABLE catalog_schema_version DROP CONSTRAINT catalog_schema_version_version_check, ADD CONSTRAINT catalog_schema_version_version_check CHECK (version BETWEEN 1 AND 3)");e!=nil{return e}
    if _,e:=tx.Exec(ctx,"INSERT INTO catalog_schema_version(version) VALUES(3)");e!=nil{return e}
+   version=3
+  }
+  if version==3{
+   if _,e:=tx.Exec(ctx,schemaGuide);e!=nil{return e}
+   if _,e:=tx.Exec(ctx,"ALTER TABLE catalog_schema_version DROP CONSTRAINT catalog_schema_version_version_check, ADD CONSTRAINT catalog_schema_version_version_check CHECK (version BETWEEN 1 AND 4)");e!=nil{return e}
+   if _,e:=tx.Exec(ctx,"INSERT INTO catalog_schema_version(version) VALUES(4)");e!=nil{return e}
   }
   return nil
  })
@@ -116,6 +125,7 @@ func(s *Store) replaceSnapshot(ctx context.Context,source pgtype.UUID,at time.Ti
   if e=storeList(ctx,tx,source,channels,at);e!=nil{return e}
   options,e:=loadOptions(ctx,tx,source);if e!=nil{return e}
   if e=reconcileLineup(ctx,tx,source,at,options);e!=nil{return e}
+  if e=syncGuideMappings(ctx,tx,source,at);e!=nil{return e}
   _,e=tx.Exec(ctx,"UPDATE iptv_sources SET authorized_until=$2 WHERE addon_id=$1",source,expiry)
   return e
  })

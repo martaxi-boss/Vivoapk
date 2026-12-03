@@ -49,3 +49,8 @@ Higienizar código substituído, dependências e rotas/painéis de teste, resíd
 ## Avanço — catálogo SQL ligado ao conector (03/12/2026)
 
 [CI #47084560945](https://github.com/martaxi-boss/Vivoapk/actions/runs/47084560945) confirmou Contract/Media verdes e o teste real PostgreSQL de snapshot completo e rollback. A revisão seguinte liga importação Xtream, rotas Jellyfin, pesquisa, IDs, favoritos e atualização programada ao SQL original; o executável exige PostgreSQL local com role/schema dedicado, sem fallback RAM. Preservam-se os testes antigos até substituir toda a arquitetura, a guia XMLTV e os detalhes ainda precisam de integração persistente. Nova CI obrigatória, sem provisionar/instalar na VPS antes de concluir as restantes condições.
+
+
+## Avanço — detalhes e guia SQL (03/12/2026)
+
+[CI #47087871572](https://github.com/martaxi-boss/Vivoapk/actions/runs/47087871572): Contract e Media verdes; `NATIVE_JELLYFIN_HTTP_SQL_CATALOG_PAGING_MARKS_SCOPE_NO_RAM=PASS`, binário de teste 14 237 856 bytes. A revisão seguinte usa a tabela original `iptv_details` e as gerações/mapeamentos originais de guia, consulta SQL de episódios conhecidos, contagens e páginas EPG; elimina a projeção RAM retida em produção. Os parsers limitados e os contratos de identidade/segurança existentes mantêm-se. Esta revisão exige CI; cache de media, provisionamento e aceitação/instalação ainda pendentes.

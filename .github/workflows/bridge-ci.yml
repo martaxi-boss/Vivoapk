@@ -73,7 +73,7 @@ jobs:
           go version > "$out/GO_VERSION"
           cp third_party/polyfin/LICENSE "$out/licenses/polyfin-MIT.txt"
           cp third_party/websocket/LICENSE.txt "$out/licenses/websocket-ISC.txt"
-          printf '%s\n' 'Offline candidate; Contract and Media from the same head SHA must both succeed. SQL bridge candidate; guide/details/cache migration and deployment acceptance still required; not authorised for deployment.' 'REAL_CLIENT_ACCEPTANCE=NOT_RUN' 'DEPLOYMENT=NOT_AUTHORIZED_BY_CI' > "$out/ACCEPTANCE"
+          printf '%s\n' 'Offline candidate; Contract and Media from the same head SHA must both succeed. SQL bridge candidate; media cache policy and deployment acceptance still required; not authorised for deployment.' 'REAL_CLIENT_ACCEPTANCE=NOT_RUN' 'DEPLOYMENT=NOT_AUTHORIZED_BY_CI' > "$out/ACCEPTANCE"
           (cd "$out"; sha256sum vivoapk SOURCE_COMMIT GO_VERSION ACCEPTANCE licenses/* > SHA256SUMS; sha256sum -c SHA256SUMS)
           tar -czf "$RUNNER_TEMP/vivoapk-linux-amd64.tar.gz" -C "$out" .
           sha256sum "$RUNNER_TEMP/vivoapk-linux-amd64.tar.gz"

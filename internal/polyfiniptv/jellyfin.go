@@ -156,14 +156,3 @@ func(s *Store) PruneExpired(ctx context.Context,now time.Time)error{
  _,e:=s.db.Exec(ctx,"DELETE FROM iptv_sources WHERE authorized_until IS NOT NULL AND authorized_until<=$1",now);return e
 }
 
-// The existing XMLTV mapper needs only EPG-linked channels. Read them
-// from one SQL snapshot, bounded by the original provider channel limit.
-// These rows are request-scoped; no retained second live catalogue.
-func(s *Store) GuideItems(ctx context.Context,source pgtype.UUID)([]Item,error){
- if !validScope(source){return nil,errors.New("invalid source")}
- rows,e:=s.db.Query(ctx,jellyfinItems+" SELECT "+itemColumns+" FROM items WHERE kind='TvChannel' AND epg<>'' ORDER BY library_order,category_order,position,id LIMIT 100001",source)
- if e!=nil{return nil,e}
- list,e:=pgx.CollectRows(rows,scanJellyfinItem)
- if len(list)>100000{return nil,ErrWholeLiveLimit}
- return list,e
-}
