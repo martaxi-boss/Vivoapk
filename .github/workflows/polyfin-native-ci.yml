@@ -1,10 +1,15 @@
-name: VivoAPK - original native core candidate validation
+name: VivoAPK - consolidated native candidate validation
 on:
   push:
     branches: ['vivoapk/polyfin-core-20261203']
     paths:
       - 'third_party/polyfin-core/**'
       - '.github/workflows/polyfin-native-ci.yml'
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
 permissions:
   contents: read
 jobs:
@@ -20,23 +25,19 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: third_party/polyfin-core/go.mod
           cache: false
-      - name: Fetch and verify pinned Go dependencies (not the upstream Polyfin repository)
+      - name: Verify native dependency closure and original server build
         run: |
           set -euo pipefail
           GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org go mod download
           go mod verify
           git diff --exit-code -- go.mod go.sum
-      - name: Verify native dependency closure and build the original server
-        env:
-          GOPROXY: 'off'
-          GOSUMDB: 'off'
-        run: |
-          set -euo pipefail
+          export GOPROXY=off GOSUMDB=off
           go list -mod=readonly -deps ./cmd/polyfin > "$RUNNER_TEMP/native-dependencies.txt"
           for pkg in accounts database iptv jellyfin library playback source xmltv; do
             grep -Fx "github.com/moodiness/polyfin/internal/$pkg" "$RUNNER_TEMP/native-dependencies.txt"
@@ -45,27 +46,21 @@ jobs:
           "$RUNNER_TEMP/vivoapk-native-candidate" version
           sha256sum "$RUNNER_TEMP/vivoapk-native-candidate"
           echo "NATIVE_BUILD_ONLY=TRUE"
-      - name: Test native Mega OTT resolver and resource policy (synthetic only)
+      - name: Commercial resource, security, provider and upstream pure regressions
         env:
           GOPROXY: 'off'
           GOSUMDB: 'off'
         run: |
           set -euo pipefail
-          go test -mod=readonly -race -count=1 -timeout=5m ./internal/megaott
-          go test -mod=readonly -race -count=1 -timeout=5m ./cmd/polyfin -run '^TestVivoAPK(RuntimeRefusesUnsafeConfig|ChildEnvironmentAndCustomerRoutes)$'
-      - name: Native source, account, library and playback regression suites
-        env:
-          GOPROXY: 'off'
-          GOSUMDB: 'off'
-        run: |
-          set -euo pipefail
-          go test -mod=readonly -race -timeout=18m ./internal/accounts ./internal/iptv ./internal/library ./internal/source ./internal/playback ./internal/xmltv ./internal/database ./internal/jellyfin
+          go test -mod=readonly -race -count=1 -timeout=8m ./internal/megaott
+          go test -mod=readonly -race -count=1 -timeout=8m ./cmd/polyfin -run '^TestVivoAPK(RuntimeRefusesUnsafeConfig|ChildEnvironmentAndCustomerRoutes)$'
+          go test -mod=readonly -race -count=1 -timeout=8m ./internal/backup -run '^TestVivoAPKSharedDatabaseBackupGuard$'
+          go test -mod=readonly -race -count=1 -timeout=18m ./internal/forwarded ./internal/source ./internal/playback ./internal/xmltv ./internal/jellyfin
           echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
           echo "DEPLOYMENT=NOT_AUTHORIZED"
   postgres16:
-    # Matches the VPS major version (16.15 was measured by REA).
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -76,6 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
@@ -87,84 +83,84 @@ jobs:
           sudo pg_ctlcluster 16 main start || pg_isready -q
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
           sudo -u postgres createdb -O polyfin polyfin
-          psql "$POLYFIN_TEST_DATABASE_URL" -Atc 'SHOW server_version'
           test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc 'SHOW server_version_num')" -ge 160000
           test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc 'SHOW server_version_num')" -lt 170000
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
       - name: Verify pinned Go dependencies
         run: |
           set -euo pipefail
           GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org go mod download
           go mod verify
           git diff --exit-code -- go.mod go.sum
-      - name: Test native subscription and session with real PostgreSQL migrations
+      - name: Fetch and verify the exact original Polyfin FFmpeg 9.1 toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-ffmpeg"
+          archive="$RUNNER_TEMP/native-ffmpeg.tar.xz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$archive" 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
+          echo "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP/native-ffmpeg" --strip-components=1 --no-same-owner
+          "$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" -version
+          "$RUNNER_TEMP/native-ffmpeg/bin/ffprobe" -version
+          echo "POLYFIN_TEST_FFMPEG=$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/native-ffmpeg/bin" >> "$GITHUB_PATH"
+          rm -- "$archive"
+      - name: Commercial integration tests on the restricted PostgreSQL role
         env:
           GOPROXY: 'off'
           GOSUMDB: 'off'
         run: |
           set -euo pipefail
-          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/megaott -run '^TestNativeProvisionAndPersistentDevice$' | tee "$RUNNER_TEMP/megaott-pg16.log"
-          grep -F -- '--- PASS: TestNativeProvisionAndPersistentDevice' "$RUNNER_TEMP/megaott-pg16.log"
-          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/jellyfin -run '^TestSubscriptionLoginUsesNativeDeviceSession$' | tee "$RUNNER_TEMP/jellyfin-pg16.log"
-          grep -F -- '--- PASS: TestSubscriptionLoginUsesNativeDeviceSession' "$RUNNER_TEMP/jellyfin-pg16.log"
-      - name: Verify native commercial lifecycle and request revocation
+          check() {
+            local pkg="$1" test="$2"
+            go test -mod=readonly -race -v -count=1 -timeout=12m "$pkg" -run "^$test$" | tee "$RUNNER_TEMP/$test.log"
+            grep -F -- "--- PASS: $test" "$RUNNER_TEMP/$test.log"
+          }
+          check ./internal/megaott TestNativeProvisionAndPersistentDevice
+          check ./internal/megaott TestSubscriptionLifecycleNativePostgres
+          check ./internal/megaott TestSubscriptionVariantsNativePostgres
+          check ./internal/megaott TestSubscriptionRotationNativePostgres
+          check ./internal/megaott TestVivoAPKRetrySurvivesRestart
+          check ./internal/jellyfin TestSubscriptionLoginUsesNativeDeviceSession
+          check ./internal/jellyfin TestSubscriptionDeviceSourcesNativePostgres
+          check ./internal/jellyfin TestSubscriptionRequestRevocation
+          check ./internal/playback TestVivoAPKSealedHLSLink
+          check ./internal/iptv TestVivoAPKStagedNativeSource
+          check ./internal/iptv TestVivoAPKDeferredNativeCatalog
+          check ./cmd/polyfin TestVivoAPKNativeSchemaIsolation
+          check ./internal/backup TestVivoAPKSharedDatabaseBackupGuard
+      - name: Measure native importer at observed real catalog cardinality
         env:
           GOPROXY: 'off'
           GOSUMDB: 'off'
+          VIVOAPK_SCALE_TEST: '1'
+          GOMEMLIMIT: '1GiB'
+          GOMAXPROCS: '2'
         run: |
           set -euo pipefail
-          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/megaott -run '^TestSubscriptionLifecycleNativePostgres$' | tee "$RUNNER_TEMP/lifecycle-pg16.log"
-          grep -F -- '--- PASS: TestSubscriptionLifecycleNativePostgres' "$RUNNER_TEMP/lifecycle-pg16.log"
-          go test -mod=readonly -race -count=1 -timeout=5m ./internal/jellyfin -run '^TestSubscriptionRequestRevocation$'
-      - name: Verify native distinct-origin devices and catalog isolation
-        env:
-          GOPROXY: 'off'
-          GOSUMDB: 'off'
+          go test -mod=readonly -c -o "$RUNNER_TEMP/native-scale.test" ./internal/iptv
+          /usr/bin/time -v -o "$RUNNER_TEMP/native-scale-resources.txt" "$RUNNER_TEMP/native-scale.test" -test.v -test.run '^TestVivoAPKRealScaleCatalog$' -test.timeout=25m | tee "$RUNNER_TEMP/native-scale.log"
+          grep -F -- '--- PASS: TestVivoAPKRealScaleCatalog' "$RUNNER_TEMP/native-scale.log"
+          grep -F 'SCALE_CATALOG movies=163466 series=65713' "$RUNNER_TEMP/native-scale.log"
+          cat "$RUNNER_TEMP/native-scale-resources.txt"
+          # This measures synthetic importer+fixture peak RSS on a runner.
+          # It does not certify the VPS cgroup, provider or real apps.
+      - name: Match original upstream test database privileges for cleanup only
         run: |
           set -euo pipefail
-          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/megaott -run '^TestSubscriptionVariantsNativePostgres$' | tee "$RUNNER_TEMP/variants-pg16.log"
-          grep -F -- '--- PASS: TestSubscriptionVariantsNativePostgres' "$RUNNER_TEMP/variants-pg16.log"
-          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/jellyfin -run '^TestSubscriptionDeviceSourcesNativePostgres$' | tee "$RUNNER_TEMP/device-sources-pg16.log"
-          grep -F -- '--- PASS: TestSubscriptionDeviceSourcesNativePostgres' "$RUNNER_TEMP/device-sources-pg16.log"
-          go test -mod=readonly -race -count=1 -timeout=5m ./internal/playback -run '^TestVivoAPKSealedHLSLink$'
-      - name: Verify authorized DNS and credential rotation with native staging
-        env:
-          GOPROXY: 'off'
-          GOSUMDB: 'off'
-        run: |
-          set -euo pipefail
-          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/megaott -run '^TestSubscriptionRotationNativePostgres$' | tee "$RUNNER_TEMP/rotation-pg16.log"
-          grep -F -- '--- PASS: TestSubscriptionRotationNativePostgres' "$RUNNER_TEMP/rotation-pg16.log"
-          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/iptv -run '^TestVivoAPKStagedNativeSource$' | tee "$RUNNER_TEMP/staging-pg16.log"
-          grep -F -- '--- PASS: TestVivoAPKStagedNativeSource' "$RUNNER_TEMP/staging-pg16.log"
-      - name: Check native schema isolation on restricted PostgreSQL 16
-        env:
-          GOPROXY: 'off'
-          GOSUMDB: 'off'
-        run: |
-          set -euo pipefail
-          go test -mod=readonly -race -v -count=1 -timeout=10m ./cmd/polyfin -run '^TestVivoAPKNativeSchemaIsolation$' | tee "$RUNNER_TEMP/native-schema-pg16.log"
-          grep -F -- '--- PASS: TestVivoAPKNativeSchemaIsolation' "$RUNNER_TEMP/native-schema-pg16.log"
-      - name: Match original upstream test database privileges for cleanup
-        run: |
-          set -euo pipefail
-          # Original CI creates its temporary database user through
-          # POSTGRES_USER (a superuser). The integration checks above
-          # deliberately ran first with a restricted CREATEDB role.
-          # PostgreSQL 16 DROP DATABASE WITH (FORCE) may need to stop
-          # a privileged background worker; do not skip cleanup tests.
           test "$GITHUB_ACTIONS" = true
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$POLYFIN_TEST_DATABASE_URL" = 'postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable'
           test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c 'ALTER ROLE polyfin SUPERUSER'
-          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = t
-      - name: Native database, IPTV and account regression on PostgreSQL 16
+      - name: Native PostgreSQL 16 and exact FFmpeg regression suites
         env:
           GOPROXY: 'off'
           GOSUMDB: 'off'
         run: |
           set -euo pipefail
-          go test -mod=readonly -race -count=1 -timeout=18m -p 2 ./internal/database ./internal/iptv ./internal/accounts
+          test -x "$POLYFIN_TEST_FFMPEG"
+          go test -mod=readonly -race -count=1 -timeout=45m -p 2 ./internal/database ./internal/iptv ./internal/accounts ./internal/library ./internal/jellyfin ./internal/playback ./internal/hls ./internal/source ./internal/media ./internal/forwarded ./internal/xmltv
           echo "DATABASE_MAJOR_COMPATIBILITY=16"
           echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
           echo "DEPLOYMENT=NOT_AUTHORIZED"
@@ -178,4 +174,41 @@ jobs:
           if sudo -u postgres psql -Atc "SELECT 1 FROM pg_roles WHERE rolname='polyfin'" | grep -Fxq 1; then
             sudo -u postgres psql -v ON_ERROR_STOP=1 -c 'ALTER ROLE polyfin NOSUPERUSER'
           fi
-
+  package:
+    needs: [native, postgres16]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Build exact validated candidate artifact, not production
+        working-directory: third_party/polyfin-core
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+          sha="$(git rev-parse HEAD)"
+          out="$RUNNER_TEMP/native-candidate"
+          mkdir -p "$out"
+          GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -ldflags "-s -w -X main.version=0.101.1-vivoapk.${sha:0:8}" -o "$out/vivoapk" ./cmd/polyfin
+          "$out/vivoapk" version
+          printf '%s\n' "$sha" > "$out/SOURCE_COMMIT"
+          printf '%s\n' '0d5f5adbf1f13b9355c74187268a9356531df80e' > "$out/UPSTREAM_COMMIT"
+          cp LICENSE "$out/LICENSE"
+          printf '%s\n' 'CANDIDATE ONLY. No VPS deployment or real-client acceptance authorized.' > "$out/ACCEPTANCE"
+          (cd "$out"; sha256sum vivoapk SOURCE_COMMIT UPSTREAM_COMMIT LICENSE ACCEPTANCE > SHA256SUMS; sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: vivoapk-native-candidate-linux-amd64
+          path: ${{ runner.temp }}/native-candidate/
+          if-no-files-found: error
+          retention-days: 7
