@@ -48,7 +48,10 @@ func TestNativePolyfinSourceCache(t *testing.T){
   r.Header.Set("Range",rg);r.Header.Set("X-Emby-Token",reply.AccessToken)
   w:=httptest.NewRecorder();f.b.ServeHTTP(w,r);return w
  }
- if w:=get(first,a,"bytes=10-20");w.Code!=206||!bytes.Equal(w.Body.Bytes(),data[10:21]){t.Fatal("first cached byte range",w.Code)}
+ // Polyfin firstRead accounts for first-time bytes at block granularity,
+ // not individual offsets. Consume the entire first block before checking
+ // its hit counter; overlapping partial reads alone need not increase it.
+ if w:=get(first,a,"bytes=0-1048575");w.Code!=206||!bytes.Equal(w.Body.Bytes(),data[:probeRequest])||reads.Load()!=1{t.Fatal("first cached byte range",w.Code,reads.Load())}
  if w:=get(first,a,"bytes=16-31");w.Code!=206||!bytes.Equal(w.Body.Bytes(),data[16:32])||reads.Load()!=1{t.Fatal("cache hit did not reuse original block",w.Code,reads.Load())}
  if w:=get(first,b,"bytes=10-20");w.Code!=401||reads.Load()!=1{t.Fatal("foreign grant accepted",w.Code)}
  if w:=get(other,b,"bytes=10-20");w.Code!=206||reads.Load()!=2{t.Fatal("foreign account reused cache",w.Code,reads.Load())}
