@@ -15,3 +15,12 @@ O relatório interno do REA, artefacto 15668865816, confirma `pass=true`, `insta
 Continuam obrigatórios: confirmar os DNS reais normal e Samsung/LG de uma subscrição de teste autorizada, autenticação real, catálogo, reprodução e limites de recursos nas aplicações oficiais, validação HTTPS/Nginx/DuckDNS, isolamento e revogação. Não inventar domínios Smart TV nem ativar produção antes da aceitação real. [Contrato Mega OTT](MEGAOTT_RESOLUCAO.md). As revisões documentais posteriores não alteram a identidade do binário.
 
 [Estado anterior e histórico](https://github.com/martaxi-boss/Vivoapk/blob/d2c81da802fe808d6feefd4758cd5dd7225c47c1/docs/ESTADO_PRODUCAO.md).
+
+
+## Resolução verificada da regressão de autenticação — 03/12/2026
+
+A execução privada corrigida [#47041321751](https://github.com/martaxi-boss/VPS/actions/runs/47041321751) validou diretamente o escopo necessário, sem usar `/v1/user` como gate. O token dedicado respondeu 404 JSON na pesquisa exata por um username sintético inexistente, resultado esperado e autorizado, e 200 JSON na listagem diagnóstica de subscrições. O endpoint de utilizador também respondeu 200 nesta execução, mas permanece apenas diagnóstico e não requisito do VivoAPK.
+
+A causa exata da regressão no nosso procedimento foi a ordem incorreta do gate: [#47000221681](https://github.com/martaxi-boss/VPS/actions/runs/47000221681) abortava num 403 de `/v1/user` antes de executar qualquer operação de `subscription_read`. Esse 403 anterior já não é reproduzível com o secret atualmente autorizado e não demonstra falha do conector, do DuckDNS ou do motor multimédia. Não há evidência suficiente para distinguir propagação da autorização de alteração do valor guardado; não inventar uma causa do lado do fornecedor.
+
+Resultado efetivo: `config_installed=true`, `native_discovery=true`, `service_inactive_after=true`, `loopback_listener_absent_after=true`, `public_route_changed=false` e `real_client_acceptance=false`. A configuração fica privada; o binário permanece `d2c81da`; Nginx/DuckDNS e aplicações Jellyfin originais não foram alterados. O runtime PINK histórico já tinha sido higienizado e não foi recuperado. Produção continua fechada até login e media reais autorizados.
