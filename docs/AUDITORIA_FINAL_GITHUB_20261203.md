@@ -1,5 +1,7 @@
 # Auditoria final do candidato GitHub — VivoAPK — 03/12/2026
 
+> Atualização posterior: [pré-gate VPS e arranque validado](PRE_GATE_VPS_20261203.md). O relatório abaixo conserva o estado da auditoria original.
+
 **Decisão: candidato de código e pacote aprovados na CI; NÃO INSTALAR na VPS.** Auditoria de árvores Git, código de arranque/política, workflows, logs e metadados do pacote. Sem nova sessão SSH, medição real ou alterações no runtime. O passo seguinte é um pré-gate de infraestrutura exclusivamente de leitura e prova de arranque isolado do executável; promoção somente depois dos gates e autorização explícita. Não retomar o bridge nem a correção parcial bb9e847.
 
 ## Identidade única e proveniência
