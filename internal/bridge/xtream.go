@@ -38,7 +38,7 @@ func (t *wireText) UnmarshalJSON(b []byte) error {
 type account struct { name, password string }
 type entitlement struct { expiry time.Time; connections int; formats []string }
 
-type Provider struct { base *url.URL; client, lists, artClient, mediaClient *http.Client; artOrigins, mediaOrigins map[string]bool; mega *megaResolver; userAgent string }
+type Provider struct { base *url.URL; client, lists, artClient, mediaClient *http.Client; artOrigins, mediaOrigins map[string]bool; mega *megaResolver; userAgent string; confinedArtwork bool }
 
 // Only an operator-configured origin is contacted. Never follow a redirect
 // carrying credentials, including same-origin redirects. No proxy from env.

@@ -11,6 +11,7 @@ import(
  "io"
  "math"
  "net/http"
+ "log"
  "net/url"
  "os"
  "os/exec"
@@ -395,7 +396,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if !profileBounded(v.DeviceProfile){w.WriteHeader(400);return}
   if e:=b.saveDeviceProfile(s,v.DeviceProfile,nil);e!=nil{failure(w,e);return}
  }else{s.mu.Lock();v.DeviceProfile=s.profile;s.mu.Unlock()}
- if !profileBounded(v.DeviceProfile){mediaFailure(w,errMediaFormat);return}
+ if !profileBounded(v.DeviceProfile){log.Print("native playback: missing_or_invalid_profile");mediaFailure(w,errMediaFormat);return}
  nativeAndroid,_:=nativeAndroidPlayer(r,v.DeviceProfile)
  nativeIOS:=nativeIOSPlayer(r,v.DeviceProfile)
  if nativeIOS{v.DeviceProfile=iosNativeHLSProfile(v.DeviceProfile)}
@@ -403,7 +404,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
  // An HLS fallback is advertised as Transcoding, not DirectStream.
  // The original Polyfin can choose HLS with both direct flags disabled.
  allowRemux:=b.media.remuxPath!=""&&enabled(v.EnableTranscoding)
- x,e:=b.playable(r,s,id);if e!=nil{mediaFailure(w,e);return}
+ x,e:=b.playable(r,s,id);if e!=nil{log.Printf("native playback: item_%s",mediaDiagnostic(e));mediaFailure(w,e);return}
  title:=b.trackTitle(r,s,x)
  preferences:=b.state.trackPreferences(s.stateScope(),title)
  s.mu.Lock();limit:=s.auth.connections;formats:=append([]string(nil),s.auth.formats...);s.mu.Unlock()
@@ -430,7 +431,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   has:=false;for _,d:=range v.DeviceProfile.DirectPlayProfiles{if strings.EqualFold(d.Type,"Video")&&containerAllows(d.Container,ext){has=true}}
   if !has{continue}
   u,e:=b.sourceFor(s).mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
-  a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit,handoff);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+  a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit,handoff);if e!=nil{log.Printf("native playback: %s probe_%s",x.kind,mediaDiagnostic(e));last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
   if a.hlsSource!=nil{u=a.hlsSource}
   if ext=="m3u8"&&x.kind!="TvChannel"&&a.hlsRuntime<=0{continue}
   // Use a fresh request for each source; a previous format's indices
@@ -469,13 +470,14 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
   if n:=positive(a.Format.BitRate);n>0{source["Bitrate"]=n}
   if a.fileSize>0{source["Size"]=a.fileSize}
   if x.kind!="TvChannel"&&runtime>0{source["RunTimeTicks"]=runtime}
+  log.Printf("native playback: %s direct_offered",x.kind)
   writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
  }
  if allowRemux{
   for _,ext:=range exts{
    if x.kind=="TvChannel"&&ext!="ts"&&ext!="m3u8"||x.kind!="TvChannel"&&!vodFileExtension(ext){continue}
    u,e:=b.sourceFor(s).mediaURL(s.account,x.kind,x.key,ext);if e!=nil{last=e;continue}
-   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit,handoff);if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+   a,e:=b.analyze(r.Context(),s,id,x.kind,ext,u,limit,handoff);if e!=nil{log.Printf("native playback: %s probe_%s",x.kind,mediaDiagnostic(e));last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
    if a.hlsSource!=nil{u=a.hlsSource}
    v:=v
    if v.AudioStreamIndex==nil||*v.AudioStreamIndex<0{v.AudioStreamIndex=preferences.Audio(trackStreams(a,nil))}
@@ -511,7 +513,7 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    meta:=playMeta{kind:x.kind,remux:&plan,subtitles:subs,generation:a.generation,tracks:makeTrackReport(title,offered),sourceHLS:ext=="m3u8",sourceFMP4:a.hlsFMP4}
    if x.kind!="TvChannel"{
     vod,e:=b.planVOD(r.Context(),s,u,ext,a,limit)
-    if e!=nil{last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
+    if e!=nil{log.Printf("native playback: %s plan_%s",x.kind,mediaDiagnostic(e));last=e;if errors.Is(e,ErrDenied)||errors.Is(e,errMediaLimit){break};continue}
     meta.vod=vod;meta.runtime=int64(vod.duration/100);meta.size=a.fileSize
     meta.fonts=offeredFonts(a,ext,true)
     if indices:=subs.extractedIndices();len(indices)>0{
@@ -538,9 +540,11 @@ func(b *Bridge) playbackInfo(w http.ResponseWriter,r *http.Request,s *session,id
    if subs.hasHLS()||meta.master!=nil{path=vodHLSURL(g,"master.m3u8")}
    source:=map[string]any{"Id":id,"Name":x.name,"Path":b.publicURL+path,"Protocol":"Http","Type":"Default","Container":containerFor(plan.outputContainer()),"IsRemote":true,"IsInfiniteStream":x.kind=="TvChannel","SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"TranscodingUrl":path,"TranscodingSubProtocol":"hls","TranscodingContainer":plan.outputContainer(),"MediaStreams":streams,"DefaultAudioStreamIndex":plan.audio,"DefaultSubtitleStreamIndex":selectedSubtitleIndex(v.SubtitleStreamIndex),"MediaAttachments":fontDTOs(g),"Formats":[]string{},"RequiredHttpHeaders":map[string]string{},"VideoType":"VideoFile","RequiresOpening":false,"RequiresClosing":false}
    if meta.vod!=nil{source["RunTimeTicks"]=meta.runtime;source["Size"]=meta.size}
+   log.Printf("native playback: %s hls_offered",x.kind)
    writeJSON(w,200,map[string]any{"MediaSources":[]any{source},"PlaySessionId":g.id});return
   }
  }
+ log.Printf("native playback: %s no_source_%s",x.kind,mediaDiagnostic(last))
  mediaFailure(w,last)
 }
 
@@ -560,4 +564,16 @@ func countedSourceBitrate(a *analysis)int64{
   return rate
  }
  return 0
+}
+
+ // Never log provider URLs, ids, profile text, raw error strings or credentials.
+func mediaDiagnostic(e error)string{
+ switch{
+ case errors.Is(e,ErrDenied),errors.Is(e,errMediaGrant):return "denied"
+ case errors.Is(e,errMediaLimit),errors.Is(e,ErrLimit):return "capacity"
+ case errors.Is(e,errNotFound):return "not_found"
+ case errors.Is(e,errMediaFormat):return "incompatible"
+ case errors.Is(e,context.Canceled),errors.Is(e,context.DeadlineExceeded):return "timeout"
+ default:return "origin_unavailable"
+ }
 }

@@ -147,6 +147,14 @@ func NewMegaProvider(base,token string,allowHTTP bool,extraNormal,extraSmart,use
  apiTransport.MaxConnsPerHost=2
  p.mega=&megaResolver{base:megaAPIBase,token:token,allowHTTP:allowHTTP,normal:normal,smart:smart,client:&http.Client{Transport:apiTransport,Timeout:10*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}}
  p.artOrigins=map[string]bool{};p.mediaOrigins=map[string]bool{};p.userAgent=userAgent
+ // As in the original Polyfin confined artwork fetch, a provider poster
+ // may be on a public CDN different from its authenticated media origin.
+ // Only this artwork client accepts such catalogue references; its
+ // transport already validates and pins every public DNS answer.
+ p.confinedArtwork=true
+ p.artClient.CheckRedirect=confinedArtworkRedirect
+ artTransport:=p.artClient.Transport.(*http.Transport)
+ artTransport.MaxResponseHeaderBytes=64<<10
  return p,nil
 }
 func (m *megaResolver) read(ctx context.Context,path string,q url.Values)(megaMetadata,error){

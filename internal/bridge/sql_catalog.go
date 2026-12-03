@@ -81,6 +81,10 @@ func sqlContext(ctx context.Context,s *session)(context.Context,func()){
 func sqlArtwork(p *Provider,a account,address string)string{
  if !p.allowedArtwork(address){return ""}
  u,e:=url.Parse(address);if e!=nil{return ""}
+ // Provider-controlled artwork is public content only. Reject the
+ // subscription values wherever they occur as complete URL components,
+ // including encoded paths and query parameters; never copy auth headers.
+ if strings.ContainsAny(address,"\r\n\x00"){return ""}
  for _,v:=range strings.Split(u.Path,"/"){if v!=""&&(v==a.name||v==a.password){return ""}}
  for k,values:=range u.Query(){
   switch strings.ToLower(k){case "username","user","password","pass","token","api_key","apikey","access_token","auth":return ""}
