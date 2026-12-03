@@ -131,3 +131,27 @@ func TestArrayCompleteness(t *testing.T){
 type closeReader struct{*strings.Reader}
 func(closeReader)Close()error{return nil}
 func ioNop(s string)closeReader{return closeReader{strings.NewReader(s)}}
+
+
+func TestRequestGateQueuesOfficialClientBurst(t *testing.T){
+ b:=&Bridge{requestGate:make(chan struct{},1)}
+ b.requestGate<-struct{}{}
+ ctx,cancel:=context.WithTimeout(context.Background(),time.Second);defer cancel()
+ acquired:=make(chan bool,1)
+ go func(){acquired<-b.acquireRequest(ctx)}()
+ select{
+ case <-acquired:t.Fatal("saturated request gate rejected or bypassed the queued request")
+ case <-time.After(30*time.Millisecond):
+ }
+ <-b.requestGate
+ select{
+ case ok:=<-acquired:
+  if !ok{t.Fatal("queued request was not admitted after capacity returned")}
+ case <-time.After(time.Second):t.Fatal("queued request did not resume")
+ }
+ <-b.requestGate
+ cancelled,cancelNow:=context.WithCancel(context.Background());cancelNow()
+ b.requestGate<-struct{}{}
+ if b.acquireRequest(cancelled){t.Fatal("cancelled request acquired a saturated gate")}
+ <-b.requestGate
+}
