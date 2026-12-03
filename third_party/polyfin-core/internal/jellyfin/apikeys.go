@@ -215,14 +215,26 @@ func (h *Handler) apiKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 // createAPIKey makes a key for the app named by app, and answers nothing,
-// as Jellyfin does: the next listing shows it.
+// as Jellyfin does: the next listing shows it. The key is made by the
+// administrator who asks, or, asked with a key, by that key's maker.
 func (h *Handler) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	app := query(r, "app")
 	if strings.TrimSpace(app) == "" {
 		validationProblem(w, map[string][]string{"app": {"The app field is required."}})
 		return
 	}
-	key, token, err := h.Accounts.CreateAPIKey(r.Context(), app)
+	c := callerFrom(r.Context())
+	maker := &c.User.ID
+	if c.APIKey != nil {
+		// A key made before keys named their maker makes none: every key
+		// made from now on stands with an administrator's account.
+		if c.APIKey.MadeBy == nil {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		maker = c.APIKey.MadeBy
+	}
+	key, token, err := h.Accounts.CreateAPIKey(r.Context(), app, maker)
 	if errors.Is(err, accounts.ErrInvalidApp) {
 		// Jellyfin takes any name; Polyfin's are those of its admin app.
 		validationProblem(w, map[string][]string{"app": {"The app field must be at most 64 printable characters."}})

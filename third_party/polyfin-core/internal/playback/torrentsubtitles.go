@@ -340,7 +340,7 @@ func (s *Service) listTorrentSubtitles(ctx context.Context, version library.Vers
 		return nil
 	}
 	_, err = s.shared(ctx, "torrent subtitles "+version.ID.String(), func() (any, error) {
-		stop := s.torrents.Play(spec)
+		stop := s.playTorrent(version.ID, spec)
 		defer stop()
 		wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), torrentHeaders)
 		defer cancel()

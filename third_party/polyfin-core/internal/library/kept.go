@@ -789,7 +789,7 @@ func (s *Service) keptMeta(ctx context.Context, addon installed, metaType, id st
 		}
 		kept, err := s.fetchKeptMeta(ctx, addon, key)
 		if noDescription(err) {
-			s.absent.Put(key, absenceOf(addon))
+			s.absent.Put(key, metaAbsence{absenceOf(addon), saidNone(err)})
 		}
 		return kept, err
 	})
@@ -830,11 +830,26 @@ func absenceOf(addon installed) absence {
 	return absence{addon.addon.ManifestURL, addon.addon.RefreshedAt}
 }
 
+// metaAbsence is an addon's absence of a description (see noDescription),
+// and whether the addon said it has none, rather than answering what
+// could not be read (see saidNone).
+type metaAbsence struct {
+	absence
+	said bool
+}
+
 // absentFrom reports whether addon had no description of key's title
 // lately, as it is now.
 func (s *Service) absentFrom(addon installed, key metaKey) bool {
 	kept, ok := s.absent.Get(key)
-	return ok && kept == absenceOf(addon)
+	return ok && kept.absence == absenceOf(addon)
+}
+
+// saidAbsent reports whether addon said lately, as it is now, that it has
+// no description of key's title (see saidNone).
+func (s *Service) saidAbsent(addon installed, key metaKey) bool {
+	kept, ok := s.absent.Get(key)
+	return ok && kept.said && kept.absence == absenceOf(addon)
 }
 
 // noDescription reports whether err tells that the addon has no
@@ -847,17 +862,25 @@ func noDescription(err error) bool {
 	if err == nil || errors.Is(err, stremio.ErrRateLimited) {
 		return false
 	}
-	if errors.Is(err, stremio.ErrNotFound) || stremio.StatusOf(err) == http.StatusNotFound {
+	if saidNone(err) {
 		return true
 	}
 	_, unreadable := errors.AsType[*json.SyntaxError](err)
 	return unreadable && errors.Is(err, stremio.ErrInvalidResponse)
 }
 
+// saidNone reports whether err, a description's that noDescription tells
+// missing, is the addon saying so: a 404, or a description empty or null.
+// An answer that is not JSON, such as a page a proxy shows while the
+// addon is down, says nothing of the title.
+func saidNone(err error) bool {
+	return errors.Is(err, stremio.ErrNotFound) || stremio.StatusOf(err) == http.StatusNotFound
+}
+
 // forgetAbsences forgets which addons had no description of a title, each
 // then asked for it again.
 func (s *Service) forgetAbsences(metaType, id string) {
-	s.absent.DeleteFunc(func(key metaKey, _ absence) bool { return key.metaType == metaType && key.id == id })
+	s.absent.DeleteFunc(func(key metaKey, _ metaAbsence) bool { return key.metaType == metaType && key.id == id })
 }
 
 // metaStale reports whether a description is to be asked for again.

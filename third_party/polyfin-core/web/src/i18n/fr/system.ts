@@ -4,11 +4,13 @@ const system: typeof en = {
   apiKeys: {
     title: 'Clés d’API',
     description:
-      'Les clés permettent à des outils et applications, comme des gestionnaires de demandes ou des scripts, d’utiliser l’API Jellyfin de ce serveur avec les droits d’administrateur. Toute personne qui a une clé a ces droits\u202f: gardez vos clés secrètes et révoquez celles que vous n’utilisez plus.',
+      'Les clés permettent à des outils et applications, comme des gestionnaires de demandes ou des scripts, d’utiliser l’API Jellyfin de ce serveur avec les droits d’administrateur. Toute personne qui a une clé a ces droits\u202f: gardez vos clés secrètes et révoquez celles que vous n’utilisez plus. Une clé est révoquée dès que l’administrateur qui l’a créée change son mot de passe, est désactivé, n’est plus administrateur ou est supprimé.',
     listTitle: 'Clés',
     empty: 'Aucune clé d’API pour l’instant.',
     created: 'Créée',
     lastUsed: 'Dernière utilisation',
+    madeBy: 'Créée par',
+    madeBefore: 'Créée avant que les clés aient un propriétaire',
     createTitle: 'Créer une clé',
     app: 'Nom de l’application',
     appHint: 'Qui va utiliser cette clé, pour la reconnaître plus tard. De 1 à 64 caractères.',

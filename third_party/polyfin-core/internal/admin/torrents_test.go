@@ -232,9 +232,18 @@ func TestWireGuardSettingsAndHealth(t *testing.T) {
 	}
 	for range 3 {
 		_, body, _ = administrator.call(http.MethodGet, "/health/problems?language=en", nil)
-		found, _ := body["problems"].([]any)
+		// The backups folder is a temporary folder of the machine the test
+		// runs on, whose disk may be short of room: that problem is the
+		// machine's, and every other one counts.
+		var found []any
+		all, _ := body["problems"].([]any)
+		for _, p := range all {
+			if problem, _ := p.(map[string]any); problem["code"] != problemDisk {
+				found = append(found, p)
+			}
+		}
 		if len(found) != 1 {
-			t.Fatalf("problems: %v", found)
+			t.Fatalf("problems: %v", all)
 		}
 		problem, _ := found[0].(map[string]any)
 		if problem["code"] != "torrent_route" || problem["failure"] != torrent.WireGuardHandshake || !strings.HasPrefix(problem["name"].(string), "127.0.0.1:") {

@@ -18,7 +18,7 @@ import (
 
 // ExternalSubtitle is a subtitle file offered beside the video (by an
 // addon, added by a user, or beside a local file), listed before the
-// container's tracks.
+// container's tracks, or after them when listed later (see AppendTail).
 type ExternalSubtitle struct {
 	// Language is as the addon gives it: ISO 639-2/B or /T, ISO 639-1, or
 	// an English or French name.
@@ -76,26 +76,61 @@ func ExternalStreams(externals []ExternalSubtitle, language string) []MediaStrea
 	return appendExternals(make([]MediaStream, 0, len(externals)), externals, wordsFor(language))
 }
 
-// TextCopy is a picture subtitle's text copy, read with Tesseract: the
-// Index of its original among a version's streams, and its own, after
-// every track of the version (see Service.TextCopies).
-type TextCopy struct {
-	Original, Index int
+// TailBase is the index of what a version lists after its tracks (see
+// AppendTail), files being the subtitle files before them: past the last
+// track MediaStreams lists, the attachments after it left out, else past
+// the files. Apps such as jellyfin-web read some streams by their place in
+// MediaStreams, which their Index must then be.
+func TailBase(analysis media.Analysis, files int) int {
+	base := files
+	for _, s := range analysis.Streams {
+		switch s.Type {
+		case "video", "audio", "subtitle", "data":
+			base = max(base, files+s.Index+1)
+		}
+	}
+	return base
 }
 
-// AppendTextCopies lists the text copies of a version's picture subtitles
-// after its streams, so that no index moves: SubRip files with their
+// TextCopy is a picture subtitle's text copy, read with Tesseract: the
+// Index of its original among a version's streams, and the slot of the
+// original among the version's picture subtitles (see Service.TextCopies).
+type TextCopy struct {
+	Original, Slot int
+}
+
+// TailItem is one of what a version lists after its tracks: the text copy
+// of one of its picture subtitles, or File, a subtitle file of its title
+// listed after the version was described, the Later-th of them.
+type TailItem struct {
+	Copy  *TextCopy
+	File  ExternalSubtitle
+	Later int
+}
+
+// AppendTail lists items after a version's streams, the first at base (see
+// TailBase), one index each, so that no index is skipped: a file as the
+// files before the tracks are; a text copy as a SubRip file with its
 // original's language and its forced and hearing-impaired flags, titled
-// with its title or language followed by "(OCR)". language is the server
-// language, as for MediaStreams.
-func AppendTextCopies(streams []MediaStream, copies []TextCopy, language string) []MediaStream {
+// with its title or language followed by "(OCR)". A copy whose original
+// streams lack is left out, the next item taking its index. language is
+// the server language, as for MediaStreams.
+func AppendTail(streams []MediaStream, base int, items []TailItem, language string) []MediaStream {
 	w := wordsFor(language)
-	for _, c := range copies {
-		i := slices.IndexFunc(streams, func(s MediaStream) bool { return s.Type == "Subtitle" && s.Index == c.Original })
-		if i < 0 {
+	index := base
+	for _, item := range items {
+		if item.Copy == nil {
+			stream := externalStream(item.File, index, w)
+			stream.Later = new(item.Later)
+			streams = append(streams, stream)
+			index++
 			continue
 		}
-		original := streams[i]
+		at := slices.IndexFunc(streams, func(s MediaStream) bool { return s.Type == "Subtitle" && s.Index == item.Copy.Original })
+		if at < 0 {
+			continue
+		}
+		original := streams[at]
 		title := original.Title
 		if title == "" {
 			title = w.undefined
@@ -109,7 +144,7 @@ func AppendTextCopies(streams []MediaStream, copies []TextCopy, language string)
 			TimeBase:               "1/1000",
 			Title:                  title + " (OCR)",
 			Type:                   "Subtitle",
-			Index:                  c.Index,
+			Index:                  index,
 			IsExternal:             true,
 			IsForced:               original.IsForced,
 			IsHearingImpaired:      original.IsHearingImpaired,
@@ -119,6 +154,7 @@ func AppendTextCopies(streams []MediaStream, copies []TextCopy, language string)
 		}
 		finishSubtitle(&stream, w)
 		streams = append(streams, stream)
+		index++
 	}
 	return streams
 }
@@ -234,25 +270,31 @@ func wordsFor(language string) *words {
 
 func appendExternals(streams []MediaStream, externals []ExternalSubtitle, w *words) []MediaStream {
 	for i, external := range externals {
-		stream := MediaStream{
-			Codec:                  external.Codec,
-			Language:               addonLanguage(external.Language),
-			TimeBase:               "1/1000",
-			Title:                  external.Title,
-			Type:                   "Subtitle",
-			Index:                  i,
-			IsExternal:             true,
-			IsForced:               external.Forced,
-			IsDefault:              external.Default,
-			IsHearingImpaired:      external.HearingImpaired,
-			IsTextSubtitleStream:   !imageSubtitle(external.Codec),
-			SupportsExternalStream: true,
-			OwnFile:                external.Own,
-		}
-		finishSubtitle(&stream, w)
-		streams = append(streams, stream)
+		streams = append(streams, externalStream(external, i, w))
 	}
 	return streams
+}
+
+// externalStream describes a subtitle file as the stream of Jellyfin index
+// index.
+func externalStream(external ExternalSubtitle, index int, w *words) MediaStream {
+	stream := MediaStream{
+		Codec:                  external.Codec,
+		Language:               addonLanguage(external.Language),
+		TimeBase:               "1/1000",
+		Title:                  external.Title,
+		Type:                   "Subtitle",
+		Index:                  index,
+		IsExternal:             true,
+		IsForced:               external.Forced,
+		IsDefault:              external.Default,
+		IsHearingImpaired:      external.HearingImpaired,
+		IsTextSubtitleStream:   !imageSubtitle(external.Codec),
+		SupportsExternalStream: true,
+		OwnFile:                external.Own,
+	}
+	finishSubtitle(&stream, w)
+	return stream
 }
 
 func videoStream(s media.Stream, index int, remote bool) MediaStream {

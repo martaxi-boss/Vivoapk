@@ -88,6 +88,15 @@ export default function ApiKeysRoute() {
                     ) : (
                       <RelativeTime iso={key.lastUsedAt} />
                     )}
+                    {' · '}
+                    {key.madeBy === null ? (
+                      text.madeBefore
+                    ) : (
+                      <>
+                        {text.madeBy}
+                        {t.common.colon} {key.madeBy}
+                      </>
+                    )}
                   </span>
                 }
                 trailing={

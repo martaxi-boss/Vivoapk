@@ -193,7 +193,7 @@ func TestVersionNamesSurviveARestart(t *testing.T) {
 	}
 
 	// An API key keeps nothing.
-	_, key, err := r.store.CreateAPIKey(t.Context(), "Script")
+	_, key, err := r.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

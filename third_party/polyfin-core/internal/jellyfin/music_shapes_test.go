@@ -56,10 +56,11 @@ var musicShapes = shapeRules{
 		"ChannelLayout": {"music/song", "music/playback-info"}, "TimeBase": {"music/song", "music/playback-info"},
 	},
 	returned: map[string][]string{
-		// The addon's songs and artists have pictures; the recorded songs had
-		// theirs only in their album's folder, and the artists none.
+		// The addon's songs and artists have pictures, and artists named by
+		// its songs and albums show theirs; the recorded songs had theirs
+		// only in their album's folder, and the artists none.
 		"PrimaryImageAspectRatio": {"music/songs", "music/album-songs", "music/song", "music/search-songs", "music/instant-mix",
-			"music/artist-songs", "music/search-hints", "music/artist", "music/artist-by-name"},
+			"music/artist-songs", "music/search-hints", "music/artist", "music/artist-by-name", "music/artists", "music/album-artists"},
 		"PrimaryImageTag": {"music/search-hints"},
 		// The addon's artist has a biography.
 		"Overview": {"music/artist", "music/artist-by-name"},

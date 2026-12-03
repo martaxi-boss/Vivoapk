@@ -63,6 +63,7 @@ func Variables(environ []string, cfg Config) []Variable {
 		"POLYFIN_WEB_DIR":             cfg.WebDir,
 		"POLYFIN_ACME_DIRECTORY":      cfg.ACMEDirectory,
 		"POLYFIN_ACME_CA_FILE":        cfg.ACMECAFile,
+		"POLYFIN_LOG_LEVEL":           strings.ToLower(cfg.LogLevel.String()),
 		// A secret, never shown: secretName hides it.
 		"POLYFIN_SECRET_KEY": "",
 	}

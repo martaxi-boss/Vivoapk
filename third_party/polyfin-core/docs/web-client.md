@@ -410,6 +410,7 @@ API details: [Admin app inside the Jellyfin mobile apps](jellyfin-api.md#admin-a
 - **A copy's files** go with the type of their extension, and a `Content-Security-Policy` that keeps them from running anything when opened on their own.
 - **The Custom texts:** see [Custom CSS](themes-and-custom-code.md#custom-css) and [Custom JavaScript](themes-and-custom-code.md#custom-javascript).
 - **`/web/` gets no Content-Security-Policy,** as from Jellyfin: the admin app's would stop jellyfin-web from working. The other security headers stay.
+- **Everything else Polyfin serves,** the Jellyfin API with the images, subtitles, fonts and media it serves, gets `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, but the admin app, which has its own, a share link's page, which sets its own, and the [browser script](browser-script.md). Opened on its own as a page, such a file runs nothing. Apps, jellyfin-web and `<img>`, `<video>` and `<track>` elements ignore it. Jellyfin sends none.
 
 **Compared with Jellyfin**
 

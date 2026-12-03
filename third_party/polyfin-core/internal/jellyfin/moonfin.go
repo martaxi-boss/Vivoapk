@@ -60,7 +60,12 @@ func (h *Handler) moonfinRoutes(rt *router) {
 	admin(http.MethodGet, "/Moonfin/Settings/{userId}", h.userMoonfinSettings)
 	admin(http.MethodPost, "/Moonfin/Settings/{userId}", h.saveUserMoonfinSettings)
 	h.moonfinMessageRoutes(route)
-	h.moonfinExtraRoutes(route)
+	// Moonfin loads TMDB thumbs as images, its token as ApiKey in the
+	// address (see tokensInQuery).
+	image := func(method, pattern string, handler http.HandlerFunc) {
+		rt.handle(method, pattern, tokensInQuery(h.authenticated(h.moonfinServed(handler))))
+	}
+	h.moonfinExtraRoutes(route, image)
 	h.moonfinPinRoutes(route, admin)
 }
 

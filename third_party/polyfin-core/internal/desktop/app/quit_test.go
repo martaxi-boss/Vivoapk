@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/desktop"
+	"github.com/moodiness/polyfin/internal/folderlock"
 )
 
 // fakeApp holds the data folder of POLYFIN_DESKTOP_DATA_DIR as the app
@@ -21,7 +22,7 @@ import (
 // its input does.
 func fakeApp() {
 	folders := desktop.Folders{Data: os.Getenv(desktop.DataDirVariable)}
-	release, err := Lock(folders.Lock())
+	release, err := folderlock.Lock(folders.Lock())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fake app:", err)
 		os.Exit(1)
@@ -118,7 +119,7 @@ func TestQuitNothingRunning(t *testing.T) {
 		t.Errorf("no lock file: %v", err)
 	}
 	// An app that ended left its lock file, and a crash its record.
-	release, err := Lock(folders.Lock())
+	release, err := folderlock.Lock(folders.Lock())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +160,7 @@ func TestQuitStaleRequest(t *testing.T) {
 	if err := os.WriteFile(folders.QuitRequest(), []byte(old+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	release, err := Lock(folders.Lock())
+	release, err := folderlock.Lock(folders.Lock())
 	if err != nil {
 		t.Fatal(err)
 	}

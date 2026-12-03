@@ -77,6 +77,16 @@ func (s *Service) relay(w http.ResponseWriter, r *http.Request, version library.
 		}
 	}
 	if err != nil {
+		if errors.Is(err, source.ErrNoAnswer) {
+			err = fmt.Errorf("%w: %w", ErrSourceUnavailable, err)
+			// As before a redirect (see check), a play's first request
+			// passes the version over a while: a player trying again plays
+			// another, when it named the title alone. A request further
+			// into the file, of a play under way, marks nothing.
+			if fromStart(r) {
+				s.fail(version, err)
+			}
+		}
 		http.Error(w, "source unavailable", http.StatusBadGateway)
 		return err
 	}
@@ -128,11 +138,45 @@ func (s *Service) relayCached(w http.ResponseWriter, r *http.Request, version li
 		w.Header().Set("Content-Type", delivery.ContentType)
 	}
 	setAttachment(w, delivery.Attachment)
-	if err := src.Relay(w, r); err != nil {
+	sent := &bodySent{ResponseWriter: w}
+	if err := src.Relay(sent, r); err != nil {
+		// The source failed at a play's first request, before any of the
+		// file was sent, as a torrent that did not start or a host that
+		// refused it: the version is passed over a while, as when a play
+		// meets it, and a player trying again for the title alone gets
+		// another. A source failing once it sent the file, or at a request
+		// further into it, marks nothing: the version played. Nor does a
+		// host asking to slow down, which tells nothing of the file.
+		if failure := src.Failure(); failure != nil && !errors.Is(failure, source.ErrSlowDown) && fromStart(r) && !sent.wrote {
+			s.fail(version, failure)
+		}
 		return fmt.Errorf("%w: %w", ErrSourceUnavailable, err)
 	}
 	return nil
 }
+
+// bodySent tells whether any of a relayed file's bytes were sent: the text
+// of an error answer is not.
+type bodySent struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (w *bodySent) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *bodySent) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	w.wrote = w.wrote || len(p) > 0 && w.status < http.StatusMultipleChoices
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *bodySent) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // openForPlayer requests a version as the player asked, with the headers
 // the source requires.
@@ -150,13 +194,37 @@ func (s *Service) openForPlayer(r *http.Request, version library.Version) (*http
 	if r.Method == http.MethodHead {
 		method = http.MethodHead
 	}
-	response, err := s.opener.Open(r.Context(), method, version.URL, header, version.Confined)
+	response, err := s.openInTime(r.Context(), method, version, header)
 	if err == nil && method == http.MethodHead && (response.StatusCode == http.StatusMethodNotAllowed || response.StatusCode == http.StatusNotImplemented) {
 		// Some servers only answer GET: its headers are enough.
 		response.Body.Close()
-		response, err = s.opener.Open(r.Context(), http.MethodGet, version.URL, header, version.Confined)
+		response, err = s.openInTime(r.Context(), http.MethodGet, version, header)
 	}
 	return response, err
+}
+
+// openInTime opens a version's source for a player, waiting for its
+// headers as long as the source cache does (see source.Cache.HeaderTimeout):
+// a host that takes the request and sends nothing fails with
+// source.ErrNoAnswer, as it fails the cache's reads, rather than holding
+// the player's request until the player gives up with no answer to tell
+// it why.
+func (s *Service) openInTime(ctx context.Context, method string, version library.Version, header http.Header) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(s.sources.HeaderTimeout(), cancel)
+	response, err := s.opener.Open(ctx, method, version.URL, header, version.Confined)
+	if !timer.Stop() {
+		if err == nil {
+			response.Body.Close()
+		}
+		err = source.ErrNoAnswer
+	}
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	response.Body = &closer{ReadCloser: response.Body, done: cancel}
+	return response, nil
 }
 
 // expired reports whether a status means a link no longer works, which a

@@ -902,7 +902,10 @@ const settings: typeof en = {
         'Imposta prima l’indirizzo pubblico in Impostazioni › Notifiche: l’accesso inizia e finisce lì, e il provider vi rimanda i browser.',
       issuer: 'Emittente',
       issuerHelp:
-        'L’emittente (issuer) del provider, esattamente come lo dà il suo documento di discovery, come https://id.example.org o https://id.example.org/realms/home. Polyfin legge il suo /.well-known/openid-configuration. Vuoto disattiva l’accesso.',
+        'L’emittente (issuer) del provider, esattamente come lo dà il suo documento di discovery, come https://id.example.org o https://id.example.org/realms/home. Polyfin legge il suo /.well-known/openid-configuration. È un indirizzo https://, o un indirizzo http:// su questa macchina (localhost), a meno che http:// sia consentito qui sotto. Vuoto disattiva l’accesso.',
+      allowHttp: 'Consenti un emittente http://',
+      allowHttpHelp:
+        'Accetta un emittente, e i suoi endpoint, a indirizzi http:// fuori da questa macchina. Con http://, le risposte del provider, tra cui le sue chiavi e i token, attraversano la rete senza protezione: attivalo solo per un provider su una rete di cui ti fidi del tutto. Disattivato per impostazione predefinita; attivato dall’aggiornamento per un server il cui emittente era un indirizzo simile.',
       name: 'Nome del pulsante',
       nameHelp:
         'Ciò che i pulsanti di accesso mostrano dopo «Accedi con». Vuoto mostra il nome host dell’emittente.',
@@ -913,7 +916,7 @@ const settings: typeof en = {
         'Il segreto di un client confidenziale; lascialo vuoto per un client pubblico. Non viene più mostrato. Viene cifrato se il server ha una POLYFIN_SECRET_KEY, e conservato così com’è altrimenti.',
       userClaim: 'Claim che nomina l’utente',
       userClaimHelp:
-        'Il claim del token ID che indica l’account della persona, senza distinguere maiuscole e minuscole: preferred_username per impostazione predefinita. Poi viene l’email verificata. Un nome da solo non dà mai un account esistente: questo si collega in Il mio account, o quando lo hai consentito nella pagina dell’utente. Gli accessi successivi trovano l’account collegato qualunque cosa dica il claim.',
+        'Il claim del token ID da cui prende il nome un account creato da Crea gli account: preferred_username per impostazione predefinita, l’email verificata quando il claim non è un nome valido. Un nome non collega mai un account esistente: questo si collega in Il mio account, o con l’email che indichi nella pagina dell’utente. Gli accessi successivi trovano l’account collegato qualunque cosa dica il claim.',
       createAccounts: 'Crea gli account',
       createAccountsHelp:
         'Chi non ha nessun account collegato ne riceve uno nuovo, con il nome del claim, altrimenti dell’email, con i permessi di un nuovo account, che accede solo tramite il provider. Se un account ha già quel nome, non ne viene creato nessuno. Disattivato, viene rifiutato. Disattivato per impostazione predefinita.',

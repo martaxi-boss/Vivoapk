@@ -14,25 +14,38 @@ import (
 // someone who never signed in through it. The name does not make the
 // account that person's: their first sign-in through the provider is
 // refused, with accounts created or not, and the member's account is
-// neither linked nor given the rights of the provider's administrators.
+// neither linked nor given the rights of the provider's administrators,
+// even while an administrator's permission to link it waits for the
+// member's own email.
 func TestAMemberRenamedAsSomeoneIsNotLinkedToThemByTheProvider(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		rename   string
 		identity accounts.ProviderIdentity
+		allowed  bool
 	}{
 		{"by the name claim", "dana.admin", accounts.ProviderIdentity{Issuer: "https://idp.example", Subject: "sub-dana",
-			Name: "dana.admin", Email: "dana@corp.example", Administrator: true}},
+			Name: "dana.admin", Email: "dana@corp.example", Administrator: true}, false},
 		// The name claim names no account: the verified email is tried.
 		{"by the verified email", "dana@corp.example", accounts.ProviderIdentity{Issuer: "https://idp.example", Subject: "sub-dana",
-			Name: `CORP\dana`, Email: "dana@corp.example", Administrator: true}},
+			Name: `CORP\dana`, Email: "dana@corp.example", Administrator: true}, false},
+		{"by the name claim, a link allowed", "dana.admin", accounts.ProviderIdentity{Issuer: "https://idp.example", Subject: "sub-dana",
+			Name: "dana.admin", Email: "dana@corp.example", Administrator: true}, true},
+		{"by the name claim alone, a link allowed", "dana.admin", accounts.ProviderIdentity{Issuer: "https://idp.example", Subject: "sub-dana",
+			Name: "dana.admin", Administrator: true}, true},
+		{"by the verified email, a link allowed", "dana@corp.example", accounts.ProviderIdentity{Issuer: "https://idp.example", Subject: "sub-dana",
+			Name: `CORP\dana`, Email: "dana@corp.example", Administrator: true}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := newTestServer(t, 10)
 			s.user("root", func(c *accounts.UserChanges) { c.IsAdministrator = new(true) })
-			member := s.user("morgan", nil)
+			member := s.user("morgan", func(c *accounts.UserChanges) {
+				if tc.allowed {
+					c.ProviderLinkEmail = new("morgan@corp.example")
+				}
+			})
 			header := app("laptop", s.signIn("morgan", "laptop"))
 
 			status, body := s.call(http.MethodGet, "/Users/Me", header, nil)

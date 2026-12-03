@@ -30,6 +30,9 @@ type Grant struct {
 	// given to none: the media requests made with it are that device's
 	// playback, as those carrying its token are.
 	Device accounts.ID
+	// Key is the API key the grant was given to the caller of, zero for
+	// any other caller: the grant stands while that key does.
+	Key accounts.ID
 	// Relay makes Polyfin relay the bytes instead of redirecting the player
 	// to the source, for players that cannot follow the redirect.
 	Relay bool
@@ -39,20 +42,22 @@ type Grant struct {
 	Signed time.Time
 }
 
-// A grant is its version, its user, its flags, its device when it has
-// one, the time it was signed when it tells it, and a nonce, then their
-// MAC. A grant without a device or without a time is as grants were
-// before they had one, so that those given out before still verify. The
-// time is in seconds since 1970, on 32 bits: until 2106.
+// A grant is its version, its user, its flags, its device and its API key
+// when it has them, the time it was signed when it tells it, and a nonce,
+// then their MAC. A grant without a device, a key or a time is as grants
+// were before they had one, so that those given out before still verify.
+// The time is in seconds since 1970, on 32 bits: until 2106.
 const (
 	grantPayload = 16 + 16 + 1 + 8 // version, user, flags, nonce
 	grantDevice  = 16
+	grantKey     = 16
 	grantTime    = 4
 	grantMAC     = 16
 
 	grantRelay     = 1
 	grantHasDevice = 2
 	grantHasTime   = 4
+	grantHasKey    = 8
 )
 
 // grantDomain is what the MAC of a signer's grants starts with, unless
@@ -86,7 +91,7 @@ func (s Signer) Domain(name string) Signer {
 // Sign encodes a grant as a URL-safe token. Two signatures of the same grant
 // differ, so that each play session has its own identifier.
 func (s Signer) Sign(grant Grant) string {
-	var token [grantPayload + grantDevice + grantTime + grantMAC]byte
+	var token [grantPayload + grantDevice + grantKey + grantTime + grantMAC]byte
 	copy(token[0:16], grant.Version[:])
 	copy(token[16:32], grant.User[:])
 	if grant.Relay {
@@ -97,6 +102,11 @@ func (s Signer) Sign(grant Grant) string {
 		token[32] |= grantHasDevice
 		copy(token[nonce:nonce+grantDevice], grant.Device[:])
 		nonce += grantDevice
+	}
+	if grant.Key != (accounts.ID{}) {
+		token[32] |= grantHasKey
+		copy(token[nonce:nonce+grantKey], grant.Key[:])
+		nonce += grantKey
 	}
 	if !grant.Signed.IsZero() {
 		token[32] |= grantHasTime
@@ -119,6 +129,9 @@ func (s Signer) Verify(token string) (Grant, error) {
 	if raw[32]&grantHasDevice != 0 {
 		size += grantDevice
 	}
+	if raw[32]&grantHasKey != 0 {
+		size += grantKey
+	}
 	if raw[32]&grantHasTime != 0 {
 		size += grantTime
 	}
@@ -133,6 +146,10 @@ func (s Signer) Verify(token string) (Grant, error) {
 	if raw[32]&grantHasDevice != 0 {
 		copy(grant.Device[:], raw[next:next+grantDevice])
 		next += grantDevice
+	}
+	if raw[32]&grantHasKey != 0 {
+		copy(grant.Key[:], raw[next:next+grantKey])
+		next += grantKey
 	}
 	if raw[32]&grantHasTime != 0 {
 		grant.Signed = time.Unix(int64(binary.BigEndian.Uint32(raw[next:next+grantTime])), 0)

@@ -77,11 +77,15 @@ type MediaStream struct {
 	// which Intel's tone mapping needs: Polyfin's own, never sent.
 	MasteringDisplay *bool `json:"-"`
 	// CopyOf is, for a picture subtitle's text copy, its original's Index
-	// (see AppendTextCopies): Polyfin's own, never sent.
+	// (see AppendTail): Polyfin's own, never sent.
 	CopyOf *int `json:"-"`
 	// OwnFile marks a subtitle file made for the video (see
 	// ExternalSubtitle.Own): Polyfin's own, never sent.
 	OwnFile bool `json:"-"`
+	// Later is, for a subtitle file of the title listed after the version
+	// was described, its place among those files (see AppendTail):
+	// Polyfin's own, never sent.
+	Later *int `json:"-"`
 	// KnownRefFrames is a remote video's reference frame count, from its
 	// analysis, which RefFrames leaves out as Jellyfin does: the decision
 	// reads it in RefFrames' place. Polyfin's own, never sent.

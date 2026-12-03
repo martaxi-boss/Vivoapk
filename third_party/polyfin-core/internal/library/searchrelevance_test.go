@@ -88,9 +88,11 @@ func TestSearchesRankNamesOfEveryScript(t *testing.T) {
 }
 
 // A music search ranks songs by their title, their words counted across
-// their artists and album too, and leaves out those matching no word of
-// the term once a song matches one, but a song written in another script
-// than the term; with no song matching, it keeps what the addon found.
+// their artists and album too, a song of the album named as the term
+// right after the songs named so, and leaves out those matching no word
+// of the term once a song matches one, but a song written in another
+// script than the term; with no song matching, it keeps what the addon
+// found.
 func TestSongsMatchingNoWordOfTheTermAreLeftOut(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -111,11 +113,138 @@ func TestSongsMatchingNoWordOfTheTermAreLeftOut(t *testing.T) {
 		}
 		return names(found)
 	}
-	if got, want := songs("amber tide"), []string{"Amber Tide", "«Amber Tide»", "Tide Dance", "Slow Waves", "Tide", "琥珀の潮"}; !slices.Equal(got, want) {
+	if got, want := songs("amber tide"), []string{"Amber Tide", "«Amber Tide»", "Slow Waves", "Tide Dance", "Tide", "琥珀の潮"}; !slices.Equal(got, want) {
 		t.Errorf("amber tide: %v, want %v", got, want)
 	}
 	if got, want := songs("zephyr"), []string{"Paper Boats", "Tide Dance", "Slow Waves", "Amber Tide", "Tide", "«Amber Tide»", "琥珀の潮"}; !slices.Equal(got, want) {
 		t.Errorf("a term no song matches: %v, want %v", got, want)
+	}
+}
+
+// A misspelt term keeps the songs an addon found by correcting it: they
+// hold its words nearly, a letter apart, and rank after the songs holding
+// them as typed. Words a letter apart that start with another letter, or
+// of fewer than 5 letters, are other words, and their songs are left out.
+func TestMisspeltSearchesKeepTheSongsTheAddonsCorrected(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	installMusic(e, &fakeMusic{id: "songs", tracks: []eclipse.Track{
+		{ID: "s1", Title: "Lanterna Rhapsody", Artist: "Amber Club"},
+		{ID: "s2", Title: "Lanetrna Rapsody (cover)", Artist: "Velmor"},
+		{ID: "s3", Title: "Lanterna Rhapsody (Live)", Artist: "Quiet Bay"},
+		{ID: "s4", Title: "Paper Boats", Artist: "Harbor Choir"},
+		{ID: "s5", Title: "Planetrna", Artist: "Harbor Choir"},
+		{ID: "s6", Title: "Rhapsody in Tide", Artist: "Harbor Choir"},
+	}}, false)
+	found, err := e.service.SearchMusic(t.Context(), e.member, "lanetrna rapsody", []Kind{KindTrack}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := names(found), []string{"Lanetrna Rapsody (cover)", "Lanterna Rhapsody", "Lanterna Rhapsody (Live)", "Rhapsody in Tide"}; !slices.Equal(got, want) {
+		t.Errorf("found %v, want %v", got, want)
+	}
+	if got := newSearchTerm("lanterna").match("Lanetrna Bay"); got != matchNearWords {
+		t.Errorf("a Latin word a letter apart: %v", got)
+	}
+	if got := newSearchTerm("tyde").match("Tide"); got != matchNone {
+		t.Errorf("a word of 4 letters held a letter apart: %v", got)
+	}
+	// A Han or Kana character apart, a Hangul syllable, or a Thai or Khmer
+	// letter whose marks folding leaves out, is another word.
+	for _, pair := range [][2]string{{"사랑", "사람"}, {"灯籠岬の朝日", "灯籠岬の夕日"}, {"ความสุข", "ความสูง"}, {"ការងារ", "ការពារ"}} {
+		if got := newSearchTerm(pair[0]).match(pair[1]); got != matchNone {
+			t.Errorf("%q held nearly by %q: %v", pair[0], pair[1], got)
+		}
+	}
+}
+
+// A search of an artist's name lists the artist's songs with the songs
+// titled as the term, before the songs whose title only starts with it,
+// as uploads named after the artist are; a search of an album's name
+// lists its songs so too.
+func TestArtistSearchesListTheArtistsSongsFirst(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	installMusic(e, &fakeMusic{id: "songs", tracks: []eclipse.Track{
+		{ID: "s1", Title: "Velmor Quartet - Harbor Lights (full album)", Artist: "Uploads"},
+		{ID: "s2", Title: "Paper Boats", Artist: "Velmor Quartet"},
+		{ID: "s3", Title: "Slow Waves", Artist: "Velmor Quartet & Amber Club"},
+		{ID: "s4", Title: "Velmor Quartet Tribute", Artist: "Bay Strings"},
+		{ID: "s5", Title: "Harbor Lights Medley", Artist: "Bay Strings"},
+		{ID: "s6", Title: "Tide", Artist: "Velmor Quartet", Album: "Harbor Lights"},
+	}}, false)
+	songs := func(term string) []string {
+		t.Helper()
+		found, err := e.service.SearchMusic(t.Context(), e.member, term, []Kind{KindTrack}, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names(found)
+	}
+	if got, want := songs("velmor quartet"), []string{"Paper Boats", "Slow Waves", "Tide", "Velmor Quartet - Harbor Lights (full album)", "Velmor Quartet Tribute"}; !slices.Equal(got, want) {
+		t.Errorf("velmor quartet: %v, want %v", got, want)
+	}
+	if got, want := songs("harbor lights"), []string{"Tide", "Harbor Lights Medley", "Velmor Quartet - Harbor Lights (full album)"}; !slices.Equal(got, want) {
+		t.Errorf("harbor lights: %v, want %v", got, want)
+	}
+}
+
+// An artist counts for the music by the artist searched by their whole
+// name, or among the artists a field names together, not by a longer
+// name starting with the term: a band named "Love …" doesn't put its
+// songs before the titles starting with "love", and an artist starting
+// with the term keeps its place before its own songs.
+func TestLongerArtistNamesKeepTheirPlace(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	installMusic(e, &fakeMusic{id: "songs", artists: []string{"Velmor Quartet"}, tracks: []eclipse.Track{
+		{ID: "s1", Title: "Love Harbor", Artist: "Quiet Bay"},
+		{ID: "s2", Title: "Lovesick Tide", Artist: "Quiet Bay"},
+		{ID: "s3", Title: "Paper Boats", Artist: "Love Lantern Club"},
+		{ID: "s4", Title: "Slow Waves", Artist: "Love Lantern Club"},
+		{ID: "s5", Title: "Love", Artist: "Amber Club"},
+		{ID: "s6", Title: "Harbor Rain", Artist: "Velmor Quartet"},
+		{ID: "s7", Title: "Quiet Pier", Artist: "Velmor Quartet"},
+		{ID: "s8", Title: "Low Tide", Artist: "Velmor Quartet"},
+	}}, false)
+	search := func(term string, kinds []Kind, limit int) []string {
+		t.Helper()
+		found, err := e.service.SearchMusic(t.Context(), e.member, term, kinds, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names(found)
+	}
+	if got, want := search("love", []Kind{KindTrack}, 100), []string{"Love", "Love Harbor", "Lovesick Tide", "Paper Boats", "Slow Waves"}; !slices.Equal(got, want) {
+		t.Errorf("love: %v, want %v", got, want)
+	}
+	if got, want := search("velmor", []Kind{KindArtist, KindTrack}, 3), []string{"Velmor Quartet", "Harbor Rain", "Quiet Pier"}; !slices.Equal(got, want) {
+		t.Errorf("velmor, 3 artists and songs: %v, want %v", got, want)
+	}
+	velmor := newSearchTerm("velmor")
+	for _, artist := range []string{"Velmor", "Velmor & Amber Club", "Velmor feat. Amber", "Velmor x Amber", "Velmor, Amber Club",
+		"Velmor/Amber", "Velmor ft Amber", "Velmor vs. Amber", "Velmor featuring Amber", "Velmor × Amber", "Velmor＆Amber",
+		"Velmor、Amber", "Amber Club & Velmor", "Amber feat. Velmor", "Amber Club & Velmor feat. Tide"} {
+		if !velmor.by([]string{artist}) {
+			t.Errorf("velmor does not name %q", artist)
+		}
+	}
+	for _, artist := range []string{"Velmor Quartet", "Max Velmor", "Xavier Velmor", "Velmors", "Velmor Featherweight", "Amber Velmor & Tide"} {
+		if velmor.by([]string{artist}) {
+			t.Errorf("velmor names %q", artist)
+		}
+	}
+	// Runs of parts: a duo keeps its collaborations, and a name starting
+	// with a word that may join names is still whole.
+	for _, c := range [][2]string{{"velmor & amber", "Velmor & Amber feat. Tide"}, {"velmor & amber", "Velmor & Amber, Tide"},
+		{"amber club & velmor", "Amber Club & Velmor feat. Tide"}, {"velmor feat. tide", "Amber Club & Velmor feat. Tide"},
+		{"x", "X & Amber"}, {"with velmor", "With Velmor & Amber"}} {
+		if !newSearchTerm(c[0]).by([]string{c[1]}) {
+			t.Errorf("%q does not name %q", c[0], c[1])
+		}
+	}
+	if newSearchTerm("velmor & amber").by([]string{"Velmor & Amber Club"}) {
+		t.Error(`"velmor & amber" names "Velmor & Amber Club"`)
 	}
 }
 

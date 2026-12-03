@@ -58,9 +58,10 @@ func (h *Handler) browseRoutes(rt *router) {
 	signedIn(http.MethodGet, "/Genres/{genreName}", h.genrePage)
 	signedIn(http.MethodGet, "/Studios/{name}", h.studioPage)
 	signedIn(http.MethodGet, "/Years/{year}", h.yearPage)
-	// Jellyfin apps load images without credentials.
-	rt.handle(http.MethodGet, "/Items/{itemId}/Images/{imageType}", http.HandlerFunc(h.image))
-	rt.handle(http.MethodGet, "/Items/{itemId}/Images/{imageType}/{imageIndex}", http.HandlerFunc(h.image))
+	// Jellyfin apps load images without credentials, or with a token in
+	// the query string (see tokensInQuery).
+	rt.handle(http.MethodGet, "/Items/{itemId}/Images/{imageType}", tokensInQuery(http.HandlerFunc(h.image)))
+	rt.handle(http.MethodGet, "/Items/{itemId}/Images/{imageType}/{imageIndex}", tokensInQuery(http.HandlerFunc(h.image)))
 }
 
 // viewer is the user whose libraries a request browses: the caller, or the

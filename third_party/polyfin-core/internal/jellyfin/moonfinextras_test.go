@@ -153,6 +153,26 @@ func TestMoonfinTMDBExtrasAnswerAsTheAppsReadThem(t *testing.T) {
 		location != "http://image.example/t/p/w780/titled.jpg" {
 		t.Errorf("thumb over http: %d %q", status, location)
 	}
+	// Moonfin loads the thumb as an image, with its token in the address,
+	// as ApiKey or api_key; the other extras take it in the header alone.
+	for _, tc := range []struct {
+		path   string
+		status int
+	}{
+		{"/Moonfin/Tmdb/Thumb?type=movie&tmdbId=515&ApiKey=" + token, http.StatusFound},
+		{"/Moonfin/Tmdb/Thumb?type=movie&tmdbId=515&api_key=" + token, http.StatusFound},
+		{"/Moonfin/Tmdb/Details?type=movie&tmdbId=515&ApiKey=" + token, http.StatusUnauthorized},
+	} {
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+tc.path, nil)
+		response, err := noRedirects.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != tc.status {
+			t.Errorf("%s: %d, want %d", tc.path, response.StatusCode, tc.status)
+		}
+	}
 }
 
 // Without the server's TMDB key, each TMDB extra answers success: false

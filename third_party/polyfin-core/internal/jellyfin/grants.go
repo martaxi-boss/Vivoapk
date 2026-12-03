@@ -36,12 +36,13 @@ func (h *Handler) grant(grant playback.Grant) string {
 // liveLink), in a request streamAccess accepted with the grant accepted.
 // The files are the same play's: their grant names the device the request
 // was accepted for, its grant's or its token's, and ends with that
-// device's sign-in. A request opened by a grant that names no device
-// gives its files that grant's own time rather than the clock's: no
-// sign-out ends such grants, so none renews another, and whatever they
-// name is over two days after the first was signed.
+// device's sign-in, or the API key it was accepted for, and ends with
+// that key. A request opened by a grant that names no device gives its
+// files that grant's own time rather than the clock's: no sign-out ends
+// such grants, so none renews another, and whatever they name is over two
+// days after the first was signed.
 func (h *Handler) filesGrant(accepted playback.Grant, user accounts.User, version library.Version) string {
-	files := playback.Grant{Version: version.ID, User: user.ID, Device: accepted.Device, Relay: true, Signed: h.now()}
+	files := playback.Grant{Version: version.ID, User: user.ID, Device: accepted.Device, Key: accepted.Key, Relay: true, Signed: h.now()}
 	if files.Device == (accounts.ID{}) && !accepted.Signed.IsZero() {
 		files.Signed = accepted.Signed
 	}
@@ -51,13 +52,19 @@ func (h *Handler) filesGrant(accepted playback.Grant, user accounts.User, versio
 // granted reads the grant a media request carries as token, and the user
 // it stands for. Every media route that takes a grant asks here, so that
 // all refuse the same ones. A grant stands when Polyfin signed it, within
-// its life, while the device it was given to is signed in, and while its
-// user is enabled, within their allowed hours and network. Past its life,
-// one that names a device stands while it is in use (see grantIdle); one
-// that names none, as an API key's caller is given, is over, since
-// nothing else would end it. A grant that carries no time, as those
-// signed before grants carried one, stands no more: its app asks
-// PlaybackInfo, or the item, again.
+// its life, while the device it was given to is signed in, while the API
+// key it was given to the caller of is not revoked, and while its user is
+// enabled, within their allowed hours and network. Past its life, one
+// that names a device stands while it is in use (see grantIdle); one that
+// names none, as an API key's caller is given, is over, since nothing
+// else would end it. A grant that carries no time, as those signed before
+// grants carried one, stands no more: its app asks PlaybackInfo, or the
+// item, again. A grant for no user stands for the server, and only when
+// it names its API key, given to a key's caller that named no user (see
+// keyedGrant). A grant naming a key is relayed, whatever it was signed
+// with: the request may carry the key beside it, which a player sent on
+// to the source could pass to its host (see streamAccess), and the grant
+// itself plays while the key stands.
 func (h *Handler) granted(r *http.Request, token string) (accounts.User, playback.Grant, bool) {
 	grant, err := h.Playback.Signer().Verify(token)
 	if err != nil || grant.Signed.IsZero() {
@@ -80,11 +87,22 @@ func (h *Handler) granted(r *http.Request, token string) (accounts.User, playbac
 			return accounts.User{}, playback.Grant{}, false
 		}
 	}
-	user, err := h.Accounts.User(r.Context(), grant.User)
-	if err != nil || user.Refused(h.now()) || h.outsideHours(user) || remoteRefused(r, user) {
+	if grant.Key != (accounts.ID{}) {
+		if found, err := h.Accounts.APIKeyExists(r.Context(), grant.Key); err != nil || !found {
+			return accounts.User{}, playback.Grant{}, false
+		}
+		grant.Relay = true
+	}
+	user := keyUser
+	if grant.User != (accounts.ID{}) {
+		user, err = h.Accounts.User(r.Context(), grant.User)
+		if err != nil || user.Refused(h.now()) || h.outsideHours(user) || remoteRefused(r, user) {
+			return accounts.User{}, playback.Grant{}, false
+		}
+	} else if grant.Key == (accounts.ID{}) {
 		return accounts.User{}, playback.Grant{}, false
 	}
-	if h.SubscriptionUser!=nil && !h.bindSubscriptionMedia(r,user,grant.Device){
+	if h.SubscriptionUser!=nil && (grant.Key!=(accounts.ID{}) || !h.bindSubscriptionMedia(r,user,grant.Device)){
 		return accounts.User{},playback.Grant{},false
 	}
 	// Only the grants about to end, or past their life, need their uses

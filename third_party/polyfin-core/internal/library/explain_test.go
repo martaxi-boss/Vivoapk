@@ -9,3 +9,12 @@ type planNode struct {
 	Removed   int        `json:"Rows Removed by Filter"`
 	Plans     []planNode `json:"Plans"`
 }
+
+// nodes are n and the nodes below it.
+func (n planNode) nodes() []planNode {
+	nodes := []planNode{n}
+	for _, child := range n.Plans {
+		nodes = append(nodes, child.nodes()...)
+	}
+	return nodes
+}

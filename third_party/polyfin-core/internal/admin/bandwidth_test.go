@@ -15,10 +15,11 @@ import (
 
 // Each play tells the bytes per second it sends and receives, and where
 // its version is read from, null when that is not known; a play sent to
-// read its source itself says so. The server's totals come apart.
+// read its source itself says so. The server's totals come apart, with
+// the plays they leave out as their apps read the source.
 func TestLiveSessionsTellTheirBandwidthAndSource(t *testing.T) {
 	t.Parallel()
-	sessions := &fakeSessions{sent: 2_500_000, received: 1_800_000}
+	sessions := &fakeSessions{sent: 2_500_000, received: 1_800_000, redirected: 1}
 	api := newTestAPI(t, 10, func(o *Options, _ testDeps) { o.Sessions = sessions })
 	admin := api.signedIn("root", true)
 	torrent := jellyfin.LiveSession{
@@ -58,7 +59,7 @@ func TestLiveSessionsTellTheirBandwidthAndSource(t *testing.T) {
 
 	var total totalBandwidthJSON
 	if status := admin.raw(http.MethodGet, "/bandwidth", "", &total); status != http.StatusOK ||
-		total != (totalBandwidthJSON{Sent: 2_500_000, Received: 1_800_000}) {
+		total != (totalBandwidthJSON{Sent: 2_500_000, Received: 1_800_000, Redirected: 1}) {
 		t.Errorf("totals: %d %+v", status, total)
 	}
 }

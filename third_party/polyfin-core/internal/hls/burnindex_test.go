@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/process"
 )
 
@@ -116,7 +117,8 @@ func TestBurnIndexIsAlwaysACopy(t *testing.T) {
 				if file == original || !strings.HasPrefix(file, folder+string(os.PathSeparator)) || !strings.HasSuffix(file, ".idx") {
 					t.Errorf("FFmpeg reads %s, want a copy of the .idx file in %s", file, folder)
 				}
-				if !slices.Equal(burned, []string{"-protocol_whitelist", "file,http,tcp", "-sub_name", share.URL + "/" + c.sub, "-i", file}) {
+				if !slices.Equal(burned, []string{"-protocol_whitelist", "file,http,tcp", "-format_whitelist", media.PictureDemuxers,
+					"-sub_name", share.URL + "/" + c.sub, "-i", file}) {
 					t.Errorf("FFmpeg reads the subtitle with %v, want the .sub file %s named", burned, c.sub)
 				}
 			}

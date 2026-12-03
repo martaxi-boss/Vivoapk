@@ -25,13 +25,14 @@ import (
 // shape answer 400.
 
 // moonfinExtraRoutes registers Moonfin's extras through route, which
-// registers a route for a signed-in user the companion is on for.
-func (h *Handler) moonfinExtraRoutes(route func(method, pattern string, handler http.HandlerFunc)) {
+// registers a route for a signed-in user the companion is on for, and the
+// thumbs through image, which also takes the token in the address.
+func (h *Handler) moonfinExtraRoutes(route, image func(method, pattern string, handler http.HandlerFunc)) {
 	route(http.MethodGet, "/Moonfin/MdbList/Ratings", h.moonfinRatings)
 	route(http.MethodGet, "/Moonfin/Tmdb/Reviews", h.moonfinReviews)
 	route(http.MethodGet, "/Moonfin/Tmdb/PersonLinks", h.moonfinPersonLinks)
 	route(http.MethodGet, "/Moonfin/Tmdb/Details", h.moonfinDetails)
-	route(http.MethodGet, "/Moonfin/Tmdb/Thumb", h.moonfinThumb)
+	image(http.MethodGet, "/Moonfin/Tmdb/Thumb", h.moonfinThumb)
 	route(http.MethodGet, "/Moonfin/Tmdb/EpisodeRating", h.moonfinEpisodeRating)
 	route(http.MethodGet, "/Moonfin/Tmdb/SeasonRatings", h.moonfinSeasonRatings)
 	route(http.MethodGet, "/Moonfin/Tmdb/NextEpisode", h.moonfinNextEpisode)

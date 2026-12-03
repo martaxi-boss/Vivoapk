@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -137,9 +138,14 @@ func TestNameSearchesMatchWildcardsLiterally(t *testing.T) {
 }
 
 // Every name search reads items through an index: with sequential scans
-// turned off, a plan that still has one has no index to use. Plans are
-// checked as prepared statements first run them, with their arguments,
-// and as generic plans, which pgx's cached statements come to.
+// turned off, a plan that still has one has no index to use. The kept
+// titles named as the term are read through the index of their names'
+// bytes, which reads only them, not the index of their trigrams, which
+// reads every name holding the term's letters. Plans are checked as
+// prepared statements first run them, with their arguments, and as
+// generic plans, which pgx's cached statements come to. Among a few
+// titles, reading an index whole costs less than looking a name up, so
+// thousands of others are kept first.
 func TestNameSearchesReadItemsThroughIndexes(t *testing.T) {
 	t.Parallel()
 	e := newSearchEnv(t)
@@ -150,6 +156,14 @@ func TestNameSearchesReadItemsThroughIndexes(t *testing.T) {
 	}
 	if !trigrams {
 		t.Skip("the test server has no pg_trgm")
+	}
+	if _, err := e.service.db.Exec(ctx, `INSERT INTO items (id, key, kind, data)
+		SELECT gen_random_uuid(), 'movie|velmor' || i, 'movie', jsonb_build_object('meta', jsonb_build_object('name', 'Velmor ' || i))
+		FROM generate_series(1, 5000) AS i`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.db.Exec(ctx, "ANALYZE items"); err != nil {
+		t.Fatal(err)
 	}
 	searches := map[string]func(){
 		"people": func() {
@@ -169,17 +183,38 @@ func TestNameSearchesReadItemsThroughIndexes(t *testing.T) {
 				continue
 			}
 			checked++
-			if text := explained(t, e.service.db, "EXPLAIN "+s.sql, s.args); strings.Contains(text, "Seq Scan on items") {
-				t.Errorf("%s, with its arguments: %s\n%s", name, s.sql, text)
-			}
-			if text := explained(t, e.service.db, "EXPLAIN (GENERIC_PLAN) "+s.sql, nil); strings.Contains(text, "Seq Scan on items") {
-				t.Errorf("%s, generic: %s\n%s", name, s.sql, text)
+			for plan, args := range map[string][]any{"with its arguments": s.args, "generic": nil} {
+				var exact bool
+				for _, n := range planOf(t, e.service.db, s.sql, args).nodes() {
+					if n.NodeType == "Seq Scan" && n.Relation == "items" {
+						t.Errorf("%s, %s: reads every item: %s", name, plan, s.sql)
+					}
+					exact = exact || n.Index == "items_title_name" && strings.Contains(n.IndexCond, " = ")
+				}
+				if strings.Contains(s.sql, "lower(data->'meta'->>'name')") && !exact {
+					t.Errorf("%s, %s: the titles named as the term are not read through items_title_name: %s", name, plan, s.sql)
+				}
 			}
 		}
 		if checked == 0 {
 			t.Errorf("%s: no name search ran", name)
 		}
 	}
+}
+
+// planOf is the plan of statement run with args, or its generic plan
+// without, with sequential scans turned off (see explained).
+func planOf(t *testing.T, db *pgxpool.Pool, statement string, args []any) planNode {
+	t.Helper()
+	explain := "EXPLAIN (FORMAT JSON) "
+	if args == nil {
+		explain = "EXPLAIN (GENERIC_PLAN, FORMAT JSON) "
+	}
+	var plans []struct{ Plan planNode }
+	if err := json.Unmarshal([]byte(explained(t, db, explain+statement, args)), &plans); err != nil || len(plans) != 1 {
+		t.Fatalf("%s: %v", statement, err)
+	}
+	return plans[0].Plan
 }
 
 // explained is the plan of explain with sequential scans turned off; with

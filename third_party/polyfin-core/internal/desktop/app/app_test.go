@@ -247,7 +247,7 @@ func TestAppRunsAndStopsEverything(t *testing.T) {
 			t.Error("the environment's secret key reached the server")
 		}
 	}
-	if !strings.HasPrefix(databaseURL, "postgresql://polyfin:") || !strings.HasPrefix(path, inst.PostgresBin()+string(os.PathListSeparator)) {
+	if !strings.HasPrefix(databaseURL, "postgresql://polyfin_server:") || !strings.HasPrefix(path, inst.PostgresBin()+string(os.PathListSeparator)) {
 		t.Errorf("database URL set %v, PATH %q", databaseURL != "", path)
 	}
 
@@ -431,30 +431,6 @@ func TestAFailedStartIsToldAndStartsAgain(t *testing.T) {
 	if starts != 2 {
 		t.Errorf("phases %v: %d starts, want 2", phases, starts)
 	}
-}
-
-// A second app on the same data folder is refused while the first runs.
-//
-//nolint:paralleltest // a child another test forks holds the lock file until it execs, keeping its lock past the release
-func TestLock(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "desktop.lock")
-	release, err := Lock(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if runtime.GOOS != "windows" {
-		// flock locks belong to the open file: a second open is a second
-		// holder, as another app's would be.
-		if _, err := Lock(path); !errors.Is(err, ErrRunning) {
-			t.Errorf("second Lock = %v", err)
-		}
-	}
-	release()
-	again, err := Lock(path)
-	if err != nil {
-		t.Fatalf("Lock after release: %v", err)
-	}
-	again()
 }
 
 func TestRotateLogs(t *testing.T) {

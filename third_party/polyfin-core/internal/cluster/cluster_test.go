@@ -100,7 +100,7 @@ func TestClusterIsMadeOnceAndReused(t *testing.T) {
 	if got := query(t, c.URL(), "SELECT current_setting('listen_addresses') || ' ' || current_database() || ' ' || current_setting('server_version_num')::int / 10000"); got != "127.0.0.1 polyfin 18" {
 		t.Errorf("settings = %q", got)
 	}
-	if got := query(t, c.URL(), "SELECT current_setting('unix_socket_directories')"); got != "" {
+	if got := query(t, c.url(Database), "SELECT current_setting('unix_socket_directories')"); got != "" {
 		t.Errorf("unix_socket_directories = %q", got)
 	}
 	// The ICU root collation sorts letters regardless of case.
@@ -108,7 +108,7 @@ func TestClusterIsMadeOnceAndReused(t *testing.T) {
 		t.Errorf("collation order = %q", got)
 	}
 	// A wrong password is refused.
-	wrong := strings.Replace(c.URL(), c.password, "wrong", 1)
+	wrong := strings.Replace(c.URL(), c.serverPassword, "wrong", 1)
 	if conn, err := pgx.Connect(ctx, wrong); err == nil {
 		conn.Close(ctx)
 		t.Error("a wrong password was accepted")
@@ -251,7 +251,8 @@ func TestClusterIsLightNewOrOlder(t *testing.T) {
 }
 
 // startedByHand starts c with pg_ctl alone, on the port it keeps, as an
-// older version would, and returns its URL.
+// older version would, and returns the URL older versions signed in with,
+// the superuser's.
 func startedByHand(t *testing.T, c *Cluster) string {
 	t.Helper()
 	port, err := c.choosePort()
@@ -262,7 +263,7 @@ func startedByHand(t *testing.T, c *Cluster) string {
 	if err := c.run(context.Background(), "pg_ctl", "start", "-D", c.Dir, "-l", c.Log, "-w", "-o", "-p "+strconv.Itoa(port)); err != nil {
 		t.Fatal(err)
 	}
-	return c.URL()
+	return c.url(Database)
 }
 
 // lighten appends the light settings once, keeps the file's mode, and
@@ -452,9 +453,12 @@ func TestInitdbArgumentsAndURL(t *testing.T) {
 			t.Errorf("initdb arguments %q lack %q", args, want)
 		}
 	}
-	c := &Cluster{password: "abc123", port: 54321}
-	if got := c.URL(); got != "postgresql://polyfin:abc123@127.0.0.1:54321/polyfin?sslmode=disable&require_auth=scram-sha-256" {
+	c := &Cluster{password: "abc123", serverPassword: "def456", port: 54321}
+	if got := c.URL(); got != "postgresql://polyfin_server:def456@127.0.0.1:54321/polyfin?sslmode=disable&require_auth=scram-sha-256" {
 		t.Errorf("URL = %q", got)
+	}
+	if got := c.url("postgres"); got != "postgresql://polyfin:abc123@127.0.0.1:54321/postgres?sslmode=disable&require_auth=scram-sha-256&search_path=pg_catalog" {
+		t.Errorf("superuser URL = %q", got)
 	}
 	env := environment([]string{"PATH=/bin", "PGDATA=/elsewhere", "PGPASSWORD=x", "HOME=/home/a"})
 	if strings.Join(env, " ") != "PATH=/bin HOME=/home/a" {

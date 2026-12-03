@@ -315,8 +315,12 @@ var readers = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, readAh
 // goroutine, which no request's handler or scan may stand above: a panic
 // of the client fails the read or the close (see smbShare.panicked).
 type smbFile struct {
-	share  *smbShare
-	file   *smb2.File
+	share *smbShare
+	// file is the file the client opened, an *smb2.File.
+	file interface {
+		io.ReaderAt
+		io.Closer
+	}
 	size   int64
 	offset int64
 	// reader reads from offset on; nil until read, and after a seek.

@@ -95,6 +95,11 @@ type Config struct {
 	// SecretKey is the key the keys, secrets and tokens stored in the
 	// database are sealed with, nil for none. It is a secret: never log it.
 	SecretKey []byte
+	// LogLevel is POLYFIN_LOG_LEVEL's level, info when it is not set or
+	// not valid. warn and error keep the records below them off standard
+	// error: System › Logs still has them. debug turns the detailed log on,
+	// once (see Environment).
+	LogLevel slog.Level
 	// Environment is what the variables that were options before they were
 	// settings give, copied into the settings once (see
 	// accounts.Store.AdoptEnvironment) and never read after that. A value
@@ -121,7 +126,6 @@ type Retired struct {
 // POLYFIN_DATA_DIR, with the section of the settings holding each.
 var retiredVariables = []Retired{
 	{"POLYFIN_CACHE_SIZE", "Settings › Playback"},
-	{"POLYFIN_LOG_LEVEL", "Settings › Diagnostics"},
 	{"POLYFIN_VAAPI_DEVICE", "Settings › Conversion (transcoding)"},
 	{"POLYFIN_RECORDINGS_DIR", "Settings › Recordings"},
 	{"POLYFIN_BACKUP_DIR", "Settings › Backups"},
@@ -253,6 +257,7 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.SecretKey = key
 	}
 	cfg.Desktop = strings.TrimSpace(getenv(desktop.ServerVariable)) == "1"
+	cfg.LogLevel = slog.LevelInfo
 	cfg.readEnvironment(getenv)
 	return cfg, errors.Join(errs...)
 }
@@ -284,12 +289,17 @@ func (cfg *Config) readEnvironment(getenv func(string) string) {
 			env.CacheSizeGB = int(gigabytes)
 		}
 	}
+	// POLYFIN_LOG_LEVEL is read at each start, and its debug copied once.
+	// One of the four levels only: slog also reads offsets, such as
+	// error+100, which would keep every record off standard error.
 	if raw := strings.TrimSpace(getenv("POLYFIN_LOG_LEVEL")); raw != "" {
 		var level slog.Level
-		if err := level.UnmarshalText([]byte(raw)); err != nil {
+		if err := level.UnmarshalText([]byte(raw)); err != nil ||
+			!slices.Contains([]slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError}, level) {
 			warn("POLYFIN_LOG_LEVEL", fmt.Errorf("%q is not one of debug, info, warn, error", raw))
 		} else {
 			env.DetailedLog = level <= slog.LevelDebug
+			cfg.LogLevel = level
 		}
 	}
 	if device := strings.TrimSpace(getenv("POLYFIN_VAAPI_DEVICE")); accounts.ValidVAAPIDevice(device) {

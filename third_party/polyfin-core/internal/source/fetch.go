@@ -812,6 +812,7 @@ func (s *Source) readBlock(c *conn, p []byte) (int, error) {
 	s.mu.Lock()
 	cancel := c.cancel
 	stall := cmp.Or(s.origin.StallTimeout, s.cache.stallTimeout)
+	meter := s.meter()
 	s.mu.Unlock()
 	var stalled atomic.Bool
 	timer := time.AfterFunc(stall, func() {
@@ -824,7 +825,7 @@ func (s *Source) readBlock(c *conn, p []byte) (int, error) {
 	if progressing != nil {
 		progressing.onProgress(func() { timer.Reset(stall) })
 	}
-	n, err := io.ReadFull(watched{c.body, timer, stall, s.received}, p)
+	n, err := io.ReadFull(watched{c.body, timer, stall, meter}, p)
 	timer.Stop()
 	if progressing != nil {
 		progressing.onProgress(nil)
@@ -853,6 +854,16 @@ func (w watched) Read(p []byte) (int, error) {
 		}
 	}
 	return n, err
+}
+
+// meter counts the bytes the source receives: nil when the cache counts
+// none, or when its origin counts them itself (see Location.CountsItself).
+// The source's lock is held.
+func (s *Source) meter() *bandwidth.Meter {
+	if s.origin.CountsItself {
+		return nil
+	}
+	return s.received
 }
 
 // pin is where a source's origin redirected the server's reads, and the

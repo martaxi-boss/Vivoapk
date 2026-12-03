@@ -907,7 +907,10 @@ const settings: typeof en = {
         'Indiquez d’abord l’adresse publique dans Paramètres › Notifications\u202f: la connexion y commence et y finit, et le fournisseur y renvoie les navigateurs.',
       issuer: 'Émetteur',
       issuerHelp:
-        'L’émetteur (issuer) du fournisseur, exactement comme le donne son document de découverte, comme https://id.example.org ou https://id.example.org/realms/home. Polyfin lit son /.well-known/openid-configuration. Vide désactive la connexion.',
+        'L’émetteur (issuer) du fournisseur, exactement comme le donne son document de découverte, comme https://id.example.org ou https://id.example.org/realms/home. Polyfin lit son /.well-known/openid-configuration. C’est une adresse https://, ou une adresse http:// sur cette machine (localhost), sauf si http:// est autorisé ci-dessous. Vide désactive la connexion.',
+      allowHttp: 'Autoriser un émetteur http://',
+      allowHttpHelp:
+        'Accepte un émetteur, et ses points de terminaison, à des adresses http:// hors de cette machine. En http://, les réponses du fournisseur, dont ses clés et ses jetons, traversent le réseau sans protection\u202f: ne l’activez que pour un fournisseur sur un réseau de toute confiance. Désactivé par défaut\u202f; activé par la mise à jour pour un serveur dont l’émetteur était une telle adresse.',
       name: 'Nom du bouton',
       nameHelp:
         'Ce que disent les boutons de connexion après «\u202fSe connecter avec\u202f». Vide affiche le nom d’hôte de l’émetteur.',
@@ -919,7 +922,7 @@ const settings: typeof en = {
         'Le secret d’un client confidentiel\u202f; laissez vide pour un client public. Il n’est plus jamais affiché. Il est chiffré si le serveur a une POLYFIN_SECRET_KEY, et enregistré tel quel sinon.',
       userClaim: 'Claim qui nomme l’utilisateur',
       userClaimHelp:
-        'Le claim du jeton d’identité qui désigne le compte de la personne, sans tenir compte de la casse\u202f: preferred_username par défaut. L’e-mail vérifié vient ensuite. Un nom seul ne donne jamais un compte existant\u202f: celui-ci se lie dans Mon compte, ou quand vous l’avez autorisé sur la page de l’utilisateur. Les connexions suivantes retrouvent le compte lié, quoi que dise alors le claim.',
+        'Le claim du jeton d’identité d’après lequel est nommé un compte que crée Créer les comptes\u202f: preferred_username par défaut, l’e-mail vérifié quand le claim n’est pas un nom valide. Un nom ne lie jamais un compte existant\u202f: celui-ci se lie dans Mon compte, ou avec l’e-mail que vous indiquez sur la page de l’utilisateur. Les connexions suivantes retrouvent le compte lié, quoi que dise alors le claim.',
       createAccounts: 'Créer les comptes',
       createAccountsHelp:
         'Une personne à qui aucun compte n’est lié en reçoit un nouveau, nommé d’après le claim, sinon l’e-mail, avec les permissions d’un nouveau compte, qui se connecte par le fournisseur uniquement. Si un compte porte déjà ce nom, aucun n’est créé. Désactivé, elle est refusée. Désactivé par défaut.',

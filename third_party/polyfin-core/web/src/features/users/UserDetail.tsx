@@ -299,7 +299,7 @@ function UserPage({ user }: { user: User }) {
             {({ nameError }) => (
               <>
                 <ProfileSection key={`profile:${version}`} user={user} nameError={nameError} />
-                <AccessSection user={user} />
+                <AccessSection user={user} version={version} />
                 <MetadataLanguageSection user={user} />
                 <WebThemeSection user={user} />
                 <MoonfinSection user={user} />
@@ -476,9 +476,10 @@ function ProfileSection({ user, nameError }: { user: User; nameError: string | u
  * What applies at once: role, sign-in screen, whether the account can sign in, the end date, the
  * group, and the user's rights, which the group of a member sets while Access follows it. What a
  * tap cannot take back alone is asked first, naming its effects: the administrator's role either
- * way, turning sign-in off, joining a group and following it again.
+ * way, turning sign-in off, joining a group and following it again. The permission to link the
+ * account at the identity provider, typed, saves with the page's dock; `version` draws it again.
  */
-function AccessSection({ user }: { user: User }) {
+function AccessSection({ user, version }: { user: User; version: number }) {
   const { t, language } = useI18n()
   const toast = useToast()
   const access = useUserPatch(user)
@@ -640,8 +641,8 @@ function AccessSection({ user }: { user: User }) {
         onChange={(providerOnly) => change({ providerOnly })}
       />
       {/* Linked, the account says so. Until then an administrator may have it linked at the next
-          sign-in under its name, but for an administrator or an account with two-step sign-in,
-          which link themselves under My account. */}
+          sign-in of the person whose verified email they give, but for an administrator or an
+          account with two-step sign-in, which link themselves under My account. */}
       {provider != null &&
         (user.providerLinked ? (
           <OpenRow
@@ -651,14 +652,7 @@ function AccessSection({ user }: { user: User }) {
             disabled
           />
         ) : (
-          <SettingRow
-            kind="switch"
-            label={t.users.providerLinkAllowed}
-            help={t.users.providerLinkAllowedHelp}
-            checked={user.providerLinkAllowed}
-            disabled={user.isAdministrator || user.twoStep}
-            onChange={(providerLinkAllowed) => change({ providerLinkAllowed })}
-          />
+          <ProviderLinkRow key={`provider-link:${version}`} user={user} />
         ))}
       {user.isAdministrator ? (
         <OpenRow
@@ -717,6 +711,32 @@ function AccessSection({ user }: { user: User }) {
         {confirm?.body}
       </ConfirmDialog>
     </PageSection>
+  )
+}
+
+/**
+ * The email the provider vouches for of the person to link the account to at their next sign-in
+ * through it, saved with the page's dock; empty for none.
+ */
+function ProviderLinkRow({ user }: { user: User }) {
+  const { t } = useI18n()
+  const [email, setEmail] = useState(user.providerLinkEmail)
+  useDraftPart('providerLink', Number(email.trim() !== user.providerLinkEmail), () => ({
+    providerLinkEmail: email.trim(),
+  }))
+  return (
+    <SettingRow
+      kind="text"
+      label={t.users.providerLinkEmail}
+      help={t.users.providerLinkEmailHelp}
+      value={email}
+      saved={user.providerLinkEmail}
+      onChange={setEmail}
+      inputMode="email"
+      maxLength={254}
+      mono
+      disabled={user.isAdministrator || user.twoStep}
+    />
   )
 }
 

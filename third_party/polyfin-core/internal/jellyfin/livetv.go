@@ -57,9 +57,10 @@ func (h *Handler) liveTvRoutes(rt *router) {
 	// Polyfin's programme reminders.
 	h.reminderRoutes(rt, signedIn)
 	// Players fetch these without credentials: see liveFile and
-	// liveSegment.
-	rt.handle(http.MethodGet, "/Videos/{itemId}/live/{file}", h.meteredStream(h.liveFile))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/hls/{playlistId}/{file}", h.meteredStream(h.liveSegment))
+	// liveSegment. They may carry a token in the query string (see
+	// tokensInQuery).
+	rt.handle(http.MethodGet, "/Videos/{itemId}/live/{file}", tokensInQuery(h.meteredStream(h.liveFile)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/hls/{playlistId}/{file}", tokensInQuery(h.meteredStream(h.liveSegment)))
 }
 
 type LiveTvServiceInfo struct {
@@ -980,7 +981,8 @@ func (h *Handler) livePlaybackInfo(w http.ResponseWriter, r *http.Request, user 
 		}
 		manifest := playback.Manifest(analysis)
 		relay := mustRelay(r, version) || manifest && (webApp(r) || !h.Playback.Redirectable(r.Context(), version))
-		session := h.grant(playback.Grant{Version: version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID, Relay: relay})
+		session := h.grant(playback.Grant{Version: version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID, Key: apiKeyOf(r),
+			Relay: keyedRelay(r, relay)})
 		permits := h.convertible(allowed, user, version)
 		source, ok := h.liveSource(r, channel, version, id, analysis, request, session, relay, permits)
 		if !ok {
@@ -1457,11 +1459,8 @@ func (h *Handler) liveSegment(w http.ResponseWriter, r *http.Request) {
 // start tries (see livePlaybackInfo). It is the channel's identifier,
 // which names the addon's first stream, when the streams cannot be listed.
 func (h *Handler) channelStream(ctx context.Context, user accounts.User, device accounts.ID, channel library.Item) accounts.ID {
-	h.chosen.mu.Lock()
-	chosen, ok := h.chosen.chosen[device]
-	h.chosen.mu.Unlock()
-	if ok && chosen.title == channel.ID {
-		return chosen.version
+	if chosen, ok := h.chosenFor(device, channel.ID); ok {
+		return chosen
 	}
 	versions, err := h.Library.Versions(ctx, user, channel.ID)
 	if err != nil {

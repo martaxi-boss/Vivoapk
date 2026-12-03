@@ -29,34 +29,58 @@ var following = []string{"hls", "applehttp", "dash", "concat", "imf", "sdp", "rt
 
 // An input on the loopback interface is given the protocols it needs, the
 // demuxers of one file, with the playlist's or the manifest's only when
-// Polyfin found one, and the interface as its proxy. A path, a disc or
-// another address gets no option.
-func TestTheOptionsOfALoopbackInputNameWhatItMayOpen(t *testing.T) {
+// Polyfin found one, and the interface as its proxy. A path is read with
+// the file protocol alone, by the demuxers of one file. A disc, read by
+// its protocol or by the demuxer Polyfin chose, or another address gets
+// no option.
+func TestTheOptionsOfAnInputNameWhatItMayOpen(t *testing.T) {
 	t.Parallel()
-	for _, address := range []string{"/media/movie.mkv", `C:\media\movie.mkv`, "bluray:/media/disc", "https://cdn.example/movie.mkv",
-		"http://192.168.1.10:8080/movie.mkv", "http://127.0.0.1/movie.mkv"} {
+	for _, address := range []string{"bluray:/media/disc", "https://cdn.example/movie.mkv", "http://192.168.1.10:8080/movie.mkv",
+		"http://127.0.0.1/movie.mkv", "pipe:0"} {
 		if got := Opens(address, File); got != nil {
 			t.Errorf("Opens(%q) = %q, want no option", address, got)
 		}
 	}
+	disc := filepath.Join(t.TempDir(), "VIDEO_TS")
+	for _, in := range []Input{{Format: "dvdvideo", Path: disc}, {Format: "dvdvideo", Path: disc + ".iso", Options: []string{"-title", "2"}},
+		{Options: []string{"-playlist", "1"}, Path: "bluray:" + disc}} {
+		if got := in.Opens(File); got != nil {
+			t.Errorf("the options of the disc %q = %q, want none", in.Path, got)
+		}
+	}
+	if got := (Input{Format: "mpegts", Path: "http://127.0.0.1:4242/0123abcd.m2ts"}).Opens(File); option(got, "-protocol_whitelist") != "http,tcp" {
+		t.Errorf("the options of a disc's title on the loopback interface = %q, want the interface's", got)
+	}
+	movie := filepath.Join(t.TempDir(), "movie.mkv")
+	if got := (Input{Path: movie}).Opens(File); option(got, "-protocol_whitelist") != "file" {
+		t.Errorf("the options of a file on the disk read as an input = %q, want its path's", got)
+	}
+	if got := option(Opens(movie, Pictures), "-format_whitelist"); got != PictureDemuxers {
+		t.Errorf("a picture subtitle file on the disk is read by %q, want %q", got, PictureDemuxers)
+	}
 	for _, tc := range []struct {
 		name      string
+		address   string
 		reading   Reading
 		protocols string
 		demuxer   string
+		proxy     string
 	}{
-		{"a file", File, "http,tcp", ""},
-		{"a playlist", Playlist, "http,tcp,crypto,data", "hls"},
-		{"a manifest", Manifest, "http,tcp", "dash"},
+		{"a file", "http://127.0.0.1:4242/0123abcd/movie.mkv", File, "http,tcp", "", "http://127.0.0.1:4242"},
+		{"a playlist", "http://127.0.0.1:4242/0123abcd/movie.mkv", Playlist, "http,tcp,crypto,data", "hls", "http://127.0.0.1:4242"},
+		{"a manifest", "http://127.0.0.1:4242/0123abcd/movie.mkv", Manifest, "http,tcp", "dash", "http://127.0.0.1:4242"},
+		{"a path", movie, File, "file", "", ""},
+		{"a relative path", "movie.mkv", File, "file", "", ""},
+		{"a path found to be a playlist", movie, Playlist, "file", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			options := Opens("http://127.0.0.1:4242/0123abcd/movie.mkv", tc.reading)
+			options := Opens(tc.address, tc.reading)
 			if got := option(options, "-protocol_whitelist"); got != tc.protocols {
 				t.Errorf("the protocols are %q, want %q", got, tc.protocols)
 			}
-			if got := option(options, "-http_proxy"); got != "http://127.0.0.1:4242" {
-				t.Errorf("the proxy is %q, want the loopback interface", got)
+			if got := option(options, "-http_proxy"); got != tc.proxy {
+				t.Errorf("the proxy is %q, want %q", got, tc.proxy)
 			}
 			demuxers := strings.Split(option(options, "-format_whitelist"), ",")
 			for _, name := range following {
@@ -65,7 +89,7 @@ func TestTheOptionsOfALoopbackInputNameWhatItMayOpen(t *testing.T) {
 				}
 			}
 			for _, name := range []string{"matroska", "webm", "mov", "mp4", "mpegts", "mpeg", "avi", "flv", "asf", "ogg", "wav", "mp3", "flac",
-				"aac", "ac3", "eac3", "dts", "truehd", "h264", "hevc", "srt", "ass", "webvtt", "sup", "vobsub"} {
+				"aac", "ac3", "eac3", "dts", "truehd", "h264", "hevc", "aiff", "ape", "wv", "dsf", "srt", "ass", "webvtt", "sup", "vobsub"} {
 				if !slices.Contains(demuxers, name) {
 					t.Errorf("the demuxer %s is not among those given", name)
 				}

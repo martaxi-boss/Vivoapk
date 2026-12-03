@@ -425,7 +425,9 @@ var errNoTorrents = errors.New("this server plays no torrent")
 // Playing) and nothing else. A swarm is given longer than a host to
 // answer (see torrent.StartTimeout and pieceWait): the engine
 // tells why a torrent did not start before the cache stops waiting. Its
-// blocks are not kept across restarts, as its pieces are not.
+// blocks are not kept across restarts, as its pieces are not. The bytes
+// its peers send count for the version as they arrive (see playTorrent),
+// not as the cache reads them.
 func (s *Service) torrentLocation(version library.Version) source.Location {
 	spec, err := torrentSpec(version)
 	if err == nil && s.torrents == nil {
@@ -433,7 +435,7 @@ func (s *Service) torrentLocation(version library.Version) source.Location {
 	}
 	engine := s.torrents
 	location := source.Location{URL: version.URL, Size: version.Size, Announcer: announcerOf(version), Transient: true,
-		HeaderTimeout: torrentHeaders, StallTimeout: s.pieceWait(),
+		HeaderTimeout: torrentHeaders, StallTimeout: s.pieceWait(), CountsItself: true,
 		Opener: source.FileOpener(func(ctx context.Context, _ string) (source.RandomFile, int64, error) {
 			if err != nil {
 				return nil, 0, err
@@ -452,9 +454,24 @@ func (s *Service) torrentLocation(version library.Version) source.Location {
 			return r, r.Size(), nil
 		})}
 	if err == nil {
-		location.Playing = func() func() { return engine.Play(spec) }
+		location.Playing = func() func() { return s.playTorrent(version.ID, spec) }
 	}
 	return location
+}
+
+// playTorrent joins the torrent of spec for a read of version, until stop
+// is called (see torrent.Engine.Play): the bytes its peers send meanwhile
+// count as received from the version's source.
+func (s *Service) playTorrent(version accounts.ID, spec torrent.Spec) (stop func()) {
+	if s.received == nil {
+		return s.torrents.Play(spec)
+	}
+	spec.Received = s.received.Hold(version.String())
+	played := s.torrents.Play(spec)
+	return func() {
+		played()
+		s.received.Release(spec.Received)
+	}
 }
 
 // torrentSpec names the file of a torrent a version plays. Without the

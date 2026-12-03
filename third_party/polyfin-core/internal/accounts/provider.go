@@ -22,13 +22,18 @@ var (
 	// sign-in asked for an administrator, or for an account with two-step
 	// sign-in: those link themselves from their own session.
 	ErrProviderLinkRefused = errors.New("this account links itself from its own session")
+	// ErrInvalidProviderLinkEmail reports a permission to link naming
+	// something other than an email address.
+	ErrInvalidProviderLinkEmail = errors.New("invalid email for the provider link")
+	// ErrProviderLinkEmailTaken reports a permission to link naming the
+	// email another account's permission names already.
+	ErrProviderLinkEmailTaken = errors.New("another account waits for this email")
 )
 
 // ProviderIdentity is someone the identity provider signed in: the
 // provider's issuer and the subject naming them there for good, the
-// claim naming their Polyfin account and their verified email, either
-// possibly empty, and whether they are in the provider's administrators'
-// group.
+// claim naming them and their verified email, either possibly empty, and
+// whether they are in the provider's administrators' group.
 type ProviderIdentity struct {
 	Issuer        string
 	Subject       string
@@ -51,20 +56,20 @@ func (u User) ProviderLinked(settings Settings) bool {
 // whatever its name and identity's claims say now.
 //
 // Someone not linked yet never gets an existing account on the word of
-// their claims, which name it but do not prove whose it is. The account
-// named as identity's name claim, else as its email, without regard to
-// case, is linked to them only while an administrator allows it for that
-// account (User.ProviderLinkAllowed), which the link turns off again, and
-// only when the account is no administrator's, has no two-step sign-in
-// and is not linked at the issuer already. Any other account of that name
-// is ErrNoProviderAccount, as no account at all is: it links itself from
-// its own session (see LinkProvider).
+// their name claim, which the provider does not vouch for. The account an
+// administrator allowed to be linked to identity's verified email
+// (User.ProviderLinkEmail), regardless of the case of its ASCII letters,
+// is linked to them, which uses up the permission, only when the account
+// is no administrator's, has no two-step sign-in and is not linked at the
+// issuer already; otherwise ErrNoProviderAccount. An account of their
+// name links itself from its own session (see LinkProvider).
 //
-// When no account bears either name and create is set, a new account
-// named after the name claim, or after the email when the claim is not a
-// valid name, is created with the permissions of an account created in
-// the admin app without a group, linked to identity, signing in through
-// the provider only; otherwise ErrNoProviderAccount.
+// When no permission names their email, no account bears their name, as
+// the claim or as the email, and create is set, a new account named after
+// the name claim, or after the email when the claim is not a valid name,
+// is created with the permissions of an account created in the admin app
+// without a group, linked to identity, signing in through the provider
+// only. Otherwise ErrNoProviderAccount.
 //
 // identity.Administrator makes the account an administrator, unless it is
 // disabled or has ended. Leaving the group does not make an administrator
@@ -99,38 +104,45 @@ func (s *Store) ProviderUser(ctx context.Context, identity ProviderIdentity, cre
 	return user, created, nil
 }
 
-// matchProviderUser finds the account identity names, by its name claim
-// then its email, and links it to identity when it may be linked so (see
-// ProviderUser); without an account of either name, it creates one when
-// create is set.
+// matchProviderUser links identity to the account whose permission names
+// its verified email, when it may be linked so (see ProviderUser);
+// without such an account, it creates one when create is set.
 func matchProviderUser(ctx context.Context, tx pgx.Tx, identity ProviderIdentity, create bool) (User, bool, error) {
-	names := []string{identity.Name, identity.Email}
-	if identity.ExactSubjectOnly {
-		names = nil
-	}
-	for _, name := range names {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		user, err := scanUser(tx.QueryRow(ctx, "SELECT "+userColumns+" FROM users WHERE lower(name) = lower($1) FOR UPDATE", name))
-		if errors.Is(err, ErrNotFound) {
-			continue
-		}
-		if err != nil {
+	if email := strings.TrimSpace(identity.Email); !identity.ExactSubjectOnly && email != "" {
+		// The C collation folds ASCII letters alone: no other letter is
+		// taken for one of them.
+		user, err := scanUser(tx.QueryRow(ctx, "SELECT "+userColumns+
+			` FROM users WHERE lower(provider_link_email COLLATE "C") = lower($1 COLLATE "C") FOR UPDATE`, email))
+		switch {
+		case errors.Is(err, ErrNotFound):
+		case err != nil:
 			return User{}, false, err
-		}
 		// The permission is read as the account stands now: one that
-		// became an administrator, or took two-step sign-in, since it
-		// was given is not linked on it.
-		if !user.ProviderLinkAllowed || user.IsAdministrator || user.TwoStep || user.ProviderIssuer == identity.Issuer {
+		// became an administrator, or took two-step sign-in, since it was
+		// given is not linked on it.
+		case user.IsAdministrator || user.TwoStep || user.ProviderIssuer == identity.Issuer:
 			return User{}, false, ErrNoProviderAccount
+		default:
+			user, err = linkProvider(ctx, tx, user.ID, identity)
+			return user, false, err
 		}
-		user, err = linkProvider(ctx, tx, user.ID, identity)
-		return user, false, err
 	}
 	if !create {
 		return User{}, false, ErrNoProviderAccount
+	}
+	// An account bearing their name is not theirs for that, and none is
+	// made beside it.
+	for _, name := range []string{identity.Name, identity.Email} {
+		var taken bool
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE lower(name) = lower($1))", name).Scan(&taken); err != nil {
+			return User{}, false, err
+		}
+		if taken {
+			return User{}, false, ErrNoProviderAccount
+		}
 	}
 	name := identity.Name
 	if _, err := normalizeName(name); err != nil {
@@ -150,7 +162,7 @@ func matchProviderUser(ctx context.Context, tx pgx.Tx, identity ProviderIdentity
 // permission to link it.
 func linkProvider(ctx context.Context, tx pgx.Tx, id ID, identity ProviderIdentity) (User, error) {
 	return scanUser(tx.QueryRow(ctx,
-		"UPDATE users SET provider_issuer = $2, provider_subject = $3, provider_link_allowed = false WHERE id = $1 RETURNING "+userColumns,
+		"UPDATE users SET provider_issuer = $2, provider_subject = $3, provider_link_email = NULL WHERE id = $1 RETURNING "+userColumns,
 		id, identity.Issuer, identity.Subject))
 }
 
@@ -215,15 +227,28 @@ func (s *Store) LinkProvider(ctx context.Context, user ID, session []byte, ident
 }
 
 // allowProviderLink sets an administrator's permission to link user at
-// the next sign-in through the provider of the person it is named after
-// (see ProviderUser). It is not given for an administrator, nor for an
-// account with two-step sign-in, whose own session alone links them:
-// ErrProviderLinkRefused.
-func allowProviderLink(ctx context.Context, tx pgx.Tx, user User, allowed bool) (User, error) {
-	if allowed && (user.IsAdministrator || user.TwoStep) {
-		return User{}, ErrProviderLinkRefused
+// the next sign-in through the provider of the person whose verified
+// email is email, trimmed, or takes it back when email is empty (see
+// ProviderUser). The permission is not given for an administrator, nor
+// for an account with two-step sign-in, whose own session alone links
+// them: ErrProviderLinkRefused. email must be an email address,
+// ErrInvalidProviderLinkEmail, that no other account's permission names,
+// ErrProviderLinkEmailTaken.
+func allowProviderLink(ctx context.Context, tx pgx.Tx, user User, email string) (User, error) {
+	email = strings.TrimSpace(email)
+	if email != "" {
+		if user.IsAdministrator || user.TwoStep {
+			return User{}, ErrProviderLinkRefused
+		}
+		if !ValidEmail(email) {
+			return User{}, ErrInvalidProviderLinkEmail
+		}
 	}
-	return scanUser(tx.QueryRow(ctx, "UPDATE users SET provider_link_allowed = $2 WHERE id = $1 RETURNING "+userColumns, user.ID, allowed))
+	updated, err := scanUser(tx.QueryRow(ctx, "UPDATE users SET provider_link_email = NULLIF($2, '') WHERE id = $1 RETURNING "+userColumns, user.ID, email))
+	if uniqueViolation(err) {
+		return User{}, ErrProviderLinkEmailTaken
+	}
+	return updated, err
 }
 
 // unknowablePassword is a password nobody knows: 32 random bytes.

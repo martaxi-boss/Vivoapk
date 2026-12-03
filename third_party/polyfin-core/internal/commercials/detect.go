@@ -49,11 +49,11 @@ type span struct {
 // lowest priority, and returns the moments its first video track is black
 // and its first audio track silent at once, by start.
 func detect(ctx context.Context, ffmpeg, path string, length time.Duration) ([]span, error) {
-	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-hide_banner", "-nostats", "-loglevel", "info",
-		"-i", path, "-map", "0:v:0", "-map", "0:a:0",
-		"-vf", "scale="+strconv.Itoa(readWidth)+":-2:flags=neighbor,blackdetect=d="+shortestBlack,
-		"-af", "silencedetect=n="+silence+":d="+shortestSilence,
-		"-f", "null", "-")
+	cmd := exec.CommandContext(ctx, ffmpeg, slices.Concat([]string{"-nostdin", "-hide_banner", "-nostats", "-loglevel", "info"},
+		media.Opens(path, media.File), []string{"-i", path, "-map", "0:v:0", "-map", "0:a:0",
+			"-vf", "scale=" + strconv.Itoa(readWidth) + ":-2:flags=neighbor,blackdetect=d=" + shortestBlack,
+			"-af", "silencedetect=n=" + silence + ":d=" + shortestSilence,
+			"-f", "null", "-"})...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, err
@@ -189,8 +189,8 @@ func breaks(moments []span) []span {
 
 // duration asks ffprobe how long the file at path lasts.
 func duration(ctx context.Context, ffprobe, path string) (time.Duration, error) {
-	cmd := exec.CommandContext(ctx, ffprobe, "-v", "error", "-show_entries", "format=duration",
-		"-of", "default=noprint_wrappers=1:nokey=1", path)
+	cmd := exec.CommandContext(ctx, ffprobe, slices.Concat([]string{"-v", "error", "-show_entries", "format=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1"}, media.Opens(path, media.File), []string{path})...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -15,12 +15,13 @@ import (
 	"github.com/moodiness/polyfin/internal/thumbnails"
 )
 
-// The playlist of a version's tiles is written as Jellyfin writes it.
+// The playlist of a version's tiles is written as Jellyfin writes it, with
+// a grant where Jellyfin writes the caller's token.
 func TestTrickplayPlaylistFormat(t *testing.T) {
 	t.Parallel()
 	version, _ := accounts.ParseID("0123456789abcdef0123456789abcdef")
 	got := trickplayPlaylist(thumbnails.Info{Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 250, Interval: 10000},
-		version, "token")
+		version, "grant")
 	want := `#EXTM3U
 #EXT-X-TARGETDURATION:3
 #EXT-X-VERSION:7
@@ -29,13 +30,13 @@ func TestTrickplayPlaylistFormat(t *testing.T) {
 #EXT-X-IMAGES-ONLY
 #EXTINF:1000,
 #EXT-X-TILES:RESOLUTION=320x180,LAYOUT=10x10,DURATION=10
-0.jpg?MediaSourceId=0123456789abcdef0123456789abcdef&ApiKey=token
+0.jpg?MediaSourceId=0123456789abcdef0123456789abcdef&PolyfinGrant=grant
 #EXTINF:1000,
 #EXT-X-TILES:RESOLUTION=320x180,LAYOUT=10x10,DURATION=10
-1.jpg?MediaSourceId=0123456789abcdef0123456789abcdef&ApiKey=token
+1.jpg?MediaSourceId=0123456789abcdef0123456789abcdef&PolyfinGrant=grant
 #EXTINF:500,
 #EXT-X-TILES:RESOLUTION=320x180,LAYOUT=10x10,DURATION=10
-2.jpg?MediaSourceId=0123456789abcdef0123456789abcdef&ApiKey=token
+2.jpg?MediaSourceId=0123456789abcdef0123456789abcdef&PolyfinGrant=grant
 #EXT-X-ENDLIST
 `
 	if got != want {
@@ -44,7 +45,7 @@ func TestTrickplayPlaylistFormat(t *testing.T) {
 	// Fractions of a second, to the millisecond as .NET's "0.###" writes
 	// them.
 	got = trickplayPlaylist(thumbnails.Info{Width: 240, Height: 136, TileWidth: 10, TileHeight: 10, ThumbnailCount: 7, Interval: 2345},
-		version, "token")
+		version, "grant")
 	if !strings.Contains(got, "#EXT-X-TARGETDURATION:1\n") || !strings.Contains(got, "#EXTINF:16.415,\n") ||
 		!strings.Contains(got, ",DURATION=2.345\n") {
 		t.Errorf("fractional playlist\n%s", got)
@@ -147,22 +148,54 @@ func TestTrickplayInItems(t *testing.T) {
 }
 
 // The playlist and the tiles are served to users who may open the title,
-// within their hours, with a token in the header or the URL.
+// within their hours, with a token in the header or the URL. The tile
+// addresses of the playlist carry a grant, never the token: they play
+// for the user they were given to alone, and end with the device's
+// sign-in.
 func TestTrickplayRoutes(t *testing.T) {
 	t.Parallel()
 	s := withThumbnails(t)
 	base := "/Videos/" + s.movie + "/Trickplay/320/"
-	status, body := s.call(http.MethodGet, base+"tiles.m3u8", app("tv", s.token), nil)
-	if want := trickplayPlaylist(s.info, s.versions[0].ID, s.token); status != http.StatusOK || string(body) != want {
-		t.Errorf("playlist: %d\n%s", status, body)
-	}
-	// The tile URLs of the playlist, as players resolve them.
-	for i, tile := range s.tiles {
-		path := base + []string{"0", "1"}[i] + ".jpg?MediaSourceId=" + s.versions[0].ID.String() + "&ApiKey=" + s.token
-		response, data := fetchURL(t, s.url+path, nil)
-		if response.StatusCode != http.StatusOK || string(data) != string(tile) || response.Header.Get("Content-Type") != "image/jpeg" {
-			t.Errorf("tile %d: %d %q %q", i, response.StatusCode, data, response.Header.Get("Content-Type"))
+	tilesOf := func(device, token string) []string {
+		t.Helper()
+		status, body := s.call(http.MethodGet, base+"tiles.m3u8", app(device, token), nil)
+		var tiles []string
+		for line := range strings.SplitSeq(string(body), "\n") {
+			if line != "" && !strings.HasPrefix(line, "#") {
+				tiles = append(tiles, base+line)
+			}
 		}
+		if status != http.StatusOK || len(tiles) != len(s.tiles) || strings.Contains(string(body), token) {
+			t.Fatalf("playlist: %d\n%s", status, body)
+		}
+		if want := trickplayPlaylist(s.info, s.versions[0].ID, mustQuery(t, tiles[0], grantParameter)); string(body) != want {
+			t.Errorf("playlist\n%s\nwant\n%s", body, want)
+		}
+		return tiles
+	}
+	// The tile URLs of the playlist, as players resolve them, and as
+	// jellyfin-web writes them, with the token.
+	for i, given := range tilesOf("tv", s.token) {
+		for _, path := range []string{given, base + []string{"0", "1"}[i] + ".jpg?MediaSourceId=" + s.versions[0].ID.String() + "&ApiKey=" + s.token} {
+			response, data := fetchURL(t, s.url+path, nil)
+			if response.StatusCode != http.StatusOK || string(data) != string(s.tiles[i]) || response.Header.Get("Content-Type") != "image/jpeg" {
+				t.Errorf("tile %d at %s: %d %q %q", i, path, response.StatusCode, data, response.Header.Get("Content-Type"))
+			}
+		}
+	}
+	phone := s.signIn("member", "phone")
+	given := tilesOf("phone", phone)[0]
+	if status, _ := s.call(http.MethodGet, given+"&userId="+s.user.ID.String(), "", nil); status != http.StatusOK {
+		t.Errorf("a tile address naming its own user: %d", status)
+	}
+	if status, _ := s.call(http.MethodGet, given+"&userId="+accounts.ID{1}.String(), "", nil); status != http.StatusForbidden {
+		t.Errorf("a tile address naming another user: %d, want 403", status)
+	}
+	if err := s.store.SignOutDevice(t.Context(), phone); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := s.call(http.MethodGet, given, "", nil); status != http.StatusUnauthorized {
+		t.Errorf("a tile address of a device signed out: %d, want 401", status)
 	}
 	// By the version opened as an item, or without a media source: the
 	// title's thumbnails.
@@ -198,7 +231,7 @@ func TestTrickplayRoutes(t *testing.T) {
 		}
 	}
 	// An API key reads them as no one, or as the user it names.
-	_, key, err := s.store.CreateAPIKey(t.Context(), "Script")
+	_, key, err := s.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

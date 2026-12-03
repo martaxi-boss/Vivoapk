@@ -7,7 +7,6 @@ import (
 	"mime"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -35,10 +34,11 @@ func (h *Handler) userImageRoutes(rt *router) {
 	signedIn := func(method, pattern string, handler http.HandlerFunc) {
 		rt.handle(method, pattern, h.authenticated(handler))
 	}
-	// Apps load pictures without credentials, as Jellyfin allows.
-	rt.handle(http.MethodGet, "/UserImage", http.HandlerFunc(h.userImage))
-	rt.handle(http.MethodGet, "/Users/{userId}/Images/{imageType}", http.HandlerFunc(h.userImage))
-	rt.handle(http.MethodGet, "/Users/{userId}/Images/{imageType}/{imageIndex}", http.HandlerFunc(h.userImage))
+	// Apps load pictures without credentials, as Jellyfin allows, or with
+	// a token in the query string (see tokensInQuery).
+	rt.handle(http.MethodGet, "/UserImage", tokensInQuery(http.HandlerFunc(h.userImage)))
+	rt.handle(http.MethodGet, "/Users/{userId}/Images/{imageType}", tokensInQuery(http.HandlerFunc(h.userImage)))
+	rt.handle(http.MethodGet, "/Users/{userId}/Images/{imageType}/{imageIndex}", tokensInQuery(http.HandlerFunc(h.userImage)))
 	for _, pattern := range []string{"/UserImage", "/Users/{userId}/Images/{imageType}", "/Users/{userId}/Images/{imageType}/{index}"} {
 		signedIn(http.MethodPost, pattern, h.setUserImage)
 		signedIn(http.MethodDelete, pattern, h.deleteUserImage)
@@ -101,8 +101,6 @@ func (h *Handler) userImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	header := w.Header()
-	header.Set("Content-Type", picture.ContentType)
-	header.Set("Content-Length", strconv.Itoa(len(picture.Data)))
 	header.Set("ETag", `"`+picture.Tag+`"`)
 	// A picture asked for by its tag never changes; one asked for without
 	// may change at any time.
@@ -111,14 +109,7 @@ func (h *Handler) userImage(w http.ResponseWriter, r *http.Request) {
 	} else {
 		header.Set("Cache-Control", "no-cache")
 	}
-	if r.Header.Get("If-None-Match") == `"`+picture.Tag+`"` {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(picture.Data)
-	}
+	answerPicture(w, r, picture.Data)
 }
 
 // userImageShown answers whether the picture of the user id may be served

@@ -71,7 +71,7 @@ A user who lost their phone and recovery codes asks an administrator. **Turn off
 - The user then signs in with their password alone, and sets it up again from **My account**, or right after their password if required.
 - An administrator turns their own off from **My account**.
 
-A forgotten-password reset by PIN from a Jellyfin app changes the password only: two-step sign-in stays on (see [Forgotten password](metrics-and-api-keys.md#forgotten-password)).
+A forgotten-password reset by PIN from a Jellyfin app changes the password only: two-step sign-in stays on (see [Forgotten password](metrics-and-api-keys.md#forgotten-password)). A PIN is made only for a client on the local network, as its connection or a known proxy tells it, and the app's answer never holds it: an administrator reads it in the log or on the user's page under **Users**. Behind a reverse proxy, the proxy must be listed under **Known proxies** and set `X-Forwarded-For` or `X-Real-IP` itself (see [Known proxies](reverse-proxy.md#known-proxies)).
 
 A database restored under another `POLYFIN_SECRET_KEY` holds keys the current key cannot read. Their users still sign in with a recovery code, and **My account** says so. An administrator can turn theirs off, and **System › Health** names them (see [Stored keys and tokens](configuration.md#stored-keys-and-tokens)).
 
@@ -91,15 +91,20 @@ To set it up:
 
 | Setting | Where | Default | What it does |
 |---|---|---|---|
-| **Issuer** | **Settings › Security** | Empty, off | The provider's issuer, exactly as its discovery document gives it, `http://` or `https://`, without a query or fragment. Polyfin reads `<issuer>/.well-known/openid-configuration`. `http://` is accepted for a provider on your own network, but see the warning below. |
+| **Issuer** | **Settings › Security** | Empty, off | The provider's issuer, exactly as its discovery document gives it, without a query or fragment. Polyfin reads `<issuer>/.well-known/openid-configuration`. It is an `https://` address, or an `http://` one on the machine Polyfin runs on (`localhost`, `127.0.0.1`, `[::1]`), unless **Allow an http:// issuer** is on. |
+| **Allow an http:// issuer** | **Settings › Security** | Off | Accepts an issuer, and endpoints, at `http://` addresses off Polyfin's machine. See the warning below. |
 | **Button name** | **Settings › Security** | Empty | What the buttons say after "Sign in with", up to 64 bytes. Empty shows the issuer's host name. |
 | **Client ID** | **Settings › Security** | Empty, off | The ID the provider gave Polyfin's client. |
 | **Client secret** | **Settings › Security** | Empty | A confidential client's secret, sent with HTTP Basic authentication, or in the form when the provider lists only `client_secret_post`. Encrypted when the server has a `POLYFIN_SECRET_KEY`, and stored as is otherwise, and never shown again. |
-| **Claim naming the user** | **Settings › Security** | `preferred_username` | The ID token's claim that names someone's account the first time they sign in; the verified email comes next. A name alone never gives an existing account (see [Which account signs in](#which-account-signs-in)). |
+| **Claim naming the user** | **Settings › Security** | `preferred_username` | The ID token's claim an account made by **Create accounts** is named after; the verified email when the claim is no valid name. A name never links an existing account (see [Which account signs in](#which-account-signs-in)). |
 | **Create accounts** | **Settings › Security** | Off | Creates an account, signing in through the provider only, for someone no account is linked to, when no account has their name. Off, they are refused. |
-| **Administrators' claim**, **Administrators' value** | **Settings › Security** | Empty | Both set, someone whose claim is the value, or a list holding it, becomes an administrator on sign-in. With the claim `groups`, Polyfin asks for the `groups` scope when the provider lists it. |
+| **Administrators' claim**, **Administrators' value** | **Settings › Security** | Empty | Both set, someone whose claim is the value, or a list holding it, becomes an administrator on sign-in. With the claim `groups`, Polyfin asks for the `groups` scope when the provider lists it. Both empty, the default, the provider makes nobody an administrator. |
 
-**Use HTTPS.** Polyfin accepts an `http://` issuer, as self-hosted providers often sit on the local network. Over HTTP, though, the client secret, codes and tokens cross the network unencrypted, between Polyfin and the provider, and between browsers and both. Anyone on the way can read them and sign in as their owners. Give the provider an `https://` address, and serve Polyfin's public address over HTTPS too, whenever the sign-in leaves a network you fully trust.
+**Use HTTPS.** Polyfin reaches the provider, for its discovery document, its keys and its tokens, at `https://` addresses only, or at `http://` ones on its own machine, which no network carries and no proxy is asked for. The discovery document must give such endpoints too, and a redirect from an `https://` address to an `http://` one elsewhere is not followed. **Allow an http:// issuer** accepts `http://` anywhere. Over `http://`, the provider's answers, its keys and tokens among them, cross the network unprotected: turn it on only for a provider on a network you fully trust. Serve Polyfin's public address over HTTPS too, whenever the sign-in leaves such a network: the browser carries the codes between Polyfin and the provider.
+
+A provider whose discovery document lists `http://` endpoints off Polyfin's machine, behind an `https://` or local issuer, does not sign in: give it `https://` endpoints, or turn on **Allow an http:// issuer**.
+
+**Choose the administrators' claim with care.** It makes administrators of whoever the provider says holds the value. Pick a claim only the provider's administrators set, such as a group, never one people choose for themselves at the provider, such as `preferred_username`, `name` or `email`.
 
 Polyfin asks for the scopes `openid`, `profile` and `email`, the last two when the provider lists them or lists no scope.
 
@@ -121,10 +126,10 @@ The sign-in starts and ends at the **Public address** (**Settings › Notificati
 
 Someone signing in through the provider gets the account linked to them. The link is the provider's issuer and the person's subject (`sub`), which never change there, kept on the account: it holds whatever their name or email becomes at the provider.
 
-A name alone never gives someone an existing account. The first time someone signs in, no account is linked to them yet. Polyfin then looks at the account named by the **Claim naming the user** claim (`preferred_username` by default), ignoring case, else at the account named by their email, only if the ID token says it is verified (`email_verified` true):
+A name never gives someone an existing account: the provider does not vouch for it, and a person may choose theirs there. The first time someone signs in, no account is linked to them yet:
 
-1. an account you allowed to be linked is linked to them, and they are signed in (see [Linking an existing account](#linking-an-existing-account));
-2. any other account of that name stays as it is, and the sign-in is refused. The sign-in page says the same as when no account has the name, so it does not tell which names exist;
+1. the account you allowed to be linked to their email is linked to them, and they are signed in, when the ID token says the email is verified (`email_verified` true) (see [Linking an existing account](#linking-an-existing-account));
+2. otherwise, an account that bears their name, as the **Claim naming the user** claim (`preferred_username` by default) or as their verified email, ignoring case, stays as it is, and the sign-in is refused. The sign-in page says the same as when no account has the name, so it does not tell which names exist;
 3. when no account has either name, **Create accounts** makes a new one, named after the claim, or the email when the claim is no valid name. It has the permissions of an account created under **Users** without a group, and **Identity provider only** set. With **Create accounts** off, the default, the sign-in is refused.
 
 - An email the provider does not vouch for, or says nothing of, names no account.
@@ -135,12 +140,13 @@ A name alone never gives someone an existing account. The first time someone sig
 An account that existed before its owner first signs in through the provider is linked in one of two ways:
 
 - **From My account:** the owner signs in to the admin app with their password, and their code with two-step sign-in, then presses **Link with …** under **My account › Identity provider**. The provider's page asks them to sign in, and the browser comes back with the account linked. Administrators and accounts with two-step sign-in are linked this way only.
-- **From the user's page:** an administrator turns on **Link at the next provider sign-in** on the user's page under **Users**. It gives the account to the next person who signs in through the provider under its name, as their claim or verified email, and turns off once the link is made.
+- **From the user's page:** an administrator gives, under **Link at the next provider sign-in** on the user's page under **Users**, the email the person has at the provider. The next person who signs in through the provider with that email, which the provider says is verified, gets the account, and the field empties once the link is made. The account's name plays no part.
 
-Turn **Link at the next provider sign-in** on only for an account that is that person's.
+Give an email only when the account is that person's, and only with a provider that verifies the emails it vouches for.
 
 - Whoever holds the account's password keeps it: set **Identity provider only**, or reset the password, when someone else may know it.
-- It is not offered for an administrator, nor for an account with two-step sign-in. Given to a member who became one since, it links nobody.
+- It is not offered for an administrator, nor for an account with two-step sign-in. It ends when a member becomes one, and the email is free again.
+- One email waits for one account at a time. Emails match regardless of the case of their ASCII letters alone, `A` to `Z`.
 
 A link from **My account** starts at the **Public address**, where the provider answers. Opened at another address, the page names that address instead of the button.
 
@@ -188,7 +194,7 @@ Jellyfin apps cannot open the provider's page. They use Quick Connect: the app s
 - A token naming a key the JWKS lacks makes Polyfin refetch the keys, at most once every 30 seconds.
 - The discovery document must name the issuer set, exactly. Polyfin keeps it an hour, and the keys until a token needs another.
 - The redirect URI is built from the public address, and must be registered at the provider exactly as **Settings › Security** shows it.
-- An `http://` issuer is accepted for a local network provider, but sends the client secret, codes and tokens unencrypted: use HTTPS for the provider and public address (see [Identity provider](#identity-provider-settings)).
+- The issuer, its endpoints and its keys are reached over `https://`, or `http://` on Polyfin's own machine, unless **Allow an http:// issuer** is on. A redirect from such an address to an `http://` one elsewhere fails the sign-in (see [Identity provider](#identity-provider-settings)).
 - The token request, which holds the code, the verifier and, in the form, the client secret for some providers, goes to the token endpoint's host only, or to one of its subdomains: a 307 or 308 from there to another host fails the sign-in.
 - Each return from the provider counts toward the client's failed attempts as a password sign-in: a refused state, code or token counts as a wrong password. Once too many, the browser comes back with "Too many attempts". A return to a browser that began no sign-in there, or that a page of another site has the browser send, is refused and counts nothing.
 - Someone whose account is refused counts as no wrong guess.
@@ -200,7 +206,7 @@ Jellyfin apps cannot open the provider's page. They use Quick Connect: the app s
 **Compared with Jellyfin**
 
 - Jellyfin has no OpenID Connect sign-in of its own: plugins add it, with their own sign-in page. Polyfin's script adds the button to jellyfin-web's sign-in page rather than redirecting `/web/` to the provider. jellyfin-web keeps its sign-in in the browser, unseen by the server, so a redirect would also send there people already signed in, or wanting their password or Quick Connect.
-- Polyfin finds accounts by provider link, then name, then email, and makes administrators from a group. It never takes administrators back, so a provider's change cannot leave the server without one.
+- Polyfin finds accounts by provider link only, links an existing account at a sign-in only to the verified email an administrator gave for it, and makes administrators from a group. It never takes administrators back, so a provider's change cannot leave the server without one.
 
 API details: [Identity provider sign-in](jellyfin-api.md#identity-provider-sign-in-for-apps).
 
@@ -259,7 +265,7 @@ Polyfin counts each client's failed attempts by its address: wrong passwords, co
 - **Reset PINs:** a PIN names no account, so every client guesses at the same PINs, and wrong ones count for the whole server. A PIN refused past the limit stays valid for its 30 minutes: enter it again later. An administrator can also set a new password on the user's page under **Users** (see [Forgotten password](metrics-and-api-keys.md#forgotten-password)).
 - **Other sites' pages:** the Jellyfin API answers pages of any site, for the web apps served elsewhere. Wrong passwords and PINs that a page of another site has the browser send there (`Sec-Fetch-Site: cross-site`) count apart, with the same limit: past it, such attempts from the address are refused (429), and the address's own sign-ins, in apps and in the admin app, are not. They still count toward the block of the account (see [Blocking after wrong passwords](#blocking-after-wrong-passwords)) and toward the server's wrong PINs. A web app served on another site than Polyfin's counts its failures there too.
 - **Many addresses:** Polyfin counts the failures of 100,000 addresses at most. Past that, the address whose last failure is the oldest is forgotten first, so that nobody is refused because many others failed.
-- **Behind a reverse proxy:** list the proxy under **Known proxies**, in **Settings › Security**. Otherwise every client counts as the proxy (see [Known proxies](reverse-proxy.md#known-proxies)).
+- **Behind a reverse proxy:** list the proxy under **Known proxies**, in **Settings › Security**. Otherwise every client counts as the proxy (see [Known proxies](reverse-proxy.md#known-proxies)). The proxy must set `X-Forwarded-For` or `X-Real-IP` itself: through a known proxy that sets neither and passes on what its client sent, each client names the address its attempts count at.
 
 ### Blocking after wrong passwords
 
@@ -303,3 +309,13 @@ A browser in a private window, or one that clears its storage, signs in as a new
 Apps name themselves and their device when they sign in. Polyfin refuses a sign-in whose app name, device name or version is longer than 256 bytes, or whose device identifier is longer than 1,024.
 
 API details: [Device bounds for apps](jellyfin-api.md#device-bounds-for-apps).
+
+## Tokens in addresses
+
+Jellyfin apps send their sign-in token with each request, in a header. For what a player or a browser loads on its own, without that header, some put the token in the address: streams, subtitles, images, downloads and the WebSocket. Polyfin reads a token in an address on those routes only. Anywhere else it counts for nothing, so an address seen in a log, a browser's history or another site's `Referer` opens no account, session, setting or administration page.
+
+The media addresses Polyfin gives apps carry no token at all, but a grant: it plays that user's media and nothing else, and ends when the device signs out, when the password changes, or two days after it was given once nothing plays with it (see [Who a media URL plays for](jellyfin-api.md#who-a-media-url-plays-for)).
+
+An API key also stands with the administrator who made it: a new password, being disabled, no longer being an administrator or a deleted account revokes the keys they made (see [Who a key belongs to](metrics-and-api-keys.md#who-a-key-belongs-to)).
+
+API details: [Tokens in addresses](jellyfin-api.md#tokens-in-addresses).

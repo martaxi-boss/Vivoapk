@@ -38,9 +38,9 @@ const users = {
     providerLinked: 'Linked',
     providerLinkedHelp:
       'Someone at the identity provider signs in as this account, whatever their name there becomes.',
-    providerLinkAllowed: 'Link at the next provider sign-in',
-    providerLinkAllowedHelp:
-      'Not linked yet. On, the next person who signs in through the identity provider under this account’s name, as their claim or their verified email, gets this account, and it turns off. Turn it on only when the account is theirs. Otherwise the account links itself under My account, as administrators and accounts with two-step sign-in always do.',
+    providerLinkEmail: 'Link at the next provider sign-in',
+    providerLinkEmailHelp:
+      'Not linked yet. The email of the person this account is for, as the identity provider gives it: the next person who signs in through the provider with this email, which the provider says is verified, gets this account, and the field empties. A name never links an account. Empty for none. Otherwise the account links itself under My account, as administrators and accounts with two-step sign-in always do.',
     ended: 'Ended',
     endsOn: (date: string) => `Ends on ${date}`,
     endedOn: (date: string) => `Ended on ${date}`,

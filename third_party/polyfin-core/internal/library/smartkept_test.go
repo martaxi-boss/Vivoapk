@@ -1,6 +1,7 @@
 package library
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -317,11 +318,13 @@ func TestASmartListIsNotReadAgainWhileItsLookupsRun(t *testing.T) {
 	}
 }
 
-// Descriptions the addon refuses are not asked again at the next listing
-// of a smart list a user under parental control opens: the read learned
-// nothing to go further with, and asking again would keep the addon's
-// limit reached for everyone.
-func TestASmartListIsNotReadAgainForRefusedRatings(t *testing.T) {
+// Descriptions the addon fails to give are not asked again at the next
+// listing of a smart list a user under parental control opens: the read
+// learned nothing to go further with, and asking again would spend the
+// addon's requests for nothing. A refusal for the rate pauses the lookups
+// instead, as it does background work's (see
+// TestRatingLookupsWaitForAnAddonsPause).
+func TestASmartListIsNotReadAgainForRatingsNotGiven(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.service.smartWait = time.Minute
@@ -331,8 +334,7 @@ func TestASmartListIsNotReadAgainForRefusedRatings(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/meta/") {
 			refused.Add(1)
-			w.Header().Set("Retry-After", "120")
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		addon.ServeHTTP(w, r)
@@ -354,6 +356,243 @@ func TestASmartListIsNotReadAgainForRefusedRatings(t *testing.T) {
 	}
 	if total := e.listing(child, list).Total; total != 10 || refused.Load() != asked {
 		t.Errorf("next listing: %d titles, %d descriptions asked again", total, refused.Load()-asked)
+	}
+}
+
+// While an addon's server pauses its background requests after it refused
+// one for its rate, the ratings a listing looks up are not asked of it: a
+// kid's Home, listed every few seconds, does not keep the pause going for
+// everyone. A title a user opens is still described at once.
+func TestRatingLookupsWaitForAnAddonsPause(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.smartWait = time.Minute
+	e.service.SetRatingWaitEnd(func(time.Duration) <-chan time.Time { return time.After(200 * time.Millisecond) })
+	addon := ratedInDescriptions(20, 0)
+	e.install(addons.Shared(), addon)
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("addons: %v %v", installed, err)
+	}
+	e.service.refusedFor(installed[0], time.Minute)
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(0), BlockUnrated: []string{"Movie"}})
+	list := e.makeList(nil, "Picks", installed[0].ID, []string{"movie/top"}, group(smartlists.MatchAll), smartlists.SortCatalog, 0)
+	if total := e.listing(child, list).Total; total != 0 || addon.metaRequests() != 0 {
+		t.Errorf("%d titles, %d descriptions asked while the addon's pause runs", total, addon.metaRequests())
+	}
+	page := e.listing(e.admin, list)
+	if len(page.Items) == 0 {
+		t.Fatal("the administrator lists no title")
+	}
+	if _, err := e.service.Item(t.Context(), e.admin, page.Items[0].ID); err != nil || addon.metaRequests() == 0 {
+		t.Errorf("a title opened not described at once: %d descriptions asked, %v", addon.metaRequests(), err)
+	}
+}
+
+// listedBy serves an addon's titles and descriptions as rated does,
+// with what it serves counted: the most meta requests under way at once,
+// each answered after a short wait.
+func listedBy(t *testing.T, e env, addon *fakeAddon, most *atomic.Int32) {
+	t.Helper()
+	var running atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/meta/") {
+			n := running.Add(1)
+			defer running.Add(-1)
+			for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		addon.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	if _, err := e.addons.Install(t.Context(), addons.Shared(), server.URL+"/manifest.json", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The ratings a user's listing looks up go a few at a time to an addon's
+// server, lookupsAtOnce at most, without waiting behind background work's
+// window of requests: a listing of 40 titles learns them all within the
+// seconds it waits.
+func TestRatingLookupsGoAFewAtOnceToAServer(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.smartWait = time.Minute
+	e.service.SetRatingWaitEnd(func(time.Duration) <-chan time.Time { return time.After(4 * time.Second) })
+	var most atomic.Int32
+	listedBy(t, e, ratedInDescriptions(40, 0), &most)
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(installed) != 1 {
+		t.Fatalf("addons: %v %v", installed, err)
+	}
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(0), BlockUnrated: []string{"Movie"}})
+	list := e.makeList(nil, "Picks", installed[0].ID, []string{"movie/top"}, group(smartlists.MatchAll), smartlists.SortCatalog, 0)
+	if total := e.listing(child, list).Total; total != 40 {
+		t.Errorf("%d titles, want the 40 looked up", total)
+	}
+	if at := most.Load(); at > lookupsAtOnce || at < 2 {
+		t.Errorf("%d descriptions asked at once, want %d at most", at, lookupsAtOnce)
+	}
+}
+
+// A lookup waiting for an addon's server to end its pause holds none of
+// the places lookups share across servers: another server's titles are
+// looked up meanwhile.
+func TestALookupWaitingForAPauseDelaysNoOtherServer(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.smartWait = time.Minute
+	e.service.SetRatingWaitEnd(func(time.Duration) <-chan time.Time { return time.After(2 * time.Second) })
+	paused := ratedInDescriptions(20, 0)
+	other := ratedInDescriptions(20, 0)
+	other.manifest.ID, other.manifest.Name, other.manifest.IDPrefixes = "other", "Other", []string{"to"}
+	for i, meta := range other.catalogs["movie/top"] {
+		described := other.metas["movie/"+meta.ID]
+		delete(other.metas, "movie/"+meta.ID)
+		meta.ID, described.ID = "to"+meta.ID[2:], "to"+meta.ID[2:]
+		other.catalogs["movie/top"][i], other.metas["movie/"+meta.ID] = meta, described
+	}
+	var most atomic.Int32
+	listedBy(t, e, paused, &most)
+	listedBy(t, e, other, &most)
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil || len(installed) != 2 {
+		t.Fatalf("addons: %v %v", installed, err)
+	}
+	byID := map[string]addons.Addon{}
+	for _, a := range installed {
+		byID[a.Manifest.ID] = a
+	}
+	e.service.refusedFor(byID["rated"], time.Minute)
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(0), BlockUnrated: []string{"Movie"}})
+	waiting := e.makeList(nil, "Waiting", byID["rated"].ID, []string{"movie/top"}, group(smartlists.MatchAll), smartlists.SortCatalog, 0)
+	e.listing(child, waiting)
+	list := e.makeList(nil, "Other", byID["other"].ID, []string{"movie/top"}, group(smartlists.MatchAll), smartlists.SortCatalog, 0)
+	if total := e.listing(child, list).Total; total != 20 || paused.metaRequests() != 0 {
+		t.Errorf("%d of the other server's titles, %d descriptions asked of the server that paused", total, paused.metaRequests())
+	}
+}
+
+// A lookup that had its place in its server's lane, and waits for one of
+// the places lookups share, sends nothing once the server's pause started
+// meanwhile.
+func TestARatingLookupSendsNothingOnceAPauseStarted(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.smartWait = time.Minute
+	e.service.SetRatingWaitEnd(func(time.Duration) <-chan time.Time { return time.After(300 * time.Millisecond) })
+	gate := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+	var held, sent atomic.Int32
+	byID := map[string]addons.Addon{}
+	for i, prefix := range []string{"ta", "tb", "tc"} {
+		addon := ratedInDescriptions(20, 0)
+		addon.manifest.ID, addon.manifest.IDPrefixes = fmt.Sprintf("s%d", i), []string{prefix}
+		for j, meta := range addon.catalogs["movie/top"] {
+			described := addon.metas["movie/"+meta.ID]
+			delete(addon.metas, "movie/"+meta.ID)
+			meta.ID, described.ID = prefix+meta.ID[2:], prefix+meta.ID[2:]
+			addon.catalogs["movie/top"][j], addon.metas["movie/"+meta.ID] = meta, described
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/meta/") {
+				if i < 2 {
+					// The first two servers hold the 8 places lookups share.
+					held.Add(1)
+					<-gate
+				} else {
+					sent.Add(1)
+				}
+			}
+			addon.ServeHTTP(w, r)
+		}))
+		t.Cleanup(server.Close)
+		if _, err := e.addons.Install(t.Context(), addons.Shared(), server.URL+"/manifest.json", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range installed {
+		byID[a.Manifest.ID] = a
+	}
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(0), BlockUnrated: []string{"Movie"}})
+	for _, id := range []string{"s0", "s1"} {
+		e.listing(child, e.makeList(nil, "Held "+id, byID[id].ID, []string{"movie/top"}, group(smartlists.MatchAll), smartlists.SortCatalog, 0))
+	}
+	for deadline := time.Now().Add(10 * time.Second); held.Load() < 2*lookupsAtOnce && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	host := stremio.HostOf(byID["s2"].ManifestURL)
+	e.listing(child, e.makeList(nil, "Paused", byID["s2"].ID, []string{"movie/top"}, group(smartlists.MatchAll), smartlists.SortCatalog, 0))
+	places := 0
+	for deadline := time.Now().Add(5 * time.Second); places < lookupsAtOnce && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		e.service.pace.mu.Lock()
+		if h := e.service.pace.hosts[host]; h != nil {
+			places = h.lookups
+		}
+		e.service.pace.mu.Unlock()
+	}
+	if places != lookupsAtOnce {
+		t.Fatalf("%d lookups had their place in the lane, want %d", places, lookupsAtOnce)
+	}
+	e.service.refusedFor(byID["s2"], time.Minute)
+	close(gate)
+	time.Sleep(time.Second)
+	if n := sent.Load(); n != 0 {
+		t.Errorf("%d descriptions sent once the pause started", n)
+	}
+}
+
+// A metadata addon that serves every identifier, paused after a refusal,
+// does not hold back a child's list of IPTV titles: the IPTV source
+// describes its own titles first, and its lookups take no place in that
+// addon's lane.
+func TestAPausedAddonDoesNotHoldBackAChildsIPTVTitles(t *testing.T) {
+	t.Parallel()
+	const stored = 50
+	e := newScopeEnv(t, []map[string]any{xtreamMovie(1, "Box 000", 0, "1")}, nil, nil)
+	box := e.catalogs[2].AddonID
+	if _, err := e.service.db.Exec(t.Context(), `INSERT INTO iptv_titles (addon_id, type, key, position, name, category, added, search)
+		SELECT $1, 'movie', 'seeded' || i, 1 + i, 'Box ' || lpad(i::text, 3, '0'), c.category, to_timestamp(1700000000 + i),
+			'box ' || lpad(i::text, 3, '0')
+		FROM generate_series(1, $2::integer - 1) AS i, (SELECT category FROM iptv_titles WHERE addon_id = $1 LIMIT 1) AS c`,
+		box, stored); err != nil {
+		t.Fatal(err)
+	}
+	every := &fakeAddon{
+		manifest: stremio.Manifest{ID: "every", Name: "Every", Version: "1", Types: []string{"movie"}, Resources: []stremio.Resource{{Name: "meta"}}},
+		metas:    map[string]stremio.Meta{},
+	}
+	e.install(addons.Shared(), every)
+	installed, err := e.addons.Addons(t.Context(), addons.Shared())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range installed {
+		if a.Manifest.ID == "every" {
+			e.service.refusedFor(a, time.Minute)
+		}
+	}
+	e.service.SetRatingWaitEnd(func(time.Duration) <-chan time.Time { return time.After(2 * time.Second) })
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
+	list, err := e.service.smart.Create(t.Context(), smartlists.List{Name: "Box", ShownAs: smartlists.ShownAsLibrary, Catalogs: e.catalogs[2:],
+		Rules: group(smartlists.MatchAll), Sort: smartlists.SortName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total := e.listing(child, list).Total; total != stored {
+		t.Errorf("%d of the %d IPTV titles", total, stored)
 	}
 }
 

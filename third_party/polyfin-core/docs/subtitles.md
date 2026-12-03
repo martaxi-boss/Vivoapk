@@ -22,7 +22,7 @@ Apps get seven kinds of subtitles:
 - Apps can save the user's subtitle language and subtitle mode, which choose the default track (see [Playback](playback.md#versions-and-analysis)).
 - A user who chose no language gets the server's **Default subtitle language**, under their own mode (see [Default audio and subtitle languages](audio-and-subtitle-tracks.md#default-audio-and-subtitle-languages)).
 - Between subtitle files in the same language, the default is one a user added or one of the version's own (beside a local file, listed with its stream, inside its torrent) rather than an addon's for the title: those were made for the video.
-- Each user's files of a title keep the index their app was given. Files the addons list later come after them, so the app's subtitle requests, which name a file by its index, get the file it was shown. A file an addon no longer lists keeps its place until the title's list is forgotten: 12 hours after its last play, at a refresh of the title, or when a user adds or deletes a file.
+- Each user's files of a title keep the index their app was given. Files the addons list later come after them, past each version's own files and tracks, so the app's subtitle requests, which name a subtitle by its index, get the one it was shown. A file an addon no longer lists keeps its place until the title's list is forgotten: 12 hours after its last play, at a refresh of the title, or when a user adds or deletes a file.
 
 ## Subtitles asked for the version played
 

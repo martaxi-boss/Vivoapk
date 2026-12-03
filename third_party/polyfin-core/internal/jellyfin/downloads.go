@@ -46,7 +46,7 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 		validationProblem(w, map[string][]string{"itemId": {notValid(r.PathValue("itemId"))}})
 		return
 	}
-	user, grant, ok := h.streamAccess(r, servedSignedIn)
+	user, grant, ok := h.streamAccess(r)
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -89,7 +89,7 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, attachment b
 	if opened == item.ID {
 		wanted = grant.Version
 		if wanted == (accounts.ID{}) {
-			wanted = h.firstWorkingVersion(h.mediaContext(r, servedSignedIn, user), user, item)
+			wanted = h.firstWorkingVersion(h.mediaContext(r, user), user, item)
 		}
 	}
 	version, err := h.Library.Version(r.Context(), user, item.ID, wanted)

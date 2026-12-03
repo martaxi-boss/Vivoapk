@@ -14,18 +14,19 @@ import (
 	"github.com/moodiness/polyfin/internal/eclipse"
 )
 
-// Music addons' searches follow the title searches' deadline (see
-// searchdeadline.go): a search answers with what the music addons found
-// by then, not after the slowest of them, which held every search that
-// includes music for its request's 15-second timeout, and jellyfin-web's
-// search page twice over. A search the addon answers later is kept for
-// the next search of the term (searchTTL), and a music addon that held a
-// search past its patience or bound, or whose request timed out, is left
-// out of the searches for a while, as a search catalog is: System ›
-// Health tells it. A search no request waits for any more, as an app gave
-// up on it for a longer term, is stopped, and terms shorter than
-// minMusicTerm are not asked of music addons at all (see shortTerm): an
-// app searching as the user types would ask each addon for every letter.
+// Music addons' searches follow the title searches' deadline, with a
+// longer grace (see searchdeadline.go): a search answers with what the
+// music addons found by then, not after the slowest of them, which held
+// every search that includes music for its request's 15-second timeout,
+// and jellyfin-web's search page twice over. A search the addon answers
+// later is kept for the next search of the term (searchTTL), and a music
+// addon that held a search past its patience or bound, or whose request
+// timed out, is left out of the searches for a while, as a search catalog
+// is: System › Health tells it. A search no request waits for any more,
+// as an app gave up on it for a longer term, is stopped, and terms
+// shorter than minMusicTerm are not asked of music addons at all (see
+// shortTerm): an app searching as the user types would ask each addon for
+// every letter.
 
 // minMusicTerm is the fewest characters a term music addons are asked to
 // search has. Local music folders, read from the database, search any.
@@ -90,7 +91,7 @@ func (s *Service) searchedMusic(ctx context.Context, entries []installed, term s
 		all.Wait()
 		stop()
 	}()
-	_, late := s.awaitSearches(ctx, len(asked), answers)
+	_, late := s.awaitSearches(ctx, len(asked), answers, s.musicGrace)
 	// Once the search answered, the watch on ctx is undone, so that the
 	// searches under way go on. Undoing it may come before the watch ran
 	// for an app that gave up: that app stops them all the same.

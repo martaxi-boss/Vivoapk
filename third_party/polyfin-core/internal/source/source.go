@@ -242,6 +242,11 @@ type Location struct {
 	// as a torrent's file, whose pieces are removed as it stops: the
 	// cache removes them as it closes (see Policy.Keep).
 	Transient bool
+	// CountsItself marks a source whose bytes are counted where they
+	// arrive, as a torrent's are as its peers send them (see Cache.Count):
+	// the cache leaves out what it reads of it, which pieces kept on disk
+	// may answer, or which its swarm sent earlier.
+	CountsItself bool
 }
 
 // Mirror is another copy of a source's file, where it is and how its link
@@ -402,6 +407,11 @@ func aheadBudget(limit int64) int64 {
 // source's headers are waited for (see headerTimeout). Tests shorten it;
 // the server keeps headerTimeout.
 func (c *Cache) SetHeaderTimeout(timeout time.Duration) { c.headerTimeout = timeout }
+
+// HeaderTimeout is how long a source's headers are waited for (see
+// headerTimeout), for the requests of the source's own that the cache
+// does not make, as a relay's.
+func (c *Cache) HeaderTimeout() time.Duration { return c.headerTimeout }
 
 // Count has the bytes each source receives from its origin, its mirrors,
 // its swarm or its storage counted in meters, by the source's identifier,

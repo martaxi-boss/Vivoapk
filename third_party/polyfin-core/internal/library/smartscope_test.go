@@ -273,11 +273,13 @@ func TestASmartListDrawsFromAddonsFoldersAndIPTVAndJudgesTheirTitles(t *testing.
 // local folder, besides an addon's, reads each of them in one query and
 // looks up what its rules and sort need of them in a few statements, not
 // one per title: its listing stays within a bounded number of statements,
-// and reads every catalog within the 3 seconds a listing waits for them,
-// complete. The time it took is logged: a loaded test database, or the
-// race detector, slows it apart from the queries. The IPTV source's titles
-// are stored in one statement, as its refresh stores them, rather than
-// fetched and parsed from its provider, which the test does not measure.
+// and is complete. The listing waits for its catalogs as long as they
+// take, not the 3 seconds a listing waits for them: a loaded test
+// database, or the race detector, slows their reads apart from the
+// queries, past those 3 seconds on a slow runner. The time it took is
+// logged. The IPTV source's titles are stored in one statement, as its
+// refresh stores them, rather than fetched and parsed from its provider,
+// which the test does not measure.
 func TestASmartListOfTenThousandStoredTitlesIsAFewQueries(t *testing.T) {
 	t.Parallel()
 	const stored = 10000
@@ -297,7 +299,6 @@ func TestASmartListOfTenThousandStoredTitlesIsAFewQueries(t *testing.T) {
 		box, stored); err != nil {
 		t.Fatal(err)
 	}
-	e.service.smartWait = smartWait
 	// Every rule is looked up for every title; the last one, which every
 	// title matches, has the list keep them all: both sources' and the
 	// addon's two.
@@ -337,14 +338,59 @@ func TestASmartListOfTenThousandStoredTitlesIsAFewQueries(t *testing.T) {
 	}
 }
 
-// A user under parental control has a smart list's local folder read page
-// by page, its titles judged as they come. Polyfin keeps no page of a local
-// folder or an IPTV source, so none is looked for, in memory or in the
-// database. A list reads such a catalog to no limit (see view.limit):
-// looking for its pages, once their size was known, went through every
-// page up to the 2,147,483,647th title, millions of lookups for each read,
-// past the 3 seconds a listing waits for its catalogs, so that every
-// listing read them again (#1649).
+// A user under parental control has a smart list's local folder read as
+// it is stored, in one query, and its titles judged in one pass, as for
+// other users: the titles whose rating is being looked up, and those past
+// the request's share of lookups, wait for it, and the titles after them,
+// whose rating is known, are listed at once. Read page by page, the folder
+// stopped at its first page, which waited for its ratings.
+func TestAListUnderParentalControlJudgesAStoredCatalogInOnePass(t *testing.T) {
+	t.Parallel()
+	const rated, unrated = 150, 150
+	shelf := make([]stremio.Meta, 0, rated+unrated)
+	described := &fakeAddon{
+		manifest: stremio.Manifest{ID: "described", Name: "Described", Version: "1", Types: []string{"movie"}, IDPrefixes: []string{"tt7"},
+			Resources: []stremio.Resource{{Name: "meta"}}},
+		metas:    map[string]stremio.Meta{},
+		metaGate: make(chan struct{}),
+	}
+	for i := range rated {
+		meta := stremio.Meta{ID: fmt.Sprintf("tt7%06d", i), Type: "movie", Name: fmt.Sprintf("Rated %03d", i)}
+		shelf = append(shelf, meta)
+		meta.Extras = &stremio.Extras{Certification: "G"}
+		described.metas["movie/"+meta.ID] = meta
+	}
+	for i := range unrated {
+		// No addon describes these: unrated, the child sees them.
+		shelf = append(shelf, stremio.Meta{ID: fmt.Sprintf("shelf:%03d", i), Type: "movie", Name: fmt.Sprintf("Shelf %03d", i)})
+	}
+	e := newScopeEnv(t, []map[string]any{xtreamMovie(1, "Ridge", 0, "1")}, shelf, nil)
+	e.install(addons.Shared(), described)
+	// Released before the addon's server closes.
+	t.Cleanup(func() { close(described.metaGate) })
+	e.service.SetRatingWaitEnd(func(time.Duration) <-chan time.Time { return time.After(200 * time.Millisecond) })
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
+	list, err := e.service.smart.Create(t.Context(), smartlists.List{Name: "Shelf", ShownAs: smartlists.ShownAsLibrary, Catalogs: e.catalogs[1:2],
+		Rules: group(smartlists.MatchAll), Sort: smartlists.SortName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total := e.listing(child, list).Total; total != unrated {
+		t.Errorf("%d titles, want the %d whose rating is known", total, unrated)
+	}
+	if windows, pages := e.shelf.windows.Load(), e.shelf.pages.Load(); windows != 1 || pages != 0 {
+		t.Errorf("Shelf read in %d windows and %d pages, want 1 window", windows, pages)
+	}
+}
+
+// A user under parental control has a smart list's local folder read as
+// it is stored. Polyfin keeps no page of a local folder or an IPTV source,
+// so none is looked for, in memory or in the database. A list reads such
+// a catalog to no limit (see view.limit): looking for its pages, once
+// their size was known, went through every page up to the
+// 2,147,483,647th title, millions of lookups for each read, past the 3
+// seconds a listing waits for its catalogs, so that every listing read
+// them again (#1649).
 func TestAListUnderParentalControlReadsALocalFolderAsItStoresIt(t *testing.T) {
 	t.Parallel()
 	const stored = 250
@@ -403,8 +449,7 @@ func TestAListUnderParentalControlReadsAnIPTVSourceAsItStoresIt(t *testing.T) {
 	e.service.SetRatingWaitEnd(everyLookup)
 	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
 	want := 2 + 2*stored
-	// The IPTV titles' ratings are learned over a few listings, then a read
-	// of every page learns its page size.
+	// The IPTV titles' ratings are learned over a few listings.
 	warm := e.list("First", group(smartlists.MatchAll), smartlists.SortName)
 	for range 6 {
 		if e.listing(child, warm).Total == want {
@@ -423,6 +468,43 @@ func TestAListUnderParentalControlReadsAnIPTVSourceAsItStoresIt(t *testing.T) {
 	}
 	if entry := e.keptEntry(child, again); total != want || slices.Contains(entry.missing, true) {
 		t.Errorf("%d titles, want %d, catalogs not read in time %v", total, want, entry.missing)
+	}
+}
+
+// Judging an IPTV source's titles of unknown rating reads the source's
+// state, as each may be described from the source's details: a listing
+// that judges a whole catalog of them reads it once, not once for each
+// title.
+func TestAListUnderParentalControlReadsAnIPTVSourcesStateOnce(t *testing.T) {
+	t.Parallel()
+	const stored = 250
+	first := xtreamMovie(1, "Box 000", 0, "1")
+	first["imdb"] = "tt9000000"
+	var counter *statements
+	e := newScopeEnv(t, []map[string]any{first}, nil, &counter)
+	box := e.catalogs[2].AddonID
+	if _, err := e.service.db.Exec(t.Context(), `INSERT INTO iptv_titles (addon_id, type, key, position, name, category, added, imdb, search)
+		SELECT $1, 'movie', 'seeded' || i, 1 + i, 'Box ' || lpad(i::text, 3, '0'), c.category, to_timestamp(1700000000 + i),
+			'tt9' || lpad(i::text, 6, '0'), 'box ' || lpad(i::text, 3, '0')
+		FROM generate_series(1, $2::integer - 1) AS i, (SELECT category FROM iptv_titles WHERE addon_id = $1 LIMIT 1) AS c`,
+		box, stored); err != nil {
+		t.Fatal(err)
+	}
+	e.service.SetRatingWaitEnd(func(time.Duration) <-chan time.Time { return time.After(200 * time.Millisecond) })
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
+	list, err := e.service.smart.Create(t.Context(), smartlists.List{Name: "Box", ShownAs: smartlists.ShownAsLibrary, Catalogs: e.catalogs[2:],
+		Rules: group(smartlists.MatchAll), Sort: smartlists.SortName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := 0
+	for _, s := range counter.run(func() { e.listing(child, list) }) {
+		if strings.Contains(s.sql, "enrichment AND metadata_names") && slices.Contains(s.args, any(box)) {
+			states++
+		}
+	}
+	if states > 2 {
+		t.Errorf("the IPTV source's state read %d times", states)
 	}
 }
 
@@ -454,66 +536,78 @@ func TestAListUnderParentalControlReadsAnIPTVSourceAgainOnlyOnceItChanged(t *tes
 	}
 }
 
-// changingFolder is Shelf, which counts its changes, and whose catalog page
-// at skip holds, once armed, until released.
-type changingFolder struct {
+// heldFolder is Shelf, which counts its changes, and whose first window
+// read once armed holds, with the titles it read, until released.
+type heldFolder struct {
 	*shelfLocal
 	changes          atomic.Uint64
 	mu               sync.Mutex
 	armed            atomic.Bool
-	skip             int
 	reached, release chan struct{}
 }
 
-func (l *changingFolder) Catalog(ctx context.Context, id accounts.ID, kind, catalog string, skip int, search string) ([]stremio.Meta, error) {
-	if skip == l.skip && l.armed.CompareAndSwap(true, false) {
+func (l *heldFolder) CatalogWindow(ctx context.Context, id accounts.ID, kind, catalog string, start, count int) ([]stremio.Meta, error) {
+	l.mu.Lock()
+	metas, err := l.shelfLocal.CatalogWindow(ctx, id, kind, catalog, start, count)
+	l.mu.Unlock()
+	if l.armed.CompareAndSwap(true, false) {
 		close(l.reached)
 		<-l.release
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.shelfLocal.Catalog(ctx, id, kind, catalog, skip, search)
+	return metas, err
 }
 
-func (l *changingFolder) CatalogWindow(ctx context.Context, id accounts.ID, kind, catalog string, start, count int) ([]stremio.Meta, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.shelfLocal.CatalogWindow(ctx, id, kind, catalog, start, count)
-}
-
-func (l *changingFolder) HeldTitles(ctx context.Context, folders []accounts.ID, ids []string) (map[string]bool, error) {
+func (l *heldFolder) HeldTitles(ctx context.Context, folders []accounts.ID, ids []string) (map[string]bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.shelfLocal.HeldTitles(ctx, folders, ids)
 }
 
-func (l *changingFolder) Changes() uint64 { return l.changes.Load() }
+func (l *heldFolder) Changes() uint64 { return l.changes.Load() }
 
-// A local folder that changes while a user under parental control has it
-// read page by page shows the change at the next listing: the read keeps
-// the version taken before it, not the one the change made.
-func TestAListUnderParentalControlSeesAFolderChangedDuringItsRead(t *testing.T) {
-	t.Parallel()
-	const stored = 250
+// waitReached waits for the folder's one-query read to hold, and fails the
+// test, rather than hanging it, when the folder is never read so.
+func (l *heldFolder) waitReached(t *testing.T) {
+	t.Helper()
+	select {
+	case <-l.reached:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the folder was never read in one query")
+	}
+}
+
+// newHeldFolder makes Shelf a heldFolder of stored titles, a child of
+// the scope's limited to PG-13, and a list of the scope's catalogs.
+func newHeldFolder(t *testing.T, stored int) (scopeEnv, *heldFolder, accounts.User, smartlists.List) {
+	t.Helper()
 	shelf := make([]stremio.Meta, 0, stored)
 	for i := range stored {
 		shelf = append(shelf, stremio.Meta{ID: fmt.Sprintf("shelf:%03d", i), Type: "movie", Name: fmt.Sprintf("Shelf %03d", i)})
 	}
 	e := newScopeEnv(t, []map[string]any{xtreamMovie(1, "Ridge", 0, "1")}, shelf, nil)
-	folder := &changingFolder{shelfLocal: e.shelf, skip: 100, reached: make(chan struct{}), release: make(chan struct{})}
+	folder := &heldFolder{shelfLocal: e.shelf, reached: make(chan struct{}), release: make(chan struct{})}
 	e.service.UseLocal(folder)
 	e.service.SetRatingWaitEnd(everyLookup)
 	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13)})
-	list := e.list("Everything", group(smartlists.MatchAll), smartlists.SortName)
+	return e, folder, child, e.list("Everything", group(smartlists.MatchAll), smartlists.SortName)
+}
+
+// A local folder that changes while a user under parental control has it
+// read shows the change at the next listing: the read keeps the version
+// taken before it, not the one the change made.
+func TestAListUnderParentalControlSeesAFolderChangedDuringItsRead(t *testing.T) {
+	t.Parallel()
+	const stored = 250
+	e, folder, child, list := newHeldFolder(t, stored)
 	folder.armed.Store(true)
 	done := make(chan error, 1)
 	go func() {
 		_, err := e.service.Children(t.Context(), child, SmartListItemID(list.ID), 0, 100, "")
 		done <- err
 	}()
-	// While the read waits at the second page, a title comes first, which
-	// the first page, read already, lacks.
-	<-folder.reached
+	// Once the read has the folder's titles, a title comes first, which
+	// the read lacks.
+	folder.waitReached(t)
 	folder.mu.Lock()
 	folder.titles = append([]stremio.Meta{{ID: "shelf:new", Type: "movie", Name: "Shelf new"}}, folder.titles...)
 	folder.mu.Unlock()
@@ -524,5 +618,92 @@ func TestAListUnderParentalControlSeesAFolderChangedDuringItsRead(t *testing.T) 
 	}
 	if total, want := e.listing(child, list).Total, 2+stored+1+1; total != want {
 		t.Errorf("next listing: %d titles, want %d, the folder's new one among them", total, want)
+	}
+}
+
+// The listings of a smart list that run at once for the same user share
+// one read of its catalogs, as Home lists a list several times at once,
+// and apps retry: a listing that comes while another reads the list waits
+// for that read.
+func TestListingsOfASmartListAtOnceShareOneRead(t *testing.T) {
+	t.Parallel()
+	const stored = 250
+	e, folder, child, list := newHeldFolder(t, stored)
+	folder.armed.Store(true)
+	totals := make(chan int, 2)
+	listing := func() {
+		page, err := e.service.Children(t.Context(), child, SmartListItemID(list.ID), 0, 100, "")
+		if err != nil {
+			t.Error(err)
+		}
+		totals <- page.Total
+	}
+	go listing()
+	folder.waitReached(t)
+	go listing()
+	// A listing that reads on its own reads the folder again meanwhile.
+	for deadline := time.Now().Add(2 * time.Second); folder.windows.Load() < 2 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(folder.release)
+	want := 2 + stored + 1
+	if first, second := <-totals, <-totals; first != want || second != want {
+		t.Errorf("%d and %d titles, want %d", first, second, want)
+	}
+	if windows := folder.windows.Load(); windows != 1 {
+		t.Errorf("the folder read %d times, want once", windows)
+	}
+}
+
+// Listings of a list at once share its read only when they would read it
+// the same way: another user, a listing narrowed by a rating filter, and
+// background work each read it on their own.
+func TestListingsOfASmartListAtOnceShareOnlyTheSameRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		other func(t *testing.T, e scopeEnv, child accounts.User) (context.Context, accounts.User)
+	}{
+		{"another child", func(t *testing.T, e scopeEnv, _ accounts.User) (context.Context, accounts.User) {
+			return t.Context(), e.restrict("sibling", accounts.ParentalControl{MaxRating: new(13)})
+		}},
+		{"the administrator", func(t *testing.T, e scopeEnv, _ accounts.User) (context.Context, accounts.User) {
+			return t.Context(), e.admin
+		}},
+		{"a rating filter", func(t *testing.T, _ scopeEnv, child accounts.User) (context.Context, accounts.User) {
+			return WithRatingFilter(t.Context(), RatingFilter{MaxOfficialRating: "PG"}), child
+		}},
+		{"background work", func(t *testing.T, _ scopeEnv, child accounts.User) (context.Context, accounts.User) {
+			return Background(t.Context()), child
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, folder, child, list := newHeldFolder(t, 50)
+			ctx, user := c.other(t, e, child)
+			folder.armed.Store(true)
+			done := make(chan error, 2)
+			go func() {
+				_, err := e.service.Children(t.Context(), child, SmartListItemID(list.ID), 0, 100, "")
+				done <- err
+			}()
+			folder.waitReached(t)
+			go func() {
+				_, err := e.service.Children(ctx, user, SmartListItemID(list.ID), 0, 100, "")
+				done <- err
+			}()
+			for deadline := time.Now().Add(5 * time.Second); folder.windows.Load() < 2 && time.Now().Before(deadline); {
+				time.Sleep(10 * time.Millisecond)
+			}
+			close(folder.release)
+			for range 2 {
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			}
+			if windows := folder.windows.Load(); windows != 2 {
+				t.Errorf("the folder read %d times, want once for each listing", windows)
+			}
+		})
 	}
 }

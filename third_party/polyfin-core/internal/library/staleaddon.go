@@ -66,7 +66,7 @@ func (s *Service) MarkAddonStale(ctx context.Context, addon accounts.ID) (StaleA
 		kept.at = metasAt
 		return kept, true
 	})
-	s.absent.DeleteFunc(func(key metaKey, _ absence) bool { return key.addon == addon })
+	s.absent.DeleteFunc(func(key metaKey, _ metaAbsence) bool { return key.addon == addon })
 	s.sizes.mu.Lock()
 	for key := range s.sizes.byCatalog {
 		if key.addon == addon {

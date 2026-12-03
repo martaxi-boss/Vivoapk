@@ -65,5 +65,5 @@ func (h *Handler) boxSetImage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	answerPicture(w, r, image)
+	answerPicture(w, r, image.body)
 }

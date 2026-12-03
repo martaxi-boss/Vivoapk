@@ -2,8 +2,10 @@ package admin
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/quickconnect"
@@ -241,4 +243,65 @@ func TestUnknownQuickConnectCodesCountAsFailedAttempts(t *testing.T) {
 		}
 	}
 	pendingRequest(t, api, request)
+}
+
+// A code the page refuses is logged with why, for the user who gave it and
+// from their address, on the lookup and on the approval alike, and never
+// with the code: one no device waits with, one already approved, and one
+// turned down. A code that waits is not logged.
+func TestRefusedQuickConnectCodesAreLoggedWithWhy(t *testing.T) {
+	t.Parallel()
+	log := &syncBuffer{}
+	api := newTestAPI(t, 10, func(o *Options, _ testDeps) {
+		o.Logger = slog.New(slog.NewTextHandler(log, nil))
+	})
+	member := api.signedIn("member", false)
+	initiate := func(device string) quickconnect.Request {
+		request, err := api.quickConnect.Initiate(fromHome, device+"-id", device, "Jellyfin Android TV", "0.20.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return request
+	}
+	waiting, approved, denied := initiate("tv"), initiate("console"), initiate("box")
+	if status, body, _ := member.call(http.MethodGet, "/quick-connect/"+waiting.Code, nil); status != http.StatusOK {
+		t.Fatalf("the waiting device: %d %v", status, body)
+	}
+	if status, _, _ := member.call(http.MethodPost, "/quick-connect", approval(approved.Code)); status != http.StatusNoContent {
+		t.Fatalf("the approval: %d", status)
+	}
+	if err := api.quickConnect.Deny(denied.Code); err != nil {
+		t.Fatal(err)
+	}
+	unknown := fmt.Sprintf("%06d", (mustNumber(t, waiting.Code)+1)%1_000_000)
+	for _, code := range []string{approved.Code, denied.Code, unknown} {
+		if status, body, _ := member.call(http.MethodGet, "/quick-connect/"+code, nil); status != http.StatusNotFound || body["error"] != "unknown_code" {
+			t.Errorf("the lookup of %s: %d %v, want 404 unknown_code", code, status, body)
+		}
+	}
+	if status, body, _ := member.call(http.MethodPost, "/quick-connect", approval(unknown)); status != http.StatusNotFound || body["error"] != "unknown_code" {
+		t.Errorf("the approval of an unknown code: %d %v, want 404 unknown_code", status, body)
+	}
+
+	var reasons []string
+	for line := range strings.SplitSeq(strings.TrimSpace(log.String()), "\n") {
+		if !strings.Contains(line, `msg="A Quick Connect code was refused"`) {
+			continue
+		}
+		_, after, _ := strings.Cut(line, `reason="`)
+		reason, _, _ := strings.Cut(after, `"`)
+		reasons = append(reasons, reason)
+		if !strings.Contains(line, " user=member address=127.0.0.1") {
+			t.Errorf("a refusal without its user and address: %s", line)
+		}
+		for _, code := range []string{waiting.Code, approved.Code, denied.Code, unknown} {
+			if strings.Contains(line, code) {
+				t.Errorf("a refusal logs the code %s: %s", code, line)
+			}
+		}
+	}
+	want := []string{quickconnect.RefusedApproved, quickconnect.RefusedDenied, quickconnect.RefusedExpired, quickconnect.RefusedExpired}
+	if strings.Join(reasons, ",") != strings.Join(want, ",") {
+		t.Errorf("refusals logged: %q, want %q", reasons, want)
+	}
 }

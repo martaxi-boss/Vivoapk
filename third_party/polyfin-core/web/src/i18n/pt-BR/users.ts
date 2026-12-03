@@ -38,9 +38,9 @@ const users: typeof en = {
     providerLinked: 'Vinculada',
     providerLinkedHelp:
       'Uma pessoa do provedor de identidade entra com esta conta, seja qual for o nome dela lá depois.',
-    providerLinkAllowed: 'Vincular no próximo login pelo provedor',
-    providerLinkAllowedHelp:
-      'Ainda não vinculada. Ativado, a próxima pessoa que entrar pelo provedor de identidade com o nome desta conta, pelo claim ou pelo e-mail verificado, recebe esta conta, e a opção se desativa. Ative apenas se a conta for dela. Caso contrário, a conta se vincula por si mesma em Minha conta, como sempre fazem os administradores e as contas com login em duas etapas.',
+    providerLinkEmail: 'Vincular no próximo login pelo provedor',
+    providerLinkEmailHelp:
+      'Ainda não vinculada. O e-mail da pessoa a quem esta conta pertence, como o provedor de identidade o informa: a próxima pessoa que entrar pelo provedor com este e-mail, que o provedor indica como verificado, recebe esta conta, e o campo se esvazia. Um nome nunca vincula uma conta. Vazio para nenhum. Caso contrário, a conta se vincula por si mesma em Minha conta, como sempre fazem os administradores e as contas com login em duas etapas.',
     ended: 'Encerrada',
     endsOn: (date: string) => `Encerra em ${date}`,
     endedOn: (date: string) => `Encerrada em ${date}`,

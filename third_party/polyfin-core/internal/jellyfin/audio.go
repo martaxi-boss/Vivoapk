@@ -33,10 +33,11 @@ import (
 
 func (h *Handler) audioRoutes(rt *router) {
 	// Players fetch audio without credentials, as Jellyfin allows: see
-	// streamAccess.
-	rt.handle(http.MethodGet, "/Audio/{itemId}/{file}", h.meteredFile(h.audioFile))
-	rt.handle(http.MethodGet, "/Audio/{itemId}/universal", h.meteredFile(h.universalAudio))
-	rt.handle(http.MethodGet, "/Audio/{itemId}/hls1/{playlistId}/{file}", h.meteredStream(h.audioSegment))
+	// streamAccess. They may carry a token in the query string (see
+	// tokensInQuery).
+	rt.handle(http.MethodGet, "/Audio/{itemId}/{file}", tokensInQuery(h.meteredFile(h.audioFile)))
+	rt.handle(http.MethodGet, "/Audio/{itemId}/universal", tokensInQuery(h.meteredFile(h.universalAudio)))
+	rt.handle(http.MethodGet, "/Audio/{itemId}/hls1/{playlistId}/{file}", tokensInQuery(h.meteredStream(h.audioSegment)))
 }
 
 // audioCodec reads an Eclipse codec as Jellyfin names it, with its profile.
@@ -183,11 +184,10 @@ func relayTrack(r *http.Request, version library.Version) bool {
 }
 
 // audioURL is the address players fetch a track from as it is, with a
-// grant signed for the caller (see streamURL).
+// grant signed for the caller (see keyedGrant).
 func (h *Handler) audioURL(r *http.Request, item accounts.ID, version library.Version, container string, relay bool) string {
-	caller := callerFrom(r.Context())
-	grant := h.grant(playback.Grant{Version: version.ID, User: caller.User.ID, Device: caller.Device.ID, Relay: relay})
-	query := url.Values{"static": {"true"}, "mediaSourceId": {item.String()}, "Tag": {version.ID.String()}, grantParameter: {grant}}
+	query := url.Values{"static": {"true"}, "mediaSourceId": {item.String()}, "Tag": {version.ID.String()},
+		grantParameter: {h.grant(keyedGrant(r, version.ID, relay))}}
 	extension := container
 	if extension == "" || strings.Contains(extension, ",") {
 		extension = "audio"
@@ -223,7 +223,8 @@ func (h *Handler) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, user
 		h.refusePlay(w, r, user, item, "NoCompatibleStream", plays.FailedNoStream)
 		return
 	}
-	session := h.grant(playback.Grant{Version: version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID, Relay: relayTrack(r, version)})
+	session := h.grant(playback.Grant{Version: version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID, Key: apiKeyOf(r),
+		Relay: keyedRelay(r, relayTrack(r, version))})
 	source := h.audioSource(r, item, version, d)
 	// Jellyfin names the default track in a song's details, not here.
 	source.DefaultAudioStreamIndex = nil
@@ -287,9 +288,6 @@ func audioTranscodingURL(r *http.Request, item accounts.ID, version library.Vers
 		}
 	}
 	q.add("PlaySessionId", session)
-	if token := callerFrom(r.Context()).Token; token != "" {
-		q.add("ApiKey", token)
-	}
 	if t.MaxAudioChannels != "" {
 		q.add("TranscodingMaxAudioChannels", t.MaxAudioChannels)
 	}
@@ -318,14 +316,14 @@ type audioRequest struct {
 // audioOf resolves a request for a track's bytes, answering w when it
 // cannot. The conversion the query asks for is held to what the user may
 // have: none without the conversion permission, and no more than their
-// bitrate limit. route is how Jellyfin guards the request's route.
-func (h *Handler) audioOf(w http.ResponseWriter, r *http.Request, converted bool, route mediaRoute) (audioRequest, bool) {
+// bitrate limit.
+func (h *Handler) audioOf(w http.ResponseWriter, r *http.Request, converted bool) (audioRequest, bool) {
 	opened, ok := parseGUID(r.PathValue("itemId"))
 	if !ok {
 		validationProblem(w, map[string][]string{"itemId": {notValid(r.PathValue("itemId"))}})
 		return audioRequest{}, false
 	}
-	user, grant, ok := h.streamAccess(r, route)
+	user, grant, ok := h.streamAccess(r)
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return audioRequest{}, false
@@ -338,14 +336,10 @@ func (h *Handler) audioOf(w http.ResponseWriter, r *http.Request, converted bool
 		processingError(w, http.StatusNotFound)
 		return audioRequest{}, false
 	}
-	wanted := item.ID
-	for _, name := range []string{"mediaSourceId", "tag"} {
-		if id, ok := parseGUID(query(r, name)); ok {
-			wanted = id
-		}
-	}
-	version, err := h.version(r.Context(), user, item, wanted)
-	if errors.Is(err, library.ErrNotFound) && wanted != item.ID {
+	// The version named (see namedVersion), else the track's own; a
+	// version no longer listed falls back on it too.
+	version, _, err := h.namedVersion(r, user, item)
+	if errors.Is(err, library.ErrNotFound) || err == nil && version.ID == (accounts.ID{}) {
 		version, err = h.version(r.Context(), user, item, item.ID)
 	}
 	if err != nil {
@@ -441,7 +435,7 @@ func (h *Handler) audioFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	static, _ := boolQuery(r, "static")
-	req, ok := h.audioOf(w, r, !static, servedToAnyone)
+	req, ok := h.audioOf(w, r, !static)
 	if !ok {
 		return
 	}
@@ -518,7 +512,7 @@ func segmentFormat(r *http.Request) hls.Format {
 // audioPlaylist answers the master or the media playlist of a track's
 // HLS conversion, whose files carry the same query.
 func (h *Handler) audioPlaylist(w http.ResponseWriter, r *http.Request, master bool) {
-	req, ok := h.audioOf(w, r, true, servedSignedIn)
+	req, ok := h.audioOf(w, r, true)
 	if !ok {
 		return
 	}
@@ -582,7 +576,7 @@ func (h *Handler) audioSegment(w http.ResponseWriter, r *http.Request) {
 		processingError(w, http.StatusNotFound)
 		return
 	}
-	req, ok := h.audioOf(w, r, true, servedSignedIn)
+	req, ok := h.audioOf(w, r, true)
 	if !ok {
 		return
 	}
@@ -633,7 +627,7 @@ func (h *Handler) audioSegment(w http.ResponseWriter, r *http.Request) {
 // or container|codec), then serves the track as it is, its HLS master
 // playlist, or the converted stream.
 func (h *Handler) universalAudio(w http.ResponseWriter, r *http.Request) {
-	req, ok := h.audioOf(w, r, false, servedSignedIn)
+	req, ok := h.audioOf(w, r, false)
 	if !ok {
 		return
 	}

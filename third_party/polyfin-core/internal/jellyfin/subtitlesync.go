@@ -49,22 +49,36 @@ func (h *Handler) syncedSubtitle(ctx context.Context, version accounts.ID, file 
 
 // markSynced ends the names of the addon subtitles synced to a version
 // with "(synced)" in the server language. files are the version's
-// subtitle files, the first of its streams, and shown the stream the app
-// shows, -1 for none. Once the version's speech is known, the subtitles
-// not synced yet are synced first when their text is at hand: those read
+// subtitle files, which streams list, and shown the stream the app shows,
+// -1 for none. Once the version's speech is known, the subtitles not
+// synced yet are synced first when their text is at hand: those read
 // lately, and the one shown, read now.
-func (h *Handler) markSynced(ctx context.Context, version accounts.ID, files []library.ExternalSubtitle, streams []playback.MediaStream, shown int) {
+func (h *Handler) markSynced(ctx context.Context, version accounts.ID, files versionSubtitles, streams []playback.MediaStream, shown int) {
 	if !h.Accounts.Settings().SyncAddonSubtitles {
 		return
 	}
+	// addonFile is the addon's file a stream is, if it is one.
+	addonFile := func(stream playback.MediaStream) (library.ExternalSubtitle, bool) {
+		var file library.ExternalSubtitle
+		switch {
+		case stream.Type != "Subtitle" || !stream.IsExternal || stream.CopyOf != nil:
+			return file, false
+		case stream.Later != nil:
+			file = files.later[*stream.Later]
+		default:
+			file = files.front[stream.Index]
+		}
+		return file, addonSubtitle(file)
+	}
 	timings := h.Playback.SubtitleTimings(ctx, version)
 	if _, known := h.Playback.Speech(ctx, version); known {
-		for i, file := range files {
-			if _, synced := timings[file.ID]; synced || !addonSubtitle(file) {
+		for _, stream := range streams {
+			file, ok := addonFile(stream)
+			if _, synced := timings[file.ID]; !ok || synced {
 				continue
 			}
 			text, read := h.subtitleCache.Get(file.ID)
-			if !read && i == shown {
+			if !read && stream.Index == shown {
 				var err error
 				text, err = h.subtitleFile(ctx, file)
 				read = err == nil
@@ -81,10 +95,8 @@ func (h *Handler) markSynced(ctx context.Context, version accounts.ID, files []l
 	language := h.Accounts.Settings().Language
 	for i := range streams {
 		stream := &streams[i]
-		if stream.Type != "Subtitle" || !stream.IsExternal || stream.Index >= len(files) || !addonSubtitle(files[stream.Index]) {
-			continue
-		}
-		if timing, ok := timings[files[stream.Index].ID]; ok && timing.Changes() {
+		file, ok := addonFile(*stream)
+		if timing, synced := timings[file.ID]; ok && synced && timing.Changes() {
 			stream.DisplayTitle = playback.SyncedTitle(stream.DisplayTitle, language)
 		}
 	}

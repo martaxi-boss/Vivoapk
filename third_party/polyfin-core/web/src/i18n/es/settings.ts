@@ -900,7 +900,10 @@ const settings: typeof en = {
         'Indique primero la dirección pública en Ajustes › Notificaciones: el inicio de sesión empieza y termina allí, y el proveedor devuelve los navegadores a ella.',
       issuer: 'Emisor',
       issuerHelp:
-        'El emisor (issuer) del proveedor, tal como lo da su documento de descubrimiento, como https://id.example.org o https://id.example.org/realms/home. Polyfin lee su /.well-known/openid-configuration. Vacío desactiva el inicio de sesión.',
+        'El emisor (issuer) del proveedor, tal como lo da su documento de descubrimiento, como https://id.example.org o https://id.example.org/realms/home. Polyfin lee su /.well-known/openid-configuration. Es una dirección https://, o una http:// en esta máquina (localhost), salvo que se permita http:// abajo. Vacío desactiva el inicio de sesión.',
+      allowHttp: 'Permitir un emisor http://',
+      allowHttpHelp:
+        'Acepta un emisor, y sus endpoints, en direcciones http:// fuera de esta máquina. Por http://, las respuestas del proveedor, entre ellas sus claves y tokens, cruzan la red sin protección: actívelo solo para un proveedor en una red de total confianza. Desactivado por defecto; activado por la actualización en un servidor cuyo emisor era una dirección así.',
       name: 'Nombre del botón',
       nameHelp:
         'Lo que dicen los botones de inicio de sesión después de «Iniciar sesión con». Vacío muestra el nombre de host del emisor.',
@@ -912,7 +915,7 @@ const settings: typeof en = {
         'El secreto de un cliente confidencial; déjelo vacío para un cliente público. No se vuelve a mostrar. Se cifra si el servidor tiene una POLYFIN_SECRET_KEY, y se guarda tal cual si no.',
       userClaim: 'Claim que nombra al usuario',
       userClaimHelp:
-        'El claim del token de ID que designa la cuenta de la persona, sin distinguir mayúsculas: preferred_username por defecto. Después viene el correo verificado. Un nombre solo nunca da una cuenta existente: esta se vincula en Mi cuenta, o cuando usted lo ha permitido en la página del usuario. Los inicios de sesión posteriores encuentran la cuenta vinculada diga lo que diga el claim.',
+        'El claim del token de ID que da nombre a una cuenta creada por Crear cuentas: preferred_username por defecto, el correo verificado cuando el claim no es un nombre válido. Un nombre nunca vincula una cuenta existente: esta se vincula en Mi cuenta, o con el correo que usted indique en la página del usuario. Los inicios de sesión posteriores encuentran la cuenta vinculada diga lo que diga el claim.',
       createAccounts: 'Crear cuentas',
       createAccountsHelp:
         'Quien no tiene ninguna cuenta vinculada recibe una nueva, con el nombre del claim, si no del correo, con los permisos de una cuenta nueva, que inicia sesión solo con el proveedor. Si una cuenta ya lleva ese nombre, no se crea ninguna. Desactivado, se rechaza. Desactivado por defecto.',

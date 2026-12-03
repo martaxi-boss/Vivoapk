@@ -3,11 +3,12 @@
 // embedded): made
 // at first start in the data folder, with a random password kept in a file
 // only the user can read, listening on 127.0.0.1 alone, started before the
-// server and stopped after it. A cluster a crash of the app left running is
-// stopped, and the lock file of one that crashed is cleared, before it
-// starts again. The indexes of a database whose collation version changed
-// with an update are rebuilt as it starts. Its settings keep it light,
-// clusters made by older versions included.
+// server and stopped after it. The server signs in as a role of its own,
+// which is no superuser (see role.go). A cluster a crash of the app left
+// running is stopped, and the lock file of one that crashed is cleared,
+// before it starts again. The indexes of a database whose collation
+// version changed with an update are rebuilt as it starts. Its settings
+// keep it light, clusters made by older versions included.
 package cluster
 
 import (
@@ -37,10 +38,12 @@ import (
 const Major = "18"
 
 const (
-	// User is the cluster's only role, its superuser, which the server
-	// signs in as; Database is the server's database.
-	User     = "polyfin"
-	Database = "polyfin"
+	// User is the cluster's superuser, which only the cluster's upkeep
+	// signs in as, with the password of passwordFile; ServerUser is the
+	// server's role (see role.go); Database is the server's database.
+	User       = "polyfin"
+	ServerUser = "polyfin_server"
+	Database   = "polyfin"
 
 	// passwordFile and portFile are kept in the cluster's folder, which
 	// PostgreSQL makes readable by the user only.
@@ -65,7 +68,7 @@ const (
 // only. The port is given at each start.
 const settings = `
 # Polyfin Desktop: the server reaches the cluster over TCP on the
-# loopback, with the password of polyfin.password.
+# loopback alone.
 listen_addresses = '127.0.0.1'
 unix_socket_directories = ''
 `
@@ -110,7 +113,10 @@ type Cluster struct {
 	Rebuilding func(on bool)
 
 	password string
-	port     int
+	// serverPassword is ServerUser's, made at the first Prepare and kept
+	// in memory alone.
+	serverPassword string
+	port           int
 }
 
 // Prepare makes the cluster when Dir has none, and reads its password. It
@@ -136,6 +142,11 @@ func (c *Cluster) Prepare(ctx context.Context) (bool, error) {
 	c.password = strings.TrimSpace(string(password))
 	if c.password == "" {
 		return created, fmt.Errorf("the database password file %s is empty", filepath.Join(c.Dir, passwordFile))
+	}
+	if c.serverPassword == "" {
+		if c.serverPassword, err = newPassword(); err != nil {
+			return created, err
+		}
 	}
 	return created, nil
 }
@@ -224,8 +235,9 @@ func newPassword() (string, error) {
 // Start starts the cluster, after stopping one a crash of the app left
 // running or clearing the lock file of one that crashed, on another port
 // when the one chosen is taken as it starts, rebuilds the indexes of the
-// databases whose collation version changed, and creates the server's
-// database when it has none. Prepare must have run.
+// databases whose collation version changed, sets up the server's role,
+// creates the server's database when it has none, and hands the server's
+// role what the superuser owns in it. Prepare must have run.
 func (c *Cluster) Start(ctx context.Context) error {
 	if err := c.recover(ctx); err != nil {
 		return err
@@ -244,6 +256,9 @@ func (c *Cluster) Start(ctx context.Context) error {
 	}
 	if err := c.createDatabase(ctx); err != nil {
 		return err
+	}
+	if err := c.handOver(ctx); err != nil {
+		return fmt.Errorf("give the database to its role: %w", err)
 	}
 	return nil
 }
@@ -334,19 +349,28 @@ func (c *Cluster) Running(ctx context.Context) bool {
 	return c.run(ctx, "pg_ctl", "status", "-D", c.Dir) == nil
 }
 
-// URL is the server's database URL, with the password: never logged.
+// URL is the server's database URL, its role's with the password of this
+// start: never logged.
 func (c *Cluster) URL() string {
-	return c.url(Database)
+	return c.address(ServerUser, c.serverPassword, Database, "")
 }
 
-// url is the URL of database in the cluster. Signing in takes SCRAM, the
+// url is the URL of database in the cluster for the superuser, whose
+// sessions search pg_catalog alone, whatever a database's settings say:
+// the server's role owns its database, and no function of its own is
+// run in the superuser's place.
+func (c *Cluster) url(database string) string {
+	return c.address(User, c.password, database, "&search_path=pg_catalog")
+}
+
+// address is the URL of database for user. Signing in takes SCRAM, the
 // method the cluster is made with, and no other: the password is sent
 // neither as it is nor as an MD5 digest, whatever answers on the port
 // asks for, and what lets anyone in is not taken for the cluster.
-func (c *Cluster) url(database string) string {
-	u := url.URL{Scheme: "postgresql", User: url.UserPassword(User, c.password),
+func (c *Cluster) address(user, password, database, query string) string {
+	u := url.URL{Scheme: "postgresql", User: url.UserPassword(user, password),
 		Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(c.port)), Path: "/" + database,
-		RawQuery: "sslmode=disable&require_auth=scram-sha-256"}
+		RawQuery: "sslmode=disable&require_auth=scram-sha-256" + query}
 	return u.String()
 }
 
@@ -479,7 +503,8 @@ func readLock(path string) (pid, port int, err error) {
 	return pid, port, scanner.Err()
 }
 
-// createDatabase creates the server's database when the cluster has none:
+// createDatabase sets up the server's role (see serverRole), then
+// creates the server's database, owned by it, when the cluster has none:
 // at first start, or after a first start interrupted before it.
 func (c *Cluster) createDatabase(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -489,6 +514,9 @@ func (c *Cluster) createDatabase(ctx context.Context) error {
 		return fmt.Errorf("connect to the database: %w", err)
 	}
 	defer conn.Close(ctx)
+	if err := c.serverRole(ctx, conn); err != nil {
+		return fmt.Errorf("set up the database's role: %w", err)
+	}
 	var exists bool
 	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)", Database).Scan(&exists); err != nil {
 		return err
@@ -497,7 +525,7 @@ func (c *Cluster) createDatabase(ctx context.Context) error {
 		return nil
 	}
 	c.logger().Info("Creating the database", "database", Database)
-	_, err = conn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{Database}.Sanitize())
+	_, err = conn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{Database}.Sanitize()+" OWNER "+pgx.Identifier{ServerUser}.Sanitize())
 	return err
 }
 

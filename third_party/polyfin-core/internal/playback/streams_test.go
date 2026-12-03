@@ -467,3 +467,36 @@ func TestEmbeddedLanguages(t *testing.T) {
 		}
 	}
 }
+
+// What comes after the tracks is numbered from past the last listed one,
+// fonts left out, without a gap: a text copy whose original the streams
+// lack, as when the version was analyzed again since its copies were
+// found, is left out, the next item taking its index.
+func TestTailIsNumberedWithoutAGap(t *testing.T) {
+	t.Parallel()
+	analysis := media.Analysis{Streams: []media.Stream{
+		{Index: 0, Type: "video", Codec: "h264"},
+		{Index: 1, Type: "subtitle", Codec: "hdmv_pgs_subtitle", Language: "ger"},
+		{Index: 2, Type: "attachment", Codec: "ttf"},
+	}}
+	streams := MediaStreams(analysis, []ExternalSubtitle{{Codec: "subrip", Language: "fre"}}, "en")
+	base := TailBase(analysis, 1)
+	streams = AppendTail(streams, base, []TailItem{
+		{Copy: &TextCopy{Original: 2, Slot: 0}},
+		{Copy: &TextCopy{Original: 7, Slot: 1}},
+		{File: ExternalSubtitle{Codec: "subrip", Language: "eng"}, Later: 0},
+	}, "en")
+	var listed []string
+	for i, s := range streams {
+		if s.Index != i {
+			t.Errorf("stream %d has Index %d", i, s.Index)
+		}
+		listed = append(listed, s.Type+" "+s.Language)
+	}
+	if want := []string{"Subtitle fra", "Video ", "Subtitle deu", "Subtitle deu", "Subtitle eng"}; base != 3 || !slices.Equal(listed, want) {
+		t.Errorf("from %d: %q, want from 3: %q", base, listed, want)
+	}
+	if later := streams[len(streams)-1].Later; later == nil || *later != 0 {
+		t.Errorf("the later file's place: %v", later)
+	}
+}

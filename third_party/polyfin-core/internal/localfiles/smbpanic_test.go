@@ -46,16 +46,17 @@ func TestAPanicUnderAnSMBRequestIsItsError(t *testing.T) {
 }
 
 // A panic of the SMB client reading an opened file, outside any request
-// to the share, fails that read, logged with its stack.
+// to the share, fails that read, logged with its stack. The file panics
+// as Go code does, not through a nil pointer: a fault recovered on Windows
+// can write past the goroutine's stack (golang/go#81238).
 func TestAPanicReadingAnSMBFileIsItsError(t *testing.T) {
 	t.Parallel()
 	var logs bytes.Buffer
 	share := newSMB(&url.URL{Scheme: "smb", Host: "127.0.0.1:1", Path: "/media"}, "reader", "pass phrase",
 		slog.New(slog.NewTextHandler(&logs, nil)))
-	// A file the client never opened: reading it panics in the client.
-	f := &smbFile{share: share, file: &smb2.File{}, size: 1 << 10}
-	if _, err := f.Read(make([]byte, 16)); !errors.Is(err, errShareUnreachable) {
-		t.Fatalf("a read that panicked: %v, want the share unreachable", err)
+	f := &smbFile{share: share, file: panicFile{}, size: 1 << 10}
+	if _, err := f.Read(make([]byte, 16)); !errors.Is(err, errShareUnreachable) || !strings.Contains(err.Error(), "a broken read") {
+		t.Fatalf("a read that panicked: %v, want the share unreachable, with the panic", err)
 	}
 	if got := strings.Count(logs.String(), "ended on a panic"); got != 1 || !strings.Contains(logs.String(), "stack=") {
 		t.Fatalf("the panic was logged %d times, want once with its stack: %s", got, logs.String())

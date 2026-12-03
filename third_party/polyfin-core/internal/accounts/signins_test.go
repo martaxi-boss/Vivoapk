@@ -236,7 +236,7 @@ func TestRevokedAPIKeysStopAtOnce(t *testing.T) {
 		func(key APIKey, _ string) error { return store.RevokeAPIKey(ctx, key.ID) },
 		func(_ APIKey, token string) error { return store.RevokeAPIKeyByToken(ctx, token) },
 	} {
-		key, token, err := store.CreateAPIKey(ctx, "Tool")
+		key, token, err := store.CreateAPIKey(ctx, "Tool", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -251,7 +251,7 @@ func TestRevokedAPIKeysStopAtOnce(t *testing.T) {
 		}
 	}
 	// A key in use is remembered, and its use written once a minute.
-	key, token, err := store.CreateAPIKey(ctx, "Tool")
+	key, token, err := store.CreateAPIKey(ctx, "Tool", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,6 +277,70 @@ func TestRevokedAPIKeysStopAtOnce(t *testing.T) {
 	}
 }
 
+// A key looked up by identifier, as the grants given to its caller name
+// it, is remembered a while, forgotten at once by either revocation, and
+// its use is written as for a key sent, once a minute.
+func TestAPIKeysFoundByIdentifierStopAtOnce(t *testing.T) {
+	t.Parallel()
+	store := newStore(t)
+	ctx := t.Context()
+	now := time.Now()
+	store.now = func() time.Time { return now }
+	for name, revoke := range map[string]func(APIKey, string) error{
+		"by identifier": func(key APIKey, _ string) error { return store.RevokeAPIKey(ctx, key.ID) },
+		"by token":      func(_ APIKey, token string) error { return store.RevokeAPIKeyByToken(ctx, token) },
+	} {
+		key, token, err := store.CreateAPIKey(ctx, "Tool", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found, err := store.APIKeyExists(ctx, key.ID); err != nil || !found {
+			t.Fatalf("%s, the key: %v %v", name, found, err)
+		}
+		if err := revoke(key, token); err != nil {
+			t.Fatal(err)
+		}
+		if found, err := store.APIKeyExists(ctx, key.ID); err != nil || found {
+			t.Errorf("%s, once revoked: %v %v", name, found, err)
+		}
+	}
+	key, _, err := store.CreateAPIKey(ctx, "Tool", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := func() time.Time {
+		t.Helper()
+		var at time.Time
+		if err := store.db.QueryRow(ctx, "SELECT last_used_at FROM api_keys WHERE id = $1", key.ID).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	first := now
+	if found, err := store.APIKeyExists(ctx, key.ID); err != nil || !found || !used().Equal(first.Truncate(time.Microsecond)) {
+		t.Fatalf("the key's first use: %v %v %v", found, err, used())
+	}
+	now = first.Add(signInLife + time.Second)
+	if found, err := store.APIKeyExists(ctx, key.ID); err != nil || !found || !used().Equal(first.Truncate(time.Microsecond)) {
+		t.Errorf("use written within a minute: %v %v %v", found, err, used())
+	}
+	now = first.Add(2 * activityResolution)
+	if found, err := store.APIKeyExists(ctx, key.ID); err != nil || !found || !used().Equal(now.Truncate(time.Microsecond)) {
+		t.Errorf("use after a minute: %v %v %v", found, err, used())
+	}
+	// Remembered for signInLife: a row deleted by hand stands until then.
+	if _, err := store.db.Exec(ctx, "DELETE FROM api_keys WHERE id = $1", key.ID); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := store.APIKeyExists(ctx, key.ID); err != nil || !found {
+		t.Errorf("a key found lately: %v %v", found, err)
+	}
+	now = now.Add(signInLife)
+	if found, err := store.APIKeyExists(ctx, key.ID); err != nil || found {
+		t.Errorf("a key deleted by hand, past signInLife: %v %v", found, err)
+	}
+}
+
 func TestALookupStartedBeforeAChangeKeepsNothing(t *testing.T) {
 	t.Parallel()
 	var c signIns
@@ -290,6 +354,10 @@ func TestALookupStartedBeforeAChangeKeepsNothing(t *testing.T) {
 	}
 	if _, ok := c.key("key", now); ok {
 		t.Error("a key read before a change was kept")
+	}
+	c.keepKeyFound(ID{1}, now, generation)
+	if c.keyFound(ID{1}, now) {
+		t.Error("a key found by identifier before a change was kept")
 	}
 	c.keepDevice("token", resolvedDevice{at: now}, c.current())
 	if _, ok := c.device("token", now); !ok {

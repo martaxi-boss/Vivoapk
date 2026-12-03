@@ -101,6 +101,15 @@ Polyfin Desktop and tests:
 
 With `POLYFIN_DESKTOP` set, the server knows that the app starts it again after a restart. It then offers the app's updates in the admin app (see [Restart and updates](updates-and-restarts.md#restart-and-updates)).
 
+The log:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `POLYFIN_LOG_LEVEL` | `info` | What Polyfin writes to its standard error, the container's output: `warn` writes warnings and errors only, and `error` errors only, for a log collected elsewhere. **System › Logs** keeps every line all the same: with **Detailed log** on, its debug lines go to System › Logs only. `info` and `debug` write every line System › Logs shows. The setup code of a server without an administrator is written to standard error at any level. See [Detailed log](#detailed-log). |
+
+- **Not valid:** a value other than `debug`, `info`, `warn` or `error`, such as `error+100`, is logged, and the level stays `info`. It never stops Polyfin from starting.
+- **`debug`:** it also turns on **Detailed log**, once, as the variables that became settings are copied (see [Variables that became settings](#variables-that-became-settings)).
+
 ### Memory limit
 
 In a container with a memory limit, such as Compose's `mem_limit` or `docker run --memory`, Polyfin keeps its own memory under half of it. The other half is left to FFmpeg, which converts in the same container, and to the PostgreSQL that `POLYFIN_DATABASE=embedded` runs there. One conversion takes 200 to 400 MB, a 4K one with HDR tone mapped on the processor about 1 GB. A memory folder for conversion counts in the limit too (see [A memory folder for conversion](installation.md#a-memory-folder-for-conversion)).
@@ -117,6 +126,7 @@ Polyfin logs at the `info` level. It logs at the `debug` level while **Detailed 
 
 - It is off by default.
 - It applies at once, without a restart.
+- **System › Logs** and standard error, the container's output, show the same lines. With `POLYFIN_LOG_LEVEL` set to `warn` or `error`, standard error shows only warnings and errors, or errors, **Detailed log** on or off, while System › Logs keeps every line at the level above.
 
 At the `info` level, Polyfin logs each Jellyfin endpoint an app calls that it does not serve:
 
@@ -129,6 +139,8 @@ It also logs each Quick Connect sign-in it refuses, and each poll it refuses, of
 - with the reason, the app's and device's names, the address and, once known, the user;
 - at most once a minute per reason and address, an IPv6 /64 counted as one address;
 - without the secret or the code.
+
+And each Quick Connect code it refuses to approve, as `A Quick Connect code was refused`, with the reason, the user and their address, never the code: each counts as a failed attempt, which bounds how many are logged (see [Approving a device](jellyfin-compatibility.md#approving-a-device)).
 
 ### Data folder
 
@@ -237,7 +249,7 @@ These variables are now settings of the admin app, and are no longer read at eve
 
 - At the first start of a version that made them settings, Polyfin copies the value of those still set into their setting, once. It never reads them again.
 - A value it cannot use is not copied, and the log says so. It never stops Polyfin from starting.
-- Until they are removed, Polyfin logs at each start that it no longer reads five of them, as the table says.
+- Until they are removed, Polyfin logs at each start that it no longer reads four of them, as the table says.
 
 | Variable | Setting | Logged at each start |
 | --- | --- | --- |
@@ -247,7 +259,7 @@ These variables are now settings of the admin app, and are no longer read at eve
 | `POLYFIN_SEGMENTS` | The databases turned on, and their order, in **Settings › Content** (see [Skip segments](skip-segments.md)) | No |
 | `POLYFIN_RECORDINGS_DIR` | **Record Live TV**, turned on, and **Recordings folder**, in **Settings › Recordings** (see [Live TV](live-tv.md)) | Yes |
 | `POLYFIN_BACKUP_DIR` | **Back up the database**, turned on, and **Backups folder**, in **Settings › Backups** (see [Backups](backups.md)) | Yes |
-| `POLYFIN_LOG_LEVEL` | **Detailed log (to diagnose a problem)**, in **Settings › Diagnostics**. `debug` turns it on; the other levels are not copied. | Yes |
+| `POLYFIN_LOG_LEVEL` | **Detailed log (to diagnose a problem)**, in **Settings › Diagnostics**. `debug` turns it on; the other levels are not copied. The variable is still read at each start, for what standard error shows (see [Detailed log](#detailed-log)). | No |
 | `POLYFIN_CACHE_DIR` | None, and never read: `POLYFIN_DATA_DIR` replaced it, and its `cache` folder holds the cache | No |
 
 <a id="work-folders"></a>

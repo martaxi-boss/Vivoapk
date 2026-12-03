@@ -420,7 +420,12 @@ func (e *Engine) Play(spec Spec) (stop func()) {
 		return func() {}
 	}
 	var once sync.Once
-	return func() { once.Do(func() { e.release(t) }) }
+	return func() {
+		once.Do(func() {
+			t.dropMeter(spec.Received)
+			e.release(t)
+		})
+	}
 }
 
 func (e *Engine) start(spec Spec) *torrent {

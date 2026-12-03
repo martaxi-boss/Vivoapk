@@ -199,9 +199,18 @@ func TestMaxBitrateConvertsFallsBackOrRefuses(t *testing.T) {
 	if source := first(p.playbackInfo(t, "tv", p.token, p.movie, nil)); source.Id != light {
 		t.Errorf("without a device profile: %+v", source)
 	}
-	// Kept or made-up URLs of the heavier version are refused.
-	if status := fetch(stream(heavy)); status != http.StatusForbidden {
+	// Kept or made-up URLs of the heavier version are refused. The title's
+	// identifier stands for the lighter one, which PlaybackInfo chose, and
+	// from a device that chose nothing for the heavier one, first.
+	if status := fetch(stream(p.versions[0].ID.String())); status != http.StatusForbidden {
 		t.Errorf("stream of the heavier version: %d", status)
+	}
+	if status := fetch(stream(heavy)); status != http.StatusPartialContent {
+		t.Errorf("stream of the title: %d", status)
+	}
+	phone := p.signIn("member", "phone")
+	if status := fetch("/Videos/" + p.movie + "/stream?static=true&mediaSourceId=" + heavy + "&ApiKey=" + phone); status != http.StatusForbidden {
+		t.Errorf("stream of the title from a device that chose nothing: %d", status)
 	}
 	if status := fetch(stream(light)); status != http.StatusPartialContent {
 		t.Errorf("stream of the lighter version: %d", status)

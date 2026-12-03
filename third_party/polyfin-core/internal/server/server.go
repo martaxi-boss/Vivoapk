@@ -14,6 +14,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/basepath"
 	"github.com/moodiness/polyfin/internal/forwarded"
+	"github.com/moodiness/polyfin/internal/relayed"
 	"github.com/moodiness/polyfin/internal/webtheme"
 )
 
@@ -372,18 +373,29 @@ func shareAssets(files fs.FS, turn chan struct{}) http.Handler {
 	})
 }
 
-// securityHeaders sets the headers every answer gets, and the admin app's
-// Content-Security-Policy. jellyfin-web at /web/ gets no such policy, as
-// from Jellyfin, which sends none: the admin app's would break it, as it
-// needs inline styles, blob: workers and media, WebAssembly, images and
-// frames from elsewhere (trailers), and pages that frame it.
+// securityHeaders sets the headers every answer gets, and its
+// Content-Security-Policy: the admin app's for the admin app, and for
+// what is no page of either app (the Jellyfin API with the pictures,
+// subtitles, fonts and media it serves, the TV apps' API, DLNA) the one
+// of relayed answers, which makes a file opened as a page run no script
+// in Polyfin's origin; a page served there, a share link's, sets its own.
+// jellyfin-web at /web/ gets no policy, as from Jellyfin, which sends
+// none: the admin app's would break it, as it needs inline styles, blob:
+// workers and media, WebAssembly, images and frames from elsewhere
+// (trailers), and pages that frame it. Neither does the browser script,
+// which userscript managers install from its address.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "no-referrer")
-		if basepath.Of(r) == "" && (r.URL.Path == "/admin" || strings.HasPrefix(r.URL.Path, adminPrefix)) {
+		root := basepath.Of(r) == ""
+		switch p := r.URL.Path; {
+		case root && (p == "/admin" || strings.HasPrefix(p, adminPrefix)):
 			header.Set("Content-Security-Policy", adminPolicy)
+		case p == "/web" || strings.HasPrefix(p, webPrefix) || root && p == companionScriptPath:
+		default:
+			relayed.Sandbox(header)
 		}
 		next.ServeHTTP(w, r)
 	})

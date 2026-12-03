@@ -172,6 +172,16 @@ A stream's address often holds the key the addon was configured with. So Polyfin
 
 Every rule from an addon's streams to a title's versions, in the order Polyfin applies them, is in [Which streams become versions](versions.md#which-streams-become-versions).
 
+### Stremio addons that list music
+
+A Stremio addon's catalogs are video libraries, whatever they list: songs, radio stations or concerts. A catalog of `movie` lists its songs as movies, and one of another type, such as `music`, lists them as videos once turned on (see [What catalogs list](addons-and-libraries.md#what-catalogs-list)).
+
+- **Streams with sound only** do not play there: Polyfin plays an addon's streams as videos, and a stream without a video track is not one. Apps say the title cannot be played.
+- **Music apps** do not find them: they ask for songs, albums and artists, and these libraries have none.
+- **Why:** a Stremio manifest does not tell songs from other titles, as addons type them `movie`, `music` or a type of their own, and Stremio's format has no fields for a song's artist or album.
+
+Music comes from [Eclipse music addons](music.md#music-addons) and [local music folders](music.md#music-folders), with albums, artists and search.
+
 ## Identifiers addons accept
 
 A stream addon's manifest says which identifiers it lists streams for (`idPrefixes`, for each resource and type):
@@ -569,16 +579,18 @@ Some addons limit how many requests one address may send, commonly 10 stream req
 |---|---|---|
 | Background streams | 2 | 8 stream requests went to the server in the last 15 seconds |
 | Background descriptions | 2 | 12 descriptions were asked of the server in the last 5 seconds |
+| Ratings looked up for a limited user's listing | 4 | the server asked Polyfin to wait (see below) |
 
 - **In order:** background requests take their turn in the order they came. The requests asked again after an answer wait behind the others: a title's first answer comes before another title's longer one.
 - **Users first:** what a user waits for is never queued: opening a title, playback info, a play. It is sent at once, joining a request for the same title already under way. It counts in these figures, which leave it room below such limits.
+- **Ratings for limited users:** the descriptions a limited user's listings ask for their ratings (see [Ratings looked up for limited users](user-limits.md#ratings-looked-up-for-limited-users)) have a lane of their own: the listing waits a few seconds for them, so they neither wait behind background requests nor are held to their figures, but go 4 at a time to each server. They count in those figures, as what users open does.
 - **No double asking:** a background request that waited uses the answer a user's request brought meanwhile.
 
 After a refusal for its rate, an addon's server gets no background request for a while:
 
 - **Refusals that count:** HTTP 429, 503 with `Retry-After`, or notices alone that say so ("rate limit", "too many requests"), including a description written as a title.
 - **The pause:** as long as `Retry-After` asks, 15 minutes at most. Without it, a minute, when the refused title is asked again anyway.
-- **Meanwhile:** requests users wait for are still sent. Watchlist checks skip the addon, and check its titles at their next hour.
+- **Meanwhile:** requests users wait for are still sent. The ratings limited users' listings look up are not: they wait for the pause to end, or are looked up by a later listing. Watchlist checks skip the addon, and check its titles at their next hour.
 - **The log:** it says once per pause, at Info, `An addon refused a request for its rate: Polyfin's background requests to its server pause`, with the addon and the wait.
 - **Health:** **System › Health › Addons** shows the pause until it ends, the notices the addon's answers carried, rate limits marked, and its requests of the last hour and day by origin, so that a limit background work reaches shows at a glance (see [What Health shows](health.md#what-health-shows)).
 

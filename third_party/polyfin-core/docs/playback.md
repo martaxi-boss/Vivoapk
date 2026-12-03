@@ -71,7 +71,9 @@ ffprobe and FFmpeg read a stream at an address of Polyfin's own, on the server's
 - **One file:** a file is read by the container its bytes tell, among those that hold one file or one stream. A file whose bytes are a DASH manifest, a list of files to join or a session description (SDP) is not read as one: its analysis fails with `not a playable video`.
 - **Playlists and manifests:** FFmpeg's HLS and DASH readers are used only where Polyfin found a playlist or a manifest, and rewrote its addresses.
 - **Other hosts:** Polyfin's address is also FFmpeg's HTTP proxy, and answers for itself alone. An address a playlist or a manifest would still name is refused there instead of being fetched. FFmpeg skips its proxy for the hosts the server's `no_proxy` environment variable names.
-- **Discs and Polyfin's own files on disk** are read by their path, with FFmpeg's own choice of reader.
+- **Picture subtitles burned in:** a PGS file or a VobSub pair is read with FFmpeg's PGS and VobSub readers alone, whatever its bytes: a file of another kind, such as a manifest or a playlist, fails the conversion. FFmpeg reads Polyfin's copy of it from the disk, or the file at Polyfin's address when it could not be copied, and a pair's `.sub` file not copied at Polyfin's address too.
+- **Files on the server's disk**, those of local folders that scans read (videos, songs, their covers and frames) and recordings, are read by their path with the file protocol alone, and by the containers of one file, as above: a file whose bytes are a playlist or a list of files to join is not read as one, and the files it names are not read in its place.
+- **Discs** are read by their path, with FFmpeg's own disc readers.
 
 ### Which version plays
 

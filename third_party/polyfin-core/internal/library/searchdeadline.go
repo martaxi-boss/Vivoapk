@@ -25,7 +25,8 @@ import (
 // page). A search catalog that held a search for searchPatience or
 // searchBound without answering, or whose request timed out, is left out
 // of the searches for a while (see lateSearches). Music addons' searches
-// follow the same deadline (see searchedMusic).
+// follow the same deadline, but for a longer grace (see musicSearchGrace
+// and searchedMusic).
 //
 // Folder matching and the metadata editor (RemoteSearch) still wait for
 // every addon: a title left out there would leave a file unmatched, or be
@@ -39,6 +40,13 @@ const (
 	// as the term is typed. Past 300 ms an answer no longer feels
 	// immediate; peopleGrace is as long.
 	searchGrace = 300 * time.Millisecond
+	// musicSearchGrace is a music search's grace. Music addons' searches
+	// take from half a second to two, and find different songs: with
+	// searchGrace, the same search gave other songs the first and the
+	// second time, once the slower addons' answers were kept, and missed
+	// the first time the songs only they found. As long as the empty
+	// wait, it still ends as soon as every addon answered.
+	musicSearchGrace = time.Second
 	// searchPatience is how long a search waits for the searches ranked
 	// before one that answered: a slow addon first in the order holds a
 	// search no longer once another addon answered, as long as the grace
@@ -167,17 +175,17 @@ type searchAnswer struct {
 
 // awaitSearches waits for the answers of n search sources, given in their
 // order, until the search's deadline (see above): until each answered;
-// searchGrace after the first source in the order found anything, those
-// before it having answered; searchPatience after a source found
-// anything, or answered with nothing while one before it has not
-// answered; searchEmptyWait after one answered with nothing, every one
-// before it having answered, whatever is found meanwhile; searchBound at
-// most. So the empty wait never cuts a source before the empty answer. A
-// source that failed starts no deadline. all reports that every source
-// answered; late, a search that ended at its patience or bound, while
-// sources had not answered, which the caller leaves out for a while: one
-// that ended at its grace or its empty wait leaves none out.
-func (s *Service) awaitSearches(ctx context.Context, n int, answers <-chan searchAnswer) (all, late bool) {
+// grace after the first source in the order found anything, those before
+// it having answered; searchPatience after a source found anything, or
+// answered with nothing while one before it has not answered;
+// searchEmptyWait after one answered with nothing, every one before it
+// having answered, whatever is found meanwhile; searchBound at most. So
+// the empty wait never cuts a source before the empty answer. A source
+// that failed starts no deadline. all reports that every source answered;
+// late, a search that ended at its patience or bound, while sources had
+// not answered, which the caller leaves out for a while: one that ended
+// at its grace or its empty wait leaves none out.
+func (s *Service) awaitSearches(ctx context.Context, n int, answers <-chan searchAnswer, grace time.Duration) (all, late bool) {
 	answered, hit := make([]bool, n), make([]bool, n)
 	// first reports whether the first source in the order to find
 	// anything did, those before it having answered.
@@ -203,13 +211,13 @@ func (s *Service) awaitSearches(ctx context.Context, n int, answers <-chan searc
 	}
 	bound := time.NewTimer(s.searchBound)
 	defer bound.Stop()
-	var grace, patience, empty <-chan time.Time
+	var graced, patience, empty <-chan time.Time
 	for left := n; left > 0; left-- {
 		select {
 		case a := <-answers:
 			answered[a.at], hit[a.at] = true, a.hit
-			if grace == nil && first() {
-				grace = time.After(s.searchGrace)
+			if graced == nil && first() {
+				graced = time.After(grace)
 			}
 			switch {
 			case a.hit || a.answered && !settled(a.at):
@@ -219,7 +227,7 @@ func (s *Service) awaitSearches(ctx context.Context, n int, answers <-chan searc
 			case a.answered && empty == nil:
 				empty = time.After(s.searchEmptyWait)
 			}
-		case <-grace:
+		case <-graced:
 			return false, false
 		case <-empty:
 			return false, false

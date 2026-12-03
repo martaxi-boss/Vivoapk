@@ -39,9 +39,9 @@ const users: typeof en = {
     providerLinked: 'Verknüpft',
     providerLinkedHelp:
       'Eine Person beim Identitätsanbieter meldet sich mit diesem Konto an, egal wie sie dort später heißt.',
-    providerLinkAllowed: 'Bei der nächsten Anmeldung über den Anbieter verknüpfen',
-    providerLinkAllowedHelp:
-      'Noch nicht verknüpft. Ein: Die nächste Person, die sich über den Identitätsanbieter unter dem Namen dieses Kontos anmeldet, als Claim oder als bestätigte E-Mail-Adresse, bekommt dieses Konto, und die Option schaltet sich aus. Schalte sie nur ein, wenn das Konto dieser Person gehört. Sonst verknüpft sich das Konto selbst unter Mein Konto, wie es Administratoren und Konten mit zweistufiger Anmeldung immer tun.',
+    providerLinkEmail: 'Bei der nächsten Anmeldung über den Anbieter verknüpfen',
+    providerLinkEmailHelp:
+      'Noch nicht verknüpft. Die E-Mail-Adresse der Person, der dieses Konto gehört, wie der Identitätsanbieter sie angibt: Die nächste Person, die sich über den Anbieter mit dieser E-Mail-Adresse anmeldet, die der Anbieter als bestätigt angibt, bekommt dieses Konto, und das Feld leert sich. Ein Name verknüpft nie ein Konto. Leer für keine. Sonst verknüpft sich das Konto selbst unter Mein Konto, wie es Administratoren und Konten mit zweistufiger Anmeldung immer tun.',
     ended: 'Beendet',
     endsOn: (date: string) => `Endet am ${date}`,
     endedOn: (date: string) => `Beendet am ${date}`,

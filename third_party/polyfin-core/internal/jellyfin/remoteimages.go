@@ -370,7 +370,7 @@ func (h *Handler) remoteImage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", taggedImage)
-	answerPicture(w, r, found)
+	answerPicture(w, r, found.body)
 }
 
 // downloadRemoteImage keeps an image listed for an item as its artwork of

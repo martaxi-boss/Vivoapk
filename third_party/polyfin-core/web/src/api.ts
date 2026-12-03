@@ -165,10 +165,10 @@ export type User = {
   /** Whether the account is linked to someone at the identity provider, who signs in as it there. */
   providerLinked: boolean
   /**
-   * Whether an administrator allowed the account to be linked at the next sign-in through the
-   * provider of the person it is named after; the link turns it off.
+   * An administrator's permission to link the account at the next sign-in through the provider of
+   * the person whose verified email this is, '' for none; the link uses it up.
    */
-  providerLinkAllowed: boolean
+  providerLinkEmail: string
 }
 
 /** The fields of a user a group holds, in its sections: Access, Playback and access, and the rest. */
@@ -885,9 +885,10 @@ export type Settings = {
    * The OpenID Connect provider people may sign in with: its issuer, the name its button shows
    * (empty for the issuer's host), and the server's client at it. The client secret is never sent
    * back: providerClientSecretSet tells whether one is saved; providerClientSecret, sent only to
-   * replace it, empty to remove it. providerUserClaim names the claim compared with account names,
-   * the verified email after it; providerCreateAccounts creates an account for someone none
-   * matches; providerAdminClaim and providerAdminValue, both set, make administrators.
+   * replace it, empty to remove it. providerAllowHttp accepts an http:// issuer off this machine.
+   * providerUserClaim names the claim an account providerCreateAccounts creates for someone no
+   * account is linked to is named after, the verified email when it is no valid name;
+   * providerAdminClaim and providerAdminValue, both set, make administrators.
    * providerRedirectUri is the address to register at the provider, empty without a public
    * address (read-only).
    */
@@ -896,6 +897,7 @@ export type Settings = {
   providerClientId: string
   providerClientSecretSet: boolean
   providerClientSecret?: string
+  providerAllowHttp: boolean
   providerUserClaim: string
   providerCreateAccounts: boolean
   providerAdminClaim: string
@@ -1073,8 +1075,8 @@ export type UserPatch = Partial<{
   audioRegion: string
   /** Whether the user signs in through the identity provider only, their password refused. */
   providerOnly: boolean
-  /** See User; refused for an administrator and for an account with two-step sign-in. */
-  providerLinkAllowed: boolean
+  /** See User; '' takes it back. Refused for an administrator and an account with two-step sign-in. */
+  providerLinkEmail: string
   /** One of the themes offered (see WebThemes), or '' for the server's. */
   webTheme: UserWebTheme
   /** True keeps the user from changing their web player theme under My account. */
@@ -2315,8 +2317,18 @@ export type AddonPreferences = {
 /** Signing in with `pin` as the password, before `expiresAt`, makes it the user's new password. */
 type PasswordResetPin = { pin: string; expiresAt: string }
 
-/** A key tools and apps use to call the Jellyfin API with administrator rights. */
-export type ApiKey = { id: string; app: string; createdAt: string; lastUsedAt: string | null }
+/**
+ * A key tools and apps use to call the Jellyfin API with administrator rights. `madeBy` is the
+ * name of the administrator who made it, whose account it stands with; null for a key made before
+ * keys had an owner.
+ */
+export type ApiKey = {
+  id: string
+  app: string
+  createdAt: string
+  lastUsedAt: string | null
+  madeBy: string | null
+}
 
 /** A key just created: `key` is the secret, returned this one time only. */
 export type NewApiKey = ApiKey & { key: string }
@@ -5473,8 +5485,11 @@ type PlayOrigin = {
   routeName: string
 }
 
-/** What every play moves now, in bytes per second: sent to apps, and received from sources. */
-export type ServerBandwidth = { sent: number; received: number }
+/**
+ * What every play moves now, in bytes per second: sent to apps, and received from sources; and
+ * `redirected`, the plays whose app reads the source itself, which neither counts.
+ */
+export type ServerBandwidth = { sent: number; received: number; redirected: number }
 
 export const fetchBandwidth = (signal?: AbortSignal) =>
   request<ServerBandwidth>('GET', '/bandwidth', undefined, signal)

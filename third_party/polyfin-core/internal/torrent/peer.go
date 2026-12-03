@@ -262,13 +262,17 @@ func (p *peer) write() {
 	}
 }
 
-// receiving reads a peer's connection, noting when its bytes arrive.
+// receiving reads a peer's connection, noting when its bytes arrive, and
+// counting them in the torrent's meter, when it has one.
 type receiving struct{ p *peer }
 
 func (r receiving) Read(b []byte) (int, error) {
 	n, err := r.p.conn.Read(b)
 	if n > 0 {
 		r.p.received.Store(time.Now().UnixNano())
+		if meter := r.p.t.meter.Load(); meter != nil {
+			meter.Add(n)
+		}
 	}
 	return n, err
 }

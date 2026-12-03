@@ -491,23 +491,15 @@ func (h *Handler) uploadedImage(w http.ResponseWriter, r *http.Request, id accou
 	tag := library.ImageTag(url)
 	header := w.Header()
 	header.Set("ETag", `"`+tag+`"`)
-	if r.Header.Get("If-None-Match") == `"`+tag+`"` {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	header.Set("Content-Type", picture.ContentType)
-	header.Set("Content-Length", strconv.Itoa(len(picture.Data)))
 	// A tag names one upload, which never changes; a request without one
-	// gets whatever is uploaded now.
+	// gets whatever is uploaded now. A request naming the tag as its ETag
+	// is answered 304 once the upload is known to be a picture.
 	if query(r, "tag") == tag {
 		header.Set("Cache-Control", "public, max-age=604800")
 	} else {
 		header.Set("Cache-Control", "no-cache")
 	}
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(picture.Data)
-	}
+	answerPicture(w, r, picture.Data)
 }
 
 // RemoteSearchResult is Jellyfin's description of a title a metadata

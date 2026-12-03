@@ -67,6 +67,30 @@ func TestGrantsNameTheirDevice(t *testing.T) {
 	}
 }
 
+// A grant names the API key it was given to the caller of, with or
+// without a device and a time, and the key is signed with the rest.
+func TestGrantsNameTheirAPIKey(t *testing.T) {
+	t.Parallel()
+	signer := NewSigner([]byte("a secret of the server, 32 bytes"))
+	at := time.Unix(1_796_234_400, 0)
+	for name, given := range map[string]Grant{
+		"for no user":        {Version: accounts.ID{1, 2, 3}, Key: accounts.ID{7, 7, 7}, Relay: true, Signed: at},
+		"for a user":         {Version: accounts.ID{1, 2, 3}, User: accounts.ID{9, 8, 7}, Key: accounts.ID{7, 7, 7}, Signed: at},
+		"with a device too":  {Version: accounts.ID{1, 2, 3}, User: accounts.ID{9, 8, 7}, Device: accounts.ID{4, 5, 6}, Key: accounts.ID{7, 7, 7}, Signed: at},
+		"without a time too": {User: accounts.ID{9, 8, 7}, Key: accounts.ID{7, 7, 7}},
+	} {
+		token := signer.Sign(given)
+		if got, err := signer.Verify(token); err != nil || got != given {
+			t.Errorf("%s: %+v %v, want %+v", name, got, err, given)
+		}
+		raw, _ := base64.RawURLEncoding.DecodeString(token)
+		raw[33] ^= 1
+		if _, err := signer.Verify(base64.RawURLEncoding.EncodeToString(raw)); !errors.Is(err, ErrInvalidGrant) {
+			t.Errorf("%s, changed: got %v", name, err)
+		}
+	}
+}
+
 // A grant tells when it was signed, to the second, whether it names a
 // device or not, and the time is signed with the rest. A grant signed
 // with no time is as grants were before they told it, and verifies as

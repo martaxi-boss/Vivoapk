@@ -177,7 +177,7 @@ The data folder is Polyfin's `POLYFIN_DATA_DIR` (see [Configuration](configurati
 
 | Folder or file | What it holds |
 | --- | --- |
-| `postgresql` | The database cluster, with the database password in `polyfin.password`, which only you can read |
+| `postgresql` | The database cluster, with the password of its superuser in `polyfin.password`, which only you can read |
 | `tools` | FFmpeg and ffprobe |
 | `log` | The logs: `desktop.log`, the app's; `polyfin.log`, the server's, which **System › Logs** shows too; `postgresql.log`, the database's. At a start, a log past 10 MB is renamed with `.1` |
 | `backups` | The database backups, while **Back up the database** is on, unless **Backups folder** names another folder (see [Backups](backups.md)) |
@@ -194,7 +194,7 @@ Uninstalling the app leaves the data folder. Remove the folder to remove everyth
 To reach the database with your own tools:
 
 - **Address:** `127.0.0.1` alone, on a port chosen at the first start and kept while it stays free. Another one is chosen when another program takes it, even as the database starts. The port is in `postgresql/polyfin.port`.
-- **User:** `polyfin`, with the password in `polyfin.password`.
+- **User:** `polyfin`, the cluster's superuser, with the password in `polyfin.password`. Polyfin itself signs in as `polyfin_server`, a role that owns the `polyfin` database and is no superuser, with a password made at each start and kept in memory alone. What you make in the `polyfin` database as `polyfin` is given to `polyfin_server` at the next start.
 - **Settings:** light ones, appended to `postgresql/postgresql.conf`, with 20 connections at most (see [A light PostgreSQL](installation.md#a-light-postgresql)). A setting written below them, or with `ALTER SYSTEM`, wins.
 - **Version:** PostgreSQL 18. A `postgresql` folder another major version made does not start: the app says so. Move it with a backup and a restore (see [PostgreSQL versions](installation.md#postgresql-versions)).
 

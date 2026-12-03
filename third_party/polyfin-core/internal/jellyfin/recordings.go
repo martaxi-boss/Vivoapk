@@ -53,8 +53,9 @@ func (h *Handler) recordingRoutes(rt *router, signedIn func(method, pattern stri
 	signedIn(http.MethodGet, "/LiveTv/SeriesTimers/{timerId}", h.seriesTimer)
 	managing(http.MethodPost, "/LiveTv/SeriesTimers/{timerId}", h.updateSeriesTimer)
 	managing(http.MethodDelete, "/LiveTv/SeriesTimers/{timerId}", h.cancelSeriesTimer)
-	// Players fetch it without credentials: see liveRecordingFile.
-	rt.handle(http.MethodGet, "/LiveTv/LiveRecordings/{recordingId}/stream", h.meteredFile(h.liveRecordingFile))
+	// Players fetch it without credentials, or with a token in the query
+	// string: see liveRecordingFile and tokensInQuery.
+	rt.handle(http.MethodGet, "/LiveTv/LiveRecordings/{recordingId}/stream", tokensInQuery(h.meteredFile(h.liveRecordingFile)))
 }
 
 // liveTvManagement refuses the routes managing recordings to users without
@@ -1099,7 +1100,7 @@ func (h *Handler) liveRecordingFile(w http.ResponseWriter, r *http.Request) {
 		notFoundProblem(w)
 		return
 	}
-	user, grant, ok := h.streamAccess(r, servedToAnyone)
+	user, grant, ok := h.streamAccess(r)
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return

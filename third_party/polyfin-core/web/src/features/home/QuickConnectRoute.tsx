@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { CheckCircleIcon, DeviceMobileIcon, PlusIcon } from '@phosphor-icons/react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { ApiError, approveQuickConnect, lookupQuickConnect, queryClient, queryKeys } from '@/api'
 import { PageLayout } from '@/app/PageLayout'
 import { useSessionUser } from '@/app/session'
@@ -21,18 +21,14 @@ import {
   StatusPill,
   TextInput,
 } from '@/ui'
-
-/** Jellyfin apps show 6 digits, Silo’s TV apps 8. */
-const shortLength = 6
-const longLength = 8
-/** How long 6 digits wait for more before they are looked up: they may begin 8. */
-const typingPause = 700
+import { codeDigits, longLength, shortLength, typedCodeOf, typingPause } from './quickConnectCode'
 
 /**
  * `/me/quick-connect`: approving a device's Quick Connect code. `?code=`, as `/activate` adds for
  * the QR code of Silo’s TV apps, finds the device and shows it, and approves nothing: Approve comes
- * once the person typed the code their device shows. An account with two-step sign-in then
- * confirms who they are, since the device signs in without the second step.
+ * once the person typed the code their device shows, here or in Home's Quick Connect box, which
+ * opens this page with it (see TypedCode). An account with two-step sign-in then confirms who they
+ * are, since the device signs in without the second step.
  */
 export default function QuickConnectRoute() {
   const { language, t } = useI18n()
@@ -40,13 +36,17 @@ export default function QuickConnectRoute() {
   const confirmation = t.dashboard.server
   const user = useSessionUser()
   const [searchParams] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
   /** The code the link brought, when it is whole. */
   const [linked, setLinked] = useState(() => {
-    const code = (searchParams.get('code') ?? '').replace(/\D/g, '').slice(0, longLength)
+    const code = codeDigits(searchParams.get('code') ?? '')
     return code.length === shortLength || code.length === longLength ? code : ''
   })
-  const [code, setCode] = useState('')
-  const [settled, setSettled] = useState('')
+  /** The code typed in Home's Quick Connect box, which opened this page with it. */
+  const [handed] = useState(() => typedCodeOf(location.state))
+  const [code, setCode] = useState(handed)
+  const [settled, setSettled] = useState(handed)
   const [approvedDevice, setApprovedDevice] = useState<string | null>(null)
   const [method, setMethod] = useState<'code' | 'password'>('code')
   const [proof, setProof] = useState('')
@@ -60,6 +60,11 @@ export default function QuickConnectRoute() {
       !(linked.length === longLength && linked.startsWith(code)))
   /** The code looked up: the one typed, else the link's. Only a typed one is approved. */
   const shown = typed ? code : linked
+
+  // Home's code is taken once: going back to this page, or reloading it, does not look it up again.
+  useEffect(() => {
+    if (handed !== '') void navigate('.', { replace: true, state: null })
+  }, [handed, navigate])
 
   useEffect(() => {
     const timer = setTimeout(() => setSettled(code), typingPause)
@@ -131,12 +136,11 @@ export default function QuickConnectRoute() {
                   onValue={(value) => {
                     approve.reset()
                     setProof('')
-                    setCode(value.replace(/\D/g, '').slice(0, longLength))
+                    setCode(codeDigits(value))
                   }}
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   pattern="[0-9]{6}([0-9]{2})?"
-                  maxLength={longLength}
                   placeholder="000000"
                   mono
                   className="h-15 max-sm:h-14 [&_input]:figures [&_input]:text-[1.75rem] [&_input]:tracking-[0.32em] max-sm:[&_input]:text-[1.5rem] max-sm:[&_input]:tracking-[0.24em]"

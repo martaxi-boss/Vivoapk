@@ -432,8 +432,9 @@ func TestSignInAndSignOut(t *testing.T) {
 	if status, _ := s.call(http.MethodGet, "/Users/Me", app("tv", first), nil); status != http.StatusOK {
 		t.Fatalf("/Users/Me with a fresh token: %d", status)
 	}
-	if status, _ := s.call(http.MethodGet, "/Users/Me?ApiKey="+first, "", nil); status != http.StatusOK {
-		t.Fatalf("/Users/Me with ApiKey: %d", status)
+	// The token in the address opens no account route.
+	if status, _ := s.call(http.MethodGet, "/Users/Me?ApiKey="+first, "", nil); status != http.StatusUnauthorized {
+		t.Fatalf("/Users/Me with ApiKey: %d, want 401", status)
 	}
 	second := s.signIn("alice", "tv")
 	if status, _ := s.call(http.MethodGet, "/Users/Me", app("tv", first), nil); status != http.StatusUnauthorized {
@@ -515,12 +516,17 @@ func TestLegacyAuthorizationFollowsTheSetting(t *testing.T) {
 	s := newTestServer(t, 10)
 	s.user("alice", nil)
 	token := s.signIn("alice", "tv")
-	if status, _ := s.call(http.MethodGet, "/Users/Me?api_key="+token, "", nil); status != http.StatusUnauthorized {
-		t.Errorf("api_key by default: got %d, want 401", status)
+	legacy := `Emby Token="` + token + `"`
+	if status, _ := s.call(http.MethodGet, "/Users/Me", legacy, nil); status != http.StatusUnauthorized {
+		t.Errorf("the Emby scheme by default: got %d, want 401", status)
 	}
 	s.setting(t, func(settings *accounts.Settings) { settings.LegacyAuthorization = true })
-	if status, _ := s.call(http.MethodGet, "/Users/Me?api_key="+token, "", nil); status != http.StatusOK {
-		t.Errorf("api_key with legacy authorization on: got %d, want 200", status)
+	if status, _ := s.call(http.MethodGet, "/Users/Me", legacy, nil); status != http.StatusOK {
+		t.Errorf("the Emby scheme with legacy authorization on: got %d, want 200", status)
+	}
+	// api_key counts on the routes that take a token in the address alone.
+	if status, _ := s.call(http.MethodGet, "/Users/Me?api_key="+token, "", nil); status != http.StatusUnauthorized {
+		t.Errorf("api_key on an account route: got %d, want 401", status)
 	}
 }
 

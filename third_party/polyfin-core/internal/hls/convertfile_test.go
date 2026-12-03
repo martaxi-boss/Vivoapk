@@ -2,6 +2,9 @@ package hls
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -89,5 +92,37 @@ func TestAFileConversionWaitsForAFreeConversion(t *testing.T) {
 	cancel()
 	if err := m.takeFileSlot(ctx); err == nil {
 		t.Error("a cancelled wait took a conversion")
+	}
+}
+
+// A recording converted whole to HEVC with libx265 decodes to its end,
+// read by its path as one file; a file on the disk whose bytes are a list
+// of files to join is not decoded as the files it names.
+func TestAConvertedFileDecodesToItsEnd(t *testing.T) {
+	t.Parallel()
+	ffmpeg, _ := tools(t)
+	dir := t.TempDir()
+	recording := filepath.Join(dir, "recording.ts")
+	if out, err := exec.Command(ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=3:size=160x120:rate=25",
+		"-f", "lavfi", "-i", "sine=duration=3", "-shortest", "-c:v", "mpeg2video", "-c:a", "mp2", "-f", "mpegts", recording).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	m := &Manager{ffmpeg: ffmpeg, done: make(chan struct{}), encodings: map[Key]*encoding{}}
+	m.LimitConversions(func() int { return 1 })
+	copied := filepath.Join(dir, "recording.hevc.mkv")
+	if err := m.ConvertFile(t.Context(), FileConversion{Input: recording, Output: copied, Video: VideoEncoding{Encoder: "libx265",
+		Width: 160, Height: 120, FrameRate: 25}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := m.DecodedLength(t.Context(), copied)
+	if err != nil || decoded < 2900*time.Millisecond {
+		t.Errorf("the copy decoded to %v: %v", decoded, err)
+	}
+	joined := filepath.Join(dir, "joined.mkv")
+	if err := os.WriteFile(joined, []byte("ffconcat version 1.0\nfile 'recording.hevc.mkv'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if decoded, err := m.DecodedLength(t.Context(), joined); err == nil {
+		t.Errorf("a list of files to join decoded to %v", decoded)
 	}
 }

@@ -373,7 +373,7 @@ func (s *Service) describeTitle(ctx context.Context, v view, source installed, t
 						return "", naming, ctx.Err()
 					}
 					if noDescription(err) {
-						s.absent.Put(key, absenceOf(candidate))
+						s.absent.Put(key, metaAbsence{absenceOf(candidate), saidNone(err)})
 					} else if failure == nil {
 						failure = err
 					}

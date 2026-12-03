@@ -55,6 +55,8 @@ func TestVariablesShowTheConfigurationWithoutSecrets(t *testing.T) {
 		"POLYFIN_EXTRA_FEED":     {Value: "https://feeds.example/…", Set: true},
 		// The FFmpeg for older NVIDIA drivers of a test: read when set.
 		"POLYFIN_NVENC13_TOOLS": {Value: "/tmp/nvenc13.json", Set: true, Known: true},
+		// Read at each start, info by default.
+		"POLYFIN_LOG_LEVEL": {Value: "info", Known: true},
 	} {
 		got := byName[name]
 		want.Name = name
@@ -62,7 +64,7 @@ func TestVariablesShowTheConfigurationWithoutSecrets(t *testing.T) {
 			t.Errorf("%s: got %+v, want %+v", name, got, want)
 		}
 	}
-	for _, retired := range []string{"POLYFIN_HWACCEL", "POLYFIN_SEGMENTS", "POLYFIN_LOG_LEVEL", "POLYFIN_CACHE_DIR"} {
+	for _, retired := range []string{"POLYFIN_HWACCEL", "POLYFIN_SEGMENTS", "POLYFIN_CACHE_DIR"} {
 		if _, listed := byName[retired]; listed {
 			t.Errorf("%s is listed while not set", retired)
 		}

@@ -13,8 +13,10 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/bandwidth"
 	"github.com/moodiness/polyfin/internal/torrent/utp"
 )
 
@@ -156,8 +158,15 @@ type torrent struct {
 	err       error
 	upBytes   int64
 	downBytes int64
-	refs      int
-	linger    *time.Timer
+	// meter, when set, counts every byte the peers send, as it arrives:
+	// the meter of the playback that joined the torrent last with one and
+	// still plays, else of the last one that played (see Spec.Received).
+	// meters are those of the playbacks joined with one, the latest last,
+	// under mu.
+	meter  atomic.Pointer[bandwidth.Meter]
+	meters []*bandwidth.Meter
+	refs   int
+	linger *time.Timer
 	// ending tells that the torrent stops once its playbacks end, without
 	// the linger (see Engine.End).
 	ending bool
@@ -245,6 +254,10 @@ func newTorrent(e *Engine, spec Spec, route Route, udp bool) *torrent {
 		flags: map[netip.AddrPort]byte{}, reads: map[*Reader]readSpan{}, changed: make(chan struct{}),
 		flowing: make(chan struct{}), announces: map[string]error{}, extra: map[string]bool{}, settings: map[string]bool{}}
 	t.internet = publicRoute{Route: route, public: e.public}
+	if spec.Received != nil {
+		t.meters = []*bandwidth.Meter{spec.Received}
+	}
+	t.meter.Store(spec.Received)
 	t.extraCtx, t.stopExtra = context.WithCancel(ctx)
 	return t
 }
@@ -365,6 +378,10 @@ func (t *torrent) goAnnounce(tracker string) {
 // be announced to for as long as the torrent runs.
 func (t *torrent) merge(spec Spec, extra []string) {
 	t.mu.Lock()
+	if spec.Received != nil {
+		t.meters = append(t.meters, spec.Received)
+		t.meter.Store(spec.Received)
+	}
 	t.trust(extra)
 	var added []string
 	for _, tracker := range spec.Trackers {
@@ -391,6 +408,23 @@ func (t *torrent) merge(spec Spec, extra []string) {
 	t.mu.Unlock()
 	for _, tracker := range added {
 		t.goAnnounce(tracker)
+	}
+}
+
+// dropMeter drops the meter of a playback of t that ends: the peers'
+// bytes count for the latest playback joined with one that still plays,
+// else still for the one that ended, as those of the linger do.
+func (t *torrent) dropMeter(meter *bandwidth.Meter) {
+	if meter == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if i := slices.Index(t.meters, meter); i >= 0 {
+		t.meters = slices.Delete(t.meters, i, i+1)
+	}
+	if n := len(t.meters); n > 0 {
+		t.meter.Store(t.meters[n-1])
 	}
 }
 

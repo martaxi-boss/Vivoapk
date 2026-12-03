@@ -21,7 +21,8 @@ const maxSignIns = 4096
 // hash of the token, and the users read lately, by identifier: streams,
 // HLS segments and admin requests read their user on every request. It
 // remembers too the devices found signed in lately, by identifier, for
-// the media requests that name their device and carry no token.
+// the media requests that name their device and carry no token, and the
+// API keys found lately, by identifier, for those given to a key's caller.
 // generation counts the changes that forgot them: a lookup that started
 // before one keeps nothing, as what it read may be what the change
 // replaced.
@@ -32,6 +33,7 @@ type signIns struct {
 	keys       map[string]resolvedKey
 	users      map[ID]resolvedUser
 	found      map[ID]time.Time
+	keysFound  map[ID]time.Time
 }
 
 // resolvedDevice is a device and its user as resolved at a time.
@@ -106,8 +108,7 @@ func (c *signIns) deviceByID(id ID, now time.Time) (Device, bool) {
 func (c *signIns) signedIn(id ID, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	at, ok := c.found[id]
-	return ok && now.Sub(at) < signInLife
+	return recent(c.found, id, now)
 }
 
 // keepSignedIn remembers that the device of identifier id was found
@@ -116,16 +117,44 @@ func (c *signIns) signedIn(id ID, now time.Time) bool {
 func (c *signIns) keepSignedIn(id ID, at time.Time, generation uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if generation != c.generation {
-		return
+	if generation == c.generation {
+		keepFound(&c.found, id, at)
 	}
-	if c.found == nil {
-		c.found = map[ID]time.Time{}
+}
+
+// keyFound reports whether the API key of identifier id was found
+// recently.
+func (c *signIns) keyFound(id ID, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return recent(c.keysFound, id, now)
+}
+
+// keepKeyFound remembers that the API key of identifier id was found at a
+// time, in a lookup started in generation, unless a change came since.
+func (c *signIns) keepKeyFound(id ID, at time.Time, generation uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if generation == c.generation {
+		keepFound(&c.keysFound, id, at)
 	}
-	if _, ok := c.found[id]; !ok && len(c.found) >= maxSignIns {
-		prune(c.found, at, func(found time.Time) time.Time { return found })
+}
+
+// recent reports whether found holds id from less than signInLife ago.
+func recent(found map[ID]time.Time, id ID, now time.Time) bool {
+	at, ok := found[id]
+	return ok && now.Sub(at) < signInLife
+}
+
+// keepFound remembers in found that id was found at a time.
+func keepFound(found *map[ID]time.Time, id ID, at time.Time) {
+	if *found == nil {
+		*found = map[ID]time.Time{}
 	}
-	c.found[id] = at
+	if _, ok := (*found)[id]; !ok && len(*found) >= maxSignIns {
+		prune(*found, at, func(found time.Time) time.Time { return found })
+	}
+	(*found)[id] = at
 }
 
 // touched records the activity written for the device of hash and its
@@ -259,6 +288,7 @@ func (c *signIns) forget() {
 	clear(c.keys)
 	clear(c.users)
 	clear(c.found)
+	clear(c.keysFound)
 }
 
 // prune drops the expired entries of a full map, or every entry when none

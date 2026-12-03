@@ -22,6 +22,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/i18n"
 	"github.com/moodiness/polyfin/internal/localization"
+	"github.com/moodiness/polyfin/internal/oidc"
 	"github.com/moodiness/polyfin/internal/torrent"
 )
 
@@ -2152,15 +2153,18 @@ type Settings struct {
 	// The OpenID Connect provider people may sign in with (see
 	// ProviderSignIn): its issuer, the name its button shows, empty for
 	// the issuer's host, and Polyfin's client at it, the secret empty for
-	// a public client. ProviderUserClaim names the claim compared with
-	// account names, the verified email after it; ProviderCreateAccounts
-	// creates an account for someone no account matches. While both
+	// a public client. ProviderAllowHTTP accepts an http:// issuer and
+	// endpoints off this machine (see oidc.AddressAllowed).
+	// ProviderUserClaim names the claim an account ProviderCreateAccounts
+	// creates for someone no account is linked to is named after, the
+	// verified email when it is no valid name. While both
 	// ProviderAdminClaim and ProviderAdminValue are set, the people whose
 	// claim is the value, or a list holding it, become administrators.
 	ProviderIssuer         string
 	ProviderName           string
 	ProviderClientID       string
 	ProviderClientSecret   string
+	ProviderAllowHTTP      bool
 	ProviderUserClaim      string
 	ProviderCreateAccounts bool
 	ProviderAdminClaim     string
@@ -2195,18 +2199,19 @@ const (
 )
 
 // ErrInvalidProvider reports provider settings refused: an issuer that is
-// not an http or https address without a query, a fragment or a user, a
-// name too long or holding control characters, a client ID, a secret or
-// a claim's name too long or holding spaces or control characters, no
-// claim naming the user, or an administrators' value too long or holding
-// control characters.
+// not an https address, or an http one on this machine or with
+// ProviderAllowHTTP, without a query, a fragment or a user, a name too
+// long or holding control characters, a client ID, a secret or a claim's
+// name too long or holding spaces or control characters, no claim naming
+// the user, or an administrators' value too long or holding control
+// characters.
 var ErrInvalidProvider = errors.New("invalid identity provider")
 
 // validProvider checks the provider's settings, trimmed.
 func validProvider(s Settings) bool {
 	if s.ProviderIssuer != "" {
 		issuer, err := url.Parse(s.ProviderIssuer)
-		if err != nil || (issuer.Scheme != "https" && issuer.Scheme != "http") || issuer.Host == "" ||
+		if err != nil || !oidc.AddressAllowed(s.ProviderIssuer, s.ProviderAllowHTTP) ||
 			issuer.User != nil || strings.ContainsAny(s.ProviderIssuer, "?#") || len(s.ProviderIssuer) > MaxProviderIssuerBytes {
 			return false
 		}
@@ -2446,7 +2451,7 @@ const settingsColumns = "server_name, quick_connect_enabled, legacy_authorizatio
 	"conversion_folder, reading_folder, cache_folder, " +
 	"silo_apps, moonfin, " +
 	"poster_ratings, poster_badges, poster_badge_size, poster_template, " +
-	"provider_issuer, provider_name, provider_client_id, provider_client_secret, provider_user_claim, provider_create_accounts, " +
+	"provider_issuer, provider_name, provider_client_id, provider_client_secret, provider_allow_http, provider_user_claim, provider_create_accounts, " +
 	"provider_admin_claim, provider_admin_value, " +
 	"source_cache_preset, source_cache_days, source_cache_credit_days, " +
 	"preload_next_episodes, preload_episodes, preload_mbps, preload_reserve_gb, preload_whole_files"
@@ -2518,7 +2523,8 @@ func (settings *Settings) fields() []any {
 		&settings.ConversionFolder, &settings.ReadingFolder, &settings.CacheFolder,
 		&settings.SiloApps, &settings.Moonfin,
 		&settings.PosterRatings, &settings.PosterBadges, &settings.PosterBadgeSize, &settings.PosterTemplate,
-		&settings.ProviderIssuer, &settings.ProviderName, &settings.ProviderClientID, &settings.ProviderClientSecret, &settings.ProviderUserClaim,
+		&settings.ProviderIssuer, &settings.ProviderName, &settings.ProviderClientID, &settings.ProviderClientSecret, &settings.ProviderAllowHTTP,
+		&settings.ProviderUserClaim,
 		&settings.ProviderCreateAccounts, &settings.ProviderAdminClaim, &settings.ProviderAdminValue,
 		&settings.SourceCachePreset, &settings.SourceCacheDays, &settings.SourceCacheCreditDays,
 		&settings.PreloadNextEpisodes, &settings.PreloadEpisodes, &settings.PreloadMbps, &settings.PreloadReserveGB, &settings.PreloadWholeFiles}

@@ -133,7 +133,7 @@ func TestJellyfinSignInRefusesWhoMayNotHaveASession(t *testing.T) {
 	if err := api.store.SignOutDevice(t.Context(), revoked); err != nil {
 		t.Fatal(err)
 	}
-	_, key, err := api.store.CreateAPIKey(t.Context(), "Requests")
+	_, key, err := api.store.CreateAPIKey(t.Context(), "Requests", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

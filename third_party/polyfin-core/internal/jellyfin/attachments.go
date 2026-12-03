@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"slices"
 	"strconv"
@@ -50,15 +49,11 @@ func mediaAttachments(analysis media.Analysis) []MediaAttachment {
 	return attachments
 }
 
-// attachmentURL is an attached file's DeliveryUrl: Jellyfin's, with the
-// caller's token, as Polyfin signs every media URL it hands out where
-// Jellyfin serves attached files to anyone.
-func attachmentURL(r *http.Request, item, sourceID accounts.ID, index int) string {
-	target := "/Videos/" + hyphenated(item) + "/" + sourceID.String() + "/Attachments/" + strconv.Itoa(index)
-	if token := callerFrom(r.Context()).Token; token != "" {
-		target += "?ApiKey=" + url.QueryEscape(token)
-	}
-	return target
+// attachmentURL is an attached file's DeliveryUrl: Jellyfin's, with a
+// grant for the caller (see deliveryQuery), as Polyfin signs every media
+// URL it hands out where Jellyfin serves attached files to anyone.
+func (h *Handler) attachmentURL(r *http.Request, item, sourceID accounts.ID, index int) string {
+	return "/Videos/" + hyphenated(item) + "/" + sourceID.String() + "/Attachments/" + strconv.Itoa(index) + h.deliveryQuery(r)
 }
 
 // fontMimeTypes are the MIME types jellyfin-web loads attached fonts by.
@@ -112,7 +107,7 @@ func (h *Handler) attachment(w http.ResponseWriter, r *http.Request) {
 		notFoundProblem(w)
 		return
 	}
-	user, _, signedIn := h.streamAccess(r, servedToAnyone)
+	user, _, signedIn := h.streamAccess(r)
 	if !signedIn {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -134,7 +129,7 @@ func (h *Handler) attachment(w http.ResponseWriter, r *http.Request) {
 	// source describes (see firstWorkingVersion), as the app asking is
 	// offered them, with the user's track choices on the title.
 	if wanted == item {
-		wanted = h.firstWorkingVersion(h.mediaContext(r, servedToAnyone, user), user, title)
+		wanted = h.firstWorkingVersion(h.mediaContext(r, user), user, title)
 	}
 	version, err := h.Library.Version(r.Context(), user, item, wanted)
 	if err != nil {

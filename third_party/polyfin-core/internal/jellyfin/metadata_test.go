@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/moodiness/polyfin/internal/accounts"
 )
 
 func TestMetadataEditorAnswersAsJellyfinForAdministrators(t *testing.T) {
@@ -228,6 +230,74 @@ func TestUploadedArtworkReplacesTheAddonsUntilDeleted(t *testing.T) {
 	}
 	if response, _ := e.fetch(t, e.url+"/Items/"+allowed+"/Images/Primary"); response.StatusCode != http.StatusNotFound {
 		t.Errorf("deleted image: %d", response.StatusCode)
+	}
+}
+
+// The pictures Polyfin keeps, uploaded artwork and profile pictures, are
+// served with the type their bytes tell, never the one their row gives,
+// and sandboxed: a row holding no raster picture, as a restored backup
+// written by hand may, is answered as a missing picture is, also to a
+// request naming its ETag, which a picture answers 304.
+func TestKeptPicturesAreServedByWhatTheirBytesAre(t *testing.T) {
+	t.Parallel()
+	e := newEdited(t)
+	allowed := e.ids["Allowed"]
+	if status, _, _ := e.send(http.MethodPost, "/Items/"+allowed+"/Images/Primary", app("dashboard", e.admin), "image/png",
+		base64.StdEncoding.EncodeToString(picture(t, 20, 30, 255))); status != http.StatusNoContent {
+		t.Fatalf("upload: %d", status)
+	}
+	member, err := accounts.ParseID(e.memberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := e.store.SetImage(t.Context(), member, picture(t, 16, 16, 255))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploaded, _ := e.fetch(t, "/Items/"+allowed+"/Images/Primary")
+	if uploaded.StatusCode != http.StatusOK {
+		t.Fatalf("the upload: %d", uploaded.StatusCode)
+	}
+	itemTag := uploaded.Header.Get("ETag")
+	png := string(picture(t, 20, 30, 128))
+	for _, tc := range []struct {
+		name, data, contentType, want string
+	}{
+		{"an SVG image", svgPicture, "image/svg+xml", ""},
+		{"an SVG image named a PNG one", svgPicture, "image/png", ""},
+		{"a page named a JPEG picture", "<!doctype html><script>document.title = 'ran'</script>", "image/jpeg", ""},
+		{"a PNG picture named a page", png, "text/html", "image/png"},
+	} {
+		if _, err := e.pool.Exec(t.Context(), "UPDATE item_images SET image = $2, content_type = $3 WHERE item_id = $1 AND image_type = 'Primary'",
+			allowed, []byte(tc.data), tc.contentType); err != nil {
+			t.Fatal(err)
+		}
+		// A profile picture can only be named a JPEG or a PNG picture.
+		if _, err := e.pool.Exec(t.Context(), "UPDATE users SET image = $2, image_type = 'image/jpeg' WHERE id = $1", member, []byte(tc.data)); err != nil {
+			t.Fatal(err)
+		}
+		for target, etag := range map[string]string{
+			"/Items/" + allowed + "/Images/Primary":                         itemTag,
+			"/Users/" + e.memberID + "/Images/Primary?tag=" + user.ImageTag: `"` + user.ImageTag + `"`,
+		} {
+			response, body := e.fetch(t, target)
+			switch {
+			case tc.want == "" && (response.StatusCode != http.StatusNotFound || len(body) != 0 || response.Header.Get("ETag") != ""):
+				t.Errorf("%s at %s: %d %q, want it not found", tc.name, target, response.StatusCode, response.Header.Get("Content-Type"))
+			case tc.want != "" && (response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != tc.want || string(body) != tc.data):
+				t.Errorf("%s at %s: %d %q, want it as %s", tc.name, target, response.StatusCode, response.Header.Get("Content-Type"), tc.want)
+			case tc.want != "" && !sandboxed(response.Header):
+				t.Errorf("%s at %s is not sandboxed: %q", tc.name, target, response.Header.Get("Content-Security-Policy"))
+			}
+			want := http.StatusNotModified
+			if tc.want == "" {
+				want = http.StatusNotFound
+			}
+			if response, _ := fetchURL(t, e.url+target, http.Header{"If-None-Match": {etag}}); response.StatusCode != want ||
+				want == http.StatusNotFound && response.Header.Get("ETag")+response.Header.Get("Cache-Control") != "" {
+				t.Errorf("%s at %s, naming its ETag %s: %d %q, want %d", tc.name, target, etag, response.StatusCode, response.Header.Get("ETag"), want)
+			}
+		}
 	}
 }
 

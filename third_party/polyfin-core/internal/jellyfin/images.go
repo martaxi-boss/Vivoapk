@@ -1341,7 +1341,7 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 	case width > 0:
 		image = h.resized(r.Context(), source, image, width)
 	}
-	answerPicture(w, r, image)
+	answerPicture(w, r, image.body)
 }
 
 // ownArtworkShown tells whether the artwork of the item id may be served
@@ -1367,14 +1367,16 @@ func (h *Handler) ownArtworkShown(r *http.Request, id accounts.ID, tagged bool) 
 	return h.Library.ReachesArtwork(r.Context(), c.User, holder)
 }
 
-// answerPicture writes a relayed picture as the answer, with the type its
-// bytes tell, never the one its source gave, sandboxed (see package
-// relayed). What is no raster picture by its bytes, an SVG image kept
-// before only pictures were among them, is answered as a missing image
-// is: 404, and nothing for an app to keep.
-func answerPicture(w http.ResponseWriter, r *http.Request, image artwork) {
+// answerPicture writes a picture as the answer, relayed artwork or one
+// Polyfin keeps (uploaded artwork, a profile picture), with the type its
+// bytes tell, never the one its source or its row gave, sandboxed (see
+// package relayed). What is no raster picture by its bytes, an SVG
+// image, is answered as a missing image is: 404, and nothing for an app
+// to keep, even to a request naming the ETag set for it. A picture whose
+// ETag the request names is answered 304.
+func answerPicture(w http.ResponseWriter, r *http.Request, body []byte) {
 	header := w.Header()
-	contentType, ok := relayed.Picture(image.body)
+	contentType, ok := relayed.Picture(body)
 	if !ok {
 		header.Del("ETag")
 		header.Del("Cache-Control")
@@ -1382,11 +1384,15 @@ func answerPicture(w http.ResponseWriter, r *http.Request, image artwork) {
 		return
 	}
 	relayed.Sandbox(header)
+	if etag := header.Get("ETag"); etag != "" && r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	header.Set("Content-Type", contentType)
-	header.Set("Content-Length", strconv.Itoa(len(image.body)))
+	header.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(image.body)
+		_, _ = w.Write(body)
 	}
 }
 

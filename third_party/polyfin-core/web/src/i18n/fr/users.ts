@@ -40,9 +40,9 @@ const users: typeof en = {
     providerLinked: 'Lié',
     providerLinkedHelp:
       'Une personne du fournisseur d’identité se connecte avec ce compte, quel que soit le nom qu’elle y porte ensuite.',
-    providerLinkAllowed: 'Lier à la prochaine connexion par le fournisseur',
-    providerLinkAllowedHelp:
-      'Pas encore lié. Activé, la prochaine personne qui se connecte par le fournisseur d’identité sous le nom de ce compte, par son claim ou son e-mail vérifié, reçoit ce compte, et l’option se désactive. Ne l’activez que si le compte est le sien. Sinon, le compte se lie lui-même dans Mon compte, comme le font toujours les administrateurs et les comptes avec la connexion en deux étapes.',
+    providerLinkEmail: 'Lier à la prochaine connexion par le fournisseur',
+    providerLinkEmailHelp:
+      'Pas encore lié. L’e-mail de la personne à qui ce compte appartient, tel que le donne le fournisseur d’identité\u202f: la prochaine personne qui se connecte par le fournisseur avec cet e-mail, que le fournisseur dit vérifié, reçoit ce compte, et le champ se vide. Un nom ne lie jamais un compte. Vide pour aucun. Sinon, le compte se lie lui-même dans Mon compte, comme le font toujours les administrateurs et les comptes avec la connexion en deux étapes.',
     ended: 'Terminé',
     endsOn: (date: string) => `Prend fin le ${date}`,
     endedOn: (date: string) => `A pris fin le ${date}`,

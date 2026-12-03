@@ -1,6 +1,7 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -88,19 +89,24 @@ type musicEntry struct {
 	AlbumID      string   `json:"albumId,omitempty"`
 	Duration     float64  `json:"duration,omitempty"`
 	Artwork      string   `json:"artwork,omitempty"`
-	ISRC         string   `json:"isrc,omitempty"`
-	Explicit     bool     `json:"explicit,omitempty"`
-	Year         int      `json:"year,omitempty"`
-	Index        int      `json:"index,omitempty"`
-	Disc         int      `json:"disc,omitempty"`
-	Count        int      `json:"count,omitempty"`
-	Genres       []string `json:"genres,omitempty"`
-	Overview     string   `json:"overview,omitempty"`
-	StreamURL    string   `json:"streamUrl,omitempty"`
-	Format       string   `json:"format,omitempty"`
-	Content      string   `json:"content,omitempty"`
-	Lyrics       bool     `json:"lyrics,omitempty"`
-	Gain         *float64 `json:"gain,omitempty"`
+	// Borrowed is artwork an album, artist or playlist the addon gives none
+	// for borrowed from its songs or albums (see stubs), apart from its own
+	// so that it follows them (see musicDetails); shown when it has none of
+	// its own (see Service.musicArtwork).
+	Borrowed  string   `json:"borrowed,omitempty"`
+	ISRC      string   `json:"isrc,omitempty"`
+	Explicit  bool     `json:"explicit,omitempty"`
+	Year      int      `json:"year,omitempty"`
+	Index     int      `json:"index,omitempty"`
+	Disc      int      `json:"disc,omitempty"`
+	Count     int      `json:"count,omitempty"`
+	Genres    []string `json:"genres,omitempty"`
+	Overview  string   `json:"overview,omitempty"`
+	StreamURL string   `json:"streamUrl,omitempty"`
+	Format    string   `json:"format,omitempty"`
+	Content   string   `json:"content,omitempty"`
+	Lyrics    bool     `json:"lyrics,omitempty"`
+	Gain      *float64 `json:"gain,omitempty"`
 }
 
 func trackEntry(t eclipse.Track, index int, content string) musicEntry {
@@ -259,12 +265,22 @@ func musicRecord(entry installed, e musicEntry, parent *accounts.ID) record {
 
 // stubs are the records of the album and artists a track names, and of
 // the artists an album names, which stand for them until they are listed
-// themselves (see saveNew).
+// themselves (see saveNew). They borrow the artwork of what named them,
+// which addons give none of their own for: an album, its track's; an
+// artist, their track's or album's. An explicit item lends none, as the
+// records are every user's, nor does a music folder's, whose albums and
+// artists are as its scans find them (see lendArtwork).
 func stubs(entry installed, records []record) []record {
 	var result []record
+	lent := func(e *musicEntry) string {
+		if e.Explicit || entry.addon.Local() {
+			return ""
+		}
+		return e.Artwork
+	}
 	artists := func(e *musicEntry, names ...string) {
 		for _, name := range uniqueNames(names...) {
-			result = append(result, musicRecord(entry, musicEntry{Type: eclipse.TypeArtist, Title: name, Content: e.Content}, nil))
+			result = append(result, musicRecord(entry, musicEntry{Type: eclipse.TypeArtist, Title: name, Borrowed: lent(e), Content: e.Content}, nil))
 		}
 	}
 	for _, r := range records {
@@ -274,7 +290,7 @@ func stubs(entry installed, records []record) []record {
 		case e.Type == eclipse.TypeTrack:
 			if e.Album != "" {
 				album := musicEntry{Type: eclipse.TypeAlbum, ID: e.AlbumID, Title: e.Album, Artist: e.albumArtist(), Artists: e.AlbumArtists,
-					Artwork: e.Artwork, Year: e.Year, Content: e.Content}
+					Borrowed: lent(e), Year: e.Year, Content: e.Content}
 				result = append(result, musicRecord(entry, album, nil))
 			}
 			artists(e, slices.Concat(e.artistList(), e.albumArtistList())...)
@@ -307,12 +323,15 @@ func creditList(addon accounts.ID, names []string) []Credit {
 	return credits
 }
 
-// musicItem describes the item of a record.
-func musicItem(r record) Item {
+// musicItem describes the item of a record, showing artwork, its own or
+// what it borrowed (see Service.musicArtwork). albumArt is the artwork of
+// a track's album, which apps show for a track without its own, as
+// Jellyfin's AlbumPrimaryImageTag is its album's image.
+func musicItem(r record, artwork, albumArt string) Item {
 	e := r.Music
 	addon := deref(r.Addon)
 	item := Item{ID: r.ID, Kind: r.Kind, Name: e.Title, ParentID: deref(r.Parent), Overview: e.Overview, Genres: e.Genres,
-		ProductionYear: e.Year, Runtime: time.Duration(e.Duration * float64(time.Second)), Images: Images{Primary: e.Artwork},
+		ProductionYear: e.Year, Runtime: time.Duration(e.Duration * float64(time.Second)), Images: Images{Primary: artwork},
 		Explicit: e.Explicit, ISRC: e.ISRC, Available: true}
 	if e.Year > 0 {
 		// Jellyfin dates a release from its year when it knows no more.
@@ -327,7 +346,7 @@ func musicItem(r record) Item {
 		item.NormalizationGain = e.Gain
 		if ref := e.albumRef(addon); ref != "" {
 			item.AlbumID = itemID(ref)
-			item.AlbumPoster = e.Artwork
+			item.AlbumPoster = albumArt
 		}
 		item.Artists, item.AlbumArtists = creditList(addon, e.artistList()), creditList(addon, e.albumArtistList())
 	case eclipse.TypeAlbum:
@@ -843,7 +862,10 @@ func (s *Service) artistOf(ctx context.Context, entry installed, r record) (ecli
 			page = artist
 		}
 		resolved := *e
-		resolved.Resolved, resolved.Artwork, resolved.Genres = artist.ID, page.ArtworkURL, page.Genres
+		resolved.Resolved, resolved.Artwork, resolved.Genres = artist.ID, cmpOr(page.ArtworkURL, e.Artwork), page.Genres
+		if !s.localMusic(entry) {
+			resolved.Borrowed = cmpOr(s.artistCover(page), e.Borrowed)
+		}
 		_ = s.save(ctx, []record{{ID: r.ID, Key: r.Key, Kind: r.Kind, Addon: r.Addon, Parent: r.Parent, Music: &resolved, Confined: r.Confined}})
 		return page, nil
 	}
@@ -859,6 +881,23 @@ func (s *Service) artistOf(ctx context.Context, entry installed, r record) (ecli
 		}
 	}
 	return page, nil
+}
+
+// artistCover is the artwork an artist borrows from their page, for an
+// artist their addon gives no picture of: their first album's, else their
+// first top track's, that lends it (see lendable).
+func (s *Service) artistCover(page eclipse.Artist) string {
+	for _, album := range page.Albums {
+		if art := s.lendable(&musicEntry{Artwork: album.ArtworkURL, Explicit: album.Explicit}); art != "" {
+			return art
+		}
+	}
+	for _, t := range page.TopTracks {
+		if art := s.lendable(&musicEntry{Artwork: t.ArtworkURL, Explicit: t.Explicit}); art != "" {
+			return art
+		}
+	}
+	return ""
 }
 
 // artistRecords lists an artist's albums, or their tracks: their top
@@ -1306,18 +1345,58 @@ func (s *Service) musicItems(ctx context.Context, v view, records, named []recor
 		seen[r.ID] = true
 		kept = append(kept, r)
 	}
-	if err := s.completeTracks(ctx, kept); err != nil {
+	known, err := s.knownMusic(ctx, kept, named)
+	if err != nil {
 		return nil, err
 	}
+	local := func(r record) bool {
+		entry, ok := v.addon(*r.Addon)
+		return ok && s.localMusic(entry)
+	}
+	s.completeMusic(kept, known, local)
+	filled := s.lendArtwork(kept, named, known, local)
 	if err := s.save(ctx, kept); err != nil {
 		return nil, err
 	}
 	if err := s.saveNew(ctx, named); err != nil {
 		return nil, err
 	}
+	if err := s.save(ctx, filled); err != nil {
+		return nil, err
+	}
+	// A track's album, as its record is now stored: as listed or lent
+	// artwork, else as stored before, else as its first stub.
+	listed, stubbed := map[accounts.ID]*musicEntry{}, map[accounts.ID]*musicEntry{}
+	for _, list := range [][]record{kept, filled} {
+		for _, r := range list {
+			if r.Kind == KindAlbum {
+				listed[r.ID] = r.Music
+			}
+		}
+	}
+	for _, r := range named {
+		if _, ok := stubbed[r.ID]; !ok && r.Kind == KindAlbum {
+			stubbed[r.ID] = r.Music
+		}
+	}
+	albumOf := func(id accounts.ID) *musicEntry {
+		if e, ok := listed[id]; ok {
+			return e
+		}
+		if e, ok := known[id]; ok {
+			return e
+		}
+		return stubbed[id]
+	}
 	items := make([]Item, 0, len(kept))
 	for _, r := range kept {
-		item := musicItem(r)
+		var albumArt string
+		if ref := r.Music.albumRef(deref(r.Addon)); r.Music.Type == eclipse.TypeTrack && ref != "" {
+			if album := albumOf(itemID(ref)); album != nil {
+				albumArt = s.albumArtwork(v, record{Addon: r.Addon, Music: album})
+			}
+		}
+		item := musicItem(r, s.musicArtwork(v, r.Music), albumArt)
 		if entry, ok := v.addon(*r.Addon); ok {
 			item.LocalFolder = entry.addon.Local()
 		}
@@ -1326,19 +1405,52 @@ func (s *Service) musicItems(ctx context.Context, v view, records, named []recor
 	return items, nil
 }
 
-// completeTracks completes tracks listed without some of what describes
-// them, such as the search results and top tracks addons list without
-// their number or year, with what an earlier listing told of them.
-func (s *Service) completeTracks(ctx context.Context, records []record) error {
-	var ids []accounts.ID
+// musicArtwork is the artwork a music item shows: its own, else, but to a
+// user whom parental control restricts, the artwork it borrowed (see
+// musicEntry.Borrowed), as such users get no generated image either.
+func (s *Service) musicArtwork(v view, e *musicEntry) string {
+	if !s.lacking(e.Artwork) || e.Borrowed == "" || v.restricted() {
+		return e.Artwork
+	}
+	return e.Borrowed
+}
+
+// albumArtwork is the artwork of a track's album, r, that the track shows
+// when it has none of its own: none when the user may not reach the album.
+func (s *Service) albumArtwork(v view, r record) string {
+	if !v.allowsMusic(r) {
+		return ""
+	}
+	return s.musicArtwork(v, r.Music)
+}
+
+// lendable is the artwork an item lends to the albums, artists and
+// playlists it belongs to: its own, unless it is explicit, as the records
+// that borrow it are every user's, or found dead.
+func (s *Service) lendable(e *musicEntry) string {
+	if e.Explicit || s.lacking(e.Artwork) {
+		return ""
+	}
+	return e.Artwork
+}
+
+// knownMusic returns what Polyfin stored of the records, of the albums and
+// artists they name, and of their tracks' albums.
+func (s *Service) knownMusic(ctx context.Context, records, named []record) (map[accounts.ID]*musicEntry, error) {
+	ids := make([]accounts.ID, 0, len(records)+len(named))
 	for _, r := range records {
-		if r.Music != nil && r.Music.Type == eclipse.TypeTrack {
-			ids = append(ids, r.ID)
+		ids = append(ids, r.ID)
+		if ref := r.Music.albumRef(deref(r.Addon)); r.Music.Type == eclipse.TypeTrack && ref != "" {
+			ids = append(ids, itemID(ref))
 		}
 	}
-	stored, err := s.loadAll(ctx, ids)
+	for _, r := range named {
+		ids = append(ids, r.ID)
+	}
+	slices.SortFunc(ids, func(a, b accounts.ID) int { return bytes.Compare(a[:], b[:]) })
+	stored, err := s.loadAll(ctx, slices.Compact(ids))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	known := make(map[accounts.ID]*musicEntry, len(stored))
 	for _, r := range stored {
@@ -1346,27 +1458,102 @@ func (s *Service) completeTracks(ctx context.Context, records []record) error {
 			known[r.ID] = r.Music
 		}
 	}
+	return known, nil
+}
+
+// completeMusic completes records listed without some of what describes
+// them with what an earlier listing told of them, known: tracks, such as
+// the search results and top tracks addons list without their number or
+// year; albums, artists and playlists listed without their artwork, or
+// the artwork they borrowed, unless found dead. An album or artist that
+// only tracks name keeps what its page told of it. A music folder's
+// albums, artists and playlists are as its scans list them (local).
+func (s *Service) completeMusic(records []record, known map[accounts.ID]*musicEntry, local func(record) bool) {
 	for i, r := range records {
 		old := known[r.ID]
-		if old == nil {
+		if old == nil || r.Music.Type != eclipse.TypeTrack && local(r) {
 			continue
 		}
 		e := *r.Music
-		e.Index = cmpOr(e.Index, old.Index)
-		e.Year = cmpOr(e.Year, old.Year)
-		e.Duration = cmpOr(e.Duration, old.Duration)
-		e.Artwork = cmpOr(e.Artwork, old.Artwork)
-		e.Format = cmpOr(e.Format, old.Format)
-		e.ISRC = cmpOr(e.ISRC, old.ISRC)
-		if e.Album == "" && e.AlbumID == "" {
-			e.Album, e.AlbumID = old.Album, old.AlbumID
-		}
-		if e.AlbumArtist == "" && e.Album == old.Album {
-			e.AlbumArtist = old.AlbumArtist
+		switch {
+		case e.Type == eclipse.TypeTrack:
+			e.Index = cmpOr(e.Index, old.Index)
+			e.Year = cmpOr(e.Year, old.Year)
+			e.Duration = cmpOr(e.Duration, old.Duration)
+			e.Artwork = cmpOr(e.Artwork, old.Artwork)
+			e.Format = cmpOr(e.Format, old.Format)
+			e.ISRC = cmpOr(e.ISRC, old.ISRC)
+			if e.Album == "" && e.AlbumID == "" {
+				e.Album, e.AlbumID = old.Album, old.AlbumID
+			}
+			if e.AlbumArtist == "" && e.Album == old.Album {
+				e.AlbumArtist = old.AlbumArtist
+			}
+		default:
+			if e.ID == "" && e.Resolved == "" {
+				e.Resolved = old.Resolved
+				e.Overview = cmpOr(e.Overview, old.Overview)
+				if len(e.Genres) == 0 {
+					e.Genres = old.Genres
+				}
+			}
+			e.Artwork = cmpOr(e.Artwork, old.Artwork)
+			if !s.lacking(old.Borrowed) {
+				// Kept, so that lists show the same; opening the item
+				// borrows again from its page.
+				e.Borrowed = old.Borrowed
+			}
 		}
 		records[i].Music = &e
 	}
-	return nil
+}
+
+// lendArtwork lends the albums and artists without artwork of their own
+// that tracks or albums name, named (see stubs), the artwork of the first
+// of their stubs that has one to lend: to their other stubs, to their
+// records listed, and to their records stored, known, which it returns,
+// but those listed, which are saved as listed. What a record borrowed
+// before is kept, unless found dead.
+func (s *Service) lendArtwork(listed, named []record, known map[accounts.ID]*musicEntry, local func(record) bool) []record {
+	art := map[accounts.ID]string{}
+	for _, r := range named {
+		if _, ok := art[r.ID]; !ok && r.Music.Borrowed != "" && !s.lacking(r.Music.Borrowed) {
+			art[r.ID] = r.Music.Borrowed
+		}
+	}
+	if len(art) == 0 {
+		return nil
+	}
+	lend := func(list []record) {
+		for i, r := range list {
+			if found := art[r.ID]; found != "" && s.lacking(r.Music.Artwork) && s.lacking(r.Music.Borrowed) && !local(r) {
+				e := *r.Music
+				e.Borrowed = found
+				list[i].Music = &e
+			}
+		}
+	}
+	lend(named)
+	lend(listed)
+	for _, r := range listed {
+		delete(art, r.ID)
+	}
+	var filled []record
+	for _, r := range named {
+		found := art[r.ID]
+		if found == "" {
+			continue
+		}
+		if old, ok := known[r.ID]; ok && s.lacking(old.Artwork) && s.lacking(old.Borrowed) {
+			e := *old
+			e.Borrowed = found
+			stored := r
+			stored.Music = &e
+			filled = append(filled, stored)
+		}
+		delete(art, r.ID)
+	}
+	return filled
 }
 
 // musicChildren lists a music library's or music folder's children.
@@ -1379,7 +1566,10 @@ func (s *Service) musicChildren(ctx context.Context, v view, records []record, e
 }
 
 // musicDetails describes a music item the user reaches. An album, artist
-// or playlist is completed from its page, which it is read for.
+// or playlist is completed from its page, which it is read for. One whose
+// addon gives no artwork borrows again that of its page's first track (an
+// artist's first album's, see artistCover), so that it follows its songs,
+// and a track shows its album's (see musicItem).
 func (s *Service) musicDetails(ctx context.Context, v view, r record) (Item, error) {
 	if !v.allowsMusic(r) {
 		return Item{}, ErrNotFound
@@ -1389,7 +1579,14 @@ func (s *Service) musicDetails(ctx context.Context, v view, r record) (Item, err
 		return Item{}, ErrNotFound
 	}
 	e := *r.Music
+	var albumArt string
 	switch r.Kind {
+	case KindTrack, KindAudiobook:
+		if ref := e.albumRef(*r.Addon); ref != "" {
+			if album, err := s.load(ctx, itemID(ref)); err == nil && album.Music != nil {
+				albumArt = s.albumArtwork(v, album)
+			}
+		}
 	case KindAlbum:
 		if tracks, err := s.albumTracks(ctx, v, entry, r); err == nil {
 			e.Count, e.Duration = 0, 0
@@ -1397,6 +1594,12 @@ func (s *Service) musicDetails(ctx context.Context, v view, r record) (Item, err
 				if v.allowsMusic(t) {
 					e.Count++
 					e.Duration += t.Music.Duration
+				}
+			}
+			if e.ID == "" && e.Resolved == "" {
+				// Found in the addon's search, as albumTracks stored.
+				if found, err := s.load(ctx, r.ID); err == nil && found.Music != nil {
+					e.Resolved = found.Music.Resolved
 				}
 			}
 			if id := cmpOr(e.ID, e.Resolved); id != "" {
@@ -1408,11 +1611,21 @@ func (s *Service) musicDetails(ctx context.Context, v view, r record) (Item, err
 					e.Gain = album.Gain
 				}
 			}
+			if !s.localMusic(entry) {
+				e.Borrowed = cmpOr(s.firstArtwork(tracks), e.Borrowed)
+			}
 		}
 	case KindArtist:
 		if artist, err := s.artistOf(ctx, entry, r); err == nil {
+			if e.ID == "" {
+				// Found in the addon's search, as artistOf stored.
+				e.Resolved = cmpOr(artist.ID, e.Resolved)
+			}
 			e.Overview = cmpOr(artist.Bio, e.Overview)
 			e.Artwork = cmpOr(artist.ArtworkURL, e.Artwork)
+			if !s.localMusic(entry) {
+				e.Borrowed = cmpOr(s.artistCover(artist), e.Borrowed)
+			}
 			if len(artist.Genres) > 0 {
 				e.Genres = artist.Genres
 			}
@@ -1423,12 +1636,19 @@ func (s *Service) musicDetails(ctx context.Context, v view, r record) (Item, err
 			found := playlistEntry(playlist, e.Content)
 			e.Count, e.Duration = found.Count, found.Duration
 			e.Overview = cmpOr(found.Overview, e.Overview)
+			e.Artwork = cmpOr(found.Artwork, e.Artwork)
+			for _, t := range playlist.Tracks {
+				if art := s.lendable(&musicEntry{Artwork: t.ArtworkURL, Explicit: t.Explicit}); art != "" && !s.localMusic(entry) {
+					e.Borrowed = art
+					break
+				}
+			}
 		}
 	}
 	if !v.allowsMusic(record{Addon: r.Addon, Music: &e}) {
 		return Item{}, ErrNotFound
 	}
-	if e.Artwork != r.Music.Artwork {
+	if e.Artwork != r.Music.Artwork || e.Borrowed != r.Music.Borrowed {
 		// Its artwork is served from the record.
 		saved := r
 		saved.Music = &e
@@ -1437,9 +1657,20 @@ func (s *Service) musicDetails(ctx context.Context, v view, r record) (Item, err
 		}
 	}
 	r.Music = &e
-	item := musicItem(r)
+	item := musicItem(r, s.musicArtwork(v, &e), albumArt)
 	item.LocalFolder = entry.addon.Local()
 	return item, nil
+}
+
+// firstArtwork is the artwork of the first of tracks that lends it (see
+// lendable).
+func (s *Service) firstArtwork(tracks []record) string {
+	for _, t := range tracks {
+		if art := s.lendable(t.Music); art != "" {
+			return art
+		}
+	}
+	return ""
 }
 
 // ArtistByName finds an artist by name among the artists the user's music
@@ -1481,9 +1712,10 @@ func cmpOr[T comparable](values ...T) T {
 // for items of the given kinds, as they found them by the search's
 // deadline (see searchedMusic): ranked by how they match the term, the
 // addons taking turns within a match (see searchrank.go). A song that
-// matches no word of the term in its title, artists or album is left
-// out, once another song matches one, but a song whose title is written
-// in a script the term is not, which the addon found under another name.
+// matches no word of the term, as typed or nearly, in its title, artists
+// or album is left out, once another song matches one, but a song whose
+// title is written in a script the term is not, which the addon found
+// under another name.
 func (s *Service) SearchMusic(ctx context.Context, user accounts.User, term string, kinds []Kind, limit int) ([]Item, error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
@@ -1611,7 +1843,7 @@ func (s *Service) InstantMix(ctx context.Context, user accounts.User, id account
 		switch {
 		case AudioKind(r.Kind):
 			first = []record{r}
-			item := musicItem(r)
+			item := musicItem(r, "", "")
 			if item.AlbumID != (accounts.ID{}) {
 				pool = append(pool, related(item.AlbumID)...)
 			}
@@ -1620,7 +1852,7 @@ func (s *Service) InstantMix(ctx context.Context, user accounts.User, id account
 			}
 		case r.Kind == KindAlbum:
 			pool = related(r.ID)
-			for _, artist := range musicItem(r).AlbumArtists {
+			for _, artist := range musicItem(r, "", "").AlbumArtists {
 				pool = append(pool, related(artist.ID)...)
 			}
 		default:

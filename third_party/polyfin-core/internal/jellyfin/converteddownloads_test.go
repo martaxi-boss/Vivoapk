@@ -244,12 +244,13 @@ func TestConvertedDownloads(t *testing.T) {
 		!strings.Contains(target, "allowAudioStreamCopy=false") || !strings.Contains(target, "&VideoBitrate=172000&AudioBitrate=128000&") {
 		t.Fatalf("at 300 kb/s: %s", target)
 	}
-	// The URL works for the user it was signed for only: another user's
-	// key does not make it theirs.
-	if !strings.Contains(target, "ApiKey="+phone) {
-		t.Fatalf("the URL carries no key: %s", target)
+	// The URL carries the play session, never the token, and works for the
+	// user it was signed for only: another user's key beside it does not
+	// make it theirs.
+	if strings.Contains(target, phone) || !strings.Contains(target, "PlaySessionId=") {
+		t.Fatalf("the URL carries the token, or no play session: %s", target)
 	}
-	if response, _ := saved(strings.Replace(target, "ApiKey="+phone, "ApiKey="+guest, 1), nil); response.StatusCode != http.StatusForbidden {
+	if response, _ := saved(target+"&ApiKey="+guest, nil); response.StatusCode != http.StatusForbidden {
 		t.Errorf("with another user's key: %d", response.StatusCode)
 	}
 

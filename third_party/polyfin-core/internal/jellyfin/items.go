@@ -612,6 +612,9 @@ func (h *Handler) newItemDto(item library.Item, fields fieldSet, detail bool, st
 	if g, known := state.gains[item.ID]; known {
 		gain = &g
 	}
+	// A song names no dead album image, which apps would draw as a blank
+	// card rather than their placeholder.
+	item.AlbumPoster = h.withoutDead(library.Images{Primary: item.AlbumPoster}).Primary
 	describeMusic(&dto, item, fields, detail, state.lyrics[item.ID], gain)
 	return dto
 }

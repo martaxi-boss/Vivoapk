@@ -118,7 +118,7 @@ func TestBrandingGivesTheCssOfTheThemeShown(t *testing.T) {
 	s.user("bob", func(c *accounts.UserChanges) { c.WebTheme = new(accounts.WebThemeNone) })
 	s.user("carol", func(c *accounts.UserChanges) { c.WebTheme = new(accounts.WebThemeCustom) })
 	bob, carol := app("bob", s.signIn("bob", "bob")), app("carol", s.signIn("carol", "carol"))
-	_, key, err := s.store.CreateAPIKey(t.Context(), "Branding")
+	_, key, err := s.store.CreateAPIKey(t.Context(), "Branding", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestWebThemeAnswersTheUsersTheme(t *testing.T) {
 	s, _, member := administrated(t)
 	bobID := s.user("bob", func(c *accounts.UserChanges) { c.WebTheme = new(accounts.WebThemeNone) }).ID
 	bob := app("bob", s.signIn("bob", "bob"))
-	_, key, err := s.store.CreateAPIKey(t.Context(), "Theme")
+	_, key, err := s.store.CreateAPIKey(t.Context(), "Theme", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

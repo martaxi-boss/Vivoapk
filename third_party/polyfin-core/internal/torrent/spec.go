@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/moodiness/polyfin/internal/bandwidth"
 )
 
 // ErrInvalidSpec reports a torrent stream Polyfin cannot play: no valid
@@ -20,6 +22,10 @@ var ErrInvalidSpec = errors.New("invalid torrent stream")
 // the episode played (Episode 0 for another title), tell the file (see
 // Info.File). For a movie, Title and Year, 0 when unknown, are the
 // movie's own: in a pack of several movies, they tell which one plays.
+// Received, when set, counts the bytes the torrent's peers send while it
+// runs, as they arrive, for the playback joining it (see Engine.Play):
+// the last one joining with a meter that still plays has them, else the
+// last one that played.
 type Spec struct {
 	Hash            Hash
 	File            int
@@ -30,6 +36,7 @@ type Spec struct {
 	Trackers        []string
 	Nodes           []string
 	DHT             bool
+	Received        *bandwidth.Meter
 }
 
 // Bounds on what an addon's sources may add: MaxTrackers trackers, which

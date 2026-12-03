@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/desktop"
+	"github.com/moodiness/polyfin/internal/folderlock"
 )
 
 // The quit command, polyfin-desktop -quit, asks the app running on a data
@@ -109,7 +110,7 @@ func removeFile(path string) {
 // ErrNotRunning when no app runs there, ErrStillRunning when it still
 // runs at the end.
 func RequestQuit(ctx context.Context, folders desktop.Folders) error {
-	free, err := lockFree(folders.Lock())
+	free, err := folderlock.Free(folders.Lock())
 	if err != nil {
 		return err
 	}
@@ -128,7 +129,7 @@ func RequestQuit(ctx context.Context, folders desktop.Folders) error {
 			}
 			pid, sent = p, token
 		}
-		free, err := lockFree(folders.Lock())
+		free, err := folderlock.Free(folders.Lock())
 		if err != nil {
 			return err
 		}
@@ -191,27 +192,4 @@ func ListenInstall(folders desktop.Folders) (requested <-chan string, stop func(
 			<-ended
 		})
 	}, nil
-}
-
-// lockFree tells whether no app holds the lock of path, taking it for a
-// moment. A missing file, or data folder, is held by none.
-func lockFree(path string) (bool, error) {
-	file, err := os.OpenFile(path, os.O_RDWR, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer file.Close()
-	err = lockFile(file)
-	if errors.Is(err, ErrRunning) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	// At once, for an app starting meanwhile: Windows may release the
-	// lock of a closed file later.
-	return true, unlockFile(file)
 }

@@ -1,4 +1,4 @@
-package app
+package folderlock
 
 import (
 	"errors"
@@ -7,13 +7,13 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// lockFile holds file's lock while the app runs; the system releases it
-// when the app ends, however it ends.
+// lockFile holds file's lock while the process runs; the system releases
+// it when the process ends, however it ends.
 func lockFile(file *os.File) error {
 	overlapped := new(windows.Overlapped)
 	err := windows.LockFileEx(windows.Handle(file.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, overlapped)
 	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
-		return ErrRunning
+		return ErrHeld
 	}
 	return err
 }

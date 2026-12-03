@@ -116,18 +116,27 @@ func TestBrowsersGetTheTracksInsideFilesWithTheirFonts(t *testing.T) {
 		tracks[stream.Index] = stream
 	}
 	srt, ass := tracks[1], tracks[2]
-	if srt.DeliveryMethod != "External" || !strings.Contains(srt.DeliveryUrl, "/Subtitles/1/0/Stream.vtt?ApiKey=") {
+	if srt.DeliveryMethod != "External" || !strings.HasSuffix(withoutGrant(t, srt.DeliveryUrl), "/Subtitles/1/0/Stream.vtt") {
 		t.Errorf("SRT track: %s %s", srt.DeliveryMethod, srt.DeliveryUrl)
 	}
-	if ass.DeliveryMethod != "External" || !strings.Contains(ass.DeliveryUrl, "/Subtitles/2/0/Stream.ass?ApiKey=") {
+	if ass.DeliveryMethod != "External" || !strings.HasSuffix(withoutGrant(t, ass.DeliveryUrl), "/Subtitles/2/0/Stream.ass") {
 		t.Errorf("ASS track: %s %s", ass.DeliveryMethod, ass.DeliveryUrl)
 	}
 	if source.DefaultSubtitleStreamIndex == nil || *source.DefaultSubtitleStreamIndex != 2 {
 		t.Errorf("default subtitle: %v", source.DefaultSubtitleStreamIndex)
 	}
 	wantFont := MediaAttachment{Codec: "ttf", CodecTag: "[0][0][0][0]", Index: 3, FileName: "Dummy.ttf", MimeType: "application/x-truetype-font",
-		DeliveryUrl: "/Videos/" + hyphenated(id) + "/" + source.Id + "/Attachments/3?ApiKey=" + token}
-	if len(source.MediaAttachments) != 1 || source.MediaAttachments[0] != wantFont {
+		DeliveryUrl: "/Videos/" + hyphenated(id) + "/" + source.Id + "/Attachments/3"}
+	if len(source.MediaAttachments) != 1 {
+		t.Fatalf("attachments: %+v\nwant %+v", source.MediaAttachments, wantFont)
+	}
+	given := source.MediaAttachments[0]
+	if strings.Contains(given.DeliveryUrl, token) {
+		t.Errorf("the attachment's address carries the token: %s", given.DeliveryUrl)
+	}
+	got := given
+	got.DeliveryUrl = withoutGrant(t, got.DeliveryUrl)
+	if got != wantFont {
 		t.Errorf("attachments: %+v\nwant %+v", source.MediaAttachments, wantFont)
 	}
 
@@ -151,19 +160,19 @@ func TestBrowsersGetTheTracksInsideFilesWithTheirFonts(t *testing.T) {
 	}
 	// The font, signed for the caller like the tracks.
 	dummy, _ := os.ReadFile(filepath.Join("..", "container", "testdata", "Dummy.ttf"))
-	status, header, font := fetchText(t, s.url+wantFont.DeliveryUrl)
+	status, header, font := fetchText(t, s.url+given.DeliveryUrl)
 	if status != http.StatusOK || header.Get("Content-Type") != "application/x-truetype-font" || font != string(dummy) {
 		t.Errorf("font: %d %s %d bytes", status, header.Get("Content-Type"), len(font))
 	}
-	unsigned, _, _ := strings.Cut(wantFont.DeliveryUrl, "?")
+	unsigned := wantFont.DeliveryUrl
 	if status, _, _ := fetchText(t, s.url+unsigned); status != http.StatusUnauthorized {
 		t.Errorf("font without a token: %d", status)
 	}
 
 	answers := recordedAnswers(t)
 	for name, path := range map[string]string{
-		"Attachment wrong index":        strings.Replace(wantFont.DeliveryUrl, "/Attachments/3?", "/Attachments/99?", 1),
-		"Attachment wrong media source": strings.Replace(wantFont.DeliveryUrl, source.Id, strings.Repeat("ab", 16), 1),
+		"Attachment wrong index":        strings.Replace(given.DeliveryUrl, "/Attachments/3?", "/Attachments/99?", 1),
+		"Attachment wrong media source": strings.Replace(given.DeliveryUrl, source.Id, strings.Repeat("ab", 16), 1),
 	} {
 		recorded := answers[name]
 		status, _, body := fetchText(t, s.url+path)
@@ -179,7 +188,7 @@ func TestBrowsersGetTheTracksInsideFilesWithTheirFonts(t *testing.T) {
 			t.Errorf("%s: %d %q, want %d %q", name, status, message, recorded.Status, wantMessage)
 		}
 	}
-	if status, _, body := fetchText(t, s.url+strings.Replace(wantFont.DeliveryUrl, hyphenated(id), hyphenated(accounts.ID{9}), 1)); status != http.StatusNotFound || !strings.Contains(body, `"title":"Not Found"`) {
+	if status, _, body := fetchText(t, s.url+strings.Replace(given.DeliveryUrl, hyphenated(id), hyphenated(accounts.ID{9}), 1)); status != http.StatusNotFound || !strings.Contains(body, `"title":"Not Found"`) {
 		t.Errorf("wrong item: %d %s", status, body)
 	}
 }
@@ -213,7 +222,7 @@ func TestBrowsersDrawingPGSGetItsRawFile(t *testing.T) {
 			pgs = stream
 		}
 	}
-	if pgs.Codec != "PGSSUB" || pgs.DeliveryMethod != "External" || !strings.Contains(pgs.DeliveryUrl, "/Subtitles/1/0/Stream.pgssub?ApiKey=") {
+	if pgs.Codec != "PGSSUB" || pgs.DeliveryMethod != "External" || !strings.HasSuffix(withoutGrant(t, pgs.DeliveryUrl), "/Subtitles/1/0/Stream.pgssub") {
 		t.Fatalf("PGS track: %s %s %s", pgs.Codec, pgs.DeliveryMethod, pgs.DeliveryUrl)
 	}
 	want, _ := os.ReadFile(filepath.Join("..", "container", "testdata", "pgs.sup"))

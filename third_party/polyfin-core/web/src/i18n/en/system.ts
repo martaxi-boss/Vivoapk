@@ -3,11 +3,13 @@ const system = {
   apiKeys: {
     title: 'API keys',
     description:
-      'Keys let tools and apps, such as request managers or scripts, use the Jellyfin API of this server with administrator rights. Anyone who has a key has these rights: keep keys private and revoke the ones you no longer use.',
+      'Keys let tools and apps, such as request managers or scripts, use the Jellyfin API of this server with administrator rights. Anyone who has a key has these rights: keep keys private and revoke the ones you no longer use. A key is revoked once the administrator who made it changes their password, is disabled, is no longer an administrator or is deleted.',
     listTitle: 'Keys',
     empty: 'No API key yet.',
     created: 'Created',
     lastUsed: 'Last used',
+    madeBy: 'Made by',
+    madeBefore: 'Made before keys had an owner',
     createTitle: 'Create a key',
     app: 'App name',
     appHint: 'Who will use this key, to recognize it later. 1 to 64 characters.',

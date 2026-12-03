@@ -410,9 +410,13 @@ const common = {
     invalid_update_tool_token:
       'The update tool token holds no spaces, and 1024 characters at most.',
     invalid_provider:
-      'Check the identity provider: its issuer is a web address starting with http:// or https://, without a query or a fragment; the client ID, the secret and the claims hold no spaces; a claim names the user.',
+      'Check the identity provider: its issuer is a web address starting with https://, or with http:// on this machine or once http:// is allowed, without a query or a fragment; the client ID, the secret and the claims hold no spaces; a claim names the user.',
     provider_link_refused:
       'An administrator, or an account with two-step sign-in, links itself under My account.',
+    invalid_provider_link_email:
+      'Give an email address to link the account at the next provider sign-in, or leave it empty.',
+    provider_link_email_taken:
+      'Another account already waits for this email at the next provider sign-in.',
     restart_unconfirmed:
       'Polyfin cannot tell whether something starts it again: confirm the warning first.',
     no_update: 'Polyfin Desktop offers no such update now.',

@@ -144,7 +144,7 @@ func TestAnAppAsksForAMovieToBePrepared(t *testing.T) {
 	if status := p.prepareAsked(t, "extension", "", p.movie, ""); status != http.StatusUnauthorized {
 		t.Errorf("without a token: %d, want 401", status)
 	}
-	_, key, err := p.store.CreateAPIKey(t.Context(), "Script")
+	_, key, err := p.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

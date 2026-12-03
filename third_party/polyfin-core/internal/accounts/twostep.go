@@ -98,7 +98,9 @@ func (s *Store) StartTwoStep(ctx context.Context, user User) (TwoStepSetup, erro
 
 // ConfirmTwoStep turns two-step sign-in on once code, from the app given
 // the secret StartTwoStep made, matches it, and returns the user's
-// recovery codes, which only their hashes are kept of.
+// recovery codes, which only their hashes are kept of. An
+// administrator's permission to link the account at the next provider
+// sign-in ends: such an account links itself from its own session.
 func (s *Store) ConfirmTwoStep(ctx context.Context, user ID, code string) ([]string, error) {
 	defer s.forgetSignIns()
 	var codes []string
@@ -125,7 +127,7 @@ func (s *Store) ConfirmTwoStep(ctx context.Context, user ID, code string) ([]str
 		}
 		var hashes [][]byte
 		codes, hashes = newRecoveryCodes()
-		_, err = tx.Exec(ctx, "UPDATE users SET two_step = true, two_step_step = $2, two_step_recovery = $3 WHERE id = $1",
+		_, err = tx.Exec(ctx, "UPDATE users SET two_step = true, two_step_step = $2, two_step_recovery = $3, provider_link_email = NULL WHERE id = $1",
 			user, step, hashes)
 		return err
 	})

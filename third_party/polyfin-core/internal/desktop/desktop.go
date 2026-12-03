@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/moodiness/polyfin/internal/folderlock"
 )
 
 // Environment variables of the app itself, which the server never reads.
@@ -139,9 +141,9 @@ func (f Folders) Updates() string { return filepath.Join(f.Data, "updates") }
 // computer.
 func (f Folders) State() string { return filepath.Join(f.Data, "desktop.json") }
 
-// Lock is the file that keeps a second app from running on the same
-// data folder.
-func (f Folders) Lock() string { return filepath.Join(f.Data, "desktop.lock") }
+// Lock is the file that keeps a second app, or a server running its own
+// database, from running on the same data folder (see folderlock).
+func (f Folders) Lock() string { return folderlock.File(f.Data) }
 
 // ServerPID is the file that names the server process the app started,
 // to stop one a crash of the app left running.

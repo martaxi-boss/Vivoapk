@@ -71,7 +71,7 @@ func (k key) verifies(alg string, signed, signature []byte) bool {
 // it); not expired and not issued in the future, Skew allowed either way;
 // holding nonce and a subject. It returns the token's claims.
 func (c *Client) Verify(ctx context.Context, cfg Config, raw, nonce string) (Claims, error) {
-	if _, err := c.discover(ctx, cfg.Issuer); err != nil {
+	if _, err := c.discover(ctx, cfg); err != nil {
 		return nil, err
 	}
 	parts := strings.Split(raw, ".")

@@ -37,12 +37,13 @@ func TestAPIKeysAreShownOnceAndRevoked(t *testing.T) {
 		t.Errorf("empty app: %d %v", status, body)
 	}
 	var created apiKeyJSON
-	if status := admin.raw(http.MethodPost, "/api-keys", `{"app":"Requests"}`, &created); status != http.StatusCreated || len(created.Key) != 32 {
+	if status := admin.raw(http.MethodPost, "/api-keys", `{"app":"Requests"}`, &created); status != http.StatusCreated || len(created.Key) != 32 ||
+		created.MadeBy == nil || *created.MadeBy != "root" {
 		t.Fatalf("create: %d %+v", status, created)
 	}
 	var keys []map[string]any
 	admin.raw(http.MethodGet, "/api-keys", "", &keys)
-	if len(keys) != 1 || keys[0]["app"] != "Requests" || keys[0]["lastUsedAt"] != nil {
+	if len(keys) != 1 || keys[0]["app"] != "Requests" || keys[0]["lastUsedAt"] != nil || keys[0]["madeBy"] != "root" {
 		t.Errorf("keys: %v", keys)
 	}
 	if _, shown := keys[0]["key"]; shown {

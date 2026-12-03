@@ -69,6 +69,41 @@ const (
 	Collected
 )
 
+// Why a request was refused, as Polyfin's log names it: one the store
+// does not hold, or one whose state a sign-in or an approval does not take
+// (see Refusal).
+const (
+	// RefusedExpired is a secret or code the store does not hold: expired,
+	// replaced by a newer request of the device or the address, dropped
+	// when Quick Connect was turned off or at a restart, or never given.
+	RefusedExpired  = "expired or unknown"
+	RefusedPending  = "not approved yet"
+	RefusedApproved = "already approved"
+	RefusedDenied   = "denied or taken back"
+	RefusedCanceled = "canceled by the app"
+	RefusedUsed     = "already used"
+)
+
+// Refusal names request's state, or its absence when err is set, as a
+// refusal: of a sign-in, when the request is not approved, or of an
+// approval, when it no longer waits for one.
+func Refusal(request Request, err error) string {
+	if err != nil {
+		return RefusedExpired
+	}
+	switch request.State {
+	case Approved:
+		return RefusedApproved
+	case Denied:
+		return RefusedDenied
+	case Canceled:
+		return RefusedCanceled
+	case Collected:
+		return RefusedUsed
+	}
+	return RefusedPending
+}
+
 // Origin is where a request was opened from.
 type Origin struct {
 	// Address is the client's address, as forwarded.Client tells it.

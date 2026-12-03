@@ -24,8 +24,11 @@ import { SaveBar, useToast } from '@/ui'
 import { groupSaved, refreshGroupIfGone, refreshIfGone, userSaved } from './shared'
 import type { LimitsTarget } from './UserForms'
 
-/** A section's part of the patch: a group's limits, and on a member's page their own sections. */
-type DraftPatch = GroupPatch & Pick<UserPatch, 'ownSections'>
+/**
+ * A section's part of the patch: a group's limits, and on a member's page their own sections and
+ * the permission to link the account at the identity provider.
+ */
+type DraftPatch = GroupPatch & Pick<UserPatch, 'ownSections' | 'providerLinkEmail'>
 
 /**
  * What a section of the page brings to the dock: how many of its settings differ from the saved

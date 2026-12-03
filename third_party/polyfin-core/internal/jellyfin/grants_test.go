@@ -481,7 +481,7 @@ func TestAGrantThatNamesNoDeviceEndsAfterTwoDays(t *testing.T) {
 	start := time.Now().Truncate(time.Second)
 	set(start)
 	p.handler.now = func() time.Time { return *clock.Load() }
-	_, key, err := p.store.CreateAPIKey(t.Context(), "Script")
+	_, key, err := p.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

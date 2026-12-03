@@ -40,9 +40,9 @@ const users: typeof en = {
     providerLinked: 'Vinculada',
     providerLinkedHelp:
       'Una persona del proveedor de identidad inicia sesión con esta cuenta, se llame como se llame allí después.',
-    providerLinkAllowed: 'Vincular en el próximo inicio de sesión con el proveedor',
-    providerLinkAllowedHelp:
-      'Aún sin vincular. Activado, la próxima persona que inicie sesión con el proveedor de identidad bajo el nombre de esta cuenta, por su claim o su correo verificado, recibe esta cuenta, y la opción se desactiva. Actívelo solo si la cuenta es suya. Si no, la cuenta se vincula desde Mi cuenta, como hacen siempre los administradores y las cuentas con inicio de sesión en dos pasos.',
+    providerLinkEmail: 'Vincular en el próximo inicio de sesión con el proveedor',
+    providerLinkEmailHelp:
+      'Aún sin vincular. El correo de la persona a quien pertenece esta cuenta, tal como lo da el proveedor de identidad: la próxima persona que inicie sesión con el proveedor con este correo, que el proveedor da por verificado, recibe esta cuenta, y el campo se vacía. Un nombre nunca vincula una cuenta. Vacío para ninguno. Si no, la cuenta se vincula desde Mi cuenta, como hacen siempre los administradores y las cuentas con inicio de sesión en dos pasos.',
     ended: 'Finalizada',
     endsOn: (date: string) => `Finaliza el ${date}`,
     endedOn: (date: string) => `Finalizó el ${date}`,

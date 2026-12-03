@@ -4,11 +4,13 @@ const system: typeof en = {
   apiKeys: {
     title: 'API-Schlüssel',
     description:
-      'Mit Schlüsseln können Tools und Apps, etwa Request-Manager oder Skripte, die Jellyfin-API dieses Servers mit Administratorrechten nutzen. Wer einen Schlüssel hat, hat diese Rechte: Halte Schlüssel geheim und widerrufe die, die du nicht mehr verwendest.',
+      'Mit Schlüsseln können Tools und Apps, etwa Request-Manager oder Skripte, die Jellyfin-API dieses Servers mit Administratorrechten nutzen. Wer einen Schlüssel hat, hat diese Rechte: Halte Schlüssel geheim und widerrufe die, die du nicht mehr verwendest. Ein Schlüssel wird widerrufen, sobald der Administrator, der ihn erstellt hat, sein Passwort ändert, deaktiviert wird, kein Administrator mehr ist oder gelöscht wird.',
     listTitle: 'Schlüssel',
     empty: 'Noch kein API-Schlüssel.',
     created: 'Erstellt',
     lastUsed: 'Zuletzt verwendet',
+    madeBy: 'Erstellt von',
+    madeBefore: 'Erstellt, bevor Schlüssel einen Besitzer hatten',
     createTitle: 'Schlüssel erstellen',
     app: 'App-Name',
     appHint:

@@ -241,23 +241,13 @@ func (s *Service) ocrMode() string {
 	return s.settings().SubtitleOCR
 }
 
-// copyBase is the index of a version's first text copy: past its files
-// and its last track.
-func copyBase(analysis media.Analysis, files []library.ExternalSubtitle) int {
-	last := -1
-	for _, stream := range analysis.Streams {
-		last = max(last, stream.Index)
-	}
-	return len(files) + last + 1
-}
-
 // pictureTracks lists a version's picture subtitles: the picture files
 // beside its local file, then the PGS and VobSub tracks inside it, those
 // of an addon's file only when it is a Matroska file, which its index
 // lets read. A track whose file cannot be told is left out, keeping its
-// slot.
-func (s *Service) pictureTracks(ctx context.Context, version library.Version, analysis media.Analysis, files []library.ExternalSubtitle) []pictureTrack {
-	var tracks []pictureTrack
+// slot; err tells that one could not be, and the list may lack it.
+func (s *Service) pictureTracks(ctx context.Context, version library.Version, analysis media.Analysis,
+	files []library.ExternalSubtitle) (tracks []pictureTrack, err error) {
 	slot := 0
 	for i := range files {
 		file := &files[i]
@@ -265,9 +255,11 @@ func (s *Service) pictureTracks(ctx context.Context, version library.Version, an
 			continue
 		}
 		if key, ok := strings.CutPrefix(file.URL, s.localBase()); ok {
-			if name, state, err := s.localIdentity(ctx, key); err == nil {
+			if name, state, lookup := s.localIdentity(ctx, key); lookup == nil {
 				tracks = append(tracks, pictureTrack{key: ocrKey{ocrFile, name, -1}, state: state, language: file.Language, slot: slot, index: i,
 					file: file})
+			} else if !errors.Is(lookup, ErrGone) {
+				err = cmp.Or(err, lookup)
 			}
 		}
 		slot++
@@ -279,9 +271,12 @@ func (s *Service) pictureTracks(ctx context.Context, version library.Version, an
 			continue
 		}
 		if !known {
-			var err error
-			if where, err = s.seekFileOf(ctx, version); err != nil {
+			var lookup error
+			if where, lookup = s.seekFileOf(ctx, version); lookup != nil {
 				where.kind = ""
+				if !errors.Is(lookup, ErrGone) {
+					err = cmp.Or(err, lookup)
+				}
 			}
 			known = true
 		}
@@ -291,7 +286,30 @@ func (s *Service) pictureTracks(ctx context.Context, version library.Version, an
 		}
 		slot++
 	}
-	return tracks
+	return tracks, err
+}
+
+// CopyOriginal is the Index, among a version's streams, of its picture
+// subtitle of slot slot (see pictureTracks), files being its subtitle
+// files before its tracks, and whether it has one.
+func CopyOriginal(analysis media.Analysis, files []library.ExternalSubtitle, slot int) (int, bool) {
+	for i, file := range files {
+		if file.Format == "sup" || file.Format == "idx" {
+			if slot == 0 {
+				return i, true
+			}
+			slot--
+		}
+	}
+	for _, stream := range analysis.Streams {
+		if stream.Type == "subtitle" && PictureSubtitle(stream.Codec) {
+			if slot == 0 {
+				return len(files) + stream.Index, true
+			}
+			slot--
+		}
+	}
+	return 0, false
 }
 
 // localIdentity tells the file of a local folder a key names (see
@@ -309,32 +327,37 @@ func (s *Service) localIdentity(ctx context.Context, key string) (path, state st
 // TextCopies returns the text copies of a version's picture subtitles
 // whose text is kept, with the setting on: files, those beside it after
 // its title's. A copy is listed only when its pictures held text. What is
-// found is remembered for a moment, until a track is read.
-func (s *Service) TextCopies(ctx context.Context, version library.Version, analysis media.Analysis, files []library.ExternalSubtitle) []TextCopy {
+// found is remembered for a moment, until a track is read. An error tells
+// that what is kept could not be read: the copies are then unknown, which
+// is not remembered.
+func (s *Service) TextCopies(ctx context.Context, version library.Version, analysis media.Analysis, files []library.ExternalSubtitle) ([]TextCopy, error) {
 	if s.ocrMode() == "off" || !hasPictures(analysis, files) {
-		return nil
+		return nil, nil
 	}
 	key := readyKey{version.ID, len(files)}
 	s.pictures.mu.Lock()
 	generation := s.pictures.generation
 	s.pictures.mu.Unlock()
 	if kept, ok := s.pictures.ready.Get(key); ok && kept.generation == generation {
-		return kept.copies
+		return kept.copies, nil
 	}
-	ready, err := s.readyTracks(ctx, s.pictureTracks(ctx, version, analysis, files))
+	tracks, err := s.pictureTracks(ctx, version, analysis, files)
+	var ready []pictureTrack
+	if err == nil {
+		ready, err = s.readyTracks(ctx, tracks)
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			s.logger.Warn("Reading the text copies of picture subtitles failed", "error", err)
 		}
-		return nil
+		return nil, err
 	}
-	base := copyBase(analysis, files)
 	copies := make([]TextCopy, len(ready))
 	for i, track := range ready {
-		copies[i] = TextCopy{Original: track.index, Index: base + track.slot}
+		copies[i] = TextCopy{Original: track.index, Slot: track.slot}
 	}
 	s.pictures.ready.Put(key, readyCopies{generation, copies})
-	return copies
+	return copies, nil
 }
 
 // hasPictures reports whether a version has picture subtitles, inside it
@@ -378,16 +401,15 @@ func (s *Service) readyTracks(ctx context.Context, tracks []pictureTrack) ([]pic
 	return ready, rows.Err()
 }
 
-// TextCopyCues returns the text of the copy of index among a version's
-// streams (see TextCopies), and whether it is kept.
-func (s *Service) TextCopyCues(ctx context.Context, version library.Version, analysis media.Analysis, files []library.ExternalSubtitle, index int) ([]subtitles.Cue, bool) {
+// TextCopyCues returns the text of the copy of the picture subtitle of
+// slot slot among a version's (see TextCopies), and whether it is kept.
+func (s *Service) TextCopyCues(ctx context.Context, version library.Version, analysis media.Analysis, files []library.ExternalSubtitle, slot int) ([]subtitles.Cue, bool) {
 	if s.ocrMode() == "off" {
 		return nil, false
 	}
-	slot := index - copyBase(analysis, files)
-	tracks := s.pictureTracks(ctx, version, analysis, files)
+	tracks, _ := s.pictureTracks(ctx, version, analysis, files)
 	i := slices.IndexFunc(tracks, func(t pictureTrack) bool { return t.slot == slot })
-	if slot < 0 || i < 0 {
+	if i < 0 {
 		return nil, false
 	}
 	return s.keptText(ctx, tracks[i])
@@ -412,12 +434,6 @@ func (s *Service) keptText(ctx context.Context, track pictureTrack) ([]subtitles
 	return cues, true
 }
 
-// IsTextCopy reports whether index, among a version's streams, is past
-// its tracks, where text copies are listed.
-func IsTextCopy(analysis media.Analysis, files []library.ExternalSubtitle, index int) bool {
-	return index >= copyBase(analysis, files)
-}
-
 // QueueTextCopies queues the reading of a version's picture subtitles, as
 // an app that cannot draw them plays it: the one of index chosen first,
 // among its streams; -1 for none. It returns at once.
@@ -435,7 +451,8 @@ func (s *Service) QueueTextCopies(ctx context.Context, version library.Version, 
 // queueTracks queues the reading of a version's picture subtitles, the one
 // of index chosen first.
 func (s *Service) queueTracks(ctx context.Context, version library.Version, analysis media.Analysis, files []library.ExternalSubtitle, chosen int) {
-	tracks := s.pictureTracks(ctx, version, analysis, files)
+	// A track whose file cannot be told now is read at a later play.
+	tracks, _ := s.pictureTracks(ctx, version, analysis, files)
 	slices.SortStableFunc(tracks, func(a, b pictureTrack) int {
 		switch {
 		case a.index == chosen && b.index != chosen:
@@ -830,7 +847,7 @@ func copyPictures(ctx context.Context, ffmpeg, dir string, in media.Input, strea
 	// The track keeps the source's timestamps as the remuxes of the file
 	// read them (-copyts, from zero for those that shift them), so that its
 	// cues are on the timeline of the track's other deliveries.
-	args := slices.Concat([]string{"-nostdin", "-v", "error", "-copyts"}, in.Args(), media.Opens(in.Path, media.File))
+	args := slices.Concat([]string{"-nostdin", "-v", "error", "-copyts"}, in.Args(), in.Opens(media.File))
 	if zeroAt >= 0 {
 		args = append(args, "-start_at_zero")
 	}

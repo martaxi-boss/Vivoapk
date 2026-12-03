@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/bandwidth"
 	"github.com/moodiness/polyfin/internal/container"
 )
 
@@ -119,8 +120,11 @@ func (s *Source) fetched(response *http.Response, off int64, n int) ([]byte, err
 	}
 	data := make([]byte, n)
 	read, err := io.ReadFull(response.Body, data)
-	if s.received != nil {
-		s.received.Add(read)
+	s.mu.Lock()
+	meter := s.meter()
+	s.mu.Unlock()
+	if meter != nil {
+		meter.Add(read)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w: %v", ErrUnavailable, errBroken, err)
@@ -233,9 +237,17 @@ type multiRange struct {
 }
 
 // read reads the response to a request for several ranges into the
-// results, the body only when it is made of them.
+// results, the body only when it is made of them. What is read of the
+// body, its parts' headers included, is counted as received.
 func (m *multiRange) read(response *http.Response) error {
 	m.host = respondent(response)
+	body := io.Reader(response.Body)
+	m.source.mu.Lock()
+	meter := m.source.meter()
+	m.source.mu.Unlock()
+	if meter != nil {
+		body = countedBody{Reader: body, meter: meter}
+	}
 	switch response.StatusCode {
 	case http.StatusOK:
 		if err := m.source.learn(m.host, response.StatusCode, response.ContentLength, response.Header.Get("Content-Type")); err != nil {
@@ -248,7 +260,7 @@ func (m *multiRange) read(response *http.Response) error {
 	mediaType, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	switch {
 	case err == nil && mediaType == "multipart/byteranges" && params["boundary"] != "":
-		parts := multipart.NewReader(response.Body, params["boundary"])
+		parts := multipart.NewReader(body, params["boundary"])
 		for {
 			part, err := parts.NextRawPart()
 			if errors.Is(err, io.EOF) {
@@ -265,7 +277,7 @@ func (m *multiRange) read(response *http.Response) error {
 		return fmt.Errorf("%w: a body of type %s", container.ErrMultiRangeUnsupported, mediaType)
 	default:
 		// One part: the server merged the ranges asked.
-		if err := m.part(response.Header.Get("Content-Range"), response.Body, true); err != nil {
+		if err := m.part(response.Header.Get("Content-Range"), body, true); err != nil {
 			return err
 		}
 	}
@@ -282,6 +294,18 @@ func (m *multiRange) read(response *http.Response) error {
 		}
 	}
 	return nil
+}
+
+// countedBody is a body whose reads are counted by meter.
+type countedBody struct {
+	io.Reader
+	meter *bandwidth.Meter
+}
+
+func (b countedBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	b.meter.Add(n)
+	return n, err
 }
 
 // unsatisfiable reads a 416 answer to the request for several ranges,

@@ -424,3 +424,44 @@ func TestRequestsAreDecidedAndCollectedOnceAtOnce(t *testing.T) {
 		t.Errorf("one client holds %d requests opened at once, want %d", held, maxPerClient)
 	}
 }
+
+// A refusal names the request's state as the store keeps it, through each
+// decision, or its absence: what the log tells of a code or a secret
+// refused.
+func TestRefusalNamesTheRequestsState(t *testing.T) {
+	t.Parallel()
+	s := New()
+	user := accounts.ID{1}
+	ask := func(device string, decide func(Request)) Request {
+		request, err := s.InitiateSilo(home, device, device, "tvos", "Silo", "1.0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if decide != nil {
+			decide(request)
+		}
+		found, err := s.BySecret(request.Secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	for want, request := range map[string]Request{
+		RefusedPending:  ask("waiting", nil),
+		RefusedApproved: ask("approved", func(r Request) { _ = s.Authorize(r.Code, user) }),
+		RefusedDenied:   ask("denied", func(r Request) { _ = s.Deny(r.Code) }),
+		RefusedCanceled: ask("canceled", func(r Request) { _, _ = s.Cancel(r.Secret) }),
+		RefusedUsed: ask("used", func(r Request) {
+			_ = s.Authorize(r.Code, user)
+			_, _ = s.Redeem(r.Secret, "used")
+		}),
+	} {
+		if got := Refusal(request, nil); got != want {
+			t.Errorf("a request in state %d: %q, want %q", request.State, got, want)
+		}
+	}
+	_, err := s.ByCode("00000000")
+	if got := Refusal(Request{}, err); !errors.Is(err, ErrUnknown) || got != RefusedExpired {
+		t.Errorf("an unknown code: %q (%v), want %q", got, err, RefusedExpired)
+	}
+}

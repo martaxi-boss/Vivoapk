@@ -184,7 +184,7 @@ func TestRemoteAccessOfAdministratorsKeysAndPublicUsers(t *testing.T) {
 	root := s.user("root", func(c *accounts.UserChanges) { c.IsAdministrator, c.IsHidden = new(true), new(false) })
 	member := s.user("member", func(c *accounts.UserChanges) { c.IsHidden = new(false) })
 	rootToken := s.signIn("root", "dashboard")
-	_, key, err := s.store.CreateAPIKey(t.Context(), "Monitor")
+	_, key, err := s.store.CreateAPIKey(t.Context(), "Monitor", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

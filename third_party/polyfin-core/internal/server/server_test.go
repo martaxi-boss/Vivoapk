@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 
 	"github.com/moodiness/polyfin/internal/basepath"
+	"github.com/moodiness/polyfin/internal/relayed"
 )
 
 type database struct{ err error }
@@ -187,8 +188,14 @@ func TestJellyfinBaseAnswersAsTheRoot(t *testing.T) {
 		if got := response.Body.String(); got != want {
 			t.Errorf("%s served %q, want %q", target, got, want)
 		}
-		if response.Header().Get("Content-Security-Policy") != "" && strings.HasPrefix(want, "jellyfin") {
-			t.Errorf("%s: the admin app's Content-Security-Policy", target)
+		// The API's answers are sandboxed, as at the root, but those of the
+		// web client's folder.
+		policy := relayed.Policy
+		if strings.HasPrefix(want, "jellyfin /web/") {
+			policy = ""
+		}
+		if got := response.Header().Get("Content-Security-Policy"); strings.HasPrefix(want, "jellyfin") && got != policy {
+			t.Errorf("%s: Content-Security-Policy %q, want %q", target, got, policy)
 		}
 		// The routes learn the base as the app wrote it, for the addresses
 		// they send back (see basepath).
@@ -221,6 +228,47 @@ func TestJellyfinBaseAnswersAsTheRoot(t *testing.T) {
 	} {
 		if response := get(h, target); response.Code/100 != 3 || response.Header().Get("Location") != want {
 			t.Errorf("%s: %d to %q, want a redirect to %s", target, response.Code, response.Header().Get("Location"), want)
+		}
+	}
+}
+
+// What is no page of the admin app or of the web client, the files the
+// Jellyfin API serves among the rest, is sandboxed: opened as a page, it
+// runs no script in Polyfin's origin. A page served there sets its own
+// policy; the web client and the browser script get none.
+func TestAnswersOutsideTheAppsAreSandboxed(t *testing.T) {
+	t.Parallel()
+	h := New(Options{
+		Database: database{},
+		Admin:    fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Polyfin</title>")}},
+		AdminAPI: owner("admin api"),
+		Jellyfin: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "image/svg+xml")
+			_, _ = io.WriteString(w, `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
+		}),
+		Share: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Security-Policy", "default-src 'self'")
+		}),
+		Web:           webFiles,
+		SetupRequired: setupState{}.SetupRequired,
+		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	for target, want := range map[string]string{
+		"/Items/1/Images/Primary":            relayed.Policy,
+		"/Videos/1/1/Subtitles/0/Stream.vtt": relayed.Policy,
+		"/Videos/1/1/Attachments/0":          relayed.Policy,
+		"/jellyfin/Users/1/Images/Primary":   relayed.Policy,
+		"/jellyfin/admin/":                   relayed.Policy,
+		"/dlna/description.xml":              relayed.Policy,
+		"/admin/":                            adminPolicy,
+		"/admin/api/users":                   adminPolicy,
+		"/share/token":                       "default-src 'self'",
+		"/web/":                              "",
+		webPrefix + webScript:                "",
+		companionScriptPath:                  "",
+	} {
+		if got := get(h, target).Header().Get("Content-Security-Policy"); got != want {
+			t.Errorf("%s: Content-Security-Policy %q, want %q", target, got, want)
 		}
 	}
 }

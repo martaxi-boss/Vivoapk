@@ -6,6 +6,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/bandwidth"
+	"github.com/moodiness/polyfin/internal/container"
 )
 
 // The bytes a source receives are counted under its identifier, once:
@@ -41,6 +42,29 @@ func TestSourcesCountTheBytesTheyReceive(t *testing.T) {
 	}
 	if got := received.Total(id); got != int64(len(o.data)) {
 		t.Errorf("the first source's count moved with the other's: %d", got)
+	}
+}
+
+// Ranges read together, with one request answered in parts, are received
+// as any other bytes: those of the parts, with their few headers.
+func TestRangesReadTogetherCountTheBytesTheyReceive(t *testing.T) {
+	t.Parallel()
+	o, server := newOrigin(t, 5*blockSize)
+	cache := newCache(t, 1<<30)
+	received := bandwidth.New()
+	cache.Count(received)
+	s := cache.Open(accounts.ID{1}, Location{URL: server.URL + "/file"}, nil)
+	defer s.Release()
+	const n = 40 << 10
+	got, err := s.FetchRanges(t.Context(), []container.Range{{Off: 0, N: n}, {Off: 3 * blockSize, N: n}})
+	if err != nil || !bytes.Equal(got[0], o.data[:n]) || !bytes.Equal(got[1], o.data[3*blockSize:3*blockSize+n]) {
+		t.Fatalf("ranges: %v", err)
+	}
+	if served, _ := s.ServesRanges(); !served {
+		t.Fatal("the origin did not answer in parts")
+	}
+	if total := received.Total(accounts.ID{1}.String()); total < 2*n || total > 2*n+1000 {
+		t.Errorf("received %d bytes for two ranges of %d", total, n)
 	}
 }
 

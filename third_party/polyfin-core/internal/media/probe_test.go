@@ -126,7 +126,8 @@ func TestParseKeepsNoDurationPastTheLongest(t *testing.T) {
 }
 
 // Probe reads no length from an HLS playlist that lists its one segment,
-// of 2 seconds, as lasting 285 years.
+// of 2 seconds, as lasting 285 years, served on the loopback interface,
+// where a playlist is read as one.
 func TestProbeReadsNoLengthFromAPlaylistListingCenturies(t *testing.T) {
 	t.Parallel()
 	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
@@ -144,8 +145,10 @@ func TestProbeReadsNoLengthFromAPlaylistListingCenturies(t *testing.T) {
 		"#EXTINF:9000000000.0,\nseg.ts\n#EXT-X-ENDLIST\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	prober := Prober{Path: filepath.Join(filepath.Dir(ffmpeg), "ffprobe"), Timeout: time.Minute}
-	analysis, err := prober.Probe(t.Context(), playlist)
+	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	defer server.Close()
+	prober := Prober{Path: filepath.Join(filepath.Dir(ffmpeg), "ffprobe"), Timeout: time.Minute, Reads: Playlist}
+	analysis, err := prober.Probe(t.Context(), server.URL+"/long.m3u8")
 	if err != nil {
 		t.Fatal(err)
 	}

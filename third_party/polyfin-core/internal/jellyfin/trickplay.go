@@ -180,6 +180,33 @@ func (h *Handler) thumbnailPlaybacks() []thumbnails.Playing {
 	return playing
 }
 
+// trickplayAccess serves next to a signed-in caller, as other routes are
+// (see authenticated), or to a request that carries no token but a grant
+// Polyfin signed, as the tile addresses of a thumbnails playlist do (see
+// trickplayFile): players load them without their headers. A grant stands
+// as granted tells, and is served for its own user alone.
+func (h *Handler) trickplayAccess(next http.HandlerFunc) http.Handler {
+	signedIn := h.authenticated(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := query(r, grantParameter)
+		if token == "" || readCredentials(r, h.Accounts.Settings().LegacyAuthorization).Token != "" {
+			signedIn.ServeHTTP(w, r)
+			return
+		}
+		user, grant, ok := h.granted(r, token)
+		if !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if id, set := (bindErrors{}).userID(r); set && id != user.ID {
+			processingError(w, http.StatusForbidden)
+			return
+		}
+		c := caller{User: user, Device: accounts.Device{ID: grant.Device}}
+		next(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
+	})
+}
+
 // trickplayFile serves a title's thumbnails at a width:
 // /Videos/{itemId}/Trickplay/{width}/tiles.m3u8, the HLS playlist of its
 // tiles, and /Videos/{itemId}/Trickplay/{width}/{index}.jpg, a tile. They
@@ -240,8 +267,17 @@ func (h *Handler) trickplayFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if playlist {
+		// The tiles' addresses carry a grant, never the caller's token: the
+		// one the playlist was asked with, else one for the user it is
+		// for, given to the caller (see keyedGrant).
+		grant := query(r, grantParameter)
+		if c.Token != "" {
+			given := keyedGrant(r, version, false)
+			given.User = user.ID
+			grant = h.grant(given)
+		}
 		w.Header().Set("Content-Type", "application/x-mpegURL; charset=utf-8")
-		_, _ = w.Write([]byte(trickplayPlaylist(info, version, c.Token)))
+		_, _ = w.Write([]byte(trickplayPlaylist(info, version, grant)))
 		return
 	}
 	tile, err := h.Thumbnails.Tile(r.Context(), version, width, index)
@@ -261,8 +297,8 @@ func (h *Handler) trickplayFile(w http.ResponseWriter, r *http.Request) {
 // trickplayPlaylist is the HLS playlist of a version's tiles, written as
 // Jellyfin writes it: each tile a segment lasting the thumbnails it holds,
 // a target duration of the number of tiles, and tile URLs carrying the
-// media source and the caller's token.
-func trickplayPlaylist(info thumbnails.Info, version accounts.ID, token string) string {
+// media source and a grant, where Jellyfin's carry the caller's token.
+func trickplayPlaylist(info thumbnails.Info, version accounts.ID, grant string) string {
 	var b strings.Builder
 	perTile := info.TileWidth * info.TileHeight
 	if info.ThumbnailCount <= 0 || perTile <= 0 {
@@ -281,7 +317,7 @@ func trickplayPlaylist(info thumbnails.Info, version accounts.ID, token string) 
 		}
 		b.WriteString("#EXTINF:" + playlistDecimal(seconds*float64(count)) + ",\n")
 		b.WriteString("#EXT-X-TILES:RESOLUTION=" + resolution + ",LAYOUT=" + layout + ",DURATION=" + playlistDecimal(seconds) + "\n")
-		b.WriteString(strconv.Itoa(i) + ".jpg?MediaSourceId=" + version.String() + "&ApiKey=" + url.QueryEscape(token) + "\n")
+		b.WriteString(strconv.Itoa(i) + ".jpg?MediaSourceId=" + version.String() + "&" + grantParameter + "=" + url.QueryEscape(grant) + "\n")
 	}
 	b.WriteString("#EXT-X-ENDLIST\n")
 	return b.String()

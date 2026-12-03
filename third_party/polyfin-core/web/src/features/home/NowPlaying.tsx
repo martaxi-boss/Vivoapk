@@ -105,7 +105,8 @@ function rateParts(bytesPerSecond: number, language: string): { value: string; u
 /**
  * Home's Bandwidth panel: what every play moves now, sent to apps and received from sources, as
  * two big figures refreshed with Playing now, whose arrows in the series colors name the lines of
- * the history under them; then the video conversions under way.
+ * the history under them; then the video conversions under way. Plays whose app reads the source
+ * itself move nothing through Polyfin: a line under the figures says how many they leave out.
  */
 export function Bandwidth({
   playing,
@@ -130,6 +131,7 @@ export function Bandwidth({
   })
   const sent = total.data && rateParts(total.data.sent, language)
   const received = total.data && rateParts(total.data.received, language)
+  const redirected = total.data?.redirected ?? 0
   return (
     <Block ref={ref} title={text.bandwidth}>
       <Panel as="div">
@@ -138,32 +140,44 @@ export function Bandwidth({
             {errorMessage(t, total.error)}
           </InlineError>
         ) : sent && received ? (
-          <div className="grid grid-cols-2 gap-4 max-md:gap-3">
-            <FigureTile
-              value={sent.value}
-              unit={sent.unit}
-              label={
-                <span className="flex items-center gap-1.5">
-                  <ArrowUpIcon size="1rem" aria-hidden="true" className="shrink-0 text-series-1" />
-                  {text.sentToApps}
-                </span>
-              }
-            />
-            <FigureTile
-              value={received.value}
-              unit={received.unit}
-              label={
-                <span className="flex items-center gap-1.5">
-                  <ArrowDownIcon
-                    size="1rem"
-                    aria-hidden="true"
-                    className="shrink-0 text-series-2"
-                  />
-                  {text.receivedFromSources}
-                </span>
-              }
-            />
-          </div>
+          <>
+            <div className="grid grid-cols-2 gap-4 max-md:gap-3">
+              <FigureTile
+                value={sent.value}
+                unit={sent.unit}
+                label={
+                  <span className="flex items-center gap-1.5">
+                    <ArrowUpIcon
+                      size="1rem"
+                      aria-hidden="true"
+                      className="shrink-0 text-series-1"
+                    />
+                    {text.sentToApps}
+                  </span>
+                }
+              />
+              <FigureTile
+                value={received.value}
+                unit={received.unit}
+                label={
+                  <span className="flex items-center gap-1.5">
+                    <ArrowDownIcon
+                      size="1rem"
+                      aria-hidden="true"
+                      className="shrink-0 text-series-2"
+                    />
+                    {text.receivedFromSources}
+                  </span>
+                }
+              />
+            </div>
+            {redirected > 0 && (
+              <p className="mt-3 flex items-start gap-1.5 text-small text-ink-2">
+                <InfoIcon size="1rem" aria-hidden="true" className="mt-0.5 shrink-0" />
+                {text.notCounted(redirected)}
+              </p>
+            )}
+          </>
         ) : (
           <div role="status" aria-label={t.common.loading} className="grid grid-cols-2 gap-4">
             {[0, 1].map((figure) => (

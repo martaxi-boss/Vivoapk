@@ -18,17 +18,24 @@ import (
 )
 
 // apiKeyJSON is an API key, without the key itself, which Polyfin does not
-// keep: Key is set only in the answer that creates it.
+// keep: Key is set only in the answer that creates it. MadeBy is the name
+// of the administrator who made it, null for a key made before keys named
+// their maker.
 type apiKeyJSON struct {
 	ID         string     `json:"id"`
 	App        string     `json:"app"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
+	MadeBy     *string    `json:"madeBy"`
 	Key        string     `json:"key,omitempty"`
 }
 
 func newAPIKeyJSON(key accounts.APIKey) apiKeyJSON {
-	return apiKeyJSON{ID: key.ID.String(), App: key.App, CreatedAt: key.CreatedAt, LastUsedAt: key.LastUsedAt}
+	result := apiKeyJSON{ID: key.ID.String(), App: key.App, CreatedAt: key.CreatedAt, LastUsedAt: key.LastUsedAt}
+	if key.MadeBy != nil {
+		result.MadeBy = &key.MakerName
+	}
+	return result
 }
 
 func (h *handler) apiKeys(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +59,8 @@ func (h *handler) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	key, token, err := h.Accounts.CreateAPIKey(r.Context(), body.App)
+	maker := sessionFrom(r.Context()).User
+	key, token, err := h.Accounts.CreateAPIKey(r.Context(), body.App, &maker.ID)
 	if errors.Is(err, accounts.ErrInvalidApp) {
 		writeError(w, http.StatusBadRequest, "invalid_app")
 		return
@@ -61,7 +69,8 @@ func (h *handler) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	h.Logger.Info("An API key was made", "app", key.App, "by", sessionFrom(r.Context()).User.Name)
+	h.Logger.Info("An API key was made", "app", key.App, "by", maker.Name)
+	key.MakerName = maker.Name
 	result := newAPIKeyJSON(key)
 	result.Key = token
 	writeJSON(w, http.StatusCreated, result)

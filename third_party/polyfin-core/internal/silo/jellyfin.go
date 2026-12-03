@@ -59,9 +59,16 @@ func authorization(device accounts.DeviceInfo, token string) string {
 	return header
 }
 
+// clientHeaders are the forwarded headers that name a request's client.
+// The client Proxies.Handler resolved behind a known proxy rides in the
+// context; these tell the Jellyfin API that a request through any other
+// proxy is outside the local network, as forwarded.InLocalNetwork judges
+// Silo's own requests.
+var clientHeaders = [...]string{"X-Forwarded-For", "X-Real-IP", "Forwarded"}
+
 // jellyfinRequest is r made into a request of the Jellyfin API: the same
-// context, client address and host, the device's credentials, and only
-// the headers named in keep.
+// context, client address, headers naming the client and host, the
+// device's credentials, and only the other headers named in keep.
 func jellyfinRequest(r *http.Request, method, target string, auth string, body []byte, keep ...string) *http.Request {
 	var reader io.Reader = http.NoBody
 	if body != nil {
@@ -76,10 +83,16 @@ func jellyfinRequest(r *http.Request, method, target string, auth string, body [
 	request.URL = &url.URL{Path: path, RawQuery: query}
 	request.Host, request.RemoteAddr, request.TLS = r.Host, r.RemoteAddr, r.TLS
 	request.Proto, request.ProtoMajor, request.ProtoMinor = r.Proto, r.ProtoMajor, r.ProtoMinor
-	for _, name := range keep {
+	copyHeader := func(name string) {
 		if value := r.Header.Values(name); len(value) > 0 {
 			request.Header[http.CanonicalHeaderKey(name)] = value
 		}
+	}
+	for _, name := range clientHeaders {
+		copyHeader(name)
+	}
+	for _, name := range keep {
+		copyHeader(name)
 	}
 	request.Header.Set("Authorization", auth)
 	if body != nil {

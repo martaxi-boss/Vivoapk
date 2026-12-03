@@ -133,7 +133,7 @@ func TestMoonfinPinsFollowTheUserAcrossDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, key, err := s.store.CreateAPIKey(t.Context(), "Script")
+	_, key, err := s.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

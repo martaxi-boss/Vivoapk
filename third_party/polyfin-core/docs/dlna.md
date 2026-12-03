@@ -61,7 +61,7 @@ Inside them:
 - Libraries list their titles a page at a time, as the device asks for them. So a large catalog is read page by page.
 - Series hold their seasons, and seasons their episodes.
 - Music libraries hold albums and playlists, which hold songs.
-- Posters are sent as JPEG images, 320 pixels wide.
+- Posters are sent as JPEG images, 320 pixels wide. A song without artwork of its own gets its album's.
 - Search, on devices that offer it, finds titles through the catalogs' search. It finds songs and albums when the device asks for music.
 
 Everything a device lists follows the user:

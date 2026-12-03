@@ -895,7 +895,10 @@ const settings: typeof en = {
         'Lege zuerst die öffentliche Adresse unter Einstellungen › Benachrichtigungen fest: Die Anmeldung beginnt und endet dort, und der Anbieter schickt Browser dorthin zurück.',
       issuer: 'Aussteller',
       issuerHelp:
-        'Der Aussteller (Issuer) des Anbieters, genau wie in seinem Discovery-Dokument, etwa https://id.example.org oder https://id.example.org/realms/home. Polyfin liest seine /.well-known/openid-configuration. Leer schaltet die Anmeldung aus.',
+        'Der Aussteller (Issuer) des Anbieters, genau wie in seinem Discovery-Dokument, etwa https://id.example.org oder https://id.example.org/realms/home. Polyfin liest seine /.well-known/openid-configuration. Es ist eine https://-Adresse oder eine http://-Adresse auf diesem Rechner (localhost), außer http:// ist unten erlaubt. Leer schaltet die Anmeldung aus.',
+      allowHttp: 'http://-Aussteller erlauben',
+      allowHttpHelp:
+        'Akzeptiert einen Aussteller und seine Endpunkte unter http://-Adressen außerhalb dieses Rechners. Über http:// gehen die Antworten des Anbieters, darunter seine Schlüssel und Tokens, ungeschützt durchs Netzwerk: Schalte es nur für einen Anbieter in einem Netzwerk ein, dem du voll vertraust. Standardmäßig aus; vom Update eingeschaltet für einen Server, dessen Aussteller eine solche Adresse war.',
       name: 'Name der Schaltfläche',
       nameHelp:
         'Was die Anmeldeschaltflächen nach „Mit“ anzeigen. Leer zeigt den Hostnamen des Ausstellers.',
@@ -907,7 +910,7 @@ const settings: typeof en = {
         'Das Geheimnis eines vertraulichen Clients; leer lassen für einen öffentlichen Client. Es wird nie wieder angezeigt. Es wird verschlüsselt, wenn der Server einen POLYFIN_SECRET_KEY hat, und sonst unverändert gespeichert.',
       userClaim: 'Claim mit dem Benutzernamen',
       userClaimHelp:
-        'Der Claim des ID-Tokens, der das Konto der Person benennt, ohne Rücksicht auf Groß- und Kleinschreibung: standardmäßig preferred_username. Danach kommt die bestätigte E-Mail-Adresse. Ein Name allein gibt nie ein bestehendes Konto: Es wird unter Mein Konto verknüpft, oder wenn du es auf der Seite des Benutzers erlaubt hast. Spätere Anmeldungen finden das verknüpfte Konto, egal was der Claim dann sagt.',
+        'Der Claim des ID-Tokens, nach dem ein mit „Konten erstellen“ angelegtes Konto benannt wird: standardmäßig preferred_username, die bestätigte E-Mail-Adresse, wenn der Claim kein gültiger Name ist. Ein Name verknüpft nie ein bestehendes Konto: Es wird unter Mein Konto verknüpft, oder mit der E-Mail-Adresse, die du auf der Seite des Benutzers angibst. Spätere Anmeldungen finden das verknüpfte Konto, egal was der Claim dann sagt.',
       createAccounts: 'Konten erstellen',
       createAccountsHelp:
         'Wer mit keinem Konto verknüpft ist, bekommt ein neues, benannt nach dem Claim, sonst nach der E-Mail-Adresse, mit den Berechtigungen eines neuen Kontos, das sich nur über den Anbieter anmeldet. Trägt bereits ein Konto diesen Namen, wird keines erstellt. Aus, wird die Person abgewiesen. Standardmäßig aus.',

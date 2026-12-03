@@ -349,10 +349,10 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 
 With `POLYFIN_DATABASE=embedded`, the image runs PostgreSQL 18 inside Polyfin's container, so that one container holds everything. Every tag can, `latest` and `<version>` alike: each image carries PostgreSQL's server, about 24 MB of it compressed, whether it runs or not.
 
-- **The database:** Polyfin makes it at its first start in `/data/postgresql`, and logs it to `/data/log/postgresql.log`, as [Polyfin Desktop](desktop.md#folders) does. It listens on the container's `127.0.0.1` alone, with a random password kept in `/data/postgresql/polyfin.password`.
+- **The database:** Polyfin makes it at its first start in `/data/postgresql`, and logs it to `/data/log/postgresql.log`, as [Polyfin Desktop](desktop.md#folders) does. It listens on the container's `127.0.0.1` alone. Polyfin signs in as `polyfin_server`, a role that owns its database and is no superuser, with a password made at each start. The cluster's superuser, `polyfin`, has a random password kept in `/data/postgresql/polyfin.password`, for your own tools: what you make in the `polyfin` database with it is given to `polyfin_server` at the next start (see [Folders](desktop.md#folders)).
 - **The settings:** the light ones of `compose.yaml` (see [A light PostgreSQL](#a-light-postgresql)).
 - **The variable:** set `POLYFIN_DATABASE=embedded` on the container, as `compose.embedded.yaml` does. Without it, Polyfin connects to `POLYFIN_DATABASE_URL`, as in [Docker Compose](#docker-compose). Setting both is an error: Polyfin does not start.
-- **The volume:** `/data` must be a named volume or a folder of the server. Without one, the database goes with the container.
+- **The volume:** `/data` must be a named volume or a folder of the server. Without one, the database goes with the container. One data folder runs one Polyfin: a second container, or a second `polyfin serve`, on the same folder does not start while the first runs, and says so.
 
 ### Steps with one container
 

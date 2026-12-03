@@ -68,6 +68,8 @@ func TestResolve(t *testing.T) {
 			"172.18.0.5"},
 		{"a host name", request("10.0.0.2:4000", "X-Forwarded-For", "client.example.org"), proxies, "10.0.0.2"},
 		{"a malformed X-Real-IP", request("10.0.0.2:4000", "X-Real-IP", "300.1.2.3"), proxies, "10.0.0.2"},
+		{"X-Real-IP lines: the proxy's, the last", request("10.0.0.2:4000", "X-Real-IP", "192.168.1.50", "X-Real-IP", "203.0.113.9"), proxies,
+			"203.0.113.9"},
 	} {
 		if got := Resolve(tc.r, tc.known); got.String() != tc.client {
 			t.Errorf("%s: got %s, want %s", tc.name, got, tc.client)
@@ -133,6 +135,10 @@ func TestClientAndLocalNetworkBehindProxies(t *testing.T) {
 			proxies, "192.168.1.50", true},
 		{"X-Forwarded-For beside an X-Real-IP that is no address",
 			request("10.0.0.2:4000", "X-Forwarded-For", "192.168.1.50", "X-Real-IP", "unknown"), proxies, "192.168.1.50", true},
+		{"X-Real-IP added after the client's", request("10.0.0.2:4000", "X-Real-IP", "192.168.1.50", "X-Real-IP", "203.0.113.9"), proxies,
+			"203.0.113.9", false},
+		{"X-Real-IP lines of two known proxies", request("10.0.0.2:4000", "X-Real-IP", "192.168.1.50", "X-Real-IP", "172.18.0.5"), proxies,
+			"192.168.1.50", true},
 
 		// A known proxy whose headers leave the client in doubt.
 		{"X-Real-IP beside a local X-Forwarded-For", request("10.0.0.2:4000", "X-Real-IP", "203.0.113.9", "X-Forwarded-For", "192.168.1.50"),
@@ -149,6 +155,9 @@ func TestClientAndLocalNetworkBehindProxies(t *testing.T) {
 		{"no address behind a known proxy", request("10.0.0.2:4000", "X-Forwarded-For", "192.168.1.50, garbage, 172.18.0.5"), proxies,
 			"172.18.0.5", false},
 		{"an X-Real-IP that is no address", request("10.0.0.2:4000", "X-Real-IP", "300.1.2.3"), proxies, "10.0.0.2", false},
+		{"X-Real-IP added after the client's, beside its X-Forwarded-For",
+			request("10.0.0.2:4000", "X-Forwarded-For", "192.168.1.50", "X-Real-IP", "192.168.1.50", "X-Real-IP", "203.0.113.9"), proxies,
+			"10.0.0.2", false},
 		{"Forwarded alone", request("10.0.0.2:4000", "Forwarded", "for=192.168.1.50"), proxies, "10.0.0.2", false},
 	} {
 		var client string

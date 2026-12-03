@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -138,6 +139,9 @@ func (m Manifest) validate() error {
 	if m.Version == "" || strings.ContainsAny(m.Version, `/\`) || m.FFmpeg == "" || m.FFprobe == "" || len(m.Files) == 0 {
 		return errors.New("the tools manifest needs a version, ffmpeg, ffprobe and files")
 	}
+	if !filepath.IsLocal(filepath.FromSlash(m.FFmpeg)) || !filepath.IsLocal(filepath.FromSlash(m.FFprobe)) {
+		return errors.New("the tools manifest's ffmpeg and ffprobe are not in its folder")
+	}
 	for _, f := range m.Files {
 		if len(f.SHA256) != sha256.Size*2 || (f.Format != "zip" && f.Format != "tar.xz") {
 			return fmt.Errorf("the tools manifest's file %s needs a SHA-256 and a format, zip or tar.xz", f.URL)
@@ -194,8 +198,9 @@ func (t Tools) Ready() (Paths, bool) {
 // Ensure returns the executables, downloading and unpacking them first
 // when they are not there yet. Each archive is checked against its pinned
 // checksum and size before it is unpacked: one that differs is removed and
-// refused with ErrChecksum. Nothing is in place until every archive is
-// unpacked; older versions are removed then.
+// refused with ErrChecksum. The archives are unpacked into a new folder
+// they cannot write out of, and nothing is in place until every archive
+// is unpacked; older versions are removed then.
 func (t Tools) Ensure(ctx context.Context, progress Progress) (Paths, error) {
 	if paths, ok := t.Ready(); ok {
 		return paths, nil
@@ -208,38 +213,12 @@ func (t Tools) Ensure(ctx context.Context, progress Progress) (Paths, error) {
 		return Paths{}, err
 	}
 	defer os.RemoveAll(downloads)
-	var total, done int64
-	for _, f := range t.Manifest.Files {
-		total += f.Size
-	}
-	report := func(n int64) {
-		if progress != nil {
-			progress(done+n, total)
-		}
-	}
 	building := t.folder() + ".new"
 	if err := os.RemoveAll(building); err != nil {
 		return Paths{}, err
 	}
 	defer os.RemoveAll(building)
-	programs := []string{filepath.Join(building, filepath.FromSlash(t.Manifest.FFmpeg)),
-		filepath.Join(building, filepath.FromSlash(t.Manifest.FFprobe))}
-	for i, f := range t.Manifest.Files {
-		archive := filepath.Join(downloads, fmt.Sprintf("%d.%s", i, f.Format))
-		if err := t.downloadRetrying(ctx, f, archive, report); err != nil {
-			return Paths{}, err
-		}
-		done += f.Size
-		if err := unpack(archive, f, building, programs); err != nil {
-			return Paths{}, fmt.Errorf("unpack %s: %w", f.URL, err)
-		}
-	}
-	for i, p := range []string{t.Manifest.FFmpeg, t.Manifest.FFprobe} {
-		if err := os.Chmod(programs[i], 0o755); err != nil {
-			return Paths{}, fmt.Errorf("the downloads lack %s: %w", p, err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(building, marker), t.markerContent(), 0o600); err != nil {
+	if err := t.build(ctx, building, downloads, progress); err != nil {
 		return Paths{}, err
 	}
 	if err := os.RemoveAll(t.folder()); err != nil {
@@ -250,6 +229,52 @@ func (t Tools) Ensure(ctx context.Context, progress Progress) (Paths, error) {
 	}
 	t.removeOthers()
 	return t.paths(), nil
+}
+
+// build downloads the archives into downloads and unpacks them into the
+// new folder building, which nothing they hold leaves.
+func (t Tools) build(ctx context.Context, building, downloads string, progress Progress) error {
+	if err := os.Mkdir(building, 0o755); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(building)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var total, done int64
+	for _, f := range t.Manifest.Files {
+		total += f.Size
+	}
+	report := func(n int64) {
+		if progress != nil {
+			progress(done+n, total)
+		}
+	}
+	programs := []string{filepath.FromSlash(path.Clean(t.Manifest.FFmpeg)), filepath.FromSlash(path.Clean(t.Manifest.FFprobe))}
+	for i, f := range t.Manifest.Files {
+		archive := filepath.Join(downloads, fmt.Sprintf("%d.%s", i, f.Format))
+		if err := t.downloadRetrying(ctx, f, archive, report); err != nil {
+			return err
+		}
+		done += f.Size
+		if err := unpack(archive, f, root, programs); err != nil {
+			return fmt.Errorf("unpack %s: %w", f.URL, err)
+		}
+	}
+	for i, p := range []string{t.Manifest.FFmpeg, t.Manifest.FFprobe} {
+		info, err := root.Lstat(programs[i])
+		if err == nil && !info.Mode().IsRegular() {
+			err = errors.New("not a file")
+		}
+		if err == nil {
+			err = root.Chmod(programs[i], 0o755)
+		}
+		if err != nil {
+			return fmt.Errorf("the downloads lack %s: %w", p, err)
+		}
+	}
+	return root.WriteFile(marker, t.markerContent(), 0o600)
 }
 
 // removeOthers removes the folders of other versions.
@@ -365,9 +390,10 @@ func (c *counter) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// target is where member goes in dir, false when f leaves it out. A path
-// that would leave dir is refused.
-func target(f File, member, dir string) (string, bool, error) {
+// target is where member goes, relative to the folder the archive is
+// unpacked in, false when f leaves it out. A path that would leave the
+// folder is refused.
+func target(f File, member string) (string, bool, error) {
 	member = strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(member, `\`, "/")), "/")
 	parts := strings.Split(member, "/")
 	if len(parts) <= f.Strip {
@@ -379,22 +405,22 @@ func target(f File, member, dir string) (string, bool, error) {
 	}) {
 		return "", false, nil
 	}
-	out := filepath.Join(dir, filepath.FromSlash(f.Into), filepath.FromSlash(rest))
-	if !strings.HasPrefix(out, filepath.Clean(dir)+string(filepath.Separator)) {
+	out := filepath.FromSlash(path.Join(f.Into, rest))
+	if out == "." || !filepath.IsLocal(out) {
 		return "", false, fmt.Errorf("the member %s leaves the folder", member)
 	}
 	return out, true, nil
 }
 
-// unpack unpacks f's archive into dir, where programs are the files run.
-func unpack(archive string, f File, dir string, programs []string) error {
+// unpack unpacks f's archive into root, where programs are the files run.
+func unpack(archive string, f File, root *os.Root, programs []string) error {
 	if f.Format == "zip" {
-		return unzip(archive, f, dir, programs)
+		return unzip(archive, f, root, programs)
 	}
-	return untar(archive, f, dir, programs)
+	return untar(archive, f, root, programs)
 }
 
-func unzip(archive string, f File, dir string, programs []string) error {
+func unzip(archive string, f File, root *os.Root, programs []string) error {
 	reader, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
@@ -404,7 +430,7 @@ func unzip(archive string, f File, dir string, programs []string) error {
 		if member.FileInfo().IsDir() {
 			continue
 		}
-		out, ok, err := target(f, member.Name, dir)
+		out, ok, err := target(f, member.Name)
 		if err != nil || !ok {
 			if err != nil {
 				return err
@@ -415,7 +441,7 @@ func unzip(archive string, f File, dir string, programs []string) error {
 		if err != nil {
 			return err
 		}
-		err = write(out, in, member.Mode().Perm(), slices.Contains(programs, out))
+		err = write(root, out, in, member.Mode().Perm(), slices.Contains(programs, out))
 		in.Close()
 		if err != nil {
 			return err
@@ -424,7 +450,9 @@ func unzip(archive string, f File, dir string, programs []string) error {
 	return nil
 }
 
-func untar(archive string, f File, dir string, programs []string) error {
+// untar unpacks files and links; hard links and the other kinds of
+// member are left out.
+func untar(archive string, f File, root *os.Root, programs []string) error {
 	file, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -443,7 +471,7 @@ func untar(archive string, f File, dir string, programs []string) error {
 		if err != nil {
 			return err
 		}
-		out, ok, err := target(f, header.Name, dir)
+		out, ok, err := target(f, header.Name)
 		if err != nil {
 			return err
 		}
@@ -452,40 +480,71 @@ func untar(archive string, f File, dir string, programs []string) error {
 		}
 		switch header.Typeflag {
 		case tar.TypeReg:
-			if err := write(out, reader, header.FileInfo().Mode().Perm(), slices.Contains(programs, out)); err != nil {
+			if err := write(root, out, reader, header.FileInfo().Mode().Perm(), slices.Contains(programs, out)); err != nil {
 				return err
 			}
 		case tar.TypeSymlink:
 			// The libraries' names link to their versioned files, beside
-			// them.
-			if strings.Contains(header.Linkname, "/") || strings.Contains(header.Linkname, `\`) {
+			// them: a link to anything else is refused.
+			if !beside(header.Linkname) {
 				return fmt.Errorf("the link %s leaves its folder", header.Name)
 			}
-			if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			if err := prepare(root, out); err != nil {
 				return err
 			}
-			if err := os.Symlink(header.Linkname, out); err != nil {
+			if err := root.Symlink(header.Linkname, out); err != nil {
 				return err
 			}
 		}
 	}
 }
 
-// write writes what in reads to out, with mode. A program, run as soon as
-// it is there, is written as process.WriteExecutable writes it: the
-// server may download one while it converts video, starting programs all
-// the time.
-func write(out string, in io.Reader, mode os.FileMode, program bool) error {
-	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+// beside reports whether a link to name stays in the link's own folder:
+// a file's name, with no folder.
+func beside(name string) bool {
+	return name != "." && filepath.IsLocal(name) && !strings.ContainsAny(name, `/\`)
+}
+
+// prepare makes the folders out goes in, refusing a member under a link
+// or in place of one: links are only ever to a file beside them.
+func prepare(root *os.Root, out string) error {
+	parent := filepath.Dir(out)
+	for dir := parent; dir != "."; dir = filepath.Dir(dir) {
+		info, err := root.Lstat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("the member %s is under a link", out)
+		}
+	}
+	if err := root.MkdirAll(parent, 0o755); err != nil {
+		return err
+	}
+	if info, err := root.Lstat(out); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("the member %s replaces a link", out)
+	}
+	return nil
+}
+
+// write writes what in reads to out in root, with mode. A program, run as
+// soon as it is there, is written as process.WriteExecutable writes it:
+// the server may download one while it converts video, starting programs
+// all the time.
+func write(root *os.Root, out string, in io.Reader, mode os.FileMode, program bool) error {
+	if err := prepare(root, out); err != nil {
 		return err
 	}
 	if mode == 0 {
 		mode = 0o644
 	}
 	if program {
-		return process.WriteExecutable(out, in, mode|0o600)
+		return process.WriteExecutableIn(root, out, in, mode|0o600)
 	}
-	file, err := os.OpenFile(out, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode|0o600)
+	file, err := root.OpenFile(out, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode|0o600)
 	if err != nil {
 		return err
 	}

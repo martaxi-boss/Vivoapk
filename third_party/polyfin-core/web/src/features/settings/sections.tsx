@@ -1253,6 +1253,15 @@ function IdentityProvider({ form, update, error, limits, saved }: SectionFormApi
         saved={saved.providerIssuer}
       />
       <SettingRow
+        kind="switch"
+        anchor="provider-allow-http"
+        label={s.allowHttp}
+        help={s.allowHttpHelp}
+        checked={form.providerAllowHttp}
+        onChange={(providerAllowHttp) => update({ providerAllowHttp })}
+        saved={saved.providerAllowHttp}
+      />
+      <SettingRow
         kind="text"
         anchor="provider-name"
         label={s.name}

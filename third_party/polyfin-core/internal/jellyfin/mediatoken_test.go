@@ -35,10 +35,9 @@ func askSigned(t *testing.T, s testServer, path, by, token string) mediaAnswer {
 
 // An addon subtitle whose URL names the title, not the version, is synced
 // for the caller the token names: given as api_key, without legacy
-// authorization, as with the header or ApiKey. The streams Jellyfin
-// serves to anyone, of videos and audio tracks, take the token so too;
-// those it serves only to a signed-in caller, the universal audio stream
-// and downloads, keep to Jellyfin's rule and refuse api_key.
+// authorization, as with the header or ApiKey. Every media route takes
+// the token so too, those Jellyfin serves to anyone as those it serves
+// only to a signed-in caller, the universal audio stream and downloads.
 func TestMediaRequestsSignedWithApiKey(t *testing.T) {
 	t.Parallel()
 	p := playing(t)
@@ -73,8 +72,8 @@ func TestMediaRequestsSignedWithApiKey(t *testing.T) {
 		// The movie has no audio track to stream: past the token, it is
 		// not found.
 		{"the audio stream", "/Audio/" + p.movie + "/stream?static=true", http.StatusNotFound, http.StatusNotFound},
-		{"the universal audio stream", "/Audio/" + p.movie + "/universal", http.StatusNotFound, http.StatusUnauthorized},
-		{"the download", "/Items/" + p.movie + "/Download", http.StatusOK, http.StatusUnauthorized},
+		{"the universal audio stream", "/Audio/" + p.movie + "/universal", http.StatusNotFound, http.StatusNotFound},
+		{"the download", "/Items/" + p.movie + "/Download", http.StatusOK, http.StatusOK},
 	} {
 		keyed := askSigned(t, p.testServer, tc.path, "ApiKey", p.token)
 		legacy := askSigned(t, p.testServer, tc.path, "api_key", p.token)

@@ -35,7 +35,7 @@ The Docker image includes `pg_dump` and `pg_restore` from PostgreSQL 18. Without
 
 When its triggers say, every day at 4:00 by default, the **Back up the database** task runs `pg_dump`. Change them with **Triggers** on the task, in **System › Schedule**: every day or every week at a time, or at an interval of 6 hours or more, but not at startup (see [Triggers](administration.md#triggers)). While **Back up the database** is off, the task does nothing when its triggers come.
 
-- It writes a full copy of the database, in `pg_dump`'s custom format.
+- It writes a full copy of the database, in `pg_dump`'s custom format, without large objects. Polyfin makes none. When the database holds some, made by other means, the log says so at each backup.
 - The file is named after its start time, such as `polyfin-20261005-040000.dump`.
 - The file is written under a hidden temporary name, then renamed once complete. A file named like a backup is always a whole one.
 - Only its owner, the container's user, and root can read it. It holds password hashes and the keys of addons and services.
@@ -185,7 +185,8 @@ Files the restore writes to the backups folder:
 
 - a backup from a destination, downloaded under a hidden temporary name;
 - a file sent from your computer;
-- the dump an encrypted backup holds, once opened.
+- the dump an encrypted backup holds, once opened;
+- while a backup holding large objects is restored, the list of its other entries (see [What a restore does](#what-a-restore-does)).
 
 So backups must be on, into a folder with room for the backup.
 
@@ -244,6 +245,8 @@ What a restore takes from a backup:
 - **Polyfin's own schema:** the tables, indexes, constraints, functions and triggers are made by Polyfin's migrations, never from the file.
 - **Nothing else:** a backup that holds rows of a table Polyfin does not have, or anything other than rows in its data, is refused as not being a backup of Polyfin's database. Nothing is restored from it.
 - A table, an index or a view added to Polyfin's database by hand is therefore not restored. A backup that holds such a table is refused: restore it by hand (see [Restoring a backup by hand](#restoring-a-backup-by-hand)).
+- **Large objects:** Polyfin makes none, and its backups leave them out. A backup made by an earlier version may hold some, made by other means. The restore leaves them out, checks the rest as for any backup, and the log says so.
+- **Pictures:** images uploaded for items and profile pictures are kept only when they are JPEG or PNG pictures, as Polyfin keeps them. Any other is left out, as if it had never been uploaded, and the log tells how many were.
 
 What the restore needs from PostgreSQL:
 

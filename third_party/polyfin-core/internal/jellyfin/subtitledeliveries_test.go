@@ -15,8 +15,8 @@ import (
 
 // checkFiles fails unless each subtitle file of source, the media source of
 // item, says External at the address Polyfin serves it at, by the source's
-// own identifier, in format, with token, and that address serves the text
-// texts gives for its index.
+// own identifier, in format, with a grant and never token, and that
+// address serves the text texts gives for its index.
 func checkFiles(t *testing.T, s testServer, token, item string, source MediaSourceInfo, format string, texts map[int]string) {
 	t.Helper()
 	id, _ := accounts.ParseID(item)
@@ -26,9 +26,9 @@ func checkFiles(t *testing.T, s testServer, token, item string, source MediaSour
 			continue
 		}
 		files++
-		want := "/Videos/" + hyphenated(id) + "/" + source.Id + "/Subtitles/" + strconv.Itoa(stream.Index) + "/0/Stream." + format + "?ApiKey=" + token
-		if stream.DeliveryMethod != "External" || stream.DeliveryUrl != want {
-			t.Fatalf("source %s, file %d: %q %q, want External %s", source.Id, stream.Index, stream.DeliveryMethod, stream.DeliveryUrl, want)
+		want := "/Videos/" + hyphenated(id) + "/" + source.Id + "/Subtitles/" + strconv.Itoa(stream.Index) + "/0/Stream." + format
+		if stream.DeliveryMethod != "External" || withoutGrant(t, stream.DeliveryUrl) != want || strings.Contains(stream.DeliveryUrl, token) {
+			t.Fatalf("source %s, file %d: %q %q, want External %s with a grant", source.Id, stream.Index, stream.DeliveryMethod, stream.DeliveryUrl, want)
 		}
 		if status, _, body := fetchText(t, s.url+stream.DeliveryUrl); status != http.StatusOK || !strings.Contains(body, texts[stream.Index]) {
 			t.Errorf("source %s, file %d at %s: %d %q, want %q", source.Id, stream.Index, stream.DeliveryUrl, status, body, texts[stream.Index])
@@ -99,9 +99,9 @@ func TestPlaybackInfoWithoutProfileTellsPictureFileDeliveries(t *testing.T) {
 	for _, stream := range answer.MediaSources[0].MediaStreams {
 		switch stream.Codec {
 		case "PGSSUB":
-			want := "/Videos/" + hyphenated(id) + "/" + local.Id + "/Subtitles/" + strconv.Itoa(stream.Index) + "/0/Stream.sup?ApiKey=" + p.token
-			if stream.DeliveryMethod != "External" || stream.DeliveryUrl != want {
-				t.Fatalf("the PGS file: %q %q, want External %s", stream.DeliveryMethod, stream.DeliveryUrl, want)
+			want := "/Videos/" + hyphenated(id) + "/" + local.Id + "/Subtitles/" + strconv.Itoa(stream.Index) + "/0/Stream.sup"
+			if stream.DeliveryMethod != "External" || withoutGrant(t, stream.DeliveryUrl) != want {
+				t.Fatalf("the PGS file: %q %q, want External %s with a grant", stream.DeliveryMethod, stream.DeliveryUrl, want)
 			}
 			if response, body := fetchURL(t, p.url+stream.DeliveryUrl, nil); response.StatusCode != http.StatusOK || body != string(pgs) {
 				t.Errorf("the PGS file at its address: %d, %d bytes", response.StatusCode, len(body))

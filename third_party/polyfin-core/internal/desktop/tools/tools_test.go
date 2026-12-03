@@ -308,8 +308,87 @@ func TestEnsureRefusesAMemberLeavingTheFolder(t *testing.T) {
 	if _, err := tools.Ensure(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "leaves") {
 		t.Fatalf("Ensure = %v", err)
 	}
-	if _, _, err := target(File{}, "../../etc/passwd", t.TempDir()); err != nil {
+	if _, _, err := target(File{}, "../../etc/passwd"); err != nil {
 		t.Fatalf("a cleaned path was refused: %v", err)
+	}
+}
+
+// The programs a manifest names are in its folder.
+func TestAManifestsProgramsStayInItsFolder(t *testing.T) {
+	t.Parallel()
+	file := File{URL: "https://example.invalid/a.zip", SHA256: strings.Repeat("0", 64), Format: "zip"}
+	for _, program := range []string{"../bin/ffmpeg", "/usr/bin/ffmpeg", "bin/../../ffmpeg"} {
+		m := Manifest{Version: "9", FFmpeg: program, FFprobe: "bin/ffprobe", Files: []File{file}}
+		if err := m.validate(); err == nil {
+			t.Errorf("ffmpeg %s was accepted", program)
+		}
+	}
+	if err := (Manifest{Version: "9", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{file}}).validate(); err != nil {
+		t.Errorf("validate = %v", err)
+	}
+}
+
+// Links are kept to a name beside them: a link up and out of its folder,
+// or a member written through a link, is refused, and nothing is written
+// outside the folder the tools are unpacked in.
+func TestEnsureKeepsLinkedMembersInTheirFolder(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need a privilege on Windows")
+	}
+	for name, entries := range map[string][]entry{
+		"a folder linked to its parent": {
+			{name: "top/bin", link: ".."},
+			{name: "top/bin/ffmpeg", content: "outside"},
+			{name: "top/bin/ffprobe", content: "outside"},
+		},
+		"a chain of links": {
+			{name: "top/bin/ffmpeg", content: "ffmpeg"},
+			{name: "top/bin/ffprobe", content: "ffprobe"},
+			{name: "top/lib/a", link: ".."},
+			{name: "top/lib/a/b", link: ".."},
+			{name: "top/lib/a/b/c", link: ".."},
+			{name: "top/lib/a/b/c/secret.key", content: "outside"},
+		},
+		"a link to the current folder": {
+			{name: "top/bin/ffmpeg", content: "ffmpeg"},
+			{name: "top/bin/ffprobe", content: "ffprobe"},
+			{name: "top/lib/same", link: "."},
+		},
+		"a folder linked to a sibling": {
+			{name: "top/lib/libavcodec.so.62", content: "library"},
+			{name: "top/bin", link: "lib"},
+			{name: "top/bin/ffmpeg", content: "ffmpeg"},
+			{name: "top/bin/ffprobe", content: "ffprobe"},
+		},
+		"a file written over a link": {
+			{name: "top/bin/ffmpeg", content: "ffmpeg"},
+			{name: "top/bin/ffprobe", link: "ffmpeg"},
+			{name: "top/bin/ffprobe", content: "replaces ffmpeg"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			archive := tarXZOf(t, entries)
+			server := newFake(t, map[string][]byte{"/a.tar.xz": archive})
+			file := pin(server.URL+"/a.tar.xz", archive, "tar.xz")
+			file.Strip, file.Keep = 1, []string{"bin", "bin/", "lib/"}
+			data := t.TempDir()
+			dir := filepath.Join(data, "tools", "nvenc13")
+			tools := Tools{Dir: dir, Client: server.Client(),
+				Manifest: Manifest{Version: "9", FFmpeg: "bin/ffmpeg", FFprobe: "bin/ffprobe", Files: []File{file}}}
+			if _, err := tools.Ensure(context.Background(), nil); err == nil {
+				t.Error("Ensure unpacked the archive")
+			}
+			for _, out := range []string{filepath.Join(dir, "ffmpeg"), filepath.Join(data, "tools", "secret.key"), filepath.Join(data, "secret.key")} {
+				if _, err := os.Lstat(out); !os.IsNotExist(err) {
+					t.Errorf("%s was written outside the folder", out)
+				}
+			}
+			if _, ok := tools.Ready(); ok {
+				t.Error("the tools are ready")
+			}
+		})
 	}
 }
 

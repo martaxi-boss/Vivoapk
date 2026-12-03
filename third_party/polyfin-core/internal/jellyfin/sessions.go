@@ -132,7 +132,7 @@ func (h *Handler) quickConnectConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	request, err := h.QuickConnect.BySecret(query(r, "secret"))
 	if err != nil {
-		h.quickConnectRefusals.poll(r, refusedExpired)
+		h.quickConnectRefusals.poll(r, quickconnect.RefusedExpired)
 		writeJSON(w, http.StatusNotFound, "Unknown secret")
 		return
 	}
@@ -159,7 +159,9 @@ func (h *Handler) quickConnectAttempt(w http.ResponseWriter, r *http.Request, us
 // (Emby.Server.Implementations/QuickConnect/QuickConnectManager.cs,
 // AuthorizeRequest, lines 146-149 at v12.4). Codes that no request waits
 // with count toward the caller's attempts (see quickConnectAttempt): past
-// them the answer is 429, and the requests waiting stay as they are.
+// them the answer is 429, and the requests waiting stay as they are. Each
+// is logged with why, never with the code, as the admin app's are: the
+// attempts bound how many.
 func (h *Handler) quickConnectAuthorize(w http.ResponseWriter, r *http.Request) {
 	if !h.Accounts.Settings().QuickConnectEnabled {
 		writeJSON(w, http.StatusUnauthorized, quickConnectDisabled)
@@ -184,8 +186,12 @@ func (h *Handler) quickConnectAuthorize(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer attempt.Cancel()
-	if err := h.QuickConnect.Authorize(query(r, "code"), user); err != nil {
+	code := query(r, "code")
+	if err := h.QuickConnect.Authorize(code, user); err != nil {
 		attempt.Fail()
+		request, err := h.QuickConnect.ByCode(code)
+		h.Logger.Info("A Quick Connect code was refused", "reason", quickconnect.Refusal(request, err), "user", caller.User.Name,
+			"address", forwarded.Client(r))
 		processingError(w, http.StatusNotFound)
 		return
 	}

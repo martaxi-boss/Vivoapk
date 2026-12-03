@@ -75,8 +75,27 @@ func NewEchoingRing(capacity int, echo io.Writer) *Ring {
 }
 
 // Write keeps p's lines, redacted, each cut to a fraction of the ring's
-// capacity (see lineFraction). It never fails.
+// capacity (see lineFraction), and echoes them. It never fails.
 func (r *Ring) Write(p []byte) (int, error) {
+	return r.write(p, true)
+}
+
+// Unechoed returns a writer into the ring that keeps the lines written as
+// Write does, without echoing them: the records the server keeps off its
+// standard error, which System › Logs still shows.
+func (r *Ring) Unechoed() io.Writer {
+	return unechoed{r}
+}
+
+type unechoed struct{ ring *Ring }
+
+func (u unechoed) Write(p []byte) (int, error) {
+	return u.ring.write(p, false)
+}
+
+// write keeps p's lines, and echoes them when echo is set and the ring has
+// an echo.
+func (r *Ring) write(p []byte, echo bool) (int, error) {
 	text := strings.TrimSuffix(string(p), "\n")
 	// The lines are redacted before the lock is taken: readers and other
 	// writers do not wait for it.
@@ -85,7 +104,7 @@ func (r *Ring) Write(p []byte) (int, error) {
 	for line := range strings.SplitSeq(text, "\n") {
 		lines = append(lines, r.bounded(line, limit))
 	}
-	if r.echo != nil {
+	if echo && r.echo != nil {
 		r.echoing.Lock()
 		for _, line := range lines {
 			// A line standard error refuses is kept all the same.

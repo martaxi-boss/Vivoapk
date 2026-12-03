@@ -453,6 +453,7 @@ An uploaded or downloaded image:
 - wins over the image Polyfin draws (see [Generated images](#generated-images)).
 
 - Other image types, and anything that is not such a picture, are refused.
+- An image kept in the database, like a profile picture, is served with the type its bytes tell, a JPEG, PNG or other raster picture, whatever type its row names. Anything else, such as an SVG image, is answered `404`, as a missing image.
 - Deleting one shows the addon's image again, or, for a collection without a poster, the image Polyfin draws.
 - The addon's own artwork cannot be deleted.
 

@@ -32,6 +32,7 @@ import (
 	"github.com/moodiness/polyfin/internal/desktop/loginitem"
 	"github.com/moodiness/polyfin/internal/desktop/tools"
 	"github.com/moodiness/polyfin/internal/desktop/update"
+	"github.com/moodiness/polyfin/internal/folderlock"
 )
 
 // version is set at build time with -ldflags "-X main.version=…": the
@@ -108,8 +109,8 @@ func run(headless, background bool) error {
 	logger := slog.New(slog.NewTextHandler(out, nil))
 	trayRefused := logLibraries(logger)
 
-	release, err := app.Lock(folders.Lock())
-	if errors.Is(err, app.ErrRunning) {
+	release, err := folderlock.Lock(folders.Lock())
+	if errors.Is(err, folderlock.ErrHeld) {
 		// Opening the app again opens the admin app.
 		logger.Info("Polyfin Desktop already runs: opening the admin app")
 		if !headless {
@@ -193,9 +194,9 @@ func importSecretKey(file string) error {
 	if err := folders.Make(); err != nil {
 		return err
 	}
-	release, err := app.Lock(folders.Lock())
+	release, err := folderlock.Lock(folders.Lock())
 	if err != nil {
-		if errors.Is(err, app.ErrRunning) {
+		if errors.Is(err, folderlock.ErrHeld) {
 			return errors.New("quit Polyfin Desktop first")
 		}
 		return err

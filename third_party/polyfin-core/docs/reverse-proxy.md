@@ -104,7 +104,7 @@ List the proxy under **Known proxies**, in **Settings › Security**, one entry 
 A request from a known proxy is then taken to come from the client the proxy names:
 
 - in `X-Forwarded-For`, the rightmost address that is not a known proxy, read across every line of the header;
-- without that header, the address in `X-Real-IP`.
+- without that header, `X-Real-IP`, read the same way: from its last line, which a proxy that adds the header, rather than replace it, adds after those its client sent.
 
 Have the proxy set the header it names the client in, or both. A proxy passes on a header it does not set as its client wrote it, so Polyfin does not believe headers that cannot both come from the proxy. The request then counts as the proxy's own, from outside the local network:
 
@@ -114,7 +114,10 @@ Have the proxy set the header it names the client in, or both. A proxy passes on
 
 Requests from any other address keep their connection's address. Their `X-Forwarded-For`, `X-Real-IP` and `Forwarded` name no client, since anyone can send them, and a request that carries one of them counts as coming from outside the local network.
 
-List only proxies: a client connecting from a known address could name any address it likes.
+List only proxies, and only proxies that set `X-Forwarded-For` or `X-Real-IP` themselves:
+
+- a client connecting from a known address could name any address it likes;
+- a known proxy that sets neither header, passing on the `X-Forwarded-For` or `X-Real-IP` its client sent, lets each client name the address it likes too. A client on the internet could then count as local: an account without remote access could sign in through it, a forgotten password would make a PIN, and failed attempts would count at the address the client names.
 
 DLNA's addresses under `/dlna/` serve the local network only (see [DLNA](dlna.md)). They refuse:
 

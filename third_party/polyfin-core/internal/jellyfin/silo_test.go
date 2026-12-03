@@ -42,13 +42,17 @@ type siloApps struct {
 
 func servingSilo(t *testing.T, s testServer) siloApps {
 	t.Helper()
-	api := silo.New(silo.Options{ServerID: testServerID, Version: "test", Accounts: s.store, Jellyfin: s.handler, Genres: s.handler.CatalogGenres, DB: s.pool,
+	site := httptest.NewServer(siloAPI(s))
+	t.Cleanup(site.Close)
+	return siloApps{testServer: s, site: site.URL}
+}
+
+// siloAPI is a test server's Silo API.
+func siloAPI(s testServer) *silo.Server {
+	return silo.New(silo.Options{ServerID: testServerID, Version: "test", Accounts: s.store, Jellyfin: s.handler, Genres: s.handler.CatalogGenres, DB: s.pool,
 		QuickConnect: s.handler.QuickConnect, SignIns: s.handler.SignIns, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ContainerTracks: s.handler.ContainerTracks, TrackChoices: s.handler, Tiles: s.handler.Thumbnails.Tile,
 		Signer: playback.NewSigner([]byte("silo test")), EpisodeGroups: s.handler.Library.ShownEpisodeGroup})
-	site := httptest.NewServer(api)
-	t.Cleanup(site.Close)
-	return siloApps{testServer: s, site: site.URL}
 }
 
 // allowSilo turns the setting on.

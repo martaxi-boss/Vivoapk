@@ -104,9 +104,6 @@ func transcodingURL(r *http.Request, item, sourceID accounts.ID, version library
 		}
 	}
 	q.add("PlaySessionId", session)
-	if token := callerFrom(r.Context()).Token; token != "" {
-		q.add("ApiKey", token)
-	}
 	if t.MaxAudioChannels != "" {
 		q.add("TranscodingMaxAudioChannels", t.MaxAudioChannels)
 	}
@@ -174,9 +171,10 @@ type remuxRequest struct {
 	user     accounts.User
 	item     library.Item
 	analysis media.Analysis
-	// files are the subtitle files addons offer: the first of the
-	// version's subtitle streams.
-	files []library.ExternalSubtitle
+	// subtitles are the version's subtitle files, those addons offer and
+	// its own: the first of its streams, then those listed later, after
+	// its tracks (see versionFiles).
+	subtitles versionSubtitles
 	// live is set for a channel, whose stream FFmpeg converts as it comes.
 	live bool
 	// uris is the query the playlists' URIs repeat, which carries the
@@ -252,18 +250,19 @@ func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts
 		format = hls.TS
 	}
 	var analysis media.Analysis
-	var files []library.ExternalSubtitle
+	var listed versionSubtitles
 	if live {
 		analysis, err = h.Playback.AnalyzeLive(r.Context(), version)
 	} else {
 		analysis, err = h.Playback.Analyze(r.Context(), version)
-		if cached, ok := h.keptSubtitles(user, item.ID); ok {
-			files = cached
-		} else {
-			files, _ = h.Library.Subtitles(r.Context(), user, item.ID)
+		titles, ok := h.keptSubtitles(user, item.ID)
+		if !ok {
+			title, _ := h.Library.Subtitles(r.Context(), user, item.ID)
+			titles = allFirst(title)
 		}
-		files = h.versionFiles(r.Context(), files, version)
+		listed = h.versionFiles(r.Context(), titles, version)
 	}
+	files := listed.front
 	if err != nil {
 		processingError(w, http.StatusNotFound)
 		return remuxRequest{}, false
@@ -388,7 +387,14 @@ func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts
 		processingError(w, http.StatusBadRequest)
 		return remuxRequest{}, false
 	}
-	return remuxRequest{remux: remux, user: user, item: item, analysis: analysis, files: files, live: live}, true
+	return remuxRequest{remux: remux, user: user, item: item, analysis: analysis, subtitles: listed, live: live}, true
+}
+
+// remuxTail is what the version of req lists after its tracks (see
+// tailItems), and the index of the first of them. persist is set for the
+// playlist that lists them to the app.
+func (h *Handler) remuxTail(ctx context.Context, req remuxRequest, persist bool) (int, []playback.TailItem) {
+	return playback.TailBase(req.analysis, len(req.subtitles.front)), h.tailItems(ctx, req.item.ID, req.remux.Version, req.subtitles, req.analysis, true, persist)
 }
 
 // audioCopyable reports whether the audio track audio of analysis, after
@@ -595,16 +601,19 @@ func (h *Handler) adaptiveQuality(r *http.Request) bool {
 // switch between them.
 func (h *Handler) renditions(ctx context.Context, req remuxRequest, selected, rawQuery string) []hls.Rendition {
 	language := h.Accounts.Settings().Language
-	streams := playback.MediaStreams(req.analysis, externalStreams(req.files), language)
-	streams = playback.AppendTextCopies(streams, h.Playback.TextCopies(ctx, req.remux.Version, req.analysis, req.files), language)
+	files := req.subtitles.front
+	streams := playback.MediaStreams(req.analysis, req.subtitles.streams(), language)
+	if base, items := h.remuxTail(ctx, req, true); len(items) > 0 {
+		streams = playback.AppendTail(streams, base, items, language)
+	}
 	shown, err := strconv.Atoi(selected)
 	if err != nil {
 		shown = -1
 	}
-	h.markSynced(ctx, req.remux.Version.ID, req.files, streams, shown)
+	h.markSynced(ctx, req.remux.Version.ID, req.subtitles, streams, shown)
 	var renditions []hls.Rendition
 	for _, stream := range streams {
-		if stream.Type != "Subtitle" || !(stream.IsExternal && stream.IsTextSubtitleStream || playback.ExtractableSubtitle(req.analysis, stream.Index-len(req.files))) {
+		if stream.Type != "Subtitle" || !(stream.IsExternal && stream.IsTextSubtitleStream || playback.ExtractableSubtitle(req.analysis, stream.Index-len(files))) {
 			continue
 		}
 		index := strconv.Itoa(stream.Index)
@@ -721,16 +730,32 @@ func (h *Handler) hlsSubtitles(w http.ResponseWriter, r *http.Request, index int
 		processingError(w, http.StatusNotFound)
 		return
 	}
-	stream := index - len(req.files)
-	copied := index >= len(req.files) && playback.IsTextCopy(req.analysis, req.files, index)
-	if !copied && (index >= len(req.files) && !playback.ExtractableSubtitle(req.analysis, stream) || index < len(req.files) && pictureFile(req.files[index])) {
+	files := req.subtitles.front
+	var tail playback.TailItem
+	var inTail bool
+	if index >= len(files) {
+		if base, items := h.remuxTail(r.Context(), req, false); index >= base && index-base < len(items) {
+			tail, inTail = items[index-base], true
+		}
+	}
+	var file library.ExternalSubtitle
+	isFile := index >= 0 && index < len(files)
+	switch {
+	case isFile:
+		file = files[index]
+	case inTail && tail.Copy == nil:
+		file, isFile = req.subtitles.later[tail.Later], true
+	}
+	stream := index - len(files)
+	copied := inTail && tail.Copy != nil
+	if !copied && (!isFile && !playback.ExtractableSubtitle(req.analysis, stream) || isFile && pictureFile(file)) {
 		processingError(w, http.StatusNotFound)
 		return
 	}
-	// An index past the tracks is a text copy only once it is read.
+	// A text copy is served once it is read.
 	var copyCues []subtitles.Cue
 	if copied {
-		cues, found := h.Playback.TextCopyCues(r.Context(), req.remux.Version, req.analysis, req.files, index)
+		cues, found := h.Playback.TextCopyCues(r.Context(), req.remux.Version, req.analysis, files, tail.Copy.Slot)
 		if !found {
 			processingError(w, http.StatusNotFound)
 			return
@@ -759,10 +784,9 @@ func (h *Handler) hlsSubtitles(w http.ResponseWriter, r *http.Request, index int
 	switch {
 	case copied:
 		data = hls.SubtitleSegment(copyCues, plan, n)
-	case index < len(req.files):
-		var file library.ExternalSubtitle
+	case isFile:
 		var text subtitleText
-		if file, err = h.currentFile(r.Context(), req.remux.Version, req.files, index); err == nil {
+		if file, err = h.currentFile(r.Context(), req.remux.Version, file); err == nil {
 			text, err = h.subtitleFile(r.Context(), file)
 		}
 		if err == nil {

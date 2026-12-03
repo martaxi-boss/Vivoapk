@@ -75,6 +75,10 @@ const home: typeof en = {
       bandwidth: 'Bandbreite',
       sentToApps: 'an Apps gesendet',
       receivedFromSources: 'von Quellen empfangen',
+      notCounted: (plays: number) =>
+        plays === 1
+          ? 'Eine App liest ihre Quelle selbst: Deren Daten werden nicht gezählt.'
+          : `${plays} Apps lesen ihre Quelle selbst: Deren Daten werden nicht gezählt.`,
       /** The Bandwidth chart: what every play moved over the period chosen. */
       history: {
         period: 'Zeitraum',

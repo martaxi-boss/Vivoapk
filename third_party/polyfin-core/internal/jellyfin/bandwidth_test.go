@@ -141,8 +141,8 @@ func TestDirectPlaysCountWhatTheyMoveForTheirDevice(t *testing.T) {
 	if total := sent.Total(device); total != int64(len(file)) {
 		t.Errorf("the device was sent %d bytes, want %d", total, len(file))
 	}
-	if total, rate := p.handler.Bandwidth(); total != tv.Sent || rate != tv.Received {
-		t.Errorf("server totals %v and %v, want the one play's %v and %v", total, rate, tv.Sent, tv.Received)
+	if total, rate, redirected := p.handler.Bandwidth(); total != tv.Sent || rate != tv.Received || redirected != 0 {
+		t.Errorf("server totals %v and %v, %d plays reading their source; want the one play's %v and %v, and none", total, rate, redirected, tv.Sent, tv.Received)
 	}
 
 	// Another device playing the same file counts for itself.
@@ -346,6 +346,11 @@ func TestDirectPlaysCountForTheirPlayWhateverTheAddress(t *testing.T) {
 				if redirected && (tv.Sent != 0 || !tv.Redirected) || !redirected && (tv.Sent <= 0 || tv.Redirected) {
 					t.Errorf("%s: the play sends %v B/s to the app, redirected %v; want %v", p.versions[i].Name, tv.Sent, tv.Redirected,
 						map[bool]string{true: "none, redirected", false: "some, not redirected"}[redirected])
+				}
+				// The server's totals leave the play sent to the source out,
+				// and say so.
+				if _, _, plays := s.handler.Bandwidth(); redirected && plays != 1 || !redirected && plays != 0 {
+					t.Errorf("%s: the server's totals tell %d plays reading their source, redirected %v", p.versions[i].Name, plays, redirected)
 				}
 				if status, body := s.call(http.MethodPost, "/Sessions/Playing/Stopped", app(name, token), map[string]any{"ItemId": movie, "MediaSourceId": version,
 					"PlaySessionId": info.PlaySessionId, "PositionTicks": 600_000_000}); status != http.StatusNoContent {

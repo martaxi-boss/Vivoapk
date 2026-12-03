@@ -45,6 +45,7 @@ func (c FileConversion) args() []string {
 	v := &c.Video
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-progress", "pipe:1"}
 	args = append(args, v.inputs()...)
+	args = append(args, media.Opens(c.Input, media.File)...)
 	args = append(args, "-i", c.Input, "-map", "0", "-c", "copy", "-c:v", v.Encoder, "-vf", v.filters())
 	quality := cmp.Or(v.Quality, HEVCQuality)
 	switch encoderFamily(v.Encoder) {
@@ -159,8 +160,8 @@ func (m *Manager) takeFileSlot(ctx context.Context) error {
 // FFmpeg met one. The other tracks are left out: a conversion copies them
 // as they are.
 func (m *Manager) DecodedLength(ctx context.Context, path string) (time.Duration, error) {
-	cmd := exec.CommandContext(ctx, m.ffmpegPath(), "-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-progress", "pipe:1",
-		"-i", path, "-map", "0:v", "-f", "null", "-")
+	args := append([]string{"-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-progress", "pipe:1"}, media.Opens(path, media.File)...)
+	cmd := exec.CommandContext(ctx, m.ffmpegPath(), append(args, "-i", path, "-map", "0:v", "-f", "null", "-")...)
 	stderr := &tail{limit: 4096}
 	cmd.Stderr = stderr
 	out, err := cmd.StdoutPipe()

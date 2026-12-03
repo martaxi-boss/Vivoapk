@@ -27,4 +27,5 @@ github.com/moodiness/polyfin/internal/backup TestAStatementInABackupIsNotRun # w
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupSentFromTheSetupPageIsNotRun # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestAStatementInABackupOfADestinationIsNotRun # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/backup TestARestoredDatabaseIsTheOneBackedUp # waits its turn to restore a database, then restores one
+github.com/moodiness/polyfin/internal/backup TestABackupHoldingAnOverlongTitleNameRestores # waits its turn to restore a database, then restores one
 github.com/moodiness/polyfin/internal/database TestMigrateAsMakesTheSchemaMigrateMakes # waits its turn behind the tests that restore a database, then makes the whole schema in one transaction

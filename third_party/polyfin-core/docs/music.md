@@ -14,6 +14,8 @@ Eclipse music addons install like Stremio addons (see [Server addons](addons.md#
 - Eclipse addon addresses are redacted like manifest addresses (see [Manifest addresses](addons.md#manifest-addresses)).
 - The sources list names their kind **Eclipse**, in its filter and on their badge. **System › Health** marks their row with the same badge, in the details of **Addons**.
 
+Stremio addons that list songs are not music addons: their catalogs are video libraries, and their streams with sound only do not play (see [Stremio addons that list music](addons.md#stremio-addons-that-list-music)).
+
 ### Music addon settings
 
 Change the settings an addon declares in **Addon settings**, on the addon's page under **Content › Sources** or **My sources**. They can be pickers, switches, texts and numbers.
@@ -54,24 +56,45 @@ An album or artist that a song only names is found again through the addon's sea
 - A page due to be read again is still served at once, for up to 24 more hours, while Polyfin asks the addon again in the background.
 - At most 8 requests for pages go to one addon at a time.
 
+### Artwork
+
+Artwork comes from the addons: Polyfin relays the images they give. Where an addon gives none, an item borrows the artwork of its songs:
+
+| Item | Without artwork from the addon, it shows |
+|---|---|
+| Song | Its album's artwork, as on Jellyfin: apps draw the album's image for a song without its own. None when the user may not see the album. |
+| Album | The artwork of the first song listed with one that names it. Once opened, its page's own, else its page's first song's. |
+| Artist | The artwork of the first song or album listed with one that names them. Once opened, their picture at the addon, else their page's first album's, else their first song's. |
+| Playlist | Once opened, its page's own, else its first song's. |
+
+- **Kept:** lists show what an album, artist or playlist borrowed last, so that they show the same. Opening one borrows again from its page, so that it follows its songs when the addon changes their artwork.
+- **Dead images:** artwork its host no longer has is not borrowed, and an album or artist that borrowed it borrows another song's at the next list. A song does not name a dead album image: apps show their placeholder.
+- **Explicit songs and albums** lend no artwork. Users under parental control or blocking genres see only the artwork the addon gives each item, never borrowed artwork, as with generated images (see [Generated images](artwork-and-editing.md#generated-images)).
+- **Music folders** borrow nothing: their albums, artists and playlists show the artwork their scans find (see [Albums and artists](#albums-and-artists)).
+- **Shown as given:** an addon's image is shown as it is, even when it is no cover, such as the sound wave some archives draw for an upload without one.
+- **None at all:** songs whose addon gives no artwork, on no album, show the app's placeholder. So do the albums, artists and playlists whose songs have none, such as the books of an audiobook addon that gives no covers.
+- **No other source:** Polyfin looks music artwork up nowhere else. TMDB and TVDB hold no music.
+
 ### Searching music
 
-A search asks every music addon of yours at once, with the words typed. It answers with what they found by the same times as a search of movies and shows (see [Searches](addons-and-libraries.md#searches)), not after the slowest of them:
+A search asks every music addon of yours at once, with the words typed. It answers with what they found by the same times as a search of movies and shows (see [Searches](addons-and-libraries.md#searches)), but for the wait after the first addon in the order found something, 1 second instead of 0.3. It doesn't wait for the slowest of them:
 
 | Step | Time |
 |---|---|
 | Every music addon has answered | At once |
-| The first addon in the order found something, those before it having answered | 0.3 seconds after its answer |
+| The first addon in the order found something, those before it having answered | Once the others answered, or 1 second after its answer at most |
 | An addon earlier in the order hasn't answered, and a later one answered | 3 seconds after that answer, at most |
 | Every addon before one that found nothing has answered | 1 second after that answer, at most, whatever is found meanwhile |
 | No addon has answered | 10 seconds at most |
 
 - **Later answers:** an addon's answer that comes later is kept for 10 minutes. The same search finds it at once the next time.
-- **An addon that doesn't answer:** one that held a search for 3 or 10 seconds without answering, or didn't answer within 15 seconds, is left out of searches for 5 minutes, unless it answers meanwhile. **System › Health** names it, and the log too (see [Search catalog too slow](health.md#search-catalog-too-slow)). A search that ended at its 0.3 seconds or its 1 second leaves no addon out.
+- **An addon that doesn't answer:** one that held a search for 3 or 10 seconds without answering, or didn't answer within 15 seconds, is left out of searches for 5 minutes, unless it answers meanwhile. **System › Health** names it, and the log too (see [Search catalog too slow](health.md#search-catalog-too-slow)). A search that ended at one of its 1 second waits leaves no addon out.
+- **Why 1 second:** music addons take from half a second to two to search, and find different songs. With 0.3 seconds, the same search showed only the fastest addon's songs the first time, and every addon's songs the second time, once their answers were kept.
 - **One letter:** a search of a single letter asks no music addon. Music folders still answer it. A single Chinese, Japanese or Korean character, often a whole word, is asked.
 - **Searches given up:** a search the app no longer waits for, as when you type further, is stopped. A search Polyfin stopped waiting for at the times above goes on, and its answer is kept.
 - **Order:** results are ranked by how they match the search, as titles are (see [Order of results](addons-and-libraries.md#order-of-results)). A song ranks by its title, its words counted across its artists and album too: "artist song" finds the song. An album or a playlist ranks by its title, with its artists or creator; an artist by name. Within a rank, the addons take turns in their order.
-- **Songs left out:** a song that holds no word of the search in its title, artists or album is left out, once another song holds one. A song whose title is written in another script than the search, such as Japanese for a search in Latin letters, stays: the addon may have found it under another name. So a search without letters, such as "1999", leaves no song with letters out. When no song holds a word of the search, the addons' songs all stay.
+- **Artists and albums searched:** the songs, albums and playlists of the artist named by the search come right after those named as the search, before those whose name only starts with it: a search of an artist lists the artist's songs before uploads named after the artist. So do the songs of an album named as the search. An artist counts when their name is the search, or when several artists are named together, with "&", ",", "/", "x", "feat." or the like, and one of them, or a run of them, is the search: "Velmor & Amber Club" and "Amber Club feat. Velmor" for "velmor", "Velmor & Amber, Tide" for "velmor & amber". A longer name, such as "Velmor Quartet" or "Velmors", doesn't count. A band whose name holds such a word counts for each of its parts too: "Echo & the Waves" for "echo" and for "the waves", "Velmor & Friends" for "friends".
+- **Songs left out:** a song that holds no word of the search in its title, artists or album is left out, once another song holds one. A word misspelt by a letter counts, so the songs an addon found by correcting the spelling stay (see [Order of results](addons-and-libraries.md#order-of-results)). A song whose title is written in another script than the search, such as Japanese for a search in Latin letters, stays: the addon may have found it under another name. So a search without letters, such as "1999", leaves no song with letters out. When no song holds a word of the search, the addons' songs all stay.
 - **The web player** shows its search results once every search it sent has answered, the artists' first. A music addon that doesn't answer holds them 3 seconds at most when another music addon answers, 10 when none does, then not at all while it is left out.
 
 ### My music

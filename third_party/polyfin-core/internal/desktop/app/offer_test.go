@@ -8,6 +8,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/desktop"
 	"github.com/moodiness/polyfin/internal/desktop/update"
+	"github.com/moodiness/polyfin/internal/folderlock"
 )
 
 // The update the menu offers is told to the admin app while the server
@@ -54,7 +55,7 @@ func TestTheOfferIsToldToTheAdminApp(t *testing.T) {
 func TestListenInstall(t *testing.T) {
 	t.Parallel()
 	folders := desktop.Folders{Data: t.TempDir()}
-	release, err := Lock(folders.Lock())
+	release, err := folderlock.Lock(folders.Lock())
 	if err != nil {
 		t.Fatal(err)
 	}

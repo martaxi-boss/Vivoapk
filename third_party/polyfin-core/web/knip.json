@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scripts/*.{js,mjs,ts}", "companion/test/*.test.ts"],
+  "entry": ["scripts/*.{js,mjs,ts}", "companion/test/*.test.ts", "src/**/*.test.ts"],
   "ignoreBinaries": ["go"],
   "ignoreExportsUsedInFile": true
 }

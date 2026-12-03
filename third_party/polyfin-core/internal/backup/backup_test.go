@@ -112,7 +112,7 @@ func TestThePasswordStaysOutOfTheCommandLineAndTheLogs(t *testing.T) {
 	}
 	args, _ := os.ReadFile(filepath.Join(h.record, "args"))
 	env, _ := os.ReadFile(filepath.Join(h.record, "env"))
-	want := []string{"--format=custom", "--no-password", "--file=" + filepath.Join(h.dir, ".polyfin-20261005-040001.dump.partial"),
+	want := []string{"--format=custom", "--no-password", "--no-large-objects", "--file=" + filepath.Join(h.dir, ".polyfin-20261005-040001.dump.partial"),
 		"--dbname=postgresql://polyfin@db.example:5432/polyfin?sslmode=disable"}
 	if got := strings.Split(strings.TrimSpace(string(args)), "\n"); !slices.Equal(got, want) {
 		t.Errorf("arguments:\n%q\nwant\n%q", got, want)

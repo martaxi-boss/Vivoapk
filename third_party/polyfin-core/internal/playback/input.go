@@ -25,6 +25,11 @@ import (
 // serves: it plays only over HLS.
 var ErrNoFile = errors.New("the version is not one file: it plays only over HLS")
 
+// ErrGone reports a file of a local folder its last scan found that is no
+// longer where it was, or that a symbolic link now leads out of its
+// folder (see Inputs.Identity).
+var ErrGone = errors.New("the file is no longer in its folder")
+
 // Inputs finds, by key, what FFmpeg reads the versions of local folders
 // that are not one file from (see localfiles.Service).
 type Inputs interface {
@@ -38,7 +43,8 @@ type Inputs interface {
 	// version read from its input or of one read as one file (see
 	// LocalFiles), as its folder's last scan found it: path, its folder
 	// and its path there, and state, its size and modification time,
-	// which change with what it holds.
+	// which change with what it holds; ErrGone when no scan found it
+	// there.
 	Identity(ctx context.Context, key string) (path, state string, err error)
 }
 

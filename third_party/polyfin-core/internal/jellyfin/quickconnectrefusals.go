@@ -11,21 +11,14 @@ import (
 )
 
 // Why Polyfin refused an app's Quick Connect sign-in or poll, as the log
-// names it (see quickConnectRefusals).
+// names it (see quickConnectRefusals), besides the request's own state
+// (see quickconnect.Refusal).
 const (
-	refusedOff = "Quick Connect is off"
-	// refusedExpired is a secret the store does not hold: expired, replaced
-	// by a newer request of the device or the address, forgotten at a
-	// restart, or never given.
-	refusedExpired  = "expired or unknown"
-	refusedPending  = "not approved yet"
-	refusedDenied   = "denied or taken back"
-	refusedCanceled = "canceled by the app"
-	refusedUsed     = "already used"
-	refusedDevice   = "approved for another device"
-	refusedRemoved  = "account removed"
-	refusedAccount  = "account refused"
-	refusedNetwork  = "network refused"
+	refusedOff     = "Quick Connect is off"
+	refusedDevice  = "approved for another device"
+	refusedRemoved = "account removed"
+	refusedAccount = "account refused"
+	refusedNetwork = "network refused"
 )
 
 const (
@@ -116,18 +109,8 @@ func (q *quickConnectRefusals) log(message string, r *http.Request, c *credentia
 // it in has none.
 func signInRefusal(request quickconnect.Request, err error, deviceID string) string {
 	switch {
-	case err != nil:
-		return refusedExpired
-	case request.State == quickconnect.Pending:
-		return refusedPending
-	case request.State == quickconnect.Denied:
-		return refusedDenied
-	case request.State == quickconnect.Canceled:
-		return refusedCanceled
-	case request.State == quickconnect.Collected:
-		return refusedUsed
-	case request.State != quickconnect.Approved:
-		return refusedPending
+	case err != nil || request.State != quickconnect.Approved:
+		return quickconnect.Refusal(request, err)
 	case request.SignedIn != "" && request.SignedIn != deviceID:
 		return refusedDevice
 	}

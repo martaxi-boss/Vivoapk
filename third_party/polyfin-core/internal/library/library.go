@@ -97,7 +97,7 @@ type Service struct {
 	metas       *cache.Cache[metaKey, fetched[stremio.Meta]]
 	// absent remembers briefly the titles addons had no description of
 	// (see noDescription).
-	absent *cache.Cache[metaKey, absence]
+	absent *cache.Cache[metaKey, metaAbsence]
 	flight singleflight.Group
 	// joined, when tests set it, is called with the key of each call to
 	// shared once it waits on the key's fetch: the one it started, or the
@@ -184,12 +184,13 @@ type Service struct {
 	// context.WithTimeout, which tests replace (see SetCreditsWaitBound).
 	creditsWait  time.Duration
 	creditsBound func(ctx context.Context, wait time.Duration) (context.Context, context.CancelFunc)
-	// searchGrace, searchPatience, searchEmptyWait and searchBound bound
-	// how long a search waits for its title and music searches, and
-	// lateSearches are the search catalogs and music addons it leaves out,
-	// as they were late (see searchdeadline.go). musicSearches are the
-	// music searches under way (see musicsearch.go).
+	// searchGrace, musicGrace, searchPatience, searchEmptyWait and
+	// searchBound bound how long a search waits for its title and music
+	// searches, and lateSearches are the search catalogs and music addons
+	// it leaves out, as they were late (see searchdeadline.go).
+	// musicSearches are the music searches under way (see musicsearch.go).
 	searchGrace     time.Duration
+	musicGrace      time.Duration
 	searchPatience  time.Duration
 	searchEmptyWait time.Duration
 	searchBound     time.Duration
@@ -516,6 +517,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		creditsWait:     titleCreditsWait,
 		creditsBound:    context.WithTimeout,
 		searchGrace:     searchGrace,
+		musicGrace:      musicSearchGrace,
 		searchPatience:  searchPatience,
 		searchEmptyWait: searchEmptyWait,
 		searchBound:     searchBound,
@@ -543,7 +545,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 	s.failedRefreshes = cache.NewLasting[pageKey, time.Time](4000, func() time.Duration { return failedRefreshWait }, clock)
 	s.tooLarge = cache.NewLasting[catalogRef, time.Time](1000, func() time.Duration { return tooLargeWait }, clock)
 	s.unplayable = cache.NewLasting[unplayableKey, struct{}](10_000, func() time.Duration { return unplayableFor }, clock)
-	s.absent = cache.NewLasting[metaKey, absence](maxAbsent, func() time.Duration { return absentFor }, clock)
+	s.absent = cache.NewLasting[metaKey, metaAbsence](maxAbsent, func() time.Duration { return absentFor }, clock)
 	s.pace = newPacing(clock)
 	s.rowAhead = newRowAhead(s)
 	s.prefetches = make(chan struct{}, prefetchLimit)
@@ -2790,9 +2792,9 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 	if err != nil {
 		return nil, err
 	}
-	// Seasons and episodes are described from their series, read together
-	// rather than one by one.
-	if ctx, err = s.withPreloaded(ctx, unloadedSeries(ctx, records)); err != nil {
+	// Seasons and episodes are described from their series, and tracks
+	// show their albums' artwork, read together rather than one by one.
+	if ctx, err = s.withPreloaded(ctx, unloadedParents(ctx, records)); err != nil {
 		return nil, err
 	}
 	found := make([]*Item, len(ids))
@@ -2848,21 +2850,38 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 	return items, nil
 }
 
-// unloadedSeries returns the series of the seasons and episodes of
-// records, each once, but those already read ahead in ctx.
-func unloadedSeries(ctx context.Context, records []record) []accounts.ID {
-	var series []accounts.ID
+// unloadedParents returns the series of the seasons and episodes of
+// records, and the albums of their tracks, each once, but those already
+// read ahead in ctx, and albums among records: an album described with
+// its songs may be stored anew as it is (see musicDetails), which a row
+// read ahead would hide.
+func unloadedParents(ctx context.Context, records []record) []accounts.ID {
+	var parents []accounts.ID
 	seen := map[accounts.ID]bool{}
+	listed := make(map[accounts.ID]bool, len(records))
 	for _, r := range records {
-		if r.Kind != KindSeason && r.Kind != KindEpisode {
+		listed[r.ID] = true
+	}
+	for _, r := range records {
+		var id accounts.ID
+		switch {
+		case r.Kind == KindSeason || r.Kind == KindEpisode:
+			id = r.seriesItemID()
+		case AudioKind(r.Kind) && r.Music != nil && r.Addon != nil:
+			ref := r.Music.albumRef(*r.Addon)
+			if ref == "" || listed[itemID(ref)] {
+				continue
+			}
+			id = itemID(ref)
+		default:
 			continue
 		}
-		if id := r.seriesItemID(); !seen[id] && !isPreloaded(ctx, id) {
+		if !seen[id] && !isPreloaded(ctx, id) {
 			seen[id] = true
-			series = append(series, id)
+			parents = append(parents, id)
 		}
 	}
-	return series
+	return parents
 }
 
 // goneVideos are the items of records that are home videos no folder
@@ -3788,7 +3807,7 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 			}
 		})
 	}
-	finished, late := s.awaitSearches(ctx, waited, answers)
+	finished, late := s.awaitSearches(ctx, waited, answers, s.searchGrace)
 	if finished && titles > 0 && titles < len(sources) {
 		select {
 		case <-done(&all):
@@ -4032,7 +4051,11 @@ func (s *Service) Artwork(ctx context.Context, id accounts.ID, imageType string)
 		}
 		images.Primary = r.Poster
 	case r.Music != nil:
+		// Its own, else what it borrowed (see Service.musicArtwork).
 		images.Primary = r.Music.Artwork
+		if s.lacking(images.Primary) && r.Music.Borrowed != "" {
+			images.Primary = r.Music.Borrowed
+		}
 	case r.Kind == KindSeason:
 		series, err := s.load(ctx, r.seriesItemID())
 		if err != nil || series.Meta == nil {

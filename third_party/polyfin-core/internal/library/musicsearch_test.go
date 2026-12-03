@@ -120,7 +120,7 @@ func TestAMusicAddonThatNeverAnswersHoldsNoSearch(t *testing.T) {
 	}
 
 	// The next searches do not ask it.
-	e.service.searchGrace, e.service.searchPatience, e.service.searchBound = time.Hour, time.Hour, time.Hour
+	e.service.musicGrace, e.service.searchPatience, e.service.searchBound = time.Hour, time.Hour, time.Hour
 	for _, term := range []string{"harbor", "bay"} {
 		if found, took := timedMusicSearch(e, term); took > 10*time.Second || !slices.Equal(found, []string{"Lantern Band"}) {
 			t.Errorf("search %q again: %v after %v", term, found, took)
@@ -131,14 +131,14 @@ func TestAMusicAddonThatNeverAnswersHoldsNoSearch(t *testing.T) {
 	}
 
 	// After a while, it is asked again.
-	e.service.searchGrace, e.service.searchPatience, e.service.searchBound = searchGrace, 100*time.Millisecond, searchBound
+	e.service.musicGrace, e.service.searchPatience, e.service.searchBound = musicSearchGrace, 100*time.Millisecond, searchBound
 	elapsed.Store(int64(lateSearchLife + time.Second))
 	timedMusicSearch(e, "pier")
 	eventually(t, "asking the silent addon again", func() bool { return silent.asked.Load() == 2 })
 }
 
-// A music search answers searchGrace after the first music addon in the
-// order found something, without the slower ones, which it does not
+// A music search answers musicSearchGrace after the first music addon in
+// the order found something, without the slower ones, which it does not
 // leave out: their late answer is kept, also once the request ended, as
 // net/http ends it once the handler returns, and the next search of the
 // term lists it without asking the addon again.
@@ -172,12 +172,38 @@ func TestALateMusicSearchIsKeptForTheNextSearch(t *testing.T) {
 	}
 }
 
+// A music search waits musicSearchGrace for the addons after the first
+// one that found something, not searchGrace as a title search does: the
+// songs of an addon answering past searchGrace are in the first answer.
+// Once every addon answered, it answers at once, without that wait.
+func TestMusicSearchesWaitForSlowerAddonsWithinASecond(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.searchPatience, e.service.searchBound = time.Hour, time.Hour
+	installMusic(e, &fakeMusic{id: "quick", artists: []string{"Lantern Band"}}, false)
+	_, open := installMusic(e, &fakeMusic{id: "slower", artists: []string{"Lantern Choir"}}, true)
+	open()
+	if found, took := timedMusicSearch(e, "harbor"); took > musicSearchGrace/2 || !slices.Equal(found, []string{"Lantern Band", "Lantern Choir"}) {
+		t.Errorf("every addon answering at once: %v after %v", found, took)
+	}
+
+	e = newEnv(t)
+	e.service.searchPatience, e.service.searchBound = time.Hour, time.Hour
+	installMusic(e, &fakeMusic{id: "quick", artists: []string{"Lantern Band"}}, false)
+	_, open = installMusic(e, &fakeMusic{id: "slower", artists: []string{"Lantern Choir"}}, true)
+	// Past searchGrace, within musicSearchGrace.
+	time.AfterFunc(2*searchGrace, open)
+	if found, took := timedMusicSearch(e, "lantern"); !slices.Equal(found, []string{"Lantern Band", "Lantern Choir"}) {
+		t.Errorf("an addon answering in %v: %v after %v", 2*searchGrace, found, took)
+	}
+}
+
 // A music search no request waits for any more, as an app gave up on its
 // term for a longer one, is stopped: the addon's request ends.
 func TestAMusicSearchNoOneWaitsForIsStopped(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.service.searchGrace, e.service.searchPatience, e.service.searchBound = time.Hour, time.Hour, time.Hour
+	e.service.musicGrace, e.service.searchPatience, e.service.searchBound = time.Hour, time.Hour, time.Hour
 	held := &fakeMusic{id: "held", artists: []string{"Lantern Band"}}
 	installMusic(e, held, true)
 	ctx, giveUp := context.WithCancel(t.Context())

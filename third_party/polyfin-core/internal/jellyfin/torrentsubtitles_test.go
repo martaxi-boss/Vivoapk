@@ -205,10 +205,10 @@ func TestSubtitleFilesInsideATorrent(t *testing.T) {
 			t.Errorf("%s was fetched unpicked", name)
 		}
 	}
+	// The file's address with token in place of the grant it was given with.
 	text := func(stream playback.MediaStream, token string) (int, string) {
 		t.Helper()
-		address := strings.Replace(stream.DeliveryUrl, "ApiKey="+p.token, "ApiKey="+token, 1)
-		return s.subtitleText(t, address)
+		return s.subtitleText(t, addressPath(stream.DeliveryUrl)+"?ApiKey="+token)
 	}
 	if status, body := text(listed["eng"], token); status != http.StatusOK || !strings.Contains(body, "Hello from the swarm") {
 		t.Errorf("the English file: %d %q", status, body)

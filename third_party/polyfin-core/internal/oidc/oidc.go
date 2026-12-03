@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -68,6 +69,9 @@ type Config struct {
 	RedirectURI string
 	// Groups asks for the groups scope too, when the provider lists it.
 	Groups bool
+	// AllowHTTP accepts http:// addresses for the issuer and its
+	// endpoints anywhere, not only on this machine (see AddressAllowed).
+	AllowHTTP bool
 }
 
 // Flow is what a sign-in keeps between leaving for the provider and coming
@@ -131,9 +135,52 @@ type Client struct {
 }
 
 // New returns a client that reaches the provider with client and tells
-// the time with now.
+// the time with now. It follows the redirects client follows, but none
+// from an https:// address, or an http:// one on this machine, to an
+// http:// one elsewhere: the keys and tokens of a provider at such an
+// address are never fetched in clear. Its proxy, if any, is asked for no
+// address on this machine (see direct).
 func New(client *http.Client, now func() time.Time) *Client {
-	return &Client{http: client, now: now}
+	own := *client
+	own.Transport = direct(client.Transport)
+	follow := client.CheckRedirect
+	own.CheckRedirect = func(request *http.Request, via []*http.Request) error {
+		if allowedURL(via[0].URL, false) && !allowedURL(request.URL, false) {
+			return fmt.Errorf("%w: a redirect to an http address", ErrDiscovery)
+		}
+		if follow != nil {
+			return follow(request, via)
+		}
+		// Go's client's own rule, without CheckRedirect.
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &Client{http: &own, now: now}
+}
+
+// direct returns transport, http.DefaultTransport when nil, with a proxy
+// that is never asked for an address on this machine, however its name is
+// written: Go's own rule passes localhost in lower case alone, and a proxy
+// would carry the request across the network.
+func direct(transport http.RoundTripper) http.RoundTripper {
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	t, ok := transport.(*http.Transport)
+	if !ok || t.Proxy == nil {
+		return transport
+	}
+	t = t.Clone()
+	proxy := t.Proxy
+	t.Proxy = func(request *http.Request) (*url.URL, error) {
+		if loopback(request.URL.Hostname()) {
+			return nil, nil
+		}
+		return proxy(request)
+	}
+	return t
 }
 
 // AuthorizationURL is the provider's page the browser goes to: the
@@ -142,7 +189,7 @@ func New(client *http.Client, now func() time.Time) *Client {
 // them or lists no scope, and groups when cfg asks for it and the provider
 // lists it.
 func (c *Client) AuthorizationURL(ctx context.Context, cfg Config, flow Flow) (string, error) {
-	m, err := c.discover(ctx, cfg.Issuer)
+	m, err := c.discover(ctx, cfg)
 	if err != nil {
 		return "", err
 	}
@@ -176,7 +223,7 @@ func (c *Client) AuthorizationURL(ctx context.Context, cfg Config, flow Flow) (s
 // with flow's code verifier, and returns the token's claims once it passes
 // every check (see Verify).
 func (c *Client) SignIn(ctx context.Context, cfg Config, code string, flow Flow) (Claims, error) {
-	m, err := c.discover(ctx, cfg.Issuer)
+	m, err := c.discover(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -226,22 +273,31 @@ func (c *Client) SignIn(ctx context.Context, cfg Config, code string, flow Flow)
 
 // discover returns the provider's discovery document, fetched again once
 // metadataLife old. The document must name the issuer configured,
-// exactly, and give its endpoints.
-func (c *Client) discover(ctx context.Context, issuer string) (metadata, error) {
+// exactly, and give its endpoints. The issuer and the endpoints must be
+// addresses cfg allows (see AddressAllowed): the issuer is not asked
+// otherwise.
+func (c *Client) discover(ctx context.Context, cfg Config) (metadata, error) {
+	issuer := cfg.Issuer
+	if !AddressAllowed(issuer, cfg.AllowHTTP) {
+		return metadata{}, fmt.Errorf("%w: the issuer is an http address", ErrDiscovery)
+	}
 	c.mu.Lock()
 	p := c.current
 	if p != nil && p.issuer == issuer && c.now().Sub(p.fetched) < metadataLife {
 		m := p.metadata
 		c.mu.Unlock()
-		return m, nil
+		return m, m.endpointsAllowed(cfg.AllowHTTP)
 	}
 	c.mu.Unlock()
 	var m metadata
 	if err := c.get(ctx, strings.TrimSuffix(issuer, "/")+"/.well-known/openid-configuration", &m); err != nil {
 		return metadata{}, err
 	}
-	if m.Issuer != issuer || !web(m.AuthorizationEndpoint) || !web(m.TokenEndpoint) || !web(m.JWKSURI) {
+	if m.Issuer != issuer {
 		return metadata{}, ErrDiscovery
+	}
+	if err := m.endpointsAllowed(cfg.AllowHTTP); err != nil {
+		return metadata{}, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -252,10 +308,48 @@ func (c *Client) discover(ctx context.Context, issuer string) (metadata, error) 
 	return m, nil
 }
 
-// web reports whether address is an http or https address with a host.
-func web(address string) bool {
+// endpointsAllowed is ErrDiscovery when an endpoint of m is not an
+// address allowHTTP allows (see AddressAllowed).
+func (m metadata) endpointsAllowed(allowHTTP bool) error {
+	for _, address := range []string{m.AuthorizationEndpoint, m.TokenEndpoint, m.JWKSURI} {
+		if !AddressAllowed(address, allowHTTP) {
+			return fmt.Errorf("%w: an endpoint is not an allowed address", ErrDiscovery)
+		}
+	}
+	return nil
+}
+
+// AddressAllowed reports whether Polyfin reaches the provider at address:
+// an https:// address with a host, or an http:// one on this machine, at
+// localhost, in any case, or a loopback IP address, which no network
+// carries; with allowHTTP, any http:// address with a host. Over http://
+// elsewhere, the provider's answers, its keys and tokens among them, cross
+// the network unprotected.
+func AddressAllowed(address string, allowHTTP bool) bool {
 	parsed, err := url.Parse(address)
-	return err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != ""
+	return err == nil && allowedURL(parsed, allowHTTP)
+}
+
+func allowedURL(address *url.URL, allowHTTP bool) bool {
+	if address.Host == "" {
+		return false
+	}
+	switch address.Scheme {
+	case "https":
+		return true
+	case "http":
+		return allowHTTP || loopback(address.Hostname())
+	}
+	return false
+}
+
+// loopback reports whether host, an address's host name, is this machine.
+func loopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.Unmap().IsLoopback()
 }
 
 // get reads the JSON document at address into into.

@@ -4,11 +4,13 @@ const system: typeof en = {
   apiKeys: {
     title: 'Claves API',
     description:
-      'Las claves permiten que herramientas y aplicaciones, como gestores de solicitudes o scripts, usen la API de Jellyfin de este servidor con permisos de administrador. Cualquier persona que tenga una clave tiene estos permisos: mantenga las claves en privado y revoque las que ya no use.',
+      'Las claves permiten que herramientas y aplicaciones, como gestores de solicitudes o scripts, usen la API de Jellyfin de este servidor con permisos de administrador. Cualquier persona que tenga una clave tiene estos permisos: mantenga las claves en privado y revoque las que ya no use. Una clave se revoca en cuanto el administrador que la creó cambia su contraseña, se desactiva, deja de ser administrador o se elimina.',
     listTitle: 'Claves',
     empty: 'Todavía no hay ninguna clave API.',
     created: 'Creada',
     lastUsed: 'Último uso',
+    madeBy: 'Creada por',
+    madeBefore: 'Creada antes de que las claves tuvieran propietario',
     createTitle: 'Crear una clave',
     app: 'Nombre de la aplicación',
     appHint: 'Quién usará esta clave, para reconocerla más adelante. De 1 a 64 caracteres.',

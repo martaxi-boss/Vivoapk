@@ -32,7 +32,8 @@ func (c credentials) complete() bool {
 // official forms are the "MediaBrowser" Authorization scheme and the ApiKey
 // query parameter. Legacy forms (the "Emby" scheme, X-Emby-Authorization,
 // X-Emby-Token, X-MediaBrowser-Token and api_key) count only when legacy is
-// true.
+// true. A token in the query string counts only on the routes marked
+// tokensInQuery.
 func readCredentials(r *http.Request, legacy bool) credentials {
 	var c credentials
 	header := r.Header.Get("Authorization")
@@ -46,22 +47,44 @@ func readCredentials(r *http.Request, legacy bool) credentials {
 			c = parseParameters(params)
 		}
 	}
-	if c.Token == "" {
+	inQuery := tokenInQuery(r)
+	if c.Token == "" && inQuery {
 		c.Token = query(r, "ApiKey")
 	}
 	if c.Token == "" && legacy {
-		for _, value := range []string{
-			r.Header.Get("X-Emby-Token"),
-			r.Header.Get("X-MediaBrowser-Token"),
-			query(r, "api_key"),
-		} {
-			if value != "" {
-				c.Token = value
-				break
-			}
-		}
+		c.Token = cmp.Or(r.Header.Get("X-Emby-Token"), r.Header.Get("X-MediaBrowser-Token"))
+	}
+	// api_key counts where ApiKey does, legacy authorization or not: the
+	// routes that take a token in the address are those apps load without
+	// their headers, and Odin opens its WebSocket with api_key.
+	if c.Token == "" && inQuery {
+		c.Token = query(r, "api_key")
 	}
 	return c
+}
+
+type tokenInQueryKey struct{}
+
+// tokensInQuery marks the routes that read a token from the query string,
+// ApiKey, and api_key as readCredentials and mediaToken take it: those
+// apps fetch without their headers, at addresses they build themselves.
+// They are the media routes, with their subtitles, fonts and scrubbing
+// thumbnails, the images, the downloads, the WebSocket, and the play stop
+// Moonfin's web app reports as its page closes. Elsewhere a token in the
+// address counts for nothing, and the request is answered as one without
+// a token: an address seen in a log, a browser's history or a Referer
+// opens no account, session, setting or administration route.
+func tokensInQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tokenInQueryKey{}, true)))
+	})
+}
+
+// tokenInQuery reports whether r's route reads a token from the query
+// string (see tokensInQuery).
+func tokenInQuery(r *http.Request) bool {
+	accepted, _ := r.Context().Value(tokenInQueryKey{}).(bool)
+	return accepted
 }
 
 // parseParameters reads comma-separated key=value pairs whose keys match

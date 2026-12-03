@@ -122,12 +122,12 @@ func (a *appOrder) key() string {
 // user: the title's own identifier then stands for the first version of
 // the order made for that app (see firstWorkingVersion), the version its
 // menu showed first. A request carrying only a grant names its version.
-func (h *Handler) mediaContext(r *http.Request, route mediaRoute, user accounts.User) context.Context {
+func (h *Handler) mediaContext(r *http.Request, user accounts.User) context.Context {
 	ctx := r.Context()
 	if callerFrom(ctx).Device.ID != (accounts.ID{}) {
 		return ctx
 	}
-	token := h.mediaToken(r, route)
+	token := readCredentials(r, h.Accounts.Settings().LegacyAuthorization).Token
 	if token == "" {
 		return ctx
 	}
@@ -155,18 +155,11 @@ func (h *Handler) appPlays(ctx context.Context, a *appOrder, user accounts.User,
 	p.subtitles, _ = h.keptSubtitles(user, item.ID)
 	result := make(map[accounts.ID]appPlay, len(versions))
 	for _, version := range versions {
-		analysis, analyzed := h.Playback.Analyzed(ctx, version.ID)
-		known := analyzed
-		if !known {
-			analysis, known = h.RemuxDB.Described(version)
-		}
+		analysis, known, analyzed := h.knownAnalysis(ctx, version)
 		if !known {
 			continue
 		}
-		streams := h.sourceStreams(ctx, p, version, analysis, true)
-		if analyzed {
-			streams = h.withTextCopies(ctx, p, version, analysis, streams)
-		}
+		streams := h.sourceStreams(ctx, p, version, analysis, true, analyzed)
 		decision, plays := h.listedDecision(p, version, streams, analysis, a.request, a.allowed)
 		cost := costOverCap
 		if plays {

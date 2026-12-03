@@ -440,9 +440,13 @@ const common: typeof en = {
     invalid_update_tool_token:
       'El token de la herramienta de actualización no lleva espacios y tiene 1024 caracteres como máximo.',
     invalid_provider:
-      'Revise el proveedor de identidad: su emisor es una dirección web que empieza por http:// o https://, sin consulta ni fragmento; el ID de cliente, el secreto y los claims no llevan espacios; un claim nombra al usuario.',
+      'Revise el proveedor de identidad: su emisor es una dirección web que empieza por https://, o por http:// en esta máquina o una vez permitido http://, sin consulta ni fragmento; el ID de cliente, el secreto y los claims no llevan espacios; un claim nombra al usuario.',
     provider_link_refused:
       'Un administrador, o una cuenta con inicio de sesión en dos pasos, se vincula desde Mi cuenta.',
+    invalid_provider_link_email:
+      'Indique una dirección de correo para vincular la cuenta en el próximo inicio de sesión con el proveedor, o déjelo vacío.',
+    provider_link_email_taken:
+      'Otra cuenta ya espera este correo en el próximo inicio de sesión con el proveedor.',
     restart_unconfirmed: 'Polyfin no sabe si algo lo vuelve a iniciar: confirme antes el aviso.',
     no_update: 'Polyfin Desktop no ofrece esa actualización ahora.',
     not_desktop: 'Polyfin no se ejecuta en Polyfin Desktop.',

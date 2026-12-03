@@ -166,8 +166,9 @@ func TestAPIKeysActAsAnAdministratorUntilRevoked(t *testing.T) {
 		want                int
 	}{
 		{"/System/ActivityLog/Entries", header, http.StatusOK},
-		{"/System/ActivityLog/Entries?ApiKey=" + key, "", http.StatusOK},
-		// api_key is a legacy form, refused by default as Jellyfin does.
+		// A key in the address opens no administration route, as ApiKey or
+		// as api_key, a legacy form refused by default as Jellyfin does.
+		{"/System/ActivityLog/Entries?ApiKey=" + key, "", http.StatusUnauthorized},
 		{"/System/ActivityLog/Entries?api_key=" + key, "", http.StatusUnauthorized},
 		// A key has no user.
 		{"/Users/Me", header, http.StatusBadRequest},
@@ -197,7 +198,7 @@ func TestAPIKeysActAsAnAdministratorUntilRevoked(t *testing.T) {
 	if status, _ := s.call(http.MethodGet, "/System/ActivityLog/Entries", header, nil); status != http.StatusUnauthorized {
 		t.Errorf("revoked key: %d", status)
 	}
-	_, other, _ := s.store.CreateAPIKey(t.Context(), "Script")
+	_, other, _ := s.store.CreateAPIKey(t.Context(), "Script", nil)
 	s.call(http.MethodDelete, "/Auth/Keys/"+other, admin, nil)
 	if status, _ := s.call(http.MethodGet, "/Users", `MediaBrowser Token="`+other+`"`, nil); status != http.StatusUnauthorized {
 		t.Errorf("key revoked by itself: %d", status)
@@ -207,7 +208,7 @@ func TestAPIKeysActAsAnAdministratorUntilRevoked(t *testing.T) {
 func TestAPIKeysBrowseForTheUserTheyName(t *testing.T) {
 	t.Parallel()
 	s, _, ids := browsing(t)
-	_, key, _ := s.store.CreateAPIKey(t.Context(), "Requests")
+	_, key, _ := s.store.CreateAPIKey(t.Context(), "Requests", nil)
 	header := `MediaBrowser Token="` + key + `"`
 	member, _ := s.store.Users(t.Context())
 	var memberID accounts.ID

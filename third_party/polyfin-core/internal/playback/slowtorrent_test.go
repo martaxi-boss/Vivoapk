@@ -277,7 +277,7 @@ func TestAPictureTrackOfAStalledTorrentIsReadOnceItSends(t *testing.T) {
 				t.Fatal("the reads did not end")
 			}
 		}
-		return p.TextCopies(t.Context(), p.version, p.analysis, nil)
+		return p.textCopiesOf(t, p.version, p.analysis, nil)
 	}
 	if copies := read(); len(copies) != 0 {
 		t.Fatalf("read into text from a peer sending nothing: %+v", copies)
@@ -312,7 +312,13 @@ func TestSubtitlesOfATorrentLookedForAheadOfItsPlayAreLocatedAtThePlay(t *testin
 // its torrent, as when the player paused past the torrent's linger, is read
 // at the next play rather than refused for a while. The file's head was
 // read at the play, the track's blocks past it are fetched by their
-// ranges.
+// ranges. The file is 12 MB, its bitrate constant: its Cues, which the
+// play reads after its head, lie 11 blocks of the source cache past the
+// head. The connection that read the head, when still open as they are
+// asked, reads on to Cues at most 8 blocks further (see source.skipLimit),
+// through the blocks between: within 4 MB, it read the track's blocks so
+// now and then, and the track was read from the cache while the torrent
+// rested.
 func TestASubtitleTrackAskedForWhileItsTorrentRestsIsReadAtTheNextPlay(t *testing.T) {
 	t.Parallel()
 	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
@@ -327,8 +333,8 @@ func TestASubtitleTrackAskedForWhileItsTorrentRestsIsReadAtTheNextPlay(t *testin
 	}
 	movie := filepath.Join(dir, "movie.mkv")
 	if out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=20",
-		"-i", srt, "-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "1500k", "-g", "48", "-c:s", "srt",
-		"-metadata:s:s:0", "language=eng", movie).CombinedOutput(); err != nil {
+		"-i", srt, "-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "5000k", "-minrate", "5000k", "-maxrate", "5000k",
+		"-bufsize", "1000k", "-x264-params", "nal-hrd=cbr", "-g", "48", "-c:s", "srt", "-metadata:s:s:0", "language=eng", movie).CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg: %v: %s", err, out)
 	}
 	data, err := os.ReadFile(movie)

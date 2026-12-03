@@ -49,6 +49,14 @@ import (
 // timeoutPause again. The timeouts of requests under way when it started
 // count for nothing. It is logged once, and System › Health tells it (see
 // Service.StreamsTimingOut).
+//
+// The ratings and genres a user's listing looks up (see lookUpTraits) go
+// by a lane of their own: a listing waits for them a few seconds, so they
+// do not queue behind background work, nor are they bounded by its
+// window, but at most lookupsAtOnce of them are under way to a server at
+// once, and none is sent while its background requests pause after a
+// refusal. They count for the background requests that follow, as the
+// requests users wait for do, which go before them.
 
 // paceKind is a resource whose background requests are paced.
 type paceKind int
@@ -91,7 +99,17 @@ const (
 	timeoutsInARow   = 3
 	timeoutPause     = 5 * time.Minute
 	timeoutPauseMost = 30 * time.Minute
+	// lookupsAtOnce is how many rating lookups a listing started are under
+	// way to a server at once (see lane). Descriptions answer in a fraction
+	// of a second, so a few at once learn a list's titles within the
+	// seconds a listing waits for them, below the requests at once an
+	// address is commonly allowed.
+	lookupsAtOnce = 4
 )
+
+// errLookupPaused is the failure of a rating lookup's request to a server
+// whose background requests pause after a refusal: it is not sent.
+var errLookupPaused = errors.New("the addon's server asked to wait: the rating is looked up later")
 
 // pacing holds each server's pace.
 type pacing struct {
@@ -111,6 +129,7 @@ type pacing struct {
 // for streams it left unanswered in a row, timedOut the addons they went
 // to, slowUntil when the pause they started ends, and slowPause how long
 // that pause was, which the next run doubles; 0 once the server answered.
+// lookups counts the rating lookups to it under way (see lane).
 type hostPace struct {
 	until     time.Time
 	timeouts  int
@@ -118,6 +137,7 @@ type hostPace struct {
 	slowUntil time.Time
 	slowPause time.Duration
 	kinds     [paceKinds]kindPace
+	lookups   int
 	// changed is closed, and replaced, when a waiting request may go.
 	changed chan struct{}
 }
@@ -372,11 +392,69 @@ func (p *pacing) refusedUntil(host string) (time.Time, bool) {
 	return h.until, true
 }
 
+// refusing reports whether host's background requests pause after a
+// refusal for its rate.
+func (p *pacing) refusing(host string) bool {
+	_, paused := p.refusedUntil(host)
+	return paused
+}
+
+// lane waits, for a rating lookup to host, until the pause of its
+// background requests after a refusal ended and fewer than most lookups
+// to it are under way, and returns what ends the lookup's place. most 0
+// waits for the pause alone, and takes no place.
+func (p *pacing) lane(ctx context.Context, host string, most int) (release func(), err error) {
+	p.mu.Lock()
+	h := p.host(host)
+	for {
+		now := p.now()
+		var left time.Duration
+		switch {
+		case now.Before(h.until):
+			left = h.until.Sub(now)
+		case most > 0 && h.lookups >= most:
+		default:
+			if most <= 0 {
+				p.mu.Unlock()
+				return func() {}, nil
+			}
+			h.lookups++
+			p.mu.Unlock()
+			var once sync.Once
+			return func() {
+				once.Do(func() {
+					p.mu.Lock()
+					h.lookups--
+					h.change()
+					p.mu.Unlock()
+				})
+			}, nil
+		}
+		changed := h.changed
+		var timeout <-chan time.Time
+		stop := func() bool { return false }
+		if left > 0 {
+			timeout, stop = p.after(left)
+		}
+		p.mu.Unlock()
+		select {
+		case <-changed:
+		case <-timeout:
+		case <-ctx.Done():
+			stop()
+			return nil, ctx.Err()
+		}
+		stop()
+		p.mu.Lock()
+	}
+}
+
 // paceMark tells how a context's requests are paced: those of background
 // work wait for their turn, unless it came already (paced), after the
-// others when later.
+// others when later; those of a rating lookup go by their lane (see
+// lane).
 type paceMark struct {
-	background, paced, later bool
+	background, paced, later, lookup bool
 }
 
 type paceKey struct{}
@@ -409,6 +487,14 @@ func withTurn(ctx context.Context) context.Context {
 	return context.WithValue(ctx, paceKey{}, paceMark{background: true, paced: true})
 }
 
+// ratingLookup marks ctx as a rating lookup's, which a listing started
+// (see lookUpTraits): its requests are sent at once once it had its place
+// in its lane (see lane), but for a server whose background requests
+// pause after a refusal.
+func ratingLookup(ctx context.Context) context.Context {
+	return context.WithValue(ctx, paceKey{}, paceMark{lookup: true})
+}
+
 func markOf(ctx context.Context) paceMark {
 	mark, _ := ctx.Value(paceKey{}).(paceMark)
 	return mark
@@ -437,11 +523,14 @@ func (s *Service) turn(ctx context.Context, addon addons.Addon, kind paceKind) (
 
 // request makes a request of kind to a Stremio addon: background work's
 // waits for its turn unless it had it (see turn), any other is counted
-// as sent at once. A refusal for the rate pauses the server's background
-// requests (see refusedFor), and so do requests for streams it does not
-// answer in time (see streamsOutcome).
+// as sent at once, but a rating lookup's is not sent while the server's
+// background requests pause after a refusal (see lane). A refusal for the
+// rate pauses the server's background requests (see refusedFor), and so
+// do requests for streams it does not answer in time (see
+// streamsOutcome).
 func request[T any](ctx context.Context, s *Service, addon addons.Addon, kind paceKind, ask func(context.Context) (T, error)) (T, error) {
 	mark := markOf(ctx)
+	host := stremio.HostOf(addon.ManifestURL)
 	switch {
 	case mark.paced:
 	case mark.background:
@@ -452,8 +541,11 @@ func request[T any](ctx context.Context, s *Service, addon addons.Addon, kind pa
 			return zero, err
 		}
 		defer release()
+	case mark.lookup && s.pace.refusing(host):
+		var zero T
+		return zero, errLookupPaused
 	default:
-		s.pace.sent(stremio.HostOf(addon.ManifestURL), kind)
+		s.pace.sent(host, kind)
 	}
 	value, err := ask(ctx)
 	if wait, refused := refusal(err); refused {

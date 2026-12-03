@@ -292,7 +292,9 @@ func (s *Service) dump(ctx context.Context, dir string, started time.Time, suffi
 		return "", 0, err
 	}
 	partial := filepath.Join(dir, "."+name+".partial")
-	args := []string{"--format=custom", "--no-password"}
+	// Large objects are left out: Polyfin makes none, and a restore takes
+	// none from a backup (see restore).
+	args := []string{"--format=custom", "--no-password", "--no-large-objects"}
 	var sealed *sealedFile
 	if passphrase == "" {
 		// The file is Polyfin's own from its first byte: pg_dump, which
@@ -350,7 +352,23 @@ func (s *Service) dump(ctx context.Context, dir string, started time.Time, suffi
 		return "", 0, err
 	}
 	syncDir(dir)
+	s.warnLargeObjects(ctx)
 	return name, info.Size(), nil
+}
+
+// warnLargeObjects logs that the database holds large objects, which no
+// backup holds: Polyfin makes none.
+func (s *Service) warnLargeObjects(ctx context.Context) {
+	// Only a backup that completed is followed by the count.
+	if s.cfg.DB == nil || ctx.Err() != nil {
+		return
+	}
+	var count int64
+	if err := s.cfg.DB.QueryRow(ctx, "SELECT count(*) FROM pg_catalog.pg_largeobject_metadata").Scan(&count); err != nil {
+		s.cfg.Logger.Warn("Could not check the database for large objects, which backups leave out", "error", err)
+	} else if count > 0 {
+		s.cfg.Logger.Warn("The database holds large objects, which are not Polyfin's data: backups leave them out", "count", count)
+	}
 }
 
 // createEmpty creates the file at path, empty and readable only by its

@@ -366,15 +366,22 @@ func (h *Handler) sentSoFar(key string) int64 {
 
 // Bandwidth is what every playback moves now, in bytes per second over
 // bandwidth.Window: what Polyfin sends to apps, and what it receives from
-// sources.
-func (h *Handler) Bandwidth() (sent, received float64) {
+// sources; and redirected, the playbacks whose app reads the source
+// itself (see LiveSession.Redirected), none of whose bytes Polyfin moves.
+func (h *Handler) Bandwidth() (sent, received float64, redirected int) {
 	if h.Sent != nil {
 		sent = h.Sent.TotalRate()
+		for device, playing := range h.sessions.All() {
+			key := device.String()
+			if h.Sent.Rate(key, playing.PlaySessionID) == 0 && h.Sent.Redirected(key) {
+				redirected++
+			}
+		}
 	}
 	if h.Playback != nil {
 		received = h.Playback.ReceivedTotal()
 	}
-	return sent, received
+	return sent, received, redirected
 }
 
 // BandwidthHistory is what every playback moved over the span before now,

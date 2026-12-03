@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/metrics"
 	"github.com/moodiness/polyfin/internal/process"
 	"github.com/moodiness/polyfin/internal/subtitles"
@@ -403,16 +404,24 @@ func (v *VideoEncoding) Burns() bool {
 }
 
 // burnFileArgs is FFmpeg's second input, the subtitle file burned in,
-// with its options: the .sub file BurnSub names, which the VobSub
-// demuxer opens with the protocols allowed to the .idx file, a local
-// copy. A picture subtitle file is a local folder's, served on Polyfin's
-// loopback interface over plain HTTP (see localfiles' subtitles), so
-// file, http and tcp are all it needs.
+// with its options. Whatever its bytes, it is read as a PGS file or a
+// VobSub pair alone (see media.PictureDemuxers), so that it opens nothing
+// they name. A picture subtitle file is a local folder's, served on
+// Polyfin's loopback interface (see localfiles' subtitles), and read as
+// media.Opens tells for one there; the encoding's copy of it is a file,
+// read as media.Opens tells for a path, and BurnSub, the .sub file of a
+// pair the copy is not beside, is read where it is, which the VobSub
+// demuxer opens with the protocols allowed to the copy: file, and plain
+// HTTP for one on the loopback interface.
 func (v *VideoEncoding) burnFileArgs() []string {
 	if v.BurnSub == "" {
-		return []string{"-i", v.BurnFile}
+		return append(media.Opens(v.BurnFile, media.Pictures), "-i", v.BurnFile)
 	}
-	return []string{"-protocol_whitelist", "file,http,tcp", "-sub_name", v.BurnSub, "-i", v.BurnFile}
+	protocols := "file"
+	if strings.HasPrefix(v.BurnSub, "http://") {
+		protocols = "file,http,tcp"
+	}
+	return []string{"-protocol_whitelist", protocols, "-format_whitelist", media.PictureDemuxers, "-sub_name", v.BurnSub, "-i", v.BurnFile}
 }
 
 // burnLead is how long before a job's start the pictures of a subtitle

@@ -2,41 +2,45 @@ package jellyfin
 
 import (
 	"context"
-	"sync"
+	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/playback"
 )
 
-// chosenVersions remembers, by device, the version its last PlaybackInfo
-// chose and that version's title: apps playing a title's first version as
-// it is, as jellyfin-web does, report the title's own identifier and no
-// play session, which name no version (see playedVersion).
-type chosenVersions struct {
-	mu     sync.Mutex
-	chosen map[accounts.ID]chosenVersion
+// chosenKey names a device's choice for a title.
+type chosenKey struct{ device, title accounts.ID }
+
+// Device choices are kept by device and title, so that a device playing
+// another title keeps its choice for the first: the version its last
+// PlaybackInfo for the title chose, or its last play of the title with no
+// play session started with (see lastChosen). Apps playing a title's
+// first version as it is, as jellyfin-web does, report the title's own
+// identifier and no play session, which name no version (see
+// playedVersion). The choices are kept a day, and at most
+// maxChosenVersions of them, the least recently used dropped first.
+const (
+	maxChosenVersions = 10000
+	chosenVersionsTTL = 24 * time.Hour
+)
+
+func newChosenVersions() *cache.Cache[chosenKey, accounts.ID] {
+	return cache.New[chosenKey, accounts.ID](maxChosenVersions, chosenVersionsTTL)
 }
 
-// chosenVersion is a version PlaybackInfo chose for a device, and its
-// title.
-type chosenVersion struct {
-	title, version accounts.ID
-}
-
-func newChosenVersions() *chosenVersions {
-	return &chosenVersions{chosen: map[accounts.ID]chosenVersion{}}
-}
-
-// choseVersion notes the version PlaybackInfo chose for a device's play
-// of a title.
+// choseVersion notes the version chosen for a device's play of a title.
 func (h *Handler) choseVersion(device, title, version accounts.ID) {
 	if device == (accounts.ID{}) {
 		return
 	}
-	h.chosen.mu.Lock()
-	h.chosen.chosen[device] = chosenVersion{title: title, version: version}
-	h.chosen.mu.Unlock()
+	h.chosen.Put(chosenKey{device, title}, version)
+}
+
+// chosenFor is the device's choice for a title (see choseVersion).
+func (h *Handler) chosenFor(device, title accounts.ID) (accounts.ID, bool) {
+	return h.chosen.Get(chosenKey{device, title})
 }
 
 // playedVersion is the version a device's playback reads: the one its
@@ -57,11 +61,8 @@ func (h *Handler) playedVersion(device accounts.ID, playing playback.NowPlaying)
 			return source, true
 		}
 	}
-	h.chosen.mu.Lock()
-	chosen, ok := h.chosen.chosen[device]
-	h.chosen.mu.Unlock()
-	if ok && chosen.title == h.titleOf(playing.Item) {
-		return chosen.version, true
+	if chosen, ok := h.chosenFor(device, h.titleOf(playing.Item)); ok {
+		return chosen, true
 	}
 	return source, err == nil
 }

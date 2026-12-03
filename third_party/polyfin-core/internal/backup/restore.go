@@ -48,10 +48,11 @@ import (
 // restorableName matches the backups that can be restored: those Polyfin
 // makes every day, with the time they were made, and the before-restore
 // ones, plain or encrypted. restoreTemporary matches a backup downloaded,
-// sent or decrypted to be restored.
+// sent or decrypted to be restored, and the list of a backup's entries a
+// restore leaves large objects out with.
 var (
 	restorableName   = regexp.MustCompile(`^polyfin-(\d{8}-\d{6})(-before-restore)?\.dump(\.enc)?$`)
-	restoreTemporary = regexp.MustCompile(`^\.polyfin-restore-[0-9a-f]{16}\.dump$`)
+	restoreTemporary = regexp.MustCompile(`^\.polyfin-restore-[0-9a-f]{16}\.(dump|list)$`)
 )
 
 // beforeRestoreSuffix ends the name of the backup made before a restore.
@@ -382,6 +383,65 @@ func temporaryPath(dir string) string {
 	return filepath.Join(dir, ".polyfin-restore-"+hex.EncodeToString(random)+".dump")
 }
 
+// withoutLargeObjects returns, when the backup at path holds large
+// objects, the path of a list of its entries without them, which
+// pg_restore's --use-list reads; empty when it holds none. The caller
+// deletes the list.
+//
+// Polyfin makes no large objects, and its backups leave them out, but
+// older ones hold those made by hand. A restore takes rows only: it
+// leaves the large objects out rather than refuse the backup, and keeps
+// every other entry, checked as for any backup.
+func (s *Service) withoutLargeObjects(ctx context.Context, path string) (string, error) {
+	contents, err := s.pgRestore(ctx, "--list", path)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrNotABackup, err)
+	}
+	var list strings.Builder
+	found := false
+	for line := range strings.Lines(string(contents)) {
+		if largeObjectEntry(line) {
+			// pg_restore passes over a line starting with a semicolon.
+			list.WriteString(";")
+			found = true
+		}
+		list.WriteString(line)
+	}
+	if !found {
+		return "", nil
+	}
+	listPath := strings.TrimSuffix(temporaryPath(filepath.Dir(path)), ".dump") + ".list"
+	if err := os.WriteFile(listPath, []byte(list.String()), 0o600); err != nil {
+		_ = os.Remove(listPath)
+		return "", err
+	}
+	return listPath, nil
+}
+
+// largeObjectEntry tells a line of pg_restore's list that is a large
+// object's entry: the large objects, their data, or a comment, privilege
+// or security label on one or on a group of them.
+func largeObjectEntry(line string) bool {
+	fields := strings.Fields(line)
+	// An entry: its number, then two other numbers, its type, schema,
+	// name and owner.
+	if len(fields) < 6 || len(fields[0]) < 2 || !strings.HasSuffix(fields[0], ";") {
+		return false
+	}
+	switch fields[3] {
+	case "BLOB", "BLOBS":
+		return true
+	case "COMMENT", "ACL", "SECURITY":
+		entry := strings.Join(fields[3:], " ")
+		for _, kind := range []string{"COMMENT", "ACL", "SECURITY LABEL"} {
+			if strings.HasPrefix(entry, kind+" - LARGE OBJECT") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // prepare inspects plan's file and keeps it as the backup to restore. An
 // encrypted backup is kept locked, to be opened by Unlock. A file named
 // as an encrypted backup that is not one is refused: its passphrase
@@ -542,8 +602,9 @@ func (s *Service) checkNotRestoring() error {
 }
 
 // RemoveRestoreLeftovers deletes from the folder, and from SetupFolder,
-// the backups downloaded, sent or decrypted to be restored that a stop
-// left behind. Polyfin calls it at startup, before any is prepared.
+// the files a stop left behind: backups downloaded, sent or decrypted to
+// be restored, and lists of a backup's entries written for a restore.
+// Polyfin calls it at startup, before any is prepared.
 func (s *Service) RemoveRestoreLeftovers() {
 	if s.cfg.Disabled {return}
 	dirs := []string{s.Dir()}
@@ -566,9 +627,9 @@ func (s *Service) RemoveRestoreLeftovers() {
 				continue
 			}
 			if err := os.Remove(path); err != nil {
-				s.cfg.Logger.Warn("Could not delete a backup left from a restore", "file", entry.Name(), "error", err)
+				s.cfg.Logger.Warn("Could not delete a file left from a restore", "file", entry.Name(), "error", err)
 			} else {
-				s.cfg.Logger.Info("Deleted a backup left from a restore", "file", entry.Name())
+				s.cfg.Logger.Info("Deleted a file left from a restore", "file", entry.Name())
 			}
 		}
 	}
@@ -785,6 +846,15 @@ func (s *Service) Restore(ctx context.Context, plan Plan) error {
 		if secretErr := database.ReplaceSecret(ctx, pool); secretErr != nil {
 			return fmt.Errorf("the backup was restored, but its signing secret could not be replaced: %w", secretErr)
 		}
+		// A backup is a file anyone may have written: its pictures are
+		// kept only as Polyfin keeps them, JPEG or PNG.
+		dropped, picturesErr := keepPictures(ctx, pool)
+		if picturesErr != nil {
+			return fmt.Errorf("the backup was restored, but its pictures could not be checked: %w", picturesErr)
+		}
+		if dropped > 0 {
+			s.cfg.Logger.Warn("Pictures of the backup that are no JPEG or PNG picture were left out", "count", dropped)
+		}
 	}
 	message := ""
 	if err != nil {
@@ -846,8 +916,18 @@ func (s *Service) restore(ctx context.Context, plan Plan) error {
 		return err
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	cmd := exec.CommandContext(ctx, s.cfg.PgRestore, "--data-only", "--no-owner", "--no-privileges", "--no-publications",
-		"--no-subscriptions", "--no-security-labels", "--no-tablespaces", "--file=-", plan.path)
+	args := []string{"--data-only", "--no-owner", "--no-privileges", "--no-publications",
+		"--no-subscriptions", "--no-security-labels", "--no-tablespaces", "--file=-"}
+	list, err := s.withoutLargeObjects(ctx, plan.path)
+	if err != nil {
+		return err
+	}
+	if list != "" {
+		defer os.Remove(list)
+		args = append(args, "--use-list="+list)
+		s.cfg.Logger.Warn("The backup holds large objects, which are not Polyfin's data: the restore leaves them out", "file", plan.File)
+	}
+	cmd := exec.CommandContext(ctx, s.cfg.PgRestore, append(args, plan.path)...)
 	cmd.Env = environment(os.Environ(), "")
 	output := &tail{}
 	cmd.Stderr = output

@@ -19,13 +19,13 @@ import (
 // Searches find the movies and series Polyfin keeps too, asking no addon:
 // those the catalogs of the user's addons listed, in their libraries,
 // home rows or searches, as Polyfin recorded them (see record), read
-// through the index of their names (see migration 0220). They answer at
-// once, while the addons search: a title a library listed lately that no
-// search catalog finds, or that an addon too slow for the search would
-// have found, is found still. A local folder's and an IPTV source's
-// titles are left to their own search catalogs, which read their stored
-// lists. What the user does not reach, hid, may not see, or waits for
-// the digital release of is left out, as from every listing; the kept
+// through the indexes of their names (see migrations 0220 and 0299).
+// They answer at once, while the addons search: a title a library listed
+// lately that no search catalog finds, or that an addon too slow for the
+// search would have found, is found still. A local folder's and an IPTV
+// source's titles are left to their own search catalogs, which read their
+// stored lists. What the user does not reach, hid, may not see, or waits
+// for the digital release of is left out, as from every listing; the kept
 // titles are judged by what is known of them, starting no lookup, so that
 // the addons' titles of the same request keep every lookup they need.
 
@@ -39,10 +39,16 @@ const storedSearchBound = 500 * time.Millisecond
 // from its row. A title named as the term is read apart, always.
 const storedSearchReads = 1000
 
+// maxIndexedName is the longest name, in bytes, the index of the stored
+// titles' names by their bytes holds (see migration 0299): names are cut
+// at that length as Polyfin keeps them, but those kept before may be
+// longer.
+const maxIndexedName = 1 << 10
+
 // minStoredWord is the fewest characters a word of the term has for the
-// stored titles to be searched by it: the index of names serves words of
-// three characters or more. A term without such a word finds the stored
-// titles whose name starts with it.
+// stored titles to be searched by it: the index of the names' trigrams
+// serves words of three characters or more. A term without such a word
+// finds the stored titles whose name starts with it, or one of its words.
 const minStoredWord = 3
 
 // maxStoredWords bounds the words a search of the stored titles matches,
@@ -151,11 +157,15 @@ func (s *Service) storedTitles(ctx context.Context, v view, term string, kinds [
 		}
 		order += `(` + strings.Join(starts, " + ") + `) DESC, `
 	}
-	// The kinds are written out, for prepared plans to use the index of
-	// the titles' names, which serves the exact name too.
+	// The kinds are written out, for prepared plans to use the indexes of
+	// the titles' names: the one of their trigrams for the words and the
+	// start of a short term, the one of their bytes for the exact name,
+	// which holds the names of maxIndexedName bytes at most. Names past
+	// that are not read as the exact name; they are still found by their
+	// words.
 	where := `FROM items WHERE kind IN ('movie', 'series') AND kind = ANY($1::text[]) AND data->'addon' = ANY($2::text[]::jsonb[])`
 	query := `SELECT item.id, item.key, item.data FROM (
-		SELECT id, ` + column + ` AS name, updated_at ` + where + ` AND (` + exact + `)
+		SELECT id, ` + column + ` AS name, updated_at ` + where + ` AND octet_length(data->'meta'->>'name') <= ` + strconv.Itoa(maxIndexedName) + ` AND (` + exact + `)
 		UNION (SELECT id, ` + column + `, updated_at ` + where + ` AND ((` + strings.Join(held, ") OR (") + `)) LIMIT $4)) AS found
 		JOIN items AS item ON item.id = found.id
 		ORDER BY ` + order + `found.updated_at DESC, found.id LIMIT $5`

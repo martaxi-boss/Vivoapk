@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,6 +19,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/moodiness/polyfin/internal/folderlock"
 )
 
 // embeddedBin is the folder of PostgreSQL 18's server programs the tests
@@ -109,6 +112,32 @@ func TestEmbeddedDatabaseIsWatchedAndStopped(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "The database stopped") {
 		t.Errorf("no stop logged:\n%s", logs.String())
+	}
+}
+
+// A second Polyfin running its own database on a data folder another
+// runs on is refused before it touches the cluster: the first keeps
+// signing in.
+func TestASecondPolyfinOnTheDataFolderIsRefused(t *testing.T) {
+	t.Parallel()
+	bin := embeddedBin(t)
+	data := t.TempDir()
+	ctx := context.Background()
+	logger := slog.New(slog.DiscardHandler)
+	first, err := startEmbedded(ctx, bin, data, logger)
+	if err != nil {
+		t.Fatalf("first start: %v", err)
+	}
+	defer first.stop()
+	second, err := startEmbedded(ctx, bin, data, logger)
+	if !errors.Is(err, folderlock.ErrHeld) || !strings.Contains(err.Error(), data) {
+		if second != nil {
+			second.stop()
+		}
+		t.Fatalf("second start: %v, want the data folder held", err)
+	}
+	if err := ping(ctx, first.url()); err != nil {
+		t.Errorf("the first Polyfin cannot sign in: %v", err)
 	}
 }
 

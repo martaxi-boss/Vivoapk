@@ -451,9 +451,13 @@ const common: typeof en = {
     invalid_update_tool_token:
       'Das Token des Update-Werkzeugs enthält keine Leerzeichen und höchstens 1024 Zeichen.',
     invalid_provider:
-      'Prüfe den Identitätsanbieter: Sein Aussteller ist eine Webadresse, die mit http:// oder https:// beginnt, ohne Abfrage und Fragment; Client-ID, Geheimnis und Claims enthalten keine Leerzeichen; ein Claim nennt den Benutzer.',
+      'Prüfe den Identitätsanbieter: Sein Aussteller ist eine Webadresse, die mit https:// beginnt, oder mit http:// auf diesem Rechner oder sobald http:// erlaubt ist, ohne Abfrage und Fragment; Client-ID, Geheimnis und Claims enthalten keine Leerzeichen; ein Claim nennt den Benutzer.',
     provider_link_refused:
       'Ein Administrator oder ein Konto mit zweistufiger Anmeldung verknüpft sich selbst unter Mein Konto.',
+    invalid_provider_link_email:
+      'Gib eine E-Mail-Adresse an, um das Konto bei der nächsten Anmeldung über den Anbieter zu verknüpfen, oder lass das Feld leer.',
+    provider_link_email_taken:
+      'Ein anderes Konto wartet bei der nächsten Anmeldung über den Anbieter bereits auf diese E-Mail-Adresse.',
     restart_unconfirmed:
       'Polyfin weiß nicht, ob es wieder gestartet wird: Bestätige zuerst die Warnung.',
     no_update: 'Polyfin Desktop bietet dieses Update gerade nicht an.',

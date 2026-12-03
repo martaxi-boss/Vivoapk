@@ -444,9 +444,13 @@ const common: typeof en = {
     invalid_update_tool_token:
       'Le jeton de l’outil de mise à jour ne contient pas d’espace, et 1024 caractères au plus.',
     invalid_provider:
-      'Vérifiez le fournisseur d’identité\u202f: son émetteur est une adresse web commençant par http:// ou https://, sans requête ni fragment\u202f; l’ID client, le secret et les claims ne contiennent pas d’espace\u202f; un claim nomme l’utilisateur.',
+      'Vérifiez le fournisseur d’identité\u202f: son émetteur est une adresse web commençant par https://, ou par http:// sur cette machine ou une fois http:// autorisé, sans requête ni fragment\u202f; l’ID client, le secret et les claims ne contiennent pas d’espace\u202f; un claim nomme l’utilisateur.',
     provider_link_refused:
       'Un administrateur, ou un compte avec la connexion en deux étapes, se lie lui-même dans Mon compte.',
+    invalid_provider_link_email:
+      'Indiquez une adresse e-mail pour lier le compte à la prochaine connexion par le fournisseur, ou laissez le champ vide.',
+    provider_link_email_taken:
+      'Un autre compte attend déjà cet e-mail à la prochaine connexion par le fournisseur.',
     restart_unconfirmed:
       'Polyfin ne sait pas si quelque chose le relance\u202f: confirmez d’abord l’avertissement.',
     no_update: 'Polyfin Desktop ne propose pas cette mise à jour pour le moment.',

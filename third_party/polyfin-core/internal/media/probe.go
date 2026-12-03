@@ -207,10 +207,20 @@ func (in Input) Args() []string {
 	return append(args, in.Options...)
 }
 
+// Opens are Opens' options for reading the input as reads: none for a
+// disc's path, read by the demuxer Polyfin chose for it, which opens the
+// disc's files itself.
+func (in Input) Opens(reads Reading) []string {
+	if in.Format != "" && filePath(in.Path) {
+		return nil
+	}
+	return Opens(in.Path, reads)
+}
+
 // ProbeInput analyzes the version FFmpeg reads from in, as Probe does a
 // file over HTTP.
 func (p Prober) ProbeInput(ctx context.Context, in Input) (Analysis, error) {
-	data, err := p.run(ctx, in.Path, false, slices.Concat(analysisSections, []string{"-probesize", "20M", "-analyzeduration", "10M"}, in.Args())...)
+	data, err := p.run(ctx, in, false, slices.Concat(analysisSections, []string{"-probesize", "20M", "-analyzeduration", "10M"}, in.Args())...)
 	if err != nil {
 		return Analysis{}, err
 	}
@@ -232,7 +242,7 @@ func NeedsMasteringProbe(stream Stream) bool {
 func (p Prober) MasteringDisplay(ctx context.Context, in Input, index int) (bool, error) {
 	// A file over HTTP is read again when the connection drops.
 	remote := strings.Contains(in.Path, "://")
-	data, err := p.run(ctx, in.Path, remote, slices.Concat(in.Args(), []string{"-select_streams", strconv.Itoa(index), "-show_frames",
+	data, err := p.run(ctx, in, remote, slices.Concat(in.Args(), []string{"-select_streams", strconv.Itoa(index), "-show_frames",
 		"-read_intervals", "%+#1", "-show_entries", "frame=stream_index:frame_side_data=side_data_type"})...)
 	if err != nil {
 		return false, err
@@ -271,7 +281,7 @@ var LiveOptions = []string{"-allowed_extensions", "ALL", "-allowed_segment_exten
 // It never reconnects: a live stream that ends while it is read is a
 // failure, told at once.
 func (p Prober) ProbeLive(ctx context.Context, url string, options ...string) (Analysis, error) {
-	data, err := p.run(ctx, url, false, slices.Concat(analysisSections, []string{"-probesize", "1M", "-analyzeduration", "1M"}, LiveOptions, options)...)
+	data, err := p.run(ctx, Input{Path: url}, false, slices.Concat(analysisSections, []string{"-probesize", "1M", "-analyzeduration", "1M"}, LiveOptions, options)...)
 	if err != nil {
 		return Analysis{}, err
 	}
@@ -289,7 +299,7 @@ const decodedPackets = 8
 // up at the first error, so that the answer is the same however busy the
 // host is.
 func (p Prober) Decodes(ctx context.Context, in Input, index int) (bool, error) {
-	data, err := p.run(ctx, in.Path, false, slices.Concat(in.Args(), []string{"-threads", "1", "-err_detect", "explode",
+	data, err := p.run(ctx, in, false, slices.Concat(in.Args(), []string{"-threads", "1", "-err_detect", "explode",
 		"-select_streams", strconv.Itoa(index), "-show_frames", "-read_intervals", "%+#" + strconv.Itoa(decodedPackets),
 		"-show_entries", "frame=decode_error_flags"})...)
 	if err != nil {
@@ -328,7 +338,7 @@ func (p Prober) DASHKeys(ctx context.Context) (dash, keys bool) {
 // probe runs ffprobe on url with options, reconnecting when the
 // connection drops, as remote files need.
 func (p Prober) probe(ctx context.Context, url string, options ...string) (Analysis, error) {
-	data, err := p.run(ctx, url, true, append(slices.Clone(analysisSections), options...)...)
+	data, err := p.run(ctx, Input{Path: url}, true, append(slices.Clone(analysisSections), options...)...)
 	if err != nil {
 		return Analysis{}, err
 	}
@@ -338,13 +348,14 @@ func (p Prober) probe(ctx context.Context, url string, options ...string) (Analy
 // analysisSections are the sections of ffprobe's output an analysis reads.
 var analysisSections = []string{"-show_format", "-show_streams", "-show_chapters"}
 
-// run runs ffprobe on url with options, which choose what it shows, and
-// returns its JSON output, reconnecting when asked. It names what ffprobe
-// may open for a source on the loopback interface (see Opens).
-func (p Prober) run(ctx context.Context, url string, reconnect bool, options ...string) ([]byte, error) {
+// run runs ffprobe on the input in with options, which choose what it
+// shows, and returns its JSON output, reconnecting when asked. It names
+// what ffprobe may open for it (see Input.Opens).
+func (p Prober) run(ctx context.Context, in Input, reconnect bool, options ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, p.Timeout)
 	defer cancel()
-	args := slices.Concat([]string{"-v", "error", "-print_format", "json"}, options, Opens(url, p.Reads))
+	url := in.Path
+	args := slices.Concat([]string{"-v", "error", "-print_format", "json"}, options, in.Opens(p.Reads))
 	if reconnect {
 		args = append(args, "-reconnect", "1", "-reconnect_streamed", "1")
 	}

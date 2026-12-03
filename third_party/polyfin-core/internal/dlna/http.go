@@ -335,7 +335,8 @@ func (s *Service) captions(w http.ResponseWriter, r *http.Request) {
 }
 
 // art serves an item's poster as a JPEG, to a device that shows a user's
-// libraries, for an item that user may see, as browsing finds it.
+// libraries, for an item that user may see, as browsing finds it: a
+// track's own, else its album's.
 func (s *Service) art(w http.ResponseWriter, r *http.Request) {
 	c := clientFrom(r.Context())
 	name, ok := strings.CutSuffix(r.PathValue("file"), ".jpg")
@@ -355,7 +356,11 @@ func (s *Service) art(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	s.options.Player.Art(w, r, item.ID, artWidth)
+	id := item.ID
+	if item.Images.Primary == "" && item.AlbumPoster != "" {
+		id = item.AlbumID
+	}
+	s.options.Player.Art(w, r, id, artWidth)
 }
 
 // parseTimeSeek reads the start of a TimeSeekRange.dlna.org header, as in

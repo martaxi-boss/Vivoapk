@@ -186,12 +186,15 @@ func (h *Handler) convertedDownload(w http.ResponseWriter, r *http.Request, exte
 }
 
 // downloadDevice is the device a converted download's request names by
-// its token, zero when it names none; false when the token belongs to
-// another user than user. A converted download is a video stream, which
-// Jellyfin serves to anyone (see mediaToken).
+// its token, else the one its play session was given to, as its
+// TranscodingUrl carries the play session alone; zero when it names
+// neither; false when the token belongs to another user than user.
 func (h *Handler) downloadDevice(r *http.Request, user accounts.User) (accounts.ID, bool) {
-	token := h.mediaToken(r, servedToAnyone)
+	token := readCredentials(r, h.Accounts.Settings().LegacyAuthorization).Token
 	if token == "" {
+		if grant, err := h.Playback.Signer().Verify(query(r, "playSessionId")); err == nil && grant.User == user.ID {
+			return grant.Device, true
+		}
 		return accounts.ID{}, true
 	}
 	device, owner, err := h.Accounts.DeviceByToken(r.Context(), token, forwarded.Client(r))

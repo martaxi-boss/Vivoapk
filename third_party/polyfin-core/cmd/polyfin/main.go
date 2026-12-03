@@ -197,7 +197,7 @@ func runServeConfigured(ctx context.Context, getenv func(string) string, environ
 			return 1, false
 		}
 	}
-	log := newServerLog(os.Stderr)
+	log := newServerLog(os.Stderr, cfg.LogLevel)
 	// The configuration is read: the variables that hold Polyfin's
 	// credentials leave its environment before it runs any program, so
 	// that FFmpeg, ffprobe and Tesseract, which read what sources send,
@@ -261,21 +261,69 @@ func forgetCredentials(environ []string) {
 }
 
 // serverLog is the server's log: its records, at level, which follows the
-// settings' detailed log once they are loaded, go to standard error and
-// to recent, the lines administrators read in System › Logs and from
-// Jellyfin apps, both redacted alike (see logs.NewEchoingRing).
+// settings' detailed log once they are loaded, go to recent, the lines
+// administrators read in System › Logs and from Jellyfin apps, and to
+// standard error, both redacted alike (see logs.NewEchoingRing), unless
+// POLYFIN_LOG_LEVEL keeps them off it (see newServerLog).
 type serverLog struct {
 	logger *slog.Logger
+	// echoed writes its records to standard error too, whatever
+	// POLYFIN_LOG_LEVEL: the setup code, which System › Logs cannot show
+	// before an administrator exists, and which Docker users and Polyfin
+	// Desktop read there.
+	echoed *slog.Logger
 	level  *slog.LevelVar
 	recent *logs.Ring
 }
 
 // newServerLog makes the server's log, at the info level, writing to
-// stderr.
-func newServerLog(stderr io.Writer) serverLog {
+// stderr the records at stderrLevel or above: POLYFIN_LOG_LEVEL's warn
+// or error leaves the others to System › Logs, for a container whose
+// output is collected. Its info or debug writes every record kept there.
+func newServerLog(stderr io.Writer, stderrLevel slog.Level) serverLog {
 	level := new(slog.LevelVar)
 	recent := logs.NewEchoingRing(logs.Capacity, stderr)
-	return serverLog{logger: slog.New(slog.NewTextHandler(recent, &slog.HandlerOptions{Level: level})), level: level, recent: recent}
+	options := &slog.HandlerOptions{Level: level}
+	echoed := slog.NewTextHandler(recent, options)
+	var handler slog.Handler = echoed
+	if stderrLevel > slog.LevelInfo {
+		handler = echoedFrom{kept: slog.NewTextHandler(recent.Unechoed(), options), echoed: echoed, level: stderrLevel}
+	}
+	return serverLog{logger: slog.New(handler), echoed: slog.New(echoed), level: level, recent: recent}
+}
+
+// setupCode logs a new server's setup code, on standard error whatever
+// POLYFIN_LOG_LEVEL: it is where the code is read before anyone can open
+// System › Logs, which keeps it too.
+func (l serverLog) setupCode(code string) {
+	l.echoed.Warn("No administrator yet: open /admin/ and create one with this setup code", "setup_code", code)
+}
+
+// echoedFrom handles a record with echoed, which writes it to the ring and
+// standard error, at level or above, and with kept, which writes it to the
+// ring alone, below it: each record is formatted and redacted once.
+type echoedFrom struct {
+	kept, echoed slog.Handler
+	level        slog.Level
+}
+
+func (h echoedFrom) Enabled(ctx context.Context, level slog.Level) bool {
+	return h.kept.Enabled(ctx, level)
+}
+
+func (h echoedFrom) Handle(ctx context.Context, record slog.Record) error {
+	if record.Level >= h.level {
+		return h.echoed.Handle(ctx, record)
+	}
+	return h.kept.Handle(ctx, record)
+}
+
+func (h echoedFrom) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return echoedFrom{kept: h.kept.WithAttrs(attrs), echoed: h.echoed.WithAttrs(attrs), level: h.level}
+}
+
+func (h echoedFrom) WithGroup(name string) slog.Handler {
+	return echoedFrom{kept: h.kept.WithGroup(name), echoed: h.echoed.WithGroup(name), level: h.level}
 }
 
 // serve runs Polyfin until ctx ends, until an administrator restores a
@@ -377,7 +425,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		return err
 	} else if required {
 		setupCode = admin.NewSetupCode()
-		logger.Warn("No administrator yet: open /admin/ and create one with this setup code", "setup_code", setupCode)
+		log.setupCode(setupCode)
 	}
 
 	listener, err := net.Listen("tcp", cfg.Listen)
@@ -697,8 +745,8 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 				backups.PgRestore())
 		}
 	}
-	// Backups downloaded, sent or decrypted to be restored, and never
-	// restored, go.
+	// Backups downloaded, sent or decrypted to be restored, and the lists
+	// of entries written for a restore, that a stop left behind, go.
 	backups.RemoveRestoreLeftovers()
 	registerBackupTask(registry, backups)
 	webClient := server.WebClientFiles(cfg.WebDir)

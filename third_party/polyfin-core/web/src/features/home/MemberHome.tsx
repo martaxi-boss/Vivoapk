@@ -30,12 +30,13 @@ import {
 import { titleOf, useLiveSessions } from './liveSessions'
 import { MyPlayback } from './NowPlaying'
 import { RoomLight } from './RoomLight'
-
-/** Jellyfin apps show 6 digits, Silo’s TV apps 8, as on the Quick Connect page. */
-const shortLength = 6
-const longLength = 8
-/** How long 6 digits wait for more before they are looked up: they may begin 8. */
-const typingPause = 700
+import {
+  codeDigits,
+  longLength,
+  shortLength,
+  typingPause,
+  type TypedCode,
+} from './quickConnectCode'
 
 /**
  * A member's Home: the greeting, their own playback as a wide art tile whose poster tints the top
@@ -81,8 +82,8 @@ export function MemberHome({ name }: { name: string }) {
 
 /**
  * Quick Connect on Home: the code well and its three steps. Once the code is whole (8 digits, or
- * 6 that stay so for a moment) or Enter is pressed, the Quick Connect page opens with it, which
- * finds the device and approves it.
+ * 6 that stay so for a moment) or Enter is pressed, the Quick Connect page opens with it as typed,
+ * which finds the device and approves it (see TypedCode).
  */
 function QuickConnect() {
   const { t } = useI18n()
@@ -91,19 +92,21 @@ function QuickConnect() {
   const [code, setCode] = useState('')
 
   useEffect(() => {
+    const open = () =>
+      void navigate('/me/quick-connect', { state: { typedCode: code } satisfies TypedCode })
     if (code.length === longLength) {
-      void navigate(`/me/quick-connect?code=${code}`)
+      open()
       return
     }
     if (code.length !== shortLength) return
-    const timer = setTimeout(() => void navigate(`/me/quick-connect?code=${code}`), typingPause)
+    const timer = setTimeout(open, typingPause)
     return () => clearTimeout(timer)
   }, [code, navigate])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (code.length === shortLength || code.length === longLength) {
-      void navigate(`/me/quick-connect?code=${code}`)
+      void navigate('/me/quick-connect', { state: { typedCode: code } satisfies TypedCode })
     }
   }
 
@@ -113,11 +116,10 @@ function QuickConnect() {
         <Field label={text.code} help={text.codeHint}>
           <TextInput
             value={code}
-            onValue={(value) => setCode(value.replace(/\D/g, '').slice(0, longLength))}
+            onValue={(value) => setCode(codeDigits(value))}
             inputMode="numeric"
             autoComplete="one-time-code"
             pattern="[0-9]{6}([0-9]{2})?"
-            maxLength={longLength}
             placeholder="000000"
             mono
             className="[&_input]:text-code [&_input]:tracking-[0.32em]"

@@ -117,7 +117,7 @@ func TestOnNowListsTheFavoritesOfTheUserListed(t *testing.T) {
 	bossToken := s.signIn("boss", "dashboard")
 	favoriteChannel(t, s, token, member, "Two")
 	onlyFavoriteChannels(t, s, member)
-	_, key, err := s.store.CreateAPIKey(t.Context(), "Script")
+	_, key, err := s.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

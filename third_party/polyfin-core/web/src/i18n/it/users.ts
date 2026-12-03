@@ -40,9 +40,9 @@ const users: typeof en = {
     providerLinked: 'Collegato',
     providerLinkedHelp:
       'Una persona del provider di identità accede con questo account, comunque si chiami lì in seguito.',
-    providerLinkAllowed: 'Collega al prossimo accesso tramite il provider',
-    providerLinkAllowedHelp:
-      'Non ancora collegato. Attivo, la prossima persona che accede tramite il provider di identità con il nome di questo account, come claim o come email verificata, riceve questo account, e l’opzione si disattiva. Attivalo solo se l’account è suo. Altrimenti l’account si collega da sé in Il mio account, come fanno sempre gli amministratori e gli account con l’accesso in due passaggi.',
+    providerLinkEmail: 'Collega al prossimo accesso tramite il provider',
+    providerLinkEmailHelp:
+      'Non ancora collegato. L’email della persona a cui appartiene questo account, come la fornisce il provider di identità: la prossima persona che accede tramite il provider con questa email, che il provider indica come verificata, riceve questo account, e il campo si svuota. Un nome non collega mai un account. Vuoto per nessuno. Altrimenti l’account si collega da sé in Il mio account, come fanno sempre gli amministratori e gli account con l’accesso in due passaggi.',
     ended: 'Scaduto',
     endsOn: (date: string) => `Scade il ${date}`,
     endedOn: (date: string) => `Scaduto il ${date}`,

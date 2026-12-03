@@ -150,6 +150,10 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run --enab
   --new-from-rev origin/main ./internal/lyrics/
 ```
 
+### Panics in tests
+
+A test of what recovers a panic has its fake panic as Go code does, with `panic`, and never through a nil pointer, such as a client's zero value or a service without its database. On Windows, Go recovers such a fault from an exception that Windows dispatches on the goroutine's stack. On a host whose processor state is large, as with the AMX of some of GitHub's Windows runners, that dispatch writes past the end of the stack, and the test binary later crashes in the Go runtime, in any test (golang/go#81238, not fixed in any Go release yet). The same test passes on Linux and macOS.
+
 ### Building for 32-bit targets
 
 No image or desktop package is built for 32-bit targets. Polyfin is kept building there, and safe on its playback path, by a CI job that runs beside the others, "32-bit build and playback tests, and 64-bit atomics":

@@ -76,11 +76,11 @@ func TestTwoStepAccountsSignInThroughQuickConnect(t *testing.T) {
 		t.Errorf("a member: %d", status)
 	}
 	// API keys made by administrators are unchanged.
-	_, key, err := s.store.CreateAPIKey(t.Context(), "Scripts")
+	_, key, err := s.store.CreateAPIKey(t.Context(), "Scripts", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, _ := s.call(http.MethodGet, "/Users?ApiKey="+key, "", nil); status != http.StatusOK {
+	if status, _ := s.call(http.MethodGet, "/Users", `MediaBrowser Token="`+key+`"`, nil); status != http.StatusOK {
 		t.Errorf("an API key: %d", status)
 	}
 }

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,14 +44,25 @@ func TestLoadAcceptsExplicitSettings(t *testing.T) {
 		cfg.Environment.VAAPIDevice != "/dev/dri/renderD129" || len(cfg.Warnings) != 0 {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
-	// Without a choice, the settings keep theirs.
-	if cfg, err := Load(with(nil)); err != nil || cfg.Environment.Hardware != "" || cfg.Environment.DetailedLog {
-		t.Errorf("without variables: %+v, %v", cfg.Environment, err)
+	// Without a choice, the settings keep theirs, and the log is at info.
+	if cfg, err := Load(with(nil)); err != nil || cfg.Environment.Hardware != "" || cfg.Environment.DetailedLog || cfg.LogLevel != slog.LevelInfo {
+		t.Errorf("without variables: %+v, %v, %v", cfg.Environment, cfg.LogLevel, err)
 	}
-	// Another level than debug leaves the detailed log as it is.
-	for _, level := range []string{"info", "warn", "error"} {
-		if cfg, err := Load(with(map[string]string{"POLYFIN_LOG_LEVEL": level})); err != nil || cfg.Environment.DetailedLog || len(cfg.Warnings) != 0 {
-			t.Errorf("%s: %+v, %v", level, cfg.Environment, err)
+	// Another level than debug leaves the detailed log as it is, and is the
+	// log's level, read at each start.
+	for level, want := range map[string]slog.Level{"info": slog.LevelInfo, "warn": slog.LevelWarn, " ERROR ": slog.LevelError} {
+		if cfg, err := Load(with(map[string]string{"POLYFIN_LOG_LEVEL": level})); err != nil || cfg.Environment.DetailedLog || cfg.LogLevel != want ||
+			len(cfg.Warnings) != 0 || len(cfg.Retired) != 0 {
+			t.Errorf("%q: %+v, %v, %v, retired %v", level, cfg.Environment, cfg.LogLevel, err, cfg.Retired)
+		}
+	}
+	// A level with an offset, which slog reads, is refused as any other
+	// value: it would keep every record off standard error. The level
+	// stays info.
+	for _, level := range []string{"info+1", "error+100", "warn-2", "debug-4"} {
+		if cfg, err := Load(with(map[string]string{"POLYFIN_LOG_LEVEL": level})); err != nil || cfg.Environment.DetailedLog || cfg.LogLevel != slog.LevelInfo ||
+			len(cfg.Warnings) != 1 || !strings.Contains(cfg.Warnings[0].Error(), "POLYFIN_LOG_LEVEL") {
+			t.Errorf("%q: %+v, %v, warnings %v, %v", level, cfg.Environment, cfg.LogLevel, cfg.Warnings, err)
 		}
 	}
 }

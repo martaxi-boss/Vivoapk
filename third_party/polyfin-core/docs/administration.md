@@ -212,12 +212,16 @@ Other plays count this way:
 - a DLNA device's count for that device;
 - a play whose app Polyfin sent to read the source itself shows "The app reads the source itself" in place of its rate. None of its bytes pass through Polyfin, whatever address the app asked.
 
-**The rate from the source** counts what the source cache and the relays read from the source. Several plays of the same version share it.
+**The rate from the source** counts what the source cache and the relays read from the source, the ranges read together with one request included. A torrent's counts what its peers send, as it arrives, rather than what the source cache reads of its pieces: the pieces Polyfin already holds are not received again. Two plays of different files of one torrent at once show its rate on the one that started last. Several plays of the same version share it.
 
 The **Bandwidth** block, on the right of Home, shows the server's totals, refreshed every 3 seconds while something plays, every 15 seconds otherwise:
 
 - what every play sends to apps;
 - what Polyfin receives from sources, a version played on several devices counted once.
+
+A play whose app reads the source itself moves nothing through Polyfin: a line under the figures says how many apps do, as their bytes are in neither total nor in the chart.
+
+The figures are bitrates in decimal units (1 Mbps is 1,000,000 bits per second), averaged over the last 10 seconds; the totals are bytes, also decimal (1 GB is 1,000,000,000 bytes). What is sent to apps counts the media routes alone: images, subtitles and the apps' other requests are not in it. What is received counts every read of a source, those made for thumbnails and subtitle tracks included. What a torrent shares with its peers is in neither. They count what Polyfin writes and reads: the network's own counters also show the protocols' overhead, and the bytes a source still sends after Polyfin stops reading a connection.
 
 Under the totals, a chart shows them over the period chosen at its top left: **15 min**, **1 h**, the default, **6 h** or **24 h**. One line is what is sent to apps, the other what is received from sources, each in the colour of its total's arrow. At its top right, after **Total over the period**, are the period's totals, in bytes, since Polyfin started at most. The figures at the top are what moves now.
 

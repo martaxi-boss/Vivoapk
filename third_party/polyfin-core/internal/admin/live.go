@@ -28,8 +28,9 @@ type Sessions interface {
 	StopPlayback(ctx context.Context, by accounts.User, session accounts.ID) error
 	SendMessage(ctx context.Context, by accounts.User, session accounts.ID, header, text string, timeout time.Duration) error
 	// Bandwidth is what every playback moves now, in bytes per second:
-	// sent to apps, and received from sources.
-	Bandwidth() (sent, received float64)
+	// sent to apps, and received from sources; and the playbacks whose app
+	// reads the source itself, which neither counts.
+	Bandwidth() (sent, received float64, redirected int)
 	// BandwidthHistory is what every playback moved over the span before
 	// now, step by step: sent to apps, and received from sources.
 	BandwidthHistory(span time.Duration, now time.Time) (sent, received bandwidth.History)
@@ -470,17 +471,19 @@ func playBandwidth(s jellyfin.LiveSession) (bandwidthJSON, *originJSON) {
 
 // totalBandwidthJSON is what every play moves now, in bytes per second
 // averaged over the last 10 seconds: sent to apps, and received from
-// sources.
+// sources; and Redirected, the plays whose app reads the source itself,
+// which neither counts.
 type totalBandwidthJSON struct {
-	Sent     float64 `json:"sent"`
-	Received float64 `json:"received"`
+	Sent       float64 `json:"sent"`
+	Received   float64 `json:"received"`
+	Redirected int     `json:"redirected"`
 }
 
 // bandwidth answers what every play moves now.
 func (h *handler) bandwidth(w http.ResponseWriter, _ *http.Request) {
 	var total totalBandwidthJSON
 	if h.Sessions != nil {
-		total.Sent, total.Received = h.Sessions.Bandwidth()
+		total.Sent, total.Received, total.Redirected = h.Sessions.Bandwidth()
 	}
 	writeJSON(w, http.StatusOK, total)
 }

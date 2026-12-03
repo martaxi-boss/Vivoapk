@@ -1142,6 +1142,14 @@ export const settingEntries: readonly SettingEntry[] = [
   },
   {
     section: 'security',
+    anchor: 'provider-allow-http',
+    setting: 'providerAllowHttp',
+    label: (t) => p(t).allowHttp,
+    help: (t) => p(t).allowHttpHelp,
+    keywords: ['OpenID Connect', 'OIDC', 'http', 'HTTPS', 'issuer'],
+  },
+  {
+    section: 'security',
     anchor: 'provider-name',
     setting: 'providerName',
     label: (t) => p(t).name,

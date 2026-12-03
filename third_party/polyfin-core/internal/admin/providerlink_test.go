@@ -139,36 +139,48 @@ func TestProviderDoesNotLinkAnAccountThatTookSomeonesName(t *testing.T) {
 }
 
 // An account an administrator allowed, on its page, is linked to the
-// person the provider signs in next under its name, and the permission is
-// used up: someone else under that name later is refused, and the person
-// linked signs in whatever their claim says.
+// person the provider signs in next with the email the permission names,
+// verified, and the permission is used up: someone under the account's
+// name is refused before and after, someone else with that email later
+// too, and the person linked signs in whatever their claims say.
 func TestAnAdministratorAllowsAnAccountToBeLinkedOnce(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
 	admin := api.signedIn("root", true)
 	alice := api.createUser("alice", false)
 	provider := api.withProvider(nil)
-	provider.SignInAs("alice-at-provider", map[string]any{"preferred_username": "Alice"})
+	provider.SignInAs("alice-at-provider", map[string]any{"preferred_username": "Alice", "email": "alice@example.org", "email_verified": true})
 	if location, _ := api.browser().providerSignIn("admin"); outcome(location) != "provider_no_account" {
 		t.Fatalf("before the permission: sent to %s", location)
 	}
-	if user := api.user(t, admin, alice.ID.String()); user["providerLinked"] != false || user["providerLinkAllowed"] != false {
-		t.Fatalf("before the permission: %v %v", user["providerLinked"], user["providerLinkAllowed"])
+	if user := api.user(t, admin, alice.ID.String()); user["providerLinked"] != false || user["providerLinkEmail"] != "" {
+		t.Fatalf("before the permission: %v %v", user["providerLinked"], user["providerLinkEmail"])
 	}
-	status, body, _ := admin.call(http.MethodPatch, "/users/"+alice.ID.String(), map[string]any{"providerLinkAllowed": true})
-	if status != http.StatusOK || body["providerLinkAllowed"] != true || body["providerLinked"] != false {
+	status, body, _ := admin.call(http.MethodPatch, "/users/"+alice.ID.String(), map[string]any{"providerLinkEmail": " Alice@Example.org "})
+	if status != http.StatusOK || body["providerLinkEmail"] != "Alice@Example.org" || body["providerLinked"] != false {
 		t.Fatalf("the permission: %d %v", status, body)
 	}
+	// Someone else under the account's name, without its email, gets
+	// nothing, and the permission still waits for its person.
+	provider.SignInAs("stranger-at-provider", map[string]any{"preferred_username": "alice", "email": "stranger@example.org", "email_verified": true})
+	stranger := api.browser()
+	if location, _ := stranger.providerSignIn("admin"); outcome(location) != "provider_no_account" || stranger.sessionUser() != nil {
+		t.Fatalf("someone under the account's name: sent to %s, session %v", location, stranger.sessionUser())
+	}
+	if user := api.user(t, admin, alice.ID.String()); user["providerLinked"] != false || user["providerLinkEmail"] != "Alice@Example.org" {
+		t.Fatalf("after someone under the account's name: linked %v, email %v", user["providerLinked"], user["providerLinkEmail"])
+	}
+	provider.SignInAs("alice-at-provider", map[string]any{"preferred_username": "someone", "email": "alice@example.org", "email_verified": true})
 	b := api.browser()
 	if location, _ := b.providerSignIn("admin"); outcome(location) != "" || b.sessionUser()["id"] != alice.ID.String() {
 		t.Fatalf("with the permission: sent to %s, session %v", location, b.sessionUser())
 	}
-	if user := api.user(t, admin, alice.ID.String()); user["providerLinked"] != true || user["providerLinkAllowed"] != false {
-		t.Errorf("once linked: linked %v, allowed %v", user["providerLinked"], user["providerLinkAllowed"])
+	if user := api.user(t, admin, alice.ID.String()); user["providerLinked"] != true || user["providerLinkEmail"] != "" {
+		t.Errorf("once linked: linked %v, email %v", user["providerLinked"], user["providerLinkEmail"])
 	}
-	provider.SignInAs("another-alice", map[string]any{"preferred_username": "alice"})
+	provider.SignInAs("another-alice", map[string]any{"preferred_username": "alice", "email": "alice@example.org", "email_verified": true})
 	if location, _ := api.browser().providerSignIn("admin"); outcome(location) != "provider_no_account" {
-		t.Errorf("someone else under the name: sent to %s", location)
+		t.Errorf("someone else with the email: sent to %s", location)
 	}
 	provider.SignInAs("alice-at-provider", map[string]any{"preferred_username": "renamed"})
 	again := api.browser()
@@ -177,15 +189,45 @@ func TestAnAdministratorAllowsAnAccountToBeLinkedOnce(t *testing.T) {
 	}
 }
 
+// The permission names an email address, one account's at a time,
+// without regard to case, and is taken back with an empty one.
+func TestThePermissionToLinkNamesOneEmail(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 10)
+	admin := api.signedIn("root", true)
+	alice := api.createUser("alice", false)
+	bob := api.createUser("bob", false)
+	allow := func(user accounts.User, email string) (int, map[string]any) {
+		status, body, _ := admin.call(http.MethodPatch, "/users/"+user.ID.String(), map[string]any{"providerLinkEmail": email})
+		return status, body
+	}
+	if status, body := allow(alice, "alice"); status != http.StatusBadRequest || body["error"] != "invalid_provider_link_email" {
+		t.Errorf("a name for an email: %d %v", status, body)
+	}
+	if status, body := allow(alice, "alice@example.org"); status != http.StatusOK {
+		t.Fatalf("alice's email: %d %v", status, body)
+	}
+	if status, body := allow(bob, "ALICE@example.org"); status != http.StatusConflict || body["error"] != "provider_link_email_taken" {
+		t.Errorf("alice's email for bob: %d %v", status, body)
+	}
+	if status, body := allow(alice, ""); status != http.StatusOK || body["providerLinkEmail"] != "" {
+		t.Errorf("taken back: %d %v", status, body)
+	}
+	if status, body := allow(bob, "alice@example.org"); status != http.StatusOK || body["providerLinkEmail"] != "alice@example.org" {
+		t.Errorf("the email given back for bob: %d %v", status, body)
+	}
+}
+
 // The permission is not given for an administrator, nor for an account
 // with two-step sign-in, alone or with other changes, which are then not
-// made either; given to a member who became one since, it links nobody.
+// made either; given to a member who becomes one, it ends and links
+// nobody.
 func TestThePermissionToLinkIsNotForAdministratorsNorTwoStepAccounts(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
 	admin := api.signedIn("root", true)
 	allow := func(user accounts.User, more map[string]any) (int, map[string]any) {
-		changes := map[string]any{"providerLinkAllowed": true}
+		changes := map[string]any{"providerLinkEmail": user.Name + "@example.org"}
 		for name, value := range more {
 			changes[name] = value
 		}
@@ -204,11 +246,11 @@ func TestThePermissionToLinkIsNotForAdministratorsNorTwoStepAccounts(t *testing.
 	if status, body := allow(carl, map[string]any{"isAdministrator": true, "isHidden": true}); status != http.StatusConflict || body["error"] != "provider_link_refused" {
 		t.Errorf("for an account made an administrator at once: %d %v", status, body)
 	}
-	if got, _ := api.store.User(t.Context(), carl.ID); got.IsAdministrator || got.IsHidden || got.ProviderLinkAllowed {
+	if got, _ := api.store.User(t.Context(), carl.ID); got.IsAdministrator || got.IsHidden || got.ProviderLinkEmail != "" {
 		t.Errorf("a refused change was made in part: %+v", got)
 	}
 	// Taking it away is always possible.
-	if status, body, _ := admin.call(http.MethodPatch, "/users/"+admin.account().ID.String(), map[string]any{"providerLinkAllowed": false}); status != http.StatusOK {
+	if status, body, _ := admin.call(http.MethodPatch, "/users/"+admin.account().ID.String(), map[string]any{"providerLinkEmail": ""}); status != http.StatusOK {
 		t.Errorf("taken away from an administrator: %d %v", status, body)
 	}
 
@@ -216,23 +258,24 @@ func TestThePermissionToLinkIsNotForAdministratorsNorTwoStepAccounts(t *testing.
 	// with two-step sign-in.
 	dora := api.signedIn("dora", false)
 	for _, user := range []accounts.User{carl, dora.account()} {
-		if status, body := allow(user, nil); status != http.StatusOK || body["providerLinkAllowed"] != true {
+		if status, body := allow(user, nil); status != http.StatusOK || body["providerLinkEmail"] != user.Name+"@example.org" {
 			t.Fatalf("for the member %s: %d %v", user.Name, status, body)
 		}
 	}
-	if status, body, _ := admin.call(http.MethodPatch, "/users/"+carl.ID.String(), map[string]any{"isAdministrator": true}); status != http.StatusOK {
+	if status, body, _ := admin.call(http.MethodPatch, "/users/"+carl.ID.String(), map[string]any{"isAdministrator": true}); status != http.StatusOK ||
+		body["providerLinkEmail"] != "" {
 		t.Fatalf("carl made an administrator: %d %v", status, body)
 	}
 	turnOnTwoStep(t, dora)
 	provider := api.withProvider(nil)
 	for _, user := range []accounts.User{carl, dora.account()} {
-		provider.SignInAs(user.Name+"-at-provider", map[string]any{"preferred_username": user.Name})
+		provider.SignInAs(user.Name+"-at-provider", map[string]any{"preferred_username": user.Name, "email": user.Name + "@example.org", "email_verified": true})
 		b := api.browser()
 		if location, _ := b.providerSignIn("admin"); outcome(location) != "provider_no_account" || b.sessionUser() != nil {
 			t.Errorf("%s, with a permission given before: sent to %s", user.Name, location)
 		}
-		if got, _ := api.store.User(t.Context(), user.ID); got.ProviderIssuer != "" {
-			t.Errorf("%s was linked at %q", user.Name, got.ProviderIssuer)
+		if got, _ := api.store.User(t.Context(), user.ID); got.ProviderIssuer != "" || got.ProviderLinkEmail != "" {
+			t.Errorf("%s: linked at %q, permission %q", user.Name, got.ProviderIssuer, got.ProviderLinkEmail)
 		}
 	}
 }

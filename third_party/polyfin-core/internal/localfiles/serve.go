@@ -19,6 +19,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/source"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -335,8 +336,9 @@ func (s *Service) address(file accounts.ID, rel string) string {
 }
 
 // ErrGone reports a file a scan found that is no longer where it was, or
-// that a symbolic link now leads out of its folder.
-var ErrGone = errors.New("the file is no longer in its folder")
+// that a symbolic link now leads out of its folder: playback.ErrGone, as
+// Identity answers it.
+var ErrGone = playback.ErrGone
 
 // Open opens the file key names, its identifier and extension as Streams
 // gives them, a video, a subtitle file, a track, an album's artwork or a

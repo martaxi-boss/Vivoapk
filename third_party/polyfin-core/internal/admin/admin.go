@@ -965,6 +965,8 @@ func accountError(w http.ResponseWriter, err error) bool {
 		{accounts.ErrInvalidUpdateToolToken, http.StatusBadRequest, "invalid_update_tool_token"},
 		{accounts.ErrInvalidProvider, http.StatusBadRequest, "invalid_provider"},
 		{accounts.ErrProviderLinkRefused, http.StatusConflict, "provider_link_refused"},
+		{accounts.ErrInvalidProviderLinkEmail, http.StatusBadRequest, "invalid_provider_link_email"},
+		{accounts.ErrProviderLinkEmailTaken, http.StatusConflict, "provider_link_email_taken"},
 		{accounts.ErrInvalidCacheSize, http.StatusBadRequest, "invalid_cache_size"},
 		{accounts.ErrInvalidSourceCache, http.StatusBadRequest, "invalid_source_cache"},
 		{accounts.ErrInvalidPreload, http.StatusBadRequest, "invalid_preload"},

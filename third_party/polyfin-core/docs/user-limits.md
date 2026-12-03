@@ -61,9 +61,11 @@ Addon catalogs rarely carry ratings. For a limited user, Polyfin asks the metada
 
 - The rating is kept for every user.
 - It is asked again after a week, or a few hours if there was none.
+- These requests go 4 at a time to each addon server, without waiting behind Polyfin's background requests, and none while that server asked Polyfin to wait after refusing one for its rate (see [How Polyfin paces addons](addons.md#how-polyfin-paces-addons)). What users open is still asked at once. With descriptions answering in a fraction of a second, a listing learns a few dozen ratings in the seconds it waits: more at once would fill a list in hardly faster, and would reach the limit of addons that refuse many requests at once.
 - A listing waits a few seconds, then stops at titles still unknown; they appear in later listings.
+- A title of a local folder or a network share whose rating no addon gave, because the addon failed, did not answer in time, or answered a page that is not a description, stays unknown and waits as well: the folder's own description carries no rating, and counts as unrated only once every addon that may describe the title answered that it has none.
 - A listing reads at most a few times as far into a catalog as for an unlimited user.
-- A smart list fills in the same way: once ratings a listing looked up are learned, the next listing reads again the catalogs it stopped in, and goes further. Ratings the addon refused or could not give are not asked again then.
+- A smart list fills in the same way: once ratings a listing looked up are learned, the next listing reads again the catalogs it stopped in, and goes further. Ratings the addon refused or could not give are not asked again then. A local folder or an IPTV source in the list is read whole: its titles of known rating show at once, and only those still unknown wait.
 
 ## Blocked genres, visible libraries and allowed hours
 

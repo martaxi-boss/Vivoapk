@@ -302,8 +302,9 @@ type Handler struct {
 	served *servedPlays
 	// torrents are the torrents devices last played (see torrentswitch.go).
 	torrents *torrentPlays
-	// chosen is the version each device's last PlaybackInfo chose.
-	chosen *chosenVersions
+	// chosen is each device's choice for each title it played (see
+	// choseVersion).
+	chosen *cache.Cache[chosenKey, accounts.ID]
 	// titles are the play sessions devices reported for the title they
 	// play (see leftplayback.go).
 	titles *titleSessions
@@ -484,7 +485,8 @@ func New(options Options) *Handler {
 	h.metadataRoutes(rt)
 	h.rootRoutes(rt)
 	h.boxSetImageRoutes(rt)
-	signedIn(http.MethodGet, "/Videos/{itemId}/Trickplay/{width}/{file}", h.trickplayFile)
+	// Players load the thumbnails with a token or a grant in the address.
+	rt.handle(http.MethodGet, "/Videos/{itemId}/Trickplay/{width}/{file}", tokensInQuery(h.trickplayAccess(h.trickplayFile)))
 	signedIn(http.MethodGet, "/Polyfin/Items/{itemId}/Share", h.mayShare)
 	signedIn(http.MethodPost, "/Polyfin/Items/{itemId}/Prepare", h.prepareAsked)
 	h.soundRoutes(signedIn)
@@ -501,7 +503,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer done()
 	}
 	if isSocket(r) {
-		h.socket(w, r)
+		// Apps open their WebSocket with the token in its address.
+		tokensInQuery(http.HandlerFunc(h.socket)).ServeHTTP(w, r)
 		return
 	}
 	h.requests.begin()

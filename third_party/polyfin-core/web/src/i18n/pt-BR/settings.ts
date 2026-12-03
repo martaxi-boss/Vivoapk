@@ -892,7 +892,10 @@ const settings: typeof en = {
         'Defina primeiro o endereço público em Configurações › Notificações: o login começa e termina lá, e o provedor devolve os navegadores para ele.',
       issuer: 'Emissor',
       issuerHelp:
-        'O emissor (issuer) do provedor, exatamente como o documento de descoberta o informa, como https://id.example.org ou https://id.example.org/realms/home. O Polyfin lê o /.well-known/openid-configuration dele. Vazio desativa o login.',
+        'O emissor (issuer) do provedor, exatamente como o documento de descoberta o informa, como https://id.example.org ou https://id.example.org/realms/home. O Polyfin lê o /.well-known/openid-configuration dele. É um endereço https://, ou um http:// nesta máquina (localhost), a menos que http:// seja permitido abaixo. Vazio desativa o login.',
+      allowHttp: 'Permitir um emissor http://',
+      allowHttpHelp:
+        'Aceita um emissor, e os endpoints dele, em endereços http:// fora desta máquina. Por http://, as respostas do provedor, entre elas as chaves e os tokens, atravessam a rede sem proteção: ative apenas para um provedor em uma rede de total confiança. Desativado por padrão; ativado pela atualização em um servidor cujo emissor era um endereço assim.',
       name: 'Nome do botão',
       nameHelp:
         'O que os botões de login dizem depois de “Entrar com”. Vazio mostra o nome de host do emissor.',
@@ -903,7 +906,7 @@ const settings: typeof en = {
         'O segredo de um cliente confidencial; deixe vazio para um cliente público. Ele nunca mais é exibido. Ele é criptografado se o servidor tiver uma POLYFIN_SECRET_KEY, e guardado como está caso contrário.',
       userClaim: 'Claim que nomeia o usuário',
       userClaimHelp:
-        'O claim do token de ID que indica a conta da pessoa, sem diferenciar maiúsculas: preferred_username por padrão. Depois vem o e-mail verificado. Um nome sozinho nunca dá uma conta existente: ela é vinculada em Minha conta, ou quando você permitiu na página do usuário. Os logins seguintes encontram a conta vinculada, diga o que disser o claim.',
+        'O claim do token de ID que dá nome a uma conta criada por Criar contas: preferred_username por padrão, o e-mail verificado quando o claim não é um nome válido. Um nome nunca vincula uma conta existente: ela é vinculada em Minha conta, ou com o e-mail que você informar na página do usuário. Os logins seguintes encontram a conta vinculada, diga o que disser o claim.',
       createAccounts: 'Criar contas',
       createAccountsHelp:
         'Quem não tem nenhuma conta vinculada recebe uma nova, com o nome do claim, senão do e-mail, com as permissões de uma conta nova, que entra apenas pelo provedor. Se uma conta já tem esse nome, nenhuma é criada. Desativado, a pessoa é recusada. Desativado por padrão.',

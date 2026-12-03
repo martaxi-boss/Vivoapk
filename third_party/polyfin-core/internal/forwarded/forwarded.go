@@ -48,13 +48,13 @@ type resolved struct {
 // trusted. A connection from a known proxy is from the rightmost address
 // of X-Forwarded-For that is not a known proxy, read across every line of
 // the header, or from its leftmost address when all are known proxies;
-// without X-Forwarded-For, from X-Real-IP. An address it cannot read stops
-// the walk: the request is from the proxy that added it. When X-Real-IP
-// names another client than X-Forwarded-For does, neither is believed:
-// the request is from the proxy of the connection. A connection from any
-// other address is from that address, and its forwarded headers name no
-// client, since its client can write them. The address is invalid when
-// r.RemoteAddr holds none.
+// without X-Forwarded-For, from X-Real-IP, read the same way. An address
+// it cannot read stops the walk: the request is from the proxy that added
+// it. When X-Real-IP names another client than X-Forwarded-For does,
+// neither is believed: the request is from the proxy of the connection. A
+// connection from any other address is from that address, and its
+// forwarded headers name no client, since its client can write them. The
+// address is invalid when r.RemoteAddr holds none.
 func Resolve(r *http.Request, known []netip.Prefix) netip.Addr {
 	trust := trust{known: known}
 	peer := connection(r)
@@ -371,33 +371,38 @@ func (p *Proxies) notice(r *http.Request, peer netip.Addr) {
 //     it sets, so the request is the proxy's own;
 //   - neither names a client and the request carries Forwarded, which
 //     is not read.
+//
+// Both headers are read from their last line, as a proxy that adds a
+// line of its own adds it after those its client sent.
 func behind(r *http.Request, peer netip.Addr, trust trust) (client netip.Addr, doubted bool) {
-	client, listed, read := chain(r, peer, trust)
+	client, listed, read := chain(r, "X-Forwarded-For", peer, trust)
 	if !read {
 		return client, true
 	}
-	text := strings.TrimSpace(r.Header.Get("X-Real-IP"))
-	named, ok := parse(text)
+	named, realListed, realRead := chain(r, "X-Real-IP", peer, trust)
 	switch {
 	case listed:
-		if ok && named != client && !trust.contains(named) {
+		if realListed && named != client && !trust.contains(named) {
 			return peer, true
 		}
 		return client, false
-	case ok:
+	case !realRead:
+		return named, true
+	case realListed:
 		return named, false
 	}
-	return peer, text != "" || carries(r, "Forwarded")
+	return peer, carries(r, "Forwarded")
 }
 
-// chain walks X-Forwarded-For from the known proxy at peer towards the
-// client: it returns the first address that is not a known proxy, the
-// leftmost one when all are known proxies, or peer when the header lists
-// none (listed tells whether it does). An entry that is no address stops
-// the walk at the proxy that added it, and read is false.
-func chain(r *http.Request, peer netip.Addr, trust trust) (client netip.Addr, listed, read bool) {
+// chain walks the header name, X-Forwarded-For or X-Real-IP, from the
+// known proxy at peer towards the client: it returns the first address
+// that is not a known proxy, read from the last line and the rightmost
+// entry, the leftmost one when all are known proxies, or peer when the
+// header lists none (listed tells whether it does). An entry that is no
+// address stops the walk at the proxy that added it, and read is false.
+func chain(r *http.Request, name string, peer netip.Addr, trust trust) (client netip.Addr, listed, read bool) {
 	client = peer
-	lines := r.Header.Values("X-Forwarded-For")
+	lines := r.Header.Values(name)
 	for i := len(lines) - 1; i >= 0; i-- {
 		rest := lines[i]
 		for rest != "" {

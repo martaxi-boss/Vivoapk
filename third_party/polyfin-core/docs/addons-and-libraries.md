@@ -367,7 +367,7 @@ A search reads the first page of the search catalogs, as Stremio apps do. Those 
 - Within each rank (see [Order of results](#order-of-results)), the titles of people-search catalogs come after those of the other search catalogs: they find titles by the name of someone in them, not by the title.
 - The order is [the order of sources](addons.md#the-order-of-sources): the source first in it gives the time. An addon that usually answers fast, placed first, keeps searches quick.
 - A search catalog that held a search for 3 or 10 seconds without answering, or whose request timed out, is left out of searches for 5 minutes, unless one of its pages comes in meanwhile. So an addon that never answers delays one search at most, not each of them. **System › Health** tells it meanwhile, and the log names the addon. An addon that answers after the 0.3 seconds held no search, and isn't left out.
-- Music addons' searches follow the same times (see [Searching music](music.md#searching-music)).
+- Music addons' searches follow the same times, but for a wait of 1 second, not 0.3, after the first addon in the order found something (see [Searching music](music.md#searching-music)). A search that includes music, as the web player's does, answers by the music's times too: up to 1 second after the first music addon in the order found something.
 - With **Wait for the digital release** on, a movie not out at home yet isn't found by searches either (see [Movies waiting for their digital release](smart-lists-and-search.md#movies-waiting-for-their-digital-release)).
 - Matching a local folder's files, and **Identify**, still wait for every addon (see [Failed searches](unmatched-files.md#failed-searches)).
 
@@ -378,14 +378,16 @@ A search ranks what it found by how each name matches the words typed, whichever
 1. the name itself;
 2. names that start with it, such as "Lantern Bay Nights" or "Lantern Baying" for "lantern bay";
 3. names that hold every word of it, such as "Bay of Lanterns";
-4. names that hold some words of it;
-5. the others.
+4. names that hold every word of it, some only nearly, misspelt by a letter, such as "Lantern Bay" for "lantren bay";
+5. names that hold some words of it, as typed or nearly;
+6. the others.
 
 - **Ties:** within a rank, the sources take turns in [the order of sources](addons.md#the-order-of-sources), each giving its titles in its own order. A name that starts with the search as a whole word doesn't rank above one that starts with it otherwise: a recent "Starfall" your addons rank first keeps that place among the many "Star" titles of a search for "star".
 - **How names compare:** without regard to letter case, accents, punctuation in any script, such as « » or ¡ !, or full-width letters, "ß", "æ" and "œ" read as "ss", "ae" and "oe", "&" read as "and". A word of Chinese, Japanese or Korean is found within a name.
 - **Never left out for its name:** a title whose name holds no word of the search comes last but stays. An addon may find it by another name, a translation or a name in another script.
 - **Your language:** a title ranks by the best of the name it was found by and the one shown in your language.
-- **Music:** music addons' results are ranked the same way (see [Searching music](music.md#searching-music)).
+- **Misspelt words:** a word of 5 letters or more is held nearly by a word of a name a letter apart, starting with the same letter: a letter added, left out or changed, or two next to each other swapped. A word of 9 letters or more may be two letters apart. So the titles an addon found by correcting the spelling rank before those holding fewer of the words, and songs found so aren't left out. Words of Chinese, Japanese, Korean, Thai, Lao, Khmer and Burmese count only as typed.
+- **Music:** music addons' results are ranked the same way, with the music of the artist or album searched right after the names that are the search (see [Searching music](music.md#searching-music)).
 - **Limits:** a compound typed as one word doesn't find its parts, such as "velmorbay" for "Velmor-Bay". A word of Thai, Lao, Khmer or Burmese, written without spaces too, isn't found within a name, only at its start.
 
 ##### Titles Polyfin keeps

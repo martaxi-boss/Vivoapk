@@ -173,6 +173,7 @@ func providerConfig(settings accounts.Settings) oidc.Config {
 		ClientSecret: settings.ProviderClientSecret,
 		RedirectURI:  providerRedirectURI(settings),
 		Groups:       settings.ProviderAdminClaim == "groups",
+		AllowHTTP:    settings.ProviderAllowHTTP,
 	}
 }
 

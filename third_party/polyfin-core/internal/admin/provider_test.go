@@ -33,10 +33,11 @@ func (api testAPI) withProvider(configure func(*accounts.Settings)) *oidctest.Pr
 }
 
 // allowLink gives user an administrator's permission to be linked at the
-// next sign-in through the provider of the person it is named after.
-func (api testAPI) allowLink(user accounts.User) {
+// next sign-in through the provider of the person whose verified email is
+// email.
+func (api testAPI) allowLink(user accounts.User, email string) {
 	api.t.Helper()
-	if _, err := api.store.UpdateUser(api.t.Context(), user.ID, accounts.UserChanges{ProviderLinkAllowed: new(true)}, nil); err != nil {
+	if _, err := api.store.UpdateUser(api.t.Context(), user.ID, accounts.UserChanges{ProviderLinkEmail: &email}, nil); err != nil {
 		api.t.Fatal(err)
 	}
 }
@@ -223,24 +224,24 @@ func TestProviderSignsInToTheAdminAppByTheLink(t *testing.T) {
 	}
 }
 
-// Without the claim, the verified email names the account an
-// administrator allowed to be linked; an email the provider says is not
-// verified names none.
+// The verified email links the account an administrator allowed for it;
+// an email the provider says is not verified, or says nothing of, links
+// none, nor does the name claim naming the account.
 func TestProviderLinksAnAllowedAccountByItsVerifiedEmail(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
-	carol := api.createUser("carol@example.org", false)
-	api.allowLink(carol)
+	carol := api.createUser("carol", false)
+	api.allowLink(carol, "carol@example.org")
 	provider := api.withProvider(nil)
-	// An email the provider says is not verified, or says nothing of,
-	// names no account.
 	for name, claims := range map[string]map[string]any{
 		"unverified":          {"email": "Carol@example.org", "email_verified": false},
 		"verification unsaid": {"email": "Carol@example.org"},
+		"named by the claim":  {"preferred_username": "carol"},
+		"the email as claim":  {"preferred_username": "carol@example.org"},
 	} {
 		provider.SignInAs("carol-"+name, claims)
 		if location, _ := api.browser().providerSignIn("admin"); outcome(location) != "provider_no_account" {
-			t.Errorf("an email %s: sent to %s", name, location)
+			t.Errorf("%s: sent to %s", name, location)
 		}
 	}
 	provider.SignInAs("carol-at-provider", map[string]any{"preferred_username": "nobody", "email": "Carol@example.org", "email_verified": true})
@@ -287,14 +288,14 @@ func TestProviderGroupMakesAdministrators(t *testing.T) {
 	api.createUser("root", true)
 	erin := api.createUser("erin", false)
 	frank := api.createUser("frank", false)
-	api.allowLink(erin)
-	api.allowLink(frank)
+	api.allowLink(erin, "erin@example.org")
+	api.allowLink(frank, "frank@example.org")
 	provider := api.withProvider(func(s *accounts.Settings) { s.ProviderAdminClaim, s.ProviderAdminValue = "groups", "media-admins" })
-	provider.SignInAs("frank-at-provider", map[string]any{"preferred_username": "frank", "groups": []string{"family"}})
+	provider.SignInAs("frank-at-provider", map[string]any{"email": "frank@example.org", "email_verified": true, "groups": []string{"family"}})
 	if location, _ := api.browser().providerSignIn("admin"); outcome(location) != "" {
 		t.Fatalf("frank: sent to %s", location)
 	}
-	provider.SignInAs("erin-at-provider", map[string]any{"preferred_username": "erin", "groups": []string{"family", "media-admins"}})
+	provider.SignInAs("erin-at-provider", map[string]any{"email": "erin@example.org", "email_verified": true, "groups": []string{"family", "media-admins"}})
 	b := api.browser()
 	if location, _ := b.providerSignIn("admin"); outcome(location) != "" || b.sessionUser()["isAdministrator"] != true {
 		t.Fatalf("erin: sent to %s, %v", location, b.sessionUser())
@@ -315,7 +316,7 @@ func TestProviderOnlyAccountsRefuseTheirPassword(t *testing.T) {
 	api := newTestAPI(t, 10)
 	admin := api.signedIn("root", true)
 	grace := api.createUser("grace", false)
-	api.allowLink(grace)
+	api.allowLink(grace, "grace@example.org")
 	signIn := func() int {
 		status, _, _ := api.browser().call(http.MethodPost, "/session", map[string]string{"name": "grace", "password": "correct horse"})
 		return status
@@ -330,7 +331,7 @@ func TestProviderOnlyAccountsRefuseTheirPassword(t *testing.T) {
 		t.Errorf("the right password of a provider-only account: %d", status)
 	}
 	provider := api.withProvider(nil)
-	provider.SignInAs("grace-at-provider", map[string]any{"preferred_username": "grace"})
+	provider.SignInAs("grace-at-provider", map[string]any{"email": "grace@example.org", "email_verified": true})
 	if location, _ := api.browser().providerSignIn("admin"); outcome(location) != "" {
 		t.Errorf("through the provider: sent to %s", location)
 	}
@@ -376,9 +377,9 @@ func TestProviderRefusesBadIDTokens(t *testing.T) {
 func TestProviderStatesAreUsedOnce(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 100)
-	api.allowLink(api.createUser("alice", false))
+	api.allowLink(api.createUser("alice", false), "alice@example.org")
 	provider := api.withProvider(nil)
-	provider.SignInAs("alice-at-provider", map[string]any{"preferred_username": "alice"})
+	provider.SignInAs("alice-at-provider", map[string]any{"email": "alice@example.org", "email_verified": true})
 	b := api.browser()
 	location, callback := b.providerSignIn("admin")
 	if outcome(location) != "" || callback == nil {
@@ -452,12 +453,12 @@ func TestProviderRefusesDisabledAccounts(t *testing.T) {
 	api := newTestAPI(t, 10)
 	admin := api.signedIn("root", true)
 	ivan := api.createUser("ivan", false)
-	api.allowLink(ivan)
+	api.allowLink(ivan, "ivan@example.org")
 	if status, _, _ := admin.call(http.MethodPatch, "/users/"+ivan.ID.String(), map[string]any{"isDisabled": true}); status != http.StatusOK {
 		t.Fatal(status)
 	}
 	provider := api.withProvider(nil)
-	provider.SignInAs("ivan-at-provider", map[string]any{"preferred_username": "ivan"})
+	provider.SignInAs("ivan-at-provider", map[string]any{"email": "ivan@example.org", "email_verified": true})
 	b := api.browser()
 	if location, _ := b.providerSignIn("admin"); outcome(location) != "account_disabled" || b.sessionUser() != nil {
 		t.Errorf("disabled: sent to %s", location)
@@ -560,7 +561,8 @@ func TestProviderSessionApprovesQuickConnect(t *testing.T) {
 
 // Settings › Security keeps the provider, its client secret never sent
 // back, and shows the redirect URI to register; an issuer that is no web
-// address is refused.
+// address is refused, and so is an http:// one off this machine, unless
+// the setting accepting it is on.
 func TestProviderSettings(t *testing.T) {
 	t.Parallel()
 	api := newTestAPI(t, 10)
@@ -579,5 +581,37 @@ func TestProviderSettings(t *testing.T) {
 	if status, body, _ := admin.call(http.MethodPut, "/settings", map[string]any{"serverName": "Polyfin", "quickConnectEnabled": true, "language": "en",
 		"providerIssuer": "id.example.org"}); status != http.StatusBadRequest || body["error"] != "invalid_provider" {
 		t.Errorf("an issuer without a scheme: %d %v", status, body)
+	}
+	put := func(issuer string, allowHTTP bool) (int, map[string]any) {
+		status, body, _ := admin.call(http.MethodPut, "/settings", map[string]any{"serverName": "Polyfin", "quickConnectEnabled": true, "language": "en",
+			"providerIssuer": issuer, "providerAllowHttp": allowHTTP})
+		return status, body
+	}
+	for _, issuer := range []string{"http://id.example.org", "http://192.168.1.20:9000/realms/home", "http://localhost.example.org"} {
+		if status, body := put(issuer, false); status != http.StatusBadRequest || body["error"] != "invalid_provider" {
+			t.Errorf("%s: %d %v", issuer, status, body)
+		}
+		if status, body := put(issuer, true); status != http.StatusOK || body["providerIssuer"] != issuer || body["providerAllowHttp"] != true {
+			t.Errorf("%s, http accepted: %d %v", issuer, status, body)
+		}
+	}
+	for _, issuer := range []string{"http://localhost:9000", "http://127.0.0.1:9000/application/o/polyfin/", "http://[::1]:9000"} {
+		if status, body := put(issuer, false); status != http.StatusOK || body["providerIssuer"] != issuer || body["providerAllowHttp"] != false {
+			t.Errorf("%s, on this machine: %d %v", issuer, status, body)
+		}
+	}
+}
+
+// Without an administrators' claim and value, the default, no claim makes
+// anyone an administrator, whatever groups or roles it lists.
+func TestProviderMakesNoAdministratorsByDefault(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 10)
+	provider := api.withProvider(func(s *accounts.Settings) { s.ProviderCreateAccounts = true })
+	provider.SignInAs("gina-at-provider", map[string]any{"preferred_username": "gina", "groups": []string{"admins", "administrators"},
+		"role": "admin", "roles": []string{"admin"}, "is_admin": true})
+	b := api.browser()
+	if location, _ := b.providerSignIn("admin"); outcome(location) != "" || b.sessionUser()["isAdministrator"] != false {
+		t.Errorf("gina: sent to %s, %v", location, b.sessionUser())
 	}
 }

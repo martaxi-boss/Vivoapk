@@ -20,7 +20,10 @@ func TestReadCredentials(t *testing.T) {
 		header map[string]string
 		target string
 		legacy bool
-		want   credentials
+		// inQuery marks the route as one that takes a token in the
+		// query string (see tokensInQuery).
+		inQuery bool
+		want    credentials
 	}{
 		{
 			name:   "quoted values in any key case",
@@ -38,14 +41,21 @@ func TestReadCredentials(t *testing.T) {
 			want:   credentials{Client: "Jellyfin Web", Device: "Living room", DeviceID: "a,b", Version: "10"},
 		},
 		{
-			name:   "ApiKey query parameter in any case",
-			target: "/Users/Me?apikey=" + token,
-			want:   credentials{Token: token},
+			name:    "ApiKey query parameter in any case",
+			target:  "/Videos/x/stream?apikey=" + token,
+			inQuery: true,
+			want:    credentials{Token: token},
 		},
 		{
-			name:   "legacy forms refused by default",
-			header: map[string]string{"X-Emby-Token": token, "X-Emby-Authorization": `MediaBrowser Token="` + token + `"`},
-			target: "/Users/Me?api_key=" + token,
+			name:   "ApiKey query parameter on a route that takes none",
+			target: "/Users/Me?ApiKey=" + token,
+		},
+		{
+			name:    "api_key on a route that takes a token in the address, legacy off",
+			header:  map[string]string{"X-Emby-Token": "other", "X-Emby-Authorization": `MediaBrowser Token="other"`},
+			target:  "/Videos/x/stream?api_key=" + token,
+			inQuery: true,
+			want:    credentials{Token: token},
 		},
 		{
 			name:   "Emby scheme refused by default",
@@ -58,10 +68,16 @@ func TestReadCredentials(t *testing.T) {
 			want:   credentials{Client: "Kodi", Token: token},
 		},
 		{
-			name:   "api_key accepted when legacy is enabled",
+			name:    "api_key accepted when legacy is enabled",
+			target:  "/Videos/x/stream?api_key=" + token,
+			legacy:  true,
+			inQuery: true,
+			want:    credentials{Token: token},
+		},
+		{
+			name:   "api_key on a route that takes none, legacy enabled",
 			target: "/Users/Me?api_key=" + token,
 			legacy: true,
-			want:   credentials{Token: token},
 		},
 		{
 			name:   "X-Emby-Token accepted when legacy is enabled",
@@ -78,7 +94,13 @@ func TestReadCredentials(t *testing.T) {
 		for key, value := range tc.header {
 			r.Header.Set(key, value)
 		}
-		if got := readCredentials(r, tc.legacy); got != tc.want {
+		var got credentials
+		var read http.Handler = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = readCredentials(r, tc.legacy) })
+		if tc.inQuery {
+			read = tokensInQuery(read)
+		}
+		read.ServeHTTP(httptest.NewRecorder(), r)
+		if got != tc.want {
 			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
 		}
 	}

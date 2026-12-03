@@ -132,7 +132,8 @@ func TestSubtitleFileIsASecondInput(t *testing.T) {
 	for n, want := range map[int]string{0: "[1:0]scale=1280:-2[subtitle]", 2: `[1:0]select=gte(t\,` + from + `),scale=1280:-2[subtitle]`} {
 		args := Remux{Input: "http://127.0.0.1:1/a.mkv", Video: 0, Audio: 1, Format: TS, Plan: plan, Encode: encoding}.args(n, 0)
 		main := slices.Index(args, "http://127.0.0.1:1/a.mkv")
-		if main < 0 || !slices.Equal(args[main+1:main+3], []string{"-i", encoding.BurnFile}) || slices.Contains(args[main+1:], "-ss") {
+		in := inputs(args)
+		if main < 0 || len(in) != 2 || in[1][len(in[1])-1] != encoding.BurnFile || slices.Contains(args[main+1:], "-ss") {
 			t.Errorf("segment %d: inputs %q", n, args)
 		}
 		if graph := args[slices.Index(args, "-filter_complex")+1]; !strings.Contains(graph, ";"+want+";") || strings.Contains(graph, "fps=") {

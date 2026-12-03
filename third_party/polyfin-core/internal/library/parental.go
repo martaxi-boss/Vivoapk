@@ -485,6 +485,13 @@ func (s *Service) storedTraits(ctx context.Context, records []record) {
 // whose lookup did not answer in time, or did not start because the
 // request started its share. Lookups outlive the request, so that a later
 // one knows them; v.lookingUp, when set, counts them (see readLookups).
+// The lookups a user's listing starts go by their own lane to each addon
+// server (see pacing.lane): a few at once, none while the server pauses
+// after a refusal, so that a kid's Home, listed every few seconds, does
+// not keep the pause going for everyone. Background work's are paced as
+// its other requests are. A lookup takes one of the places of
+// ratingFetches only once it may go, so that one waiting for a server
+// delays none to another.
 func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, indexes []int) (found []*traits, pending []bool) {
 	found, pending = make([]*traits, len(indexes)), make([]bool, len(indexes))
 	if len(indexes) == 0 {
@@ -520,8 +527,23 @@ func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, ind
 			// stopping does (see detached).
 			detached, release := s.detached(ctx)
 			defer release()
-			lookup, cancel := context.WithTimeout(detached, ratingLookupTime)
+			mark, most := markOf(ctx), lookupsAtOnce
+			lookup := ratingLookup(detached)
+			switch {
+			case mark.later:
+				lookup, most = laterBackground(detached), 0
+			case mark.background:
+				lookup, most = Background(detached), 0
+			}
+			lookup, cancel := context.WithTimeout(lookup, ratingLookupTime)
 			defer cancel()
+			if host := lookupHost(v, title); host != "" {
+				free, err := s.pace.lane(lookup, host, most)
+				if err != nil {
+					return
+				}
+				defer free()
+			}
 			select {
 			case s.ratingLookups <- struct{}{}:
 				defer func() { <-s.ratingLookups }()
@@ -529,7 +551,7 @@ func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, ind
 				return
 			}
 			// describe keeps the rating and genres it finds.
-			if meta, ok := s.describe(lookup, v, title, true); ok {
+			if meta, by, _, ok := s.describeBy(lookup, v, title, true); ok && s.tellsRating(v, title, by) {
 				r.traits = new(describedTraits(meta, v.country))
 				if v.lookingUp != nil {
 					v.lookingUp.learned.Add(1)
@@ -552,6 +574,36 @@ func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, ind
 		}
 	}
 	return found, pending
+}
+
+// lookupHost is the server a lookup of r's rating asks first (see
+// describers), "" when it asks none: an IPTV source describes its own
+// titles first, from what it stores.
+func lookupHost(v view, r record) string {
+	candidates := describers(v, r, true)
+	if len(candidates) == 0 || !candidates[0].addon.Stremio() {
+		return ""
+	}
+	return stremio.HostOf(candidates[0].addon.ManifestURL)
+}
+
+// tellsRating reports whether a lookup of r's rating that by described
+// tells it. A local folder's description never carries one: it tells r
+// unrated only once every addon that may describe r said it has none of
+// it (see saidAbsent). When one failed, did not answer in time, answered
+// what could not be read, or was not asked during a pause, the rating
+// stays unknown and r waits for a later lookup, as titles past a
+// listing's lookups do, rather than shown as unrated.
+func (s *Service) tellsRating(v view, r record, by installed) bool {
+	if !by.addon.Local() {
+		return true
+	}
+	for _, candidate := range describers(v, r, true) {
+		if !own(candidate.addon) && !s.saidAbsent(candidate, metaKey{candidate.addon.ID, r.Meta.Type, r.Meta.ID}) {
+			return false
+		}
+	}
+	return true
 }
 
 // readLookups counts the rating lookups a smart list's read of a catalog

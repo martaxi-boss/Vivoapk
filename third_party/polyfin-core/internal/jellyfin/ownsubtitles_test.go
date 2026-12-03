@@ -22,6 +22,7 @@ import (
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localfiles"
+	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
@@ -256,7 +257,7 @@ func (p playbackSetup) subtitleAt(t *testing.T, version accounts.ID, index int) 
 // A subtitle file keeps the index PlaybackInfo gave it: an addon listing
 // files before it once PlaybackInfo answered, and other users' plays,
 // move it neither for the app's subtitle requests nor in the next
-// PlaybackInfo, where they come after it.
+// PlaybackInfo, where they come after it and after the version's tracks.
 func TestSubtitleIndexesHoldOnceDescribed(t *testing.T) {
 	t.Parallel()
 	p := playing(t)
@@ -286,18 +287,158 @@ func TestSubtitleIndexesHoldOnceDescribed(t *testing.T) {
 	if got := p.subtitleAt(t, version, 0); !strings.Contains(got, "Bonjour") {
 		t.Errorf("subtitle 0 once the addon answered: %q", got)
 	}
-	// The next PlaybackInfo lists the new file after it.
+	// The next PlaybackInfo lists the new file after it, past the tracks.
 	source = p.versionPlayback(t, p.token, p.user, version)
 	languages = nil
+	english, last := -1, -1
 	for _, stream := range source.MediaStreams {
-		if stream.IsExternal {
+		switch {
+		case stream.IsExternal:
 			languages = append(languages, stream.Language)
+			if stream.Language == "eng" {
+				english = stream.Index
+			}
+		default:
+			last = max(last, stream.Index)
 		}
 	}
-	if !slices.Equal(languages, []string{"fra", "eng"}) {
-		t.Errorf("subtitle files of the next PlaybackInfo %q, want French then English", languages)
+	if !slices.Equal(languages, []string{"fra", "eng"}) || english <= last {
+		t.Errorf("subtitle files of the next PlaybackInfo %q, English at %d after the tracks up to %d, want French then English", languages, english, last)
 	}
-	if got := p.subtitleAt(t, version, 1); !strings.Contains(got, "Hello") {
-		t.Errorf("subtitle 1: %q", got)
+	if got := p.subtitleAt(t, version, english); !strings.Contains(got, "Hello") {
+		t.Errorf("subtitle %d: %q", english, got)
+	}
+}
+
+// A version's own subtitle files and tracks keep the indexes a first
+// PlaybackInfo gave them when a subtitle addon answers for the title only
+// after it: the addon's file comes after them, and the subtitle addresses
+// the app kept serve the same subtitles.
+func TestAVersionsOwnStreamsKeepTheirIndexesWhenATitlesFileComesLater(t *testing.T) {
+	t.Parallel()
+	p, local, _ := localMovie(t)
+	p.analyzed(t, local, "h264-ac3-srt-mkv")
+	late := newSubtitleAddon(t)
+	late.install(t, p, true)
+	late.block.Store(true)
+	// Without a device profile, every subtitle file has its address.
+	playbackInfo := func() MediaSourceInfo {
+		t.Helper()
+		status, data := p.call(http.MethodPost, "/Items/"+p.movie+"/PlaybackInfo", app("tv", p.token), map[string]any{
+			"UserId": p.user.ID.String(), "MediaSourceId": local.ID.String()})
+		var info playbackInfoResponse
+		if err := json.Unmarshal(data, &info); status != http.StatusOK || err != nil || len(info.MediaSources) != 1 {
+			t.Fatalf("PlaybackInfo: %d %s", status, data)
+		}
+		return info.MediaSources[0]
+	}
+	first := playbackInfo()
+	texts := map[string]string{}
+	last := -1
+	for _, stream := range first.MediaStreams {
+		last = max(last, stream.Index)
+		if stream.IsExternal && stream.DeliveryUrl != "" {
+			if status, text := p.subtitleText(t, stream.DeliveryUrl); status == http.StatusOK {
+				texts[stream.DeliveryUrl] = text
+			}
+		}
+	}
+	// The title's French file and the local file's own.
+	if len(texts) != 2 || !slices.ContainsFunc(first.MediaStreams, func(s playback.MediaStream) bool { return s.Type == "Subtitle" && !s.IsExternal }) {
+		t.Fatalf("first PlaybackInfo: subtitle files served %q, streams %+v", texts, first.MediaStreams)
+	}
+	late.unblock()
+
+	second := playbackInfo()
+	for _, stream := range first.MediaStreams {
+		i := slices.IndexFunc(second.MediaStreams, func(s playback.MediaStream) bool { return s.Index == stream.Index })
+		if i < 0 {
+			t.Errorf("stream %d (%s %s) is gone", stream.Index, stream.Type, stream.DisplayTitle)
+			continue
+		}
+		// The address names the same file; its grant is signed anew.
+		if now := second.MediaStreams[i]; now.Type != stream.Type || now.Codec != stream.Codec || now.Language != stream.Language ||
+			now.IsExternal != stream.IsExternal || now.DisplayTitle != stream.DisplayTitle || addressPath(now.DeliveryUrl) != addressPath(stream.DeliveryUrl) {
+			t.Errorf("stream %d was %s %q %s, now %s %q %s", stream.Index, stream.Type, stream.DisplayTitle, stream.DeliveryUrl,
+				now.Type, now.DisplayTitle, now.DeliveryUrl)
+		}
+	}
+	english := slices.IndexFunc(second.MediaStreams, func(s playback.MediaStream) bool { return s.IsExternal && s.Language == "eng" })
+	if english < 0 {
+		t.Fatalf("the addon's file is not listed: %+v", second.MediaStreams)
+	}
+	if at := second.MediaStreams[english].Index; at <= last {
+		t.Errorf("the addon's file is at %d, want past %d", at, last)
+	}
+	if status, text := p.subtitleText(t, second.MediaStreams[english].DeliveryUrl); status != http.StatusOK || !strings.Contains(text, "Hello") {
+		t.Errorf("the addon's file: %d %q", status, text)
+	}
+	for address, text := range texts {
+		if status, now := p.subtitleText(t, address); status != http.StatusOK || now != text {
+			t.Errorf("%s once the addon answered: %d %q, was %q", address, status, now, text)
+		}
+	}
+	if deref(second.DefaultAudioStreamIndex) != deref(first.DefaultAudioStreamIndex) ||
+		deref(second.DefaultSubtitleStreamIndex) != deref(first.DefaultSubtitleStreamIndex) {
+		t.Errorf("default audio and subtitle %d %d, were %d %d", deref(second.DefaultAudioStreamIndex), deref(second.DefaultSubtitleStreamIndex),
+			deref(first.DefaultAudioStreamIndex), deref(first.DefaultSubtitleStreamIndex))
+	}
+}
+
+// A title's subtitle file an addon lists once a play was described is an
+// HLS rendition past the version's tracks, whose segments carry its text.
+func TestALaterSubtitleFileIsARenditionPastTheTracks(t *testing.T) {
+	t.Parallel()
+	p := playing(t)
+	p.remuxable(t)
+	late := newSubtitleAddon(t)
+	late.install(t, p, true)
+	late.block.Store(true)
+	// A player that takes subtitles from the playlist only.
+	var profile map[string]any
+	if err := json.Unmarshal(p.profile(t, "jellyfin-web-chrome"), &profile); err != nil {
+		t.Fatal(err)
+	}
+	profile["SubtitleProfiles"] = []map[string]string{{"Format": "vtt", "Method": "Hls"}}
+	playbackInfo := func(subtitle int) MediaSourceInfo {
+		t.Helper()
+		request := map[string]any{"UserId": p.user.ID.String(), "MediaSourceId": p.movie, "MaxStreamingBitrate": 120_000_000,
+			"EnableDirectPlay": false, "DeviceProfile": profile}
+		if subtitle >= 0 {
+			request["SubtitleStreamIndex"] = subtitle
+		}
+		status, data := p.call(http.MethodPost, "/Items/"+p.movie+"/PlaybackInfo", app("tv", p.token), request)
+		var response playbackInfoResponse
+		if err := json.Unmarshal(data, &response); status != http.StatusOK || err != nil || len(response.MediaSources) != 1 {
+			t.Fatalf("PlaybackInfo: %d %s", status, data)
+		}
+		return response.MediaSources[0]
+	}
+	playbackInfo(-1)
+	late.unblock()
+
+	english, last := -1, -1
+	for _, stream := range playbackInfo(-1).MediaStreams {
+		switch {
+		case stream.IsExternal && stream.Language == "eng":
+			english = stream.Index
+		case !stream.IsExternal:
+			last = max(last, stream.Index)
+		}
+	}
+	if english <= last {
+		t.Fatalf("the addon's file at %d, want past the tracks up to %d", english, last)
+	}
+	// The app shows it.
+	source := playbackInfo(english)
+	query := strings.SplitN(source.TranscodingUrl, "?", 2)[1]
+	base := p.url + strings.Split(source.TranscodingUrl, "master.m3u8")[0]
+	rendition := fmt.Sprintf("hls1/subtitles%d/", english)
+	if _, _, master := fetchText(t, base+"master.m3u8?"+query); !strings.Contains(master, `NAME="English - SUBRIP - External",LANGUAGE="en"`) ||
+		!strings.Contains(master, `URI="`+rendition+"main.m3u8?") {
+		t.Errorf("master playlist:\n%s", master)
+	}
+	if status, _, segment := fetchText(t, base+rendition+"0.vtt?"+query); status != http.StatusOK || !strings.Contains(segment, "Hello") {
+		t.Errorf("the addon's file's first segment: %d %q", status, segment)
 	}
 }

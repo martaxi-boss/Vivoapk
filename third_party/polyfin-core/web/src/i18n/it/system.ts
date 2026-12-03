@@ -4,11 +4,13 @@ const system: typeof en = {
   apiKeys: {
     title: 'Chiavi API',
     description:
-      'Le chiavi permettono a strumenti e applicazioni, come gestori di richieste o script, di usare l’API Jellyfin di questo server con i diritti di amministratore. Chiunque possieda una chiave ha questi diritti: mantieni le chiavi riservate e revoca quelle che non usi più.',
+      'Le chiavi permettono a strumenti e applicazioni, come gestori di richieste o script, di usare l’API Jellyfin di questo server con i diritti di amministratore. Chiunque possieda una chiave ha questi diritti: mantieni le chiavi riservate e revoca quelle che non usi più. Una chiave viene revocata non appena l’amministratore che l’ha creata cambia la password, viene disattivato, non è più amministratore o viene eliminato.',
     listTitle: 'Chiavi',
     empty: 'Ancora nessuna chiave API.',
     created: 'Creata',
     lastUsed: 'Ultimo utilizzo',
+    madeBy: 'Creata da',
+    madeBefore: 'Creata prima che le chiavi avessero un proprietario',
     createTitle: 'Crea una chiave',
     app: 'Nome dell’applicazione',
     appHint: 'Chi userà questa chiave, per riconoscerla in seguito. Da 1 a 64 caratteri.',

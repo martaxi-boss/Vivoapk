@@ -205,13 +205,15 @@ func TestAMemberReadsOnlyTheNameAndPictureOfOtherUsers(t *testing.T) {
 	}
 
 	// An administrator reads every user, whole, as does an API key.
-	_, key, err := s.store.CreateAPIKey(t.Context(), "Monitor")
+	_, key, err := s.store.CreateAPIKey(t.Context(), "Monitor", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for who, read := range map[string]func(path string) (int, []byte){
 		"an administrator": func(path string) (int, []byte) { return s.call(http.MethodGet, path, root, nil) },
-		"an API key":       func(path string) (int, []byte) { return s.call(http.MethodGet, path+"?ApiKey="+key, "", nil) },
+		"an API key": func(path string) (int, []byte) {
+			return s.call(http.MethodGet, path, `MediaBrowser Token="`+key+`"`, nil)
+		},
 	} {
 		status, body := read("/Users")
 		var users []UserDto

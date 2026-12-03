@@ -14,10 +14,10 @@ func at(subject, name, email string) ProviderIdentity {
 }
 
 // allowLink gives user the permission to be linked at the next sign-in
-// through the provider.
-func allowLink(t *testing.T, store *Store, user User) {
+// through the provider of the person whose verified email is email.
+func allowLink(t *testing.T, store *Store, user User, email string) {
 	t.Helper()
-	if _, err := store.UpdateUser(t.Context(), user.ID, UserChanges{ProviderLinkAllowed: new(true)}, nil); err != nil {
+	if _, err := store.UpdateUser(t.Context(), user.ID, UserChanges{ProviderLinkEmail: &email}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -80,59 +80,107 @@ func TestProviderUserFindsAccountsByTheirLinkAlone(t *testing.T) {
 	}
 }
 
-// The permission an administrator gives links the account to the next
-// person signed in under its name, by the claim or the verified email,
-// once. It is not given for an administrator nor for an account with
-// two-step sign-in, and links neither when the account became one since.
+// The permission an administrator gives names the person by the email
+// the provider vouches for, and links the account to them, once. The name
+// claim links nothing, even naming the account the permission is for. The
+// permission is not given for an administrator nor for an account with
+// two-step sign-in, and ends when the account becomes one, freeing its
+// email; it names an email address, one account's at a time.
 func TestProviderUserLinksAnAllowedAccountOnce(t *testing.T) {
 	t.Parallel()
 	store := newStore(t)
 	ctx := t.Context()
 	root := mustCreate(t, store, NewUser{Name: "root", Password: "correct horse", IsAdministrator: true})
 	alice := mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
-	carol := mustCreate(t, store, NewUser{Name: "carol@example.org", Password: "correct horse"})
-	allowLink(t, store, alice)
-	allowLink(t, store, carol)
-	linked, created, err := store.ProviderUser(ctx, at("sub-alice", "Alice", ""), false)
-	if err != nil || created || linked.ID != alice.ID || linked.ProviderIssuer != testIssuer || linked.ProviderLinkAllowed {
-		t.Fatalf("by the claim: %+v, created %v, %v", linked, created, err)
+	allowLink(t, store, alice, "Alice@Example.org")
+	if got := mustUser(t, store, alice.ID); got.ProviderLinkEmail != "Alice@Example.org" {
+		t.Fatalf("the permission reads %q", got.ProviderLinkEmail)
 	}
-	if _, _, err := store.ProviderUser(ctx, at("sub-another", "alice", ""), true); !errors.Is(err, ErrNoProviderAccount) {
-		t.Errorf("someone else under the name: %v", err)
+	for name, identity := range map[string]ProviderIdentity{
+		"the account's name as the claim":    at("sub-other", "alice", ""),
+		"the claim, with another email":      at("sub-other", "alice", "other@example.org"),
+		"the account's name as the email":    at("sub-other", "", "alice"),
+		"the email as the claim, unverified": at("sub-other", "alice@example.org", ""),
+	} {
+		if _, _, err := store.ProviderUser(ctx, identity, false); !errors.Is(err, ErrNoProviderAccount) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if got := mustUser(t, store, alice.ID); got.ProviderIssuer != "" || got.ProviderLinkEmail == "" {
+		t.Fatalf("alice after the others: linked at %q, permission %q", got.ProviderIssuer, got.ProviderLinkEmail)
+	}
+	linked, created, err := store.ProviderUser(ctx, at("sub-alice", "someone", "alice@example.ORG"), false)
+	if err != nil || created || linked.ID != alice.ID || linked.ProviderIssuer != testIssuer || linked.ProviderLinkEmail != "" {
+		t.Fatalf("by the verified email: %+v, created %v, %v", linked, created, err)
+	}
+	if _, _, err := store.ProviderUser(ctx, at("sub-another", "", "alice@example.org"), false); !errors.Is(err, ErrNoProviderAccount) {
+		t.Errorf("someone else with the email, once used: %v", err)
 	}
 	// The permission given again does not move the link to someone else.
-	allowLink(t, store, alice)
-	if _, _, err := store.ProviderUser(ctx, at("sub-another", "alice", ""), false); !errors.Is(err, ErrNoProviderAccount) {
-		t.Errorf("someone else under the name of a linked account: %v", err)
-	}
-	if linked, _, err = store.ProviderUser(ctx, at("sub-carol", "nobody", "Carol@Example.org"), false); err != nil || linked.ID != carol.ID {
-		t.Errorf("by the email: %q %v", linked.Name, err)
+	allowLink(t, store, alice, "alice@example.org")
+	if _, _, err := store.ProviderUser(ctx, at("sub-another", "", "alice@example.org"), false); !errors.Is(err, ErrNoProviderAccount) {
+		t.Errorf("someone else with the email of a linked account: %v", err)
 	}
 
 	bob := mustCreate(t, store, NewUser{Name: "bob", Password: "correct horse"})
 	twoStepOn(t, store, bob, time.Now())
 	for name, user := range map[string]User{"an administrator": root, "an account with two-step sign-in": bob} {
-		if _, err := store.UpdateUser(ctx, user.ID, UserChanges{ProviderLinkAllowed: new(true)}, nil); !errors.Is(err, ErrProviderLinkRefused) {
+		if _, err := store.UpdateUser(ctx, user.ID, UserChanges{ProviderLinkEmail: new("someone@example.org")}, nil); !errors.Is(err, ErrProviderLinkRefused) {
 			t.Errorf("the permission for %s: %v", name, err)
 		}
-		if _, err := store.UpdateUser(ctx, user.ID, UserChanges{ProviderLinkAllowed: new(false)}, nil); err != nil {
+		if _, err := store.UpdateUser(ctx, user.ID, UserChanges{ProviderLinkEmail: new("")}, nil); err != nil {
 			t.Errorf("the permission taken from %s: %v", name, err)
+		}
+	}
+	carol := mustCreate(t, store, NewUser{Name: "carol", Password: "correct horse"})
+	for email, want := range map[string]error{"carol": ErrInvalidProviderLinkEmail, "ALICE@example.org": ErrProviderLinkEmailTaken} {
+		if _, err := store.UpdateUser(ctx, carol.ID, UserChanges{ProviderLinkEmail: &email}, nil); !errors.Is(err, want) {
+			t.Errorf("the permission for %q: %v, want %v", email, err, want)
 		}
 	}
 	promoted := mustCreate(t, store, NewUser{Name: "erin", Password: "correct horse"})
 	careful := mustCreate(t, store, NewUser{Name: "frank", Password: "correct horse"})
-	allowLink(t, store, promoted)
-	allowLink(t, store, careful)
+	allowLink(t, store, promoted, "erin@example.org")
+	allowLink(t, store, careful, "frank@example.org")
 	if _, err := store.UpdateUser(ctx, promoted.ID, UserChanges{IsAdministrator: new(true)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	twoStepOn(t, store, careful, time.Now())
 	for _, user := range []User{promoted, careful} {
-		if _, _, err := store.ProviderUser(ctx, at("sub-"+user.Name, user.Name, ""), false); !errors.Is(err, ErrNoProviderAccount) {
+		if got := mustUser(t, store, user.ID); got.ProviderLinkEmail != "" {
+			t.Errorf("%s keeps the permission: %q", user.Name, got.ProviderLinkEmail)
+		}
+		if _, _, err := store.ProviderUser(ctx, at("sub-"+user.Name, user.Name, user.Name+"@example.org"), false); !errors.Is(err, ErrNoProviderAccount) {
 			t.Errorf("%s, changed since the permission: %v", user.Name, err)
 		}
 		if got := mustUser(t, store, user.ID); got.ProviderIssuer != "" {
 			t.Errorf("%s was linked", user.Name)
+		}
+	}
+	// The email they held is free for another account.
+	allowLink(t, store, carol, "erin@example.org")
+	allowLink(t, store, carol, "frank@example.org")
+}
+
+// An email matches regardless of the case of its ASCII letters, and
+// surrounding spaces, but no other letter stands for an ASCII one: not the
+// Kelvin sign for k, nor the dotted capital I for i.
+func TestProviderLinkEmailsFoldASCIILettersAlone(t *testing.T) {
+	t.Parallel()
+	store := newStore(t)
+	ctx := t.Context()
+	kate := mustCreate(t, store, NewUser{Name: "kate", Password: "correct horse"})
+	alice := mustCreate(t, store, NewUser{Name: "alice", Password: "correct horse"})
+	allowLink(t, store, kate, "kate@example.org")
+	allowLink(t, store, alice, "alice@example.org")
+	for _, email := range []string{"\u212Aate@example.org", "AL\u0130CE@example.org", "al\u0131ce@example.org"} {
+		if _, _, err := store.ProviderUser(ctx, at("sub-other", "", email), false); !errors.Is(err, ErrNoProviderAccount) {
+			t.Errorf("%q: %v", email, err)
+		}
+	}
+	for user, email := range map[ID]string{kate.ID: " KATE@Example.ORG ", alice.ID: "Alice@example.org"} {
+		if linked, _, err := store.ProviderUser(ctx, at("sub-"+email, "", email), false); err != nil || linked.ID != user {
+			t.Errorf("%q: %q %v", email, linked.Name, err)
 		}
 	}
 }

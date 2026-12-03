@@ -240,7 +240,7 @@ func TestPlaybackInfoDecidesForTheDevice(t *testing.T) {
 		t.Errorf("H.264/AAC in MP4 for jellyfin-web: %+v", source)
 	}
 	subtitle := source.MediaStreams[0]
-	if subtitle.DeliveryMethod != "External" || !strings.HasSuffix(subtitle.DeliveryUrl, "/Subtitles/0/0/Stream.vtt?ApiKey="+p.token) {
+	if subtitle.DeliveryMethod != "External" || !strings.HasSuffix(withoutGrant(t, subtitle.DeliveryUrl), "/Subtitles/0/0/Stream.vtt") {
 		t.Errorf("subtitle delivery: %s %s", subtitle.DeliveryMethod, subtitle.DeliveryUrl)
 	}
 	// Without AAC, its audio would be converted over HLS, which needs a
@@ -352,10 +352,13 @@ func TestAppsThatCannotPlayAVersionGetARemux(t *testing.T) {
 	target := source.TranscodingUrl
 	// The subtitle file comes first: the audio is stream 1.
 	for _, part := range []string{"/videos/" + hyphenated(mustID(t, p.movie)) + "/master.m3u8?DeviceId=", "&MediaSourceId=" + p.movie + "&VideoCodec=av1,hevc,h264,vp9&AudioCodec=aac,opus,flac&AudioStreamIndex=1&",
-		"&SegmentContainer=mp4&MinSegments=2&PlaySessionId=" + url.QueryEscape(response.PlaySessionId) + "&ApiKey=" + p.token + "&", "&SubtitleMethod=Encode&TranscodeReasons=DirectPlayError"} {
+		"&SegmentContainer=mp4&MinSegments=2&PlaySessionId=" + url.QueryEscape(response.PlaySessionId) + "&TranscodingMaxAudioChannels=", "&SubtitleMethod=Encode&TranscodeReasons=DirectPlayError"} {
 		if !strings.Contains(target, part) {
 			t.Errorf("TranscodingUrl lacks %q: %s", part, target)
 		}
+	}
+	if strings.Contains(target, p.token) {
+		t.Errorf("TranscodingUrl carries the token: %s", target)
 	}
 	// Players fetch the playlists and segments with no credentials but the
 	// URL's.
@@ -664,7 +667,7 @@ func TestWholeExtractedTracksAreExternalSubtitles(t *testing.T) {
 		t.Fatalf("source: %+v", source)
 	}
 	track := source.MediaStreams[i]
-	if track.DeliveryMethod != "External" || !strings.HasSuffix(track.DeliveryUrl, "/Subtitles/3/0/Stream.vtt?ApiKey="+p.token) {
+	if track.DeliveryMethod != "External" || !strings.HasSuffix(withoutGrant(t, track.DeliveryUrl), "/Subtitles/3/0/Stream.vtt") {
 		t.Fatalf("embedded track: %s %s", track.DeliveryMethod, track.DeliveryUrl)
 	}
 	if status, _, body := fetchText(t, p.url+track.DeliveryUrl); status != http.StatusOK || body != "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nHello\n" {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -156,20 +157,20 @@ func TestQuickConnectRefusalsAreLoggedWithTheirReason(t *testing.T) {
 		return found
 	}
 	want := []logged{
-		{refusedExpired, "tv", "192.168.1.20", ""},
-		{refusedPending, "console", "192.168.1.20", ""},
-		{refusedDenied, "radio", "192.168.1.20", ""},
+		{quickconnect.RefusedExpired, "tv", "192.168.1.20", ""},
+		{quickconnect.RefusedPending, "console", "192.168.1.20", ""},
+		{quickconnect.RefusedDenied, "radio", "192.168.1.20", ""},
 		{refusedDevice, "laptop", "192.168.1.20", ""},
 		{refusedAccount, "box", "192.168.1.20", "ended"},
 		{refusedNetwork, "phone", "203.0.113.9", "local"},
 		{refusedRemoved, "stick", "192.168.1.20", ""},
-		{refusedCanceled, "silo-a", "192.168.1.31", ""},
-		{refusedUsed, "silo-b", "192.168.1.32", ""},
+		{quickconnect.RefusedCanceled, "silo-a", "192.168.1.31", ""},
+		{quickconnect.RefusedUsed, "silo-b", "192.168.1.32", ""},
 	}
 	if found := got(signInRefused); !slices.Equal(found, want) {
 		t.Errorf("sign-ins refused:\n got %v\nwant %v", found, want)
 	}
-	if found, want := got(pollRefused), []logged{{refusedExpired, "tv", "192.168.1.20", ""}}; !slices.Equal(found, want) {
+	if found, want := got(pollRefused), []logged{{quickconnect.RefusedExpired, "tv", "192.168.1.20", ""}}; !slices.Equal(found, want) {
 		t.Errorf("polls refused: %v, want %v", found, want)
 	}
 
@@ -185,7 +186,7 @@ func TestQuickConnectRefusalsAreLoggedWithTheirReason(t *testing.T) {
 	}
 	pendingLogged := 0
 	for _, entry := range got(signInRefused) {
-		if entry.reason == refusedPending {
+		if entry.reason == quickconnect.RefusedPending {
 			pendingLogged++
 		}
 	}
@@ -231,7 +232,7 @@ func TestQuickConnectRefusalsAreBounded(t *testing.T) {
 	refuse := func(address string) int {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/QuickConnect/Connect", http.NoBody)
 		r.RemoteAddr = address + ":50000"
-		q.poll(r, refusedExpired)
+		q.poll(r, quickconnect.RefusedExpired)
 		return len(logged.attrsOf("A Quick Connect poll was refused"))
 	}
 	for i := range maxRefusals {
@@ -259,7 +260,7 @@ func TestQuickConnectRefusalsCountAnIPv6ClientByItsPrefix(t *testing.T) {
 	refuse := func(remote string) {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/QuickConnect/Connect", http.NoBody)
 		r.RemoteAddr = remote
-		q.poll(r, refusedExpired)
+		q.poll(r, quickconnect.RefusedExpired)
 	}
 	for i := range 5 * maxRefusals {
 		refuse(fmt.Sprintf("[2001:db8:1:2::%x]:50000", i+1))
@@ -272,4 +273,56 @@ func TestQuickConnectRefusalsCountAnIPv6ClientByItsPrefix(t *testing.T) {
 	if want := []string{"2001:db8:1:2::1", "192.168.1.20"}; !slices.Equal(addresses, want) {
 		t.Errorf("refusals logged from: %v, want %v", addresses, want)
 	}
+}
+
+// A code an app such as the web player approves and Polyfin refuses is
+// logged with why, for the user who gave it and from their address, never
+// with the code: one no device waits with, and one already approved.
+func TestRefusedQuickConnectApprovalsAreLoggedWithWhy(t *testing.T) {
+	t.Parallel()
+	s := newTestServer(t, 10)
+	s.warnings.all.Store(true)
+	s.user("alice", nil)
+	web := app("browser", s.signIn("alice", "browser"))
+	tv := initiated(t, s.call, "tv")
+	authorize := func(code string) int {
+		status, _ := s.call(http.MethodPost, "/QuickConnect/Authorize?code="+code, web, nil)
+		return status
+	}
+	unknown := fmt.Sprintf("%06d", (mustCode(t, tv.Code)+1)%1_000_000)
+	if status := authorize(unknown); status != http.StatusNotFound {
+		t.Errorf("an unknown code: %d, want 404", status)
+	}
+	if status := authorize(tv.Code); status != http.StatusOK {
+		t.Fatalf("the TV's code: %d", status)
+	}
+	if status := authorize(tv.Code); status != http.StatusNotFound {
+		t.Errorf("the TV's code again: %d, want 404", status)
+	}
+	logged := s.warnings.attrsOf("A Quick Connect code was refused")
+	var reasons []string
+	for _, attrs := range logged {
+		reasons = append(reasons, attrs["reason"])
+		if attrs["user"] != "alice" || attrs["address"] == "" {
+			t.Errorf("a refusal without its user and address: %v", attrs)
+		}
+		for key, value := range attrs {
+			if strings.Contains(value, tv.Code) || strings.Contains(value, unknown) || strings.Contains(value, tv.Secret) {
+				t.Errorf("%s=%q holds a code or the secret", key, value)
+			}
+		}
+	}
+	if want := []string{quickconnect.RefusedExpired, quickconnect.RefusedApproved}; !slices.Equal(reasons, want) {
+		t.Errorf("refusals logged: %q, want %q", reasons, want)
+	}
+}
+
+// mustCode reads a code's digits.
+func mustCode(t *testing.T, code string) int {
+	t.Helper()
+	number, err := strconv.Atoi(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return number
 }

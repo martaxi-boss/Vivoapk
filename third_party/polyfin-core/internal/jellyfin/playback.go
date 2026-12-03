@@ -22,7 +22,6 @@ import (
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/plays"
 	"github.com/moodiness/polyfin/internal/relayed"
-	"github.com/moodiness/polyfin/internal/subtitles"
 )
 
 func (h *Handler) playbackRoutes(rt *router) {
@@ -34,19 +33,22 @@ func (h *Handler) playbackRoutes(rt *router) {
 	signedIn(http.MethodGet, "/Polyfin/Playback/Starting", h.playbackStarting)
 	signedIn(http.MethodGet, "/Polyfin/Playback/Badges", h.playingBadges)
 	// Players fetch media, subtitles and the fonts they use without
-	// credentials, as Jellyfin allows: see streamAccess. What the media
+	// credentials, as Jellyfin allows: see streamAccess. They may carry a
+	// token in the query string (see tokensInQuery). What the media
 	// routes send is counted (see metered).
-	rt.handle(http.MethodGet, "/Videos/{itemId}/{file}", h.meteredFile(h.stream))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/hls1/{playlistId}/{file}", h.meteredStream(h.hlsSegment))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/{file}", http.HandlerFunc(h.subtitle))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/{startTicks}/{file}", http.HandlerFunc(h.subtitle))
-	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Attachments/{index}", http.HandlerFunc(h.attachment))
-	rt.handle(http.MethodGet, "/Items/{itemId}/Download", h.meteredFile(h.download))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/{file}", tokensInQuery(h.meteredFile(h.stream)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/hls1/{playlistId}/{file}", tokensInQuery(h.meteredStream(h.hlsSegment)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/{file}", tokensInQuery(http.HandlerFunc(h.subtitle)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/{startTicks}/{file}", tokensInQuery(http.HandlerFunc(h.subtitle)))
+	rt.handle(http.MethodGet, "/Videos/{itemId}/{mediaSourceId}/Attachments/{index}", tokensInQuery(http.HandlerFunc(h.attachment)))
+	rt.handle(http.MethodGet, "/Items/{itemId}/Download", tokensInQuery(h.meteredFile(h.download)))
 	signedIn(http.MethodDelete, "/Videos/ActiveEncodings", h.stopEncodings)
 
 	signedIn(http.MethodPost, "/Sessions/Playing", h.reportPlayback("playbackStartInfo", playbackStarted))
 	signedIn(http.MethodPost, "/Sessions/Playing/Progress", h.reportPlayback("playbackProgressInfo", playbackProgressed))
-	signedIn(http.MethodPost, "/Sessions/Playing/Stopped", h.reportPlayback("playbackStopInfo", playbackStopped))
+	// Moonfin's web app reports a play's stop as its page closes, with a
+	// beacon, which carries no header: its token is in the query string.
+	rt.handle(http.MethodPost, "/Sessions/Playing/Stopped", tokensInQuery(h.authenticated(h.reportPlayback("playbackStopInfo", playbackStopped))))
 	signedIn(http.MethodPost, "/Sessions/Playing/Ping", h.pingPlayback)
 	signedIn(http.MethodGet, "/Sessions", h.listSessions)
 	for _, prefix := range []string{"/PlayingItems/{itemId}", "/Users/{userId}/PlayingItems/{itemId}"} {
@@ -650,8 +652,8 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// 2.6.3, it fetches that file with its play session alone, which then
 	// asks Polyfin to relay it.
 	asFile, tokenless := integratedPlayer(r, request)
-	grant := playback.Grant{Version: chosen.version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID,
-		Relay: tokenless || mustRelay(r, chosen.version)}
+	grant := playback.Grant{Version: chosen.version.ID, User: user.ID, Device: callerFrom(r.Context()).Device.ID, Key: apiKeyOf(r),
+		Relay: keyedRelay(r, tokenless || mustRelay(r, chosen.version))}
 	// A play over HLS from the start goes on from what was started for it
 	// as the title opened, in that play session (see startEarly); else its
 	// FFmpeg starts as the app reads the answer (see startWithPlay).
@@ -717,7 +719,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 			// as Findroid does, fetching its subtitle files at the
 			// DeliveryUrl given here.
 			if described.SupportsDirectPlay {
-				deliverSubtitles(r, p.item.ID, id, described.MediaStreams, playedAsIs(request.DeviceProfile, described.MediaStreams, described.Container))
+				h.deliverSubtitles(r, p.item.ID, id, other.ID, described.MediaStreams, playedAsIs(request.DeviceProfile, described.MediaStreams, described.Container))
 			}
 			if asFile {
 				h.asFile(r.Context(), &described, other)
@@ -890,8 +892,7 @@ func (h *Handler) decide(r *http.Request, p playable, index int, version library
 	if h.Playback.ReadsInput(version) && request.DeviceProfile == nil {
 		return decided{}, false
 	}
-	source := h.baseSource(r, p, version, id, analysis, true)
-	source.MediaStreams = h.withTextCopies(r.Context(), p, version, analysis, source.MediaStreams)
+	source := h.baseSource(r, p, version, id, analysis, true, true)
 	decision, options, described := h.trackDecision(p, version, source.MediaStreams, analysis, request, allowed, named)
 	// Over HLS, a version is cut into segments: on its keyframes, or,
 	// for a file without an index such as MPEG-TS, every few seconds,
@@ -1177,19 +1178,22 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 	if slices.ContainsFunc(streams, func(stream playback.MediaStream) bool { return stream.Type == "Subtitle" }) {
 		source.DefaultSubtitleStreamIndex = new(decision.SubtitleStreamIndex)
 	}
-	deliverSubtitles(r, p.item.ID, id, source.MediaStreams, decision.Subtitles)
+	h.deliverSubtitles(r, p.item.ID, id, version.ID, source.MediaStreams, decision.Subtitles)
 	h.markSynced(r.Context(), version.ID, h.versionFiles(r.Context(), p.subtitles, version), source.MediaStreams, decision.SubtitleStreamIndex)
 	for i := range source.MediaAttachments {
 		attachment := &source.MediaAttachments[i]
-		attachment.DeliveryUrl = attachmentURL(r, p.item.ID, id, attachment.Index)
+		attachment.DeliveryUrl = h.attachmentURL(r, p.item.ID, id, attachment.Index)
 	}
 	return source
 }
 
-// deliverSubtitles tells on streams, of the version that the media source
-// id of item describes, how each subtitle deliveries names reaches the
-// app: an External one at its DeliveryUrl.
-func deliverSubtitles(r *http.Request, item, id accounts.ID, streams []playback.MediaStream, deliveries map[int]playback.SubtitleDelivery) {
+// deliverSubtitles tells on streams, of version, which the media source id
+// of item describes, how each subtitle deliveries names reaches the app:
+// an External one at its DeliveryUrl. What the version lists after its
+// tracks, a file of the title listed later or a text copy, names the
+// version by its own identifier: its index is the version's alone, and the
+// title's identifier may come to name another version.
+func (h *Handler) deliverSubtitles(r *http.Request, item, id, version accounts.ID, streams []playback.MediaStream, deliveries map[int]playback.SubtitleDelivery) {
 	for i := range streams {
 		stream := &streams[i]
 		delivery, ok := deliveries[stream.Index]
@@ -1198,7 +1202,11 @@ func deliverSubtitles(r *http.Request, item, id accounts.ID, streams []playback.
 		}
 		stream.DeliveryMethod = delivery.Method
 		if delivery.Method == "External" {
-			stream.DeliveryUrl = subtitleURL(r, item, id, stream.Index, delivery.Format)
+			source := id
+			if stream.Later != nil || stream.CopyOf != nil {
+				source = version
+			}
+			stream.DeliveryUrl = h.subtitleURL(r, item, source, stream.Index, delivery.Format)
 			stream.IsExternalUrl = new(false)
 		}
 	}
@@ -1329,12 +1337,13 @@ func (h *Handler) deliverable(ctx context.Context, decision playback.Decision, s
 	return awaited
 }
 
-// subtitleFiles counts a version's subtitle files, which come first among
-// its streams; the text copies of its picture subtitles, last, are not.
+// subtitleFiles counts the subtitle files that come first among a
+// version's streams: its title's files listed later, after its tracks, are
+// not, nor the text copies of its picture subtitles (see versionFiles).
 func subtitleFiles(streams []playback.MediaStream) int {
 	files := 0
 	for _, stream := range streams {
-		if stream.Type == "Subtitle" && stream.IsExternal && stream.CopyOf == nil {
+		if stream.Type == "Subtitle" && stream.IsExternal && stream.CopyOf == nil && stream.Later == nil {
 			files++
 		}
 	}
@@ -1359,7 +1368,7 @@ func (h *Handler) queueTextCopies(ctx context.Context, p playable, decision play
 	if !cannot {
 		return
 	}
-	h.Playback.QueueTextCopies(ctx, version, analysis, h.versionFiles(ctx, p.subtitles, version), decision.SubtitleStreamIndex)
+	h.Playback.QueueTextCopies(ctx, version, analysis, h.versionFiles(ctx, p.subtitles, version).front, decision.SubtitleStreamIndex)
 }
 
 // prefetchSubtitle starts reading whole the embedded track the app shows
@@ -1397,7 +1406,7 @@ func (h *Handler) prefetchTorrentSubtitle(ctx context.Context, p playable, decis
 	if version.Torrent == nil {
 		return
 	}
-	files := h.versionFiles(ctx, p.subtitles, version)
+	files := h.versionFiles(ctx, p.subtitles, version).front
 	if shown := decision.SubtitleStreamIndex; shown >= 0 && shown < len(files) && files[shown].Torrent != nil {
 		h.Playback.PrefetchTorrentSubtitle(files[shown])
 		return
@@ -1447,18 +1456,6 @@ func (h *Handler) convertible(allowed accounts.Conversions, user accounts.User, 
 	return allowed
 }
 
-// mediaRoute tells how Jellyfin guards a media route: servedToAnyone for
-// those it serves without checking who asks, the streams of videos, audio
-// tracks, subtitles, attachments and recordings; servedSignedIn for those
-// it serves only to a signed-in caller ([Authorize]), as downloads, the
-// universal audio stream and its HLS playlists and segments.
-type mediaRoute bool
-
-const (
-	servedToAnyone mediaRoute = true
-	servedSignedIn mediaRoute = false
-)
-
 // streamAccess finds who a media request plays for. Players send no
 // credentials with media URLs: a signed grant in Path URLs, a signed play
 // session, or the caller's token stands for the user. A grant stands as
@@ -1466,12 +1463,18 @@ const (
 // play session Polyfin did not sign does. A user outside their allowed
 // hours, or outside the local network without remote access, gets
 // nothing: Jellyfin serves direct streams without checking who asks, but
-// Polyfin knows, and keeps to the hours and the network. On a route
-// servedToAnyone, the token may come as the api_key query parameter even
-// without legacy authorization (see mediaToken). The grant returned for a
-// token names the token's device and nothing else: what the request
-// signs in turn is given to that device (see filesGrant).
-func (h *Handler) streamAccess(r *http.Request, route mediaRoute) (accounts.User, playback.Grant, bool) {
+// Polyfin knows, and keeps to the hours and the network. The token may
+// come as ApiKey or api_key in the address, as on every media route (see
+// tokensInQuery). The grant returned for a token names the token's device
+// and nothing else: what the request signs in turn is given to that
+// device (see filesGrant). An API key, as the token, plays as other
+// requests made with it are served (see keyedUser): the grant returned
+// names the key, so that what the request signs in turn stands while the
+// key does, and it is relayed. A player sent on to a source with an
+// address that carries a key could pass it on, as Go's HTTP client does
+// in the Referer of the redirected request, to a host that is no concern
+// of the key's, which opens the whole API.
+func (h *Handler) streamAccess(r *http.Request) (accounts.User, playback.Grant, bool) {
 	for _, name := range []string{grantParameter, "playSessionId"} {
 		token := query(r, name)
 		if token == "" {
@@ -1481,30 +1484,83 @@ func (h *Handler) streamAccess(r *http.Request, route mediaRoute) (accounts.User
 			return user, grant, true
 		}
 	}
-	if token := h.mediaToken(r, route); token != "" {
-		if device, user, err := h.Accounts.DeviceByToken(r.Context(), token, forwarded.Client(r)); err == nil && !h.outsideHours(user) &&
-			!remoteRefused(r, user) && h.bindSubscriptionMedia(r,user,device.ID) {
-			h.Accounts.TellBackOnline(user, device)
-			return user, playback.Grant{Device: device.ID}, true
+	token := readCredentials(r, h.Accounts.Settings().LegacyAuthorization).Token
+	if token == "" {
+		return accounts.User{}, playback.Grant{}, false
+	}
+	device, user, err := h.Accounts.DeviceByToken(r.Context(), token, forwarded.Client(r))
+	switch {
+	case err == nil && !h.outsideHours(user) && !remoteRefused(r, user) && h.bindSubscriptionMedia(r,user,device.ID):
+		h.Accounts.TellBackOnline(user, device)
+		return user, playback.Grant{Device: device.ID}, true
+	case h.SubscriptionUser==nil && errors.Is(err, accounts.ErrNotFound):
+		if user, key, ok := h.keyedUser(r, token); ok {
+			return user, playback.Grant{Key: key, Relay: true}, true
 		}
 	}
 	return accounts.User{}, playback.Grant{}, false
 }
 
-// mediaToken is the access token a media request carries, as any request
-// carries it (see readCredentials), or on a route servedToAnyone as the
-// api_key query parameter. Jellyfin 12.4 reads api_key only with legacy
-// authorization (AuthorizationContext.cs, lines 108 to 110), but serves
-// those routes to anyone: there the token only tells Polyfin who plays,
-// for the subtitle sync and the user's rules, and apps that sign their
-// own media URLs with api_key would otherwise be refused, or get what no
-// one in particular gets.
-func (h *Handler) mediaToken(r *http.Request, route mediaRoute) string {
-	token := readCredentials(r, h.Accounts.Settings().LegacyAuthorization).Token
-	if token == "" && route == servedToAnyone {
-		token = query(r, "api_key")
+// keyedUser is the user a media request made with the API key token plays
+// for, and the key's identifier, as other requests made with an API key
+// act (see keyCaller and targetUser): the user it names by userId, whose
+// rules apply, else the server itself (keyUser). ok is false for a token
+// that is no API key, and for a user named who is unknown, disabled, past
+// their end date, outside their allowed hours, or outside the local
+// network they may only connect from, as a grant for them is refused (see
+// granted). The server is served from outside the local network, as
+// every request made with an API key is.
+func (h *Handler) keyedUser(r *http.Request, token string) (accounts.User, accounts.ID, bool) {
+	key, err := h.Accounts.APIKeyByToken(r.Context(), token)
+	if err != nil {
+		return accounts.User{}, accounts.ID{}, false
 	}
-	return token
+	b := bindErrors{}
+	id, set := b.userID(r)
+	switch {
+	case len(b) > 0:
+		return accounts.User{}, accounts.ID{}, false
+	case !set:
+		return keyUser, key.ID, true
+	}
+	user, err := h.Accounts.User(r.Context(), id)
+	if err != nil || user.Refused(h.now()) || h.outsideHours(user) || remoteRefused(r, user) {
+		return accounts.User{}, accounts.ID{}, false
+	}
+	return user, key.ID, true
+}
+
+// keyedGrant is a grant of version given to r's caller: for the caller
+// and its device, or, for a request made with an API key, for the user it
+// names by userId, as it acts for that user (see targetUser), or for no
+// user when it names none, the server (see keyedUser), naming the key and
+// relayed (see keyedRelay).
+func keyedGrant(r *http.Request, version accounts.ID, relay bool) playback.Grant {
+	c := callerFrom(r.Context())
+	if c.APIKey == nil {
+		return playback.Grant{Version: version, User: c.User.ID, Device: c.Device.ID, Relay: relay}
+	}
+	user, _ := bindErrors{}.userID(r)
+	return playback.Grant{Version: version, User: user, Key: c.APIKey.ID, Relay: true}
+}
+
+// keyedRelay is relay for a grant given to r's caller, and true for an API
+// key's: what a key's caller plays goes through Polyfin, as granted reads
+// any grant naming a key.
+func keyedRelay(r *http.Request, relay bool) bool {
+	return relay || callerFrom(r.Context()).APIKey != nil
+}
+
+// apiKeyOf is the API key r's caller signed with, zero for any other
+// caller. The grants and play sessions given to a key's caller name it,
+// and stand while it does (see granted). The media addresses Polyfin
+// gives any caller carry its play session or a grant, never its token or
+// key.
+func apiKeyOf(r *http.Request) accounts.ID {
+	if key := callerFrom(r.Context()).APIKey; key != nil {
+		return key.ID
+	}
+	return accounts.ID{}
 }
 
 // stream serves a version's bytes: /Videos/{itemId}/stream, with an
@@ -1529,7 +1585,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		validationProblem(w, map[string][]string{"itemId": {notValid(r.PathValue("itemId"))}})
 		return
 	}
-	user, grant, ok := h.streamAccess(r, servedToAnyone)
+	user, grant, ok := h.streamAccess(r)
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -1549,7 +1605,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 		processingError(w, status)
 		return
 	}
-	// The version: the one the app names by its ETag or media source id,
+	// The version: the one the app names by its tag or media source id,
 	// else the grant's, else the item's first. The app's choice wins over
 	// the play session's: PlaybackInfo lists every version under one
 	// session, and apps play the one the user picks with it, as Jellyfin
@@ -1559,29 +1615,33 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	if wanted == (accounts.ID{}) {
 		wanted = opened
 	}
-	named := false
-	for _, name := range []string{"mediaSourceId", "tag"} {
-		if id, ok := parseGUID(query(r, name)); ok {
-			wanted, named = id, true
-		}
+	version, title, err := h.namedVersion(r, user, item)
+	if err != nil {
+		processingError(w, http.StatusBadRequest)
+		return
 	}
-	// The title alone, in a request without a play session or a media
-	// source, as Infuse and external players ask for it, stands for the
-	// version the device's last PlaybackInfo chose for the title (see
-	// lastChosen). Else the title's own identifier stands for the version
-	// PlaybackInfo and item details name after it: the first they offer,
-	// those that failed lately left out, and those the version rules or
-	// the user's quality group hide (see firstWorkingVersion).
-	version, chosen := library.Version{}, false
+	named := version.ID != (accounts.ID{})
+	if title {
+		wanted = item.ID
+	}
+	// The title alone, in a request without a play session, as Infuse and
+	// external players ask for it, and as apps that build the address
+	// from item details name it, stands for the version the device's last
+	// PlaybackInfo chose for the title, or the version its play started
+	// with (see lastChosen). Else the title's own identifier stands for
+	// the version PlaybackInfo and item details name after it: the first
+	// they offer, those that failed lately left out, and those the version
+	// rules or the user's quality group hide (see firstWorkingVersion).
+	chosen := false
 	if !named {
-		version, chosen = h.lastChosen(r.Context(), user, grant, item, wanted)
+		version, chosen = h.lastChosen(r.Context(), user, grant, item, wanted, fromStart(r))
 	}
 	// Whether the title stands for the version, which another may then
 	// stand in for (see analyzedFirst).
-	standsIn := chosen || wanted == item.ID && versioned(item.Kind)
-	if !chosen {
+	standsIn := chosen || !named && wanted == item.ID && versioned(item.Kind)
+	if !named && !chosen {
 		if wanted == item.ID && versioned(item.Kind) {
-			wanted = h.firstWorkingVersion(h.mediaContext(r, servedToAnyone, user), user, item)
+			wanted = h.firstWorkingVersion(h.mediaContext(r, user), user, item)
 		} else if wanted == item.ID && item.Kind == library.KindChannel {
 			// As PlaybackInfo lists it (see channelStream).
 			wanted = h.channelStream(r.Context(), user, grant.Device, item)
@@ -1613,6 +1673,12 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		kept, relay = relayed(version)
+	}
+	// A play of the title with no play session keeps, past its start, the
+	// version it started with (see lastChosen): its requests further into
+	// the file, as it seeks, read the same file.
+	if standsIn && grant.Version == (accounts.ID{}) && fromStart(r) {
+		h.choseVersion(grant.Device, item.ID, version.ID)
 	}
 	grant.Relay = grant.Relay || kept
 	if h.playsLive(r.Context(), item, version) {
@@ -1660,27 +1726,80 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// namedVersion is the version a stream request names: by its tag, where
+// Polyfin's own addresses name it, else by its media source id. title
+// reports that one of them names the title itself, which stands for no
+// version in particular (see lastChosen). Jellyfin reads mediaSourceId
+// alone and takes tag for a cache tag: apps that build the address from
+// item details send the item's Etag there, or a value of their own. A
+// name that is neither the title nor one of its versions is passed over,
+// as Jellyfin passes over such a tag. A version of another title, or one
+// the user may not play, is refused: err is then set.
+func (h *Handler) namedVersion(r *http.Request, user accounts.User, item library.Item) (version library.Version, title bool, err error) {
+	for _, name := range []string{"tag", "mediaSourceId"} {
+		id, ok := parseGUID(query(r, name))
+		if !ok {
+			continue
+		}
+		if id == item.ID {
+			title = true
+			continue
+		}
+		known, listed := h.Library.KnownVersion(id)
+		if listed && known.Item != item.ID {
+			return library.Version{}, false, library.ErrNotFound
+		}
+		version, err = h.version(r.Context(), user, item, id)
+		if err == nil || listed || !errors.Is(err, library.ErrNotFound) {
+			return version, false, err
+		}
+	}
+	return library.Version{}, title, nil
+}
+
 // lastChosen is the version a stream request for the title alone plays,
-// wanted being the title opened, when it names no media source and
-// carries no play session: the one its device's last PlaybackInfo chose
-// for the title, while it is still one of the title's versions. Infuse
-// and external players send such requests, and would otherwise get the
-// title's first version, which PlaybackInfo may have passed over, as a
-// host that failed or asked to slow down. A media source named, the
-// title's own identifier included, keeps what it names: PlaybackInfo
-// lists a version chosen under its own identifier unless it is the
-// first. ok is false when no such choice stands.
-func (h *Handler) lastChosen(ctx context.Context, user accounts.User, grant playback.Grant, item library.Item, wanted accounts.ID) (library.Version, bool) {
+// wanted being the title opened, when it names no version (see
+// namedVersion) and carries no play session: the one its device's last
+// PlaybackInfo chose for the title, or that the device's last play of the
+// title with no play session started with. Infuse and external players
+// send such requests, and apps that build the address from item details
+// name the title's own identifier, which item details give the title's
+// first version: they would otherwise get that first version, which
+// PlaybackInfo may have passed over, as a host that failed or asked to
+// slow down. PlaybackInfo names the version it chose after the title
+// only when it is that first version, which stays the choice. A request
+// from the start (starting) keeps the choice only while the title still
+// offers it to the user (see offered), not once it failed, or a rule or
+// the user's quality group hides it, nor a torrent that did not start
+// lately, which a play picking no version passes over, nor a version
+// above the user's bitrate limit: the play then starts on another, which
+// becomes the choice. A request further into the file keeps the choice
+// whatever its state, so that a play keeps, as it seeks, the version it
+// started with. ok is false when no such choice stands.
+func (h *Handler) lastChosen(ctx context.Context, user accounts.User, grant playback.Grant, item library.Item, wanted accounts.ID, starting bool) (library.Version, bool) {
 	if wanted != item.ID || !versioned(item.Kind) || grant.Version != (accounts.ID{}) || grant.Device == (accounts.ID{}) {
 		return library.Version{}, false
 	}
-	h.chosen.mu.Lock()
-	chosen, ok := h.chosen.chosen[grant.Device]
-	h.chosen.mu.Unlock()
-	if !ok || chosen.title != item.ID {
+	chosen, ok := h.chosenFor(grant.Device, item.ID)
+	if !ok {
 		return library.Version{}, false
 	}
-	version, err := h.version(ctx, user, item, chosen.version)
+	if starting {
+		versions, err := h.Library.Versions(ctx, user, item.ID)
+		if err != nil || !slices.ContainsFunc(h.offered(ctx, user, item, versions), func(v library.Version) bool {
+			if v.ID != chosen || h.didNotStart(v) {
+				return false
+			}
+			// A version above the user's bitrate limit, as one set since
+			// the choice, is refused (see stream): the play starts on
+			// another.
+			analysis, known := h.Playback.Analyzed(ctx, v.ID)
+			return !known || !overUserLimit(int64(user.MaxBitrate), analysis.Bitrate)
+		}) {
+			return library.Version{}, false
+		}
+	}
+	version, err := h.version(ctx, user, item, chosen)
 	return version, err == nil
 }
 
@@ -1739,7 +1858,7 @@ func (h *Handler) analyzedFirst(r *http.Request, user accounts.User, item librar
 		return version, false
 	}
 	tries := h.Accounts.Settings().VersionAttempts - 1
-	for _, next := range h.offered(h.mediaContext(r, servedToAnyone, user), user, item, versions) {
+	for _, next := range h.offered(h.mediaContext(r, user), user, item, versions) {
 		switch {
 		case next.ID == version.ID || h.didNotStart(next):
 			continue
@@ -1800,12 +1919,12 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 	// different sources, and so different files (see keptSubtitles).
 	// A caller Polyfin does not know gets nothing, and the answer of a
 	// title nobody opened whether or not this one was described lately.
-	user, _, signedIn := h.streamAccess(r, servedToAnyone)
+	user, _, signedIn := h.streamAccess(r)
 	if !signedIn {
 		processingError(w, http.StatusNotFound)
 		return
 	}
-	files, ok := h.keptSubtitles(user, item)
+	titles, ok := h.keptSubtitles(user, item)
 	if !ok {
 		// Not described for the caller since the server started: describe
 		// the item again for them.
@@ -1815,35 +1934,50 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p, _ := h.playable(r.Context(), user, title)
-		files = p.subtitles
+		titles = p.subtitles
 	}
-	// External subtitles come first among a version's streams, its title's
-	// then its own; embedded tracks follow, served whole (see embeddedTrack
-	// and pgsTrack). The version is looked for past its title's files only.
+	// A version's streams list first the subtitle files of its title first
+	// described, then its own; its tracks follow, served whole (see
+	// embeddedTrack and pgsTrack), then the text copies of its picture
+	// subtitles and its title's files listed since (see tailItems). The
+	// version is looked for past its title's first files only.
 	var version library.Version
-	if index >= len(files) {
+	files := versionSubtitles{front: titles.files[:titles.first], titles: titles.first, user: titles.user}
+	var tail playback.TailItem
+	var inTail bool
+	if index >= titles.first {
 		if found, ok := h.sourceVersion(r, item); ok {
-			version, files = found, h.versionFiles(r.Context(), files, found)
+			version, files = found, h.versionFiles(r.Context(), titles, found)
+			if index >= len(files.front) {
+				tail, inTail = h.tailAt(r.Context(), item, found, files, index)
+			}
 		}
 	}
-	var text subtitleText
-	var copied, isCopy bool
-	if index >= len(files) {
-		text.cues, isCopy, copied = h.textCopy(r, item, files, index)
+	front := len(files.front)
+	var file library.ExternalSubtitle
+	isFile := index >= 0 && index < front
+	switch {
+	case isFile:
+		file = files.front[index]
+	case inTail && tail.Copy == nil:
+		file, isFile = files.later[tail.Later], true
 	}
+	var text subtitleText
 	switch {
 	case index < 0:
 		processingError(w, http.StatusInternalServerError)
 		return
-	case isCopy:
+	case inTail && tail.Copy != nil:
 		// A picture subtitle's text copy, served as other text subtitles
 		// are, in the format asked.
-		if !copied {
+		analysis, _ := h.Playback.Analyzed(r.Context(), version.ID)
+		var found bool
+		if text.cues, found = h.Playback.TextCopyCues(r.Context(), version, analysis, files.front, tail.Copy.Slot); !found {
 			processingError(w, http.StatusInternalServerError)
 			return
 		}
-	case index >= len(files) && pgsFormat(format):
-		data, found := h.pgsTrack(r, item, index-len(files))
+	case !isFile && pgsFormat(format):
+		data, found := h.pgsTrack(r, item, index-front)
 		if !found {
 			processingError(w, http.StatusInternalServerError)
 			return
@@ -1853,38 +1987,38 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 		return
-	case index >= len(files):
+	case !isFile:
 		var found bool
 		// Jellyfin answers 500 for a subtitle it cannot serve.
-		if text, found = h.embeddedTrack(r, item, index-len(files)); !found {
+		if text, found = h.embeddedTrack(r, item, index-front); !found {
 			processingError(w, http.StatusInternalServerError)
 			return
 		}
-	case pictureFile(files[index]):
+	case pictureFile(file):
 		// A PGS file goes out as it is, as Jellyfin 12.2 serves one; a
 		// VobSub pair is not one file, and pictures are not text.
-		if files[index].Format != "sup" || !pgsFormat(format) {
+		if file.Format != "sup" || !pgsFormat(format) {
 			processingError(w, http.StatusInternalServerError)
 			return
 		}
-		h.pgsFile(w, r, files[index])
+		h.pgsFile(w, r, file)
 		return
 	default:
-		file, err := h.currentFile(r.Context(), version, files, index)
+		current, err := h.currentFile(r.Context(), version, file)
 		if err == nil {
-			text, err = h.subtitleFile(r.Context(), file)
+			text, err = h.subtitleFile(r.Context(), current)
 		}
 		if err != nil {
 			if r.Context().Err() == nil {
-				h.Logger.Warn("A subtitle could not be read", "addon", files[index].Addon, "error", err)
+				h.Logger.Warn("A subtitle could not be read", "addon", file.Addon, "error", err)
 			}
 			processingError(w, http.StatusInternalServerError)
 			return
 		}
 		// An addon's subtitle is synced to the version it is served for.
-		if addonSubtitle(file) {
+		if addonSubtitle(current) {
 			if played, ok := h.subtitleVersion(r, item); ok {
-				text = h.syncedSubtitle(r.Context(), played, file, text)
+				text = h.syncedSubtitle(r.Context(), played, current, text)
 			}
 		}
 	}
@@ -1897,35 +2031,19 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
-// textCopy returns the cues of the text copy a subtitle URL names, of
-// Jellyfin index index past the version's files and tracks (see
-// playback.Service.TextCopies). isCopy reports an index past them, and
-// found whether its text is kept.
-func (h *Handler) textCopy(r *http.Request, item accounts.ID, files []library.ExternalSubtitle, index int) (cues []subtitles.Cue, isCopy, found bool) {
-	version, ok := h.sourceVersion(r, item)
-	if !ok {
-		return nil, false, false
-	}
-	analysis, ok := h.Playback.Analyzed(r.Context(), version.ID)
-	if !ok || !playback.IsTextCopy(analysis, files, index) {
-		return nil, false, false
-	}
-	cues, found = h.Playback.TextCopyCues(r.Context(), version, analysis, files, index)
-	return cues, true, found
-}
-
 // trackWait bounds how long a subtitle request waits for its track to be
 // read whole through the version's index: seconds usually, longer when the
 // host slows Polyfin down.
 const trackWait = 2 * time.Minute
 
-// sourceVersion is the version a subtitle URL names, for a signed-in
-// caller: the URL carries the caller's token, as Jellyfin writes
-// DeliveryUrls. The title's own identifier stands for the version its
-// first media source describes (see firstWorkingVersion), as the app
-// asking is offered them, with the user's track choices on the title.
+// sourceVersion is the version a subtitle URL names, for the caller it
+// plays for: the URL carries a grant given to the caller, or an app's own
+// token (see streamAccess). The title's own identifier stands for the
+// version its first media source describes (see firstWorkingVersion), as
+// the app asking is offered them, with the user's track choices on the
+// title.
 func (h *Handler) sourceVersion(r *http.Request, item accounts.ID) (library.Version, bool) {
-	user, _, signedIn := h.streamAccess(r, servedToAnyone)
+	user, _, signedIn := h.streamAccess(r)
 	wanted, ok := parseGUID(r.PathValue("mediaSourceId"))
 	if !signedIn || !ok {
 		return library.Version{}, false
@@ -1935,7 +2053,7 @@ func (h *Handler) sourceVersion(r *http.Request, item accounts.ID) (library.Vers
 		if err != nil {
 			return library.Version{}, false
 		}
-		wanted = h.firstWorkingVersion(h.mediaContext(r, servedToAnyone, user), user, title)
+		wanted = h.firstWorkingVersion(h.mediaContext(r, user), user, title)
 	}
 	version, err := h.Library.Version(r.Context(), user, item, wanted)
 	return version, err == nil

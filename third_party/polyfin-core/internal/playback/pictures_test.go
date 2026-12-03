@@ -125,12 +125,16 @@ func (d *localDisk) Keyframes(context.Context, string) ([]time.Duration, error) 
 	return nil, errors.New("no disc")
 }
 
-func (d *localDisk) Identity(_ context.Context, key string) (path, state string, err error) {
+func (d *localDisk) Identity(ctx context.Context, key string) (path, state string, err error) {
+	// As the folders' database is read with the request.
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	state, ok := d.states[key]
 	if !ok {
-		return "", "", errors.New("gone")
+		return "", "", ErrGone
 	}
 	return "folder/" + key, state, nil
 }
@@ -149,6 +153,16 @@ type pictureSetup struct {
 	disk   *localDisk
 	base   string
 	set    func(change func(*accounts.Settings))
+}
+
+// textCopiesOf is TextCopies, failing t when the copies cannot be read.
+func (s *Service) textCopiesOf(t *testing.T, version library.Version, analysis media.Analysis, files []library.ExternalSubtitle) []TextCopy {
+	t.Helper()
+	copies, err := s.TextCopies(t.Context(), version, analysis, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return copies
 }
 
 // newPictureService starts a service on pool reading pictures with
@@ -237,16 +251,16 @@ func TestTextCopiesAreReadOnceAndAgainWhenTheirFileChanges(t *testing.T) {
 	p := newPictureService(t, pool, &fakeReader{languages: []string{"eng"}}, disk, "ffmpeg")
 	version := library.Version{ID: accounts.ID{1}, URL: p.base + "video.mkv"}
 	files := sideFiles(t, p, "sub.sup")
-	if copies := p.TextCopies(t.Context(), version, videoAnalysis, files); len(copies) != 0 {
+	if copies := p.textCopiesOf(t, version, videoAnalysis, files); len(copies) != 0 {
 		t.Fatalf("copies before any read: %+v", copies)
 	}
 	p.queueTracks(t.Context(), version, videoAnalysis, files, -1)
 	p.waitReads(t)
 	// The copy follows the file and the video's track.
-	if copies := p.TextCopies(t.Context(), version, videoAnalysis, files); !slices.Equal(copies, []TextCopy{{Original: 0, Index: 2}}) {
+	if copies := p.textCopiesOf(t, version, videoAnalysis, files); !slices.Equal(copies, []TextCopy{{Original: 0, Slot: 0}}) {
 		t.Fatalf("copies: %+v", copies)
 	}
-	cues, ok := p.TextCopyCues(t.Context(), version, videoAnalysis, files, 2)
+	cues, ok := p.TextCopyCues(t.Context(), version, videoAnalysis, files, 0)
 	if !ok || len(cues) != 2 || cues[0].Start != time.Second || cues[0].End != 3*time.Second || cues[1].Lines[0] != "line 2" {
 		t.Fatalf("the copy's text: %+v %v", cues, ok)
 	}
@@ -258,7 +272,7 @@ func TestTextCopiesAreReadOnceAndAgainWhenTheirFileChanges(t *testing.T) {
 	restarted := newPictureService(t, pool, p.reader, disk, "ffmpeg")
 	version.URL = restarted.base + "video.mkv"
 	files = sideFiles(t, restarted, "sub.sup")
-	if copies := restarted.TextCopies(t.Context(), version, videoAnalysis, files); len(copies) != 1 {
+	if copies := restarted.textCopiesOf(t, version, videoAnalysis, files); len(copies) != 1 {
 		t.Fatalf("copies after a restart: %+v", copies)
 	}
 	restarted.queueTracks(t.Context(), version, videoAnalysis, files, -1)
@@ -268,7 +282,7 @@ func TestTextCopiesAreReadOnceAndAgainWhenTheirFileChanges(t *testing.T) {
 	}
 	// A file that changed is read again, its copy not listed meanwhile.
 	disk.setState("sub.sup", "200 2")
-	if copies := restarted.TextCopies(t.Context(), library.Version{ID: accounts.ID{2}, URL: version.URL}, videoAnalysis, files); len(copies) != 0 {
+	if copies := restarted.textCopiesOf(t, library.Version{ID: accounts.ID{2}, URL: version.URL}, videoAnalysis, files); len(copies) != 0 {
 		t.Fatalf("copies of a changed file: %+v", copies)
 	}
 	restarted.queueTracks(t.Context(), version, videoAnalysis, files, -1)
@@ -276,8 +290,29 @@ func TestTextCopiesAreReadOnceAndAgainWhenTheirFileChanges(t *testing.T) {
 	if reads := p.reader.count(); reads != 2 {
 		t.Fatalf("read %d times once changed", reads)
 	}
-	if copies := restarted.TextCopies(t.Context(), version, videoAnalysis, files); len(copies) != 1 {
+	if copies := restarted.textCopiesOf(t, version, videoAnalysis, files); len(copies) != 1 {
 		t.Fatalf("copies once read again: %+v", copies)
+	}
+}
+
+// A request given up before its picture files could be told makes the
+// copies unknown, an error, not absent: nothing is remembered, and the
+// next request lists the copy.
+func TestTextCopiesOfARequestGivenUpAreUnknown(t *testing.T) {
+	t.Parallel()
+	disk := &localDisk{dir: t.TempDir(), states: map[string]string{}}
+	p := newPictureService(t, migrated.New(t), &fakeReader{languages: []string{"eng"}}, disk, "ffmpeg")
+	version := library.Version{ID: accounts.ID{1}, URL: p.base + "video.mkv"}
+	files := sideFiles(t, p, "sub.sup")
+	p.queueTracks(t.Context(), version, videoAnalysis, files, -1)
+	p.waitReads(t)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if copies, err := p.TextCopies(canceled, version, videoAnalysis, files); err == nil {
+		t.Errorf("a request given up: copies %+v and no error", copies)
+	}
+	if copies := p.textCopiesOf(t, version, videoAnalysis, files); len(copies) != 1 {
+		t.Errorf("copies of the next request: %+v", copies)
 	}
 }
 
@@ -290,10 +325,10 @@ func TestTextCopiesNeedTheSetting(t *testing.T) {
 	p.queueTracks(t.Context(), version, videoAnalysis, files, -1)
 	p.waitReads(t)
 	p.set(func(s *accounts.Settings) { s.SubtitleOCR = "off" })
-	if copies := p.TextCopies(t.Context(), version, videoAnalysis, files); len(copies) != 0 {
+	if copies := p.textCopiesOf(t, version, videoAnalysis, files); len(copies) != 0 {
 		t.Errorf("copies with the setting off: %+v", copies)
 	}
-	if _, ok := p.TextCopyCues(t.Context(), version, videoAnalysis, files, 2); ok {
+	if _, ok := p.TextCopyCues(t.Context(), version, videoAnalysis, files, 0); ok {
 		t.Error("a copy served with the setting off")
 	}
 	disk.setState("sub.sup", "200 2")
@@ -325,7 +360,7 @@ func TestLanguagesWithoutDataAreNotRead(t *testing.T) {
 	if missing := p.MissingLanguages(t.Context()); !slices.Equal(missing, []MissingLanguage{{Language: "jpn"}}) {
 		t.Errorf("missing languages: %v", missing)
 	}
-	if copies := p.TextCopies(t.Context(), version, videoAnalysis, files); len(copies) != 2 {
+	if copies := p.textCopiesOf(t, version, videoAnalysis, files); len(copies) != 2 {
 		t.Errorf("copies: %+v", copies)
 	}
 	// Once its data is there, added by hand, the language is no longer
@@ -460,11 +495,11 @@ func TestPictureTracksAreReadIntoText(t *testing.T) {
 			version := library.Version{ID: accounts.ID{byte(len(c.name))}, URL: p.base + c.video}
 			p.queueTracks(t.Context(), version, analysis, c.files, -1)
 			p.waitReads(t)
-			copies := p.TextCopies(t.Context(), version, analysis, c.files)
+			copies := p.textCopiesOf(t, version, analysis, c.files)
 			if len(copies) != 1 {
 				t.Fatalf("copies: %+v", copies)
 			}
-			cues, _ := p.TextCopyCues(t.Context(), version, analysis, c.files, copies[0].Index)
+			cues, _ := p.TextCopyCues(t.Context(), version, analysis, c.files, copies[0].Slot)
 			if len(cues) != 2 {
 				t.Fatalf("cues: %+v", cues)
 			}
@@ -566,7 +601,7 @@ func TestPicturesAreReadByBatches(t *testing.T) {
 	if len(held) < 2 || total <= batchBytes {
 		t.Errorf("%d reads of %d bytes in all", len(held), total)
 	}
-	cues, ok := p.TextCopyCues(t.Context(), version, videoAnalysis, files, 2)
+	cues, ok := p.TextCopyCues(t.Context(), version, videoAnalysis, files, 0)
 	if !ok || len(cues) != shown {
 		t.Fatalf("%d cues kept, %v", len(cues), ok)
 	}
@@ -607,11 +642,11 @@ func TestTextCopiesOfTransportStreamsStartAtZero(t *testing.T) {
 	version := library.Version{ID: accounts.ID{1}, URL: p.base + "movie.m2ts"}
 	p.queueTracks(t.Context(), version, analysis, nil, -1)
 	p.waitReads(t)
-	copies := p.TextCopies(t.Context(), version, analysis, nil)
+	copies := p.textCopiesOf(t, version, analysis, nil)
 	if len(copies) != 1 {
 		t.Fatalf("copies: %+v", copies)
 	}
-	cues, _ := p.TextCopyCues(t.Context(), version, analysis, nil, copies[0].Index)
+	cues, _ := p.TextCopyCues(t.Context(), version, analysis, nil, copies[0].Slot)
 	if len(cues) != len(pgsCaptions.Shown) {
 		t.Fatalf("cues: %+v", cues)
 	}
@@ -690,11 +725,11 @@ func TestTextCopiesOfProgramStreamsMatchTheirHLSVideo(t *testing.T) {
 			p.unindexed.Put(version.ID, container.ErrNoIndex)
 			p.queueTracks(t.Context(), version, analysis, nil, -1)
 			p.waitReads(t)
-			copies := p.TextCopies(t.Context(), version, analysis, nil)
+			copies := p.textCopiesOf(t, version, analysis, nil)
 			if len(copies) != 1 {
 				t.Fatalf("copies: %+v", copies)
 			}
-			cues, _ := p.TextCopyCues(t.Context(), version, analysis, nil, copies[0].Index)
+			cues, _ := p.TextCopyCues(t.Context(), version, analysis, nil, copies[0].Slot)
 			if len(cues) != len(shown) {
 				t.Fatalf("cues %+v, shown at %v", cues, shown)
 			}

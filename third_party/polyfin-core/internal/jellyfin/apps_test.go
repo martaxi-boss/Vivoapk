@@ -310,7 +310,7 @@ func TestFallbackFontsComeFromTheFontsFolder(t *testing.T) {
 func TestAPIKeysWithoutAUserChangeNothing(t *testing.T) {
 	t.Parallel()
 	s, token, views := browsing(t)
-	_, key, err := s.store.CreateAPIKey(t.Context(), "Script")
+	_, key, err := s.store.CreateAPIKey(t.Context(), "Script", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -575,7 +575,8 @@ func TestRestoreFilesDoNotStay(t *testing.T) {
 	}
 
 	others := []string{"notes.txt", "polyfin-20261001-040000.dump", ".polyfin-restore-x.dump"}
-	for _, name := range append(slices.Clone(others), ".polyfin-restore-0123456789abcdef.dump", ".polyfin-restore-fedcba9876543210.dump") {
+	for _, name := range append(slices.Clone(others), ".polyfin-restore-0123456789abcdef.dump", ".polyfin-restore-fedcba9876543210.dump",
+		".polyfin-restore-0123456789abcdef.list") {
 		if err := os.WriteFile(filepath.Join(h.dir, name), []byte("PGDMP"), 0o600); err != nil {
 			t.Fatal(err)
 		}

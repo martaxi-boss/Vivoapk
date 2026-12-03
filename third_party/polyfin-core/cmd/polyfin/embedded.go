@@ -14,6 +14,7 @@ import (
 	"github.com/moodiness/polyfin/internal/cluster"
 	"github.com/moodiness/polyfin/internal/config"
 	"github.com/moodiness/polyfin/internal/discovery"
+	"github.com/moodiness/polyfin/internal/folderlock"
 )
 
 // watchInterval is how often polyfin serve checks that the database it
@@ -33,6 +34,9 @@ type embeddedDatabase struct {
 
 	stopWatch context.CancelFunc
 	watching  sync.WaitGroup
+	// release gives back the data folder's lock (see startEmbedded); nil
+	// when none was taken.
+	release func()
 }
 
 // startEmbedded makes the cluster at first start, then starts it, with
@@ -40,7 +44,9 @@ type embeddedDatabase struct {
 // that has pg_ctl. The cluster is in the data folder, which is made or
 // checked first, as serve does (see config.PrepareDataFolder): this runs
 // before it. A fault of a folder that was chosen is left for serve to
-// tell.
+// tell. It holds the data folder's lock until stop: another Polyfin
+// running on the folder, a server or Polyfin Desktop, refuses the start
+// (see folderlock).
 func startEmbedded(ctx context.Context, path, dataDir string, logger *slog.Logger) (*embeddedDatabase, error) {
 	if _, err := config.PrepareDataFolder(dataDir, discovery.InContainer()); err != nil {
 		return nil, err
@@ -49,8 +55,17 @@ func startEmbedded(ctx context.Context, path, dataDir string, logger *slog.Logge
 	if err != nil {
 		return nil, err
 	}
+	release, err := folderlock.Lock(folderlock.File(dataDir))
+	if errors.Is(err, folderlock.ErrHeld) {
+		return nil, fmt.Errorf("%w, %s: stop it first, as one data folder runs one Polyfin at a time", err, dataDir)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock the data folder: %w", err)
+	}
 	db := newEmbedded(bin, dataDir, logger)
+	db.release = release
 	if err := db.start(ctx); err != nil {
+		release()
 		return nil, err
 	}
 	return db, nil
@@ -114,8 +129,11 @@ func (db *embeddedDatabase) watch(ctx context.Context) {
 func (db *embeddedDatabase) url() string { return db.cluster.URL() }
 
 // stop stops watching, then stops the cluster, once the server and any
-// restore no longer use it.
+// restore no longer use it, and gives back the data folder's lock.
 func (db *embeddedDatabase) stop() {
+	if db.release != nil {
+		defer db.release()
+	}
 	db.stopWatch()
 	db.watching.Wait()
 	if err := db.cluster.Stop(context.Background()); err != nil {

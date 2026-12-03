@@ -77,6 +77,11 @@ const home = {
       bandwidth: 'Bandwidth',
       sentToApps: 'sent to apps',
       receivedFromSources: 'received from sources',
+      /** Under the figures: the plays whose app reads the source itself, which they leave out. */
+      notCounted: (plays: number) =>
+        plays === 1
+          ? 'One app reads its source itself: its bytes are not counted.'
+          : `${plays} apps read their source themselves: their bytes are not counted.`,
       /** The Bandwidth chart: what every play moved over the period chosen. */
       history: {
         period: 'Period',

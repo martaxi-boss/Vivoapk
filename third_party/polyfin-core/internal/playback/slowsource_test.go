@@ -298,3 +298,110 @@ func TestHostsThatStopAnsweringAreKeptAsLongAsBefore(t *testing.T) {
 		t.Error("forgotten after a minute")
 	}
 }
+
+// A version relayed to a player, whose host takes the request and sends no
+// headers, fails it with a 502 once the source cache's wait for headers is
+// over, rather than holding it until the player gives up, and is passed
+// over a while, as a check before a redirect would: a player trying again
+// for the title alone gets another version.
+func TestRelayedSourcesWithoutHeadersFailInTime(t *testing.T) {
+	t.Parallel()
+	host := newSlowHost(1 << 20)
+	s := newService(t, host, "ffprobe-not-installed", nil)
+	s.sources.SetHeaderTimeout(200 * time.Millisecond)
+	version := library.Version{ID: accounts.ID{65}, URL: "https://93.184.216.34/prepared.mkv", Origin: library.Origin{Addon: accounts.ID{9}}}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+	request.Header.Set("Range", "bytes=0-")
+	recorder := httptest.NewRecorder()
+	started := time.Now()
+	err := s.Serve(recorder, request, version, Delivery{Relay: true, ContentType: "video/x-matroska"})
+	if !errors.Is(err, source.ErrNoAnswer) || recorder.Code != http.StatusBadGateway {
+		t.Fatalf("after %v: %d, %v", time.Since(started), recorder.Code, err)
+	}
+	if !s.Failed(version.ID) {
+		t.Error("the version is not passed over")
+	}
+}
+
+// A version relayed through the source cache whose source fails, as a
+// host refusing it or a torrent that does not start, is passed over a
+// while, as when a play meets the failure: a player trying again for the
+// title alone gets another version rather than the same failure.
+func TestRelayedSourcesThatFailArePassedOver(t *testing.T) {
+	t.Parallel()
+	s := newService(t, &fakeSource{status: http.StatusInternalServerError}, "ffprobe-not-installed", nil)
+	version := library.Version{ID: accounts.ID{66}, URL: "https://93.184.216.34/broken.mkv", Origin: library.Origin{Addon: accounts.ID{9}}}
+	s.analyses.Put(version.ID, media.Analysis{Duration: time.Hour, Size: 1 << 20, Format: "matroska,webm"})
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Set("Range", "bytes=0-")
+	recorder := httptest.NewRecorder()
+	if err := s.Serve(recorder, request, version, Delivery{Relay: true}); err == nil || recorder.Code != http.StatusBadGateway {
+		t.Fatalf("%d, %v", recorder.Code, err)
+	}
+	if !s.Failed(version.ID) {
+		t.Error("the version is not passed over")
+	}
+}
+
+// cutSource serves its file once, cut after cut bytes, then refuses it, as
+// a host that fails partway through a play.
+type cutSource struct {
+	fileSource
+	cut int64
+}
+
+func (c *cutSource) Open(ctx context.Context, method, target string, header http.Header, confined bool) (*http.Response, error) {
+	if c.count.Load() > 0 {
+		c.count.Add(1)
+		return &http.Response{StatusCode: http.StatusInternalServerError, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(nil))}, nil
+	}
+	response, err := c.fileSource.Open(ctx, method, target, header, confined)
+	if err == nil {
+		response.Body = io.NopCloser(io.MultiReader(io.LimitReader(response.Body, c.cut), errorReader{io.ErrUnexpectedEOF}))
+	}
+	return response, err
+}
+
+type errorReader struct{ err error }
+
+func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
+
+// A relayed source that fails once it sent some of the file, or that sends
+// no headers for a request further into it, as a play under way seeks,
+// marks nothing: the version played, and the play's next requests, as its
+// next plays, keep it.
+func TestRelayedSourcesFailingPastTheStartAreKept(t *testing.T) {
+	t.Parallel()
+	host := &cutSource{fileSource: fileSource{data: make([]byte, 8<<20)}, cut: 2 << 20}
+	s := newService(t, host, "ffprobe-not-installed", nil)
+	cut := library.Version{ID: accounts.ID{67}, URL: "https://93.184.216.34/cut.mkv", Origin: library.Origin{Addon: accounts.ID{9}}}
+	s.analyses.Put(cut.ID, media.Analysis{Duration: time.Hour, Size: int64(len(host.data)), Format: "matroska,webm"})
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Set("Range", "bytes=0-")
+	recorder := httptest.NewRecorder()
+	if err := s.Serve(recorder, request, cut, Delivery{Relay: true}); err == nil || recorder.Body.Len() == 0 {
+		t.Fatalf("the cut play: %d, %d bytes, %v", recorder.Code, recorder.Body.Len(), err)
+	}
+	if s.Failed(cut.ID) {
+		t.Error("a source failing once it sent the file is passed over")
+	}
+
+	slow := newSlowHost(1 << 20)
+	t.Cleanup(func() { close(slow.ready) })
+	s = newService(t, slow, "ffprobe-not-installed", nil)
+	s.sources.SetHeaderTimeout(200 * time.Millisecond)
+	seeked := library.Version{ID: accounts.ID{68}, URL: "https://93.184.216.34/prepared.mkv", Origin: library.Origin{Addon: accounts.ID{9}}}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	request = httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+	request.Header.Set("Range", "bytes=1000-")
+	recorder = httptest.NewRecorder()
+	if err := s.Serve(recorder, request, seeked, Delivery{Relay: true}); !errors.Is(err, source.ErrNoAnswer) || recorder.Code != http.StatusBadGateway {
+		t.Fatalf("the seek: %d, %v", recorder.Code, err)
+	}
+	if s.Failed(seeked.ID) {
+		t.Error("a seek with no headers passes the version over")
+	}
+}

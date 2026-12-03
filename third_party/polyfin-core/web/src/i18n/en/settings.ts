@@ -877,7 +877,10 @@ const settings = {
         'Set the public address under Settings › Notifications first: the sign-in starts and ends there, and the provider sends browsers back to it.',
       issuer: 'Issuer',
       issuerHelp:
-        'The provider’s issuer, exactly as its discovery document gives it, such as https://id.example.org or https://id.example.org/realms/home. Polyfin reads its /.well-known/openid-configuration. Empty turns the sign-in off.',
+        'The provider’s issuer, exactly as its discovery document gives it, such as https://id.example.org or https://id.example.org/realms/home. Polyfin reads its /.well-known/openid-configuration. It is an https:// address, or an http:// one on this machine (localhost), unless http:// is allowed below. Empty turns the sign-in off.',
+      allowHttp: 'Allow an http:// issuer',
+      allowHttpHelp:
+        'Accepts an issuer, and its endpoints, at http:// addresses off this machine. Over http://, the provider’s answers, its keys and tokens among them, cross the network unprotected: turn it on only for a provider on a network you fully trust. Off by default; turned on by the update for a server whose issuer was such an address.',
       name: 'Button name',
       nameHelp:
         'What the sign-in buttons say after “Sign in with”. Empty shows the issuer’s host name.',
@@ -888,7 +891,7 @@ const settings = {
         'The secret of a confidential client; leave it empty for a public client. It is never shown again. It is encrypted when the server has a POLYFIN_SECRET_KEY, and stored as is otherwise.',
       userClaim: 'Claim naming the user',
       userClaimHelp:
-        'The claim of the ID token that names someone’s account, without regard to case: preferred_username by default. The verified email comes next. A name alone never gives an existing account: it is linked under My account, or when you allowed it on the user’s page. Later sign-ins find the linked account whatever the claim says.',
+        'The claim of the ID token an account made by Create accounts is named after: preferred_username by default, the verified email when the claim is no valid name. A name never links an existing account: it is linked under My account, or with the email you give on the user’s page. Later sign-ins find the linked account whatever the claim says.',
       createAccounts: 'Create accounts',
       createAccountsHelp:
         'Someone no account is linked to gets a new one, named after the claim, else the email, with the permissions of a new account, signing in through the provider only. When an account has that name already, none is created. Off, they are refused. Off by default.',

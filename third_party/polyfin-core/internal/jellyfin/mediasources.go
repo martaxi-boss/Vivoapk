@@ -66,7 +66,7 @@ type MediaSourceInfo struct {
 type playable struct {
 	item      library.Item
 	versions  []library.Version
-	subtitles []library.ExternalSubtitle
+	subtitles titleSubtitles
 	tracks    trackPreferences
 	// unstarted tells a torrent version left out for a while, as it could
 	// not start (see playback.Service.Unstarted).
@@ -97,14 +97,15 @@ func (h *Handler) playable(ctx context.Context, user accounts.User, item library
 	var versionsErr error
 	var wg sync.WaitGroup
 	wg.Go(func() { p.versions, versionsErr = h.Library.Versions(ctx, user, item.ID) })
+	var subtitles []library.ExternalSubtitle
 	wg.Go(func() {
-		if subtitles, err := h.Library.Subtitles(ctx, user, item.ID); err == nil {
-			p.subtitles = subtitles
+		if files, err := h.Library.Subtitles(ctx, user, item.ID); err == nil {
+			subtitles = files
 		}
 	})
 	wg.Wait()
 	h.offer(ctx, user, &p, p.versions)
-	p.subtitles = h.keepSubtitles(user, item.ID, p.subtitles)
+	p.subtitles = h.keepSubtitles(user, item.ID, subtitles)
 	return p, versionsErr
 }
 
@@ -196,52 +197,135 @@ func (h *Handler) pinnedFirst(ctx context.Context, versions []library.Version) [
 	return versions
 }
 
-// externals are the subtitle files a version offers as streams: its
-// title's, then its own (see versionFiles). Those a user added and the
-// version's own are marked as made for the video, which ranks them before
-// the addons' files for the title (see trackPreferences.subtitle).
-func (h *Handler) externals(ctx context.Context, p playable, version library.Version) []playback.ExternalSubtitle {
-	files := h.versionFiles(ctx, p.subtitles, version)
-	streams := externalStreams(files)
+// versionSubtitles are a version's subtitle files as its streams list them,
+// for user (see titleSubtitles). front come first: the files of its title
+// first described, titles of them, then its own (see versionFiles). Its
+// tracks follow, then later, the title's files listed since, among the
+// text copies of its picture subtitles (see tailItems).
+type versionSubtitles struct {
+	front  []library.ExternalSubtitle
+	titles int
+	later  []library.ExternalSubtitle
+	user   accounts.ID
+}
+
+// streams describes the files before the tracks as the streams they are.
+// Those a user added and the version's own are marked as made for the
+// video, which ranks them before the addons' files for the title (see
+// trackPreferences.subtitle).
+func (s versionSubtitles) streams() []playback.ExternalSubtitle {
+	streams := externalStreams(s.front)
 	for i := range streams {
-		streams[i].Own = i >= len(p.subtitles) || files[i].Uploaded
+		streams[i].Own = i >= s.titles || s.front[i].Uploaded
 	}
 	return streams
 }
 
-// versionFiles lists the subtitle files of a version, which come first
-// among its streams: its title's, files, those users added then the
-// addons', followed by its own: beside a local file or listed with its
-// stream, then inside its torrent (see playback.Service.TorrentSubtitles).
-func (h *Handler) versionFiles(ctx context.Context, files []library.ExternalSubtitle, version library.Version) []library.ExternalSubtitle {
-	inside := h.Playback.TorrentSubtitles(ctx, version)
-	if len(version.Subtitles) == 0 && len(inside) == 0 {
-		return files
-	}
-	return slices.Concat(files, version.Subtitles, inside)
+// externals are the subtitle files a version lists before its tracks (see
+// versionFiles).
+func (h *Handler) externals(ctx context.Context, p playable, version library.Version) []playback.ExternalSubtitle {
+	return h.versionFiles(ctx, p.subtitles, version).streams()
 }
 
-// currentFile returns the subtitle file at index among files, version's
-// (see versionFiles), to serve now: one of the version's own as it is now,
-// as the links an addon lists with a stream expire with its version list
-// (see library.Service.VersionSubtitle). A file inside a torrent is served
-// as it is.
-func (h *Handler) currentFile(ctx context.Context, version library.Version, files []library.ExternalSubtitle, index int) (library.ExternalSubtitle, error) {
-	file := files[index]
-	if file.Torrent != nil || index < len(files)-len(version.Subtitles)-insideTorrent(files) {
+// versionFiles lists the subtitle files of a version: first its title's
+// first described, those users added then the addons', followed by its
+// own: beside a local file or listed with its stream, then inside its
+// torrent (see playback.Service.TorrentSubtitles); after its tracks, its
+// title's listed since. A file an addon lists for the title once the list
+// was kept thus moves none of the version's own streams.
+func (h *Handler) versionFiles(ctx context.Context, titles titleSubtitles, version library.Version) versionSubtitles {
+	first := titles.files[:titles.first:titles.first]
+	files := versionSubtitles{front: first, titles: len(first), later: titles.files[titles.first:], user: titles.user}
+	if inside := h.Playback.TorrentSubtitles(ctx, version); len(version.Subtitles) > 0 || len(inside) > 0 {
+		files.front = slices.Concat(first, version.Subtitles, inside)
+	}
+	return files
+}
+
+// tailItems are what a version of item lists after its tracks (see
+// playback.AppendTail), in the order they were first listed for the
+// user of files (see tailOrder): the text copies of its picture subtitles
+// that were read, once it is analyzed, and its title's files listed later.
+// One missing from this answer is skipped, those after it closing up, and
+// comes back at its place. The copies follow the version's own analysis,
+// never RemuxDB's description; when they cannot be read, those listed
+// before are listed still, as a database error or a request given up
+// says nothing of them. persist keeps the order of what is listed for the
+// first time, as descriptions do.
+func (h *Handler) tailItems(ctx context.Context, item accounts.ID, version library.Version, files versionSubtitles, analysis media.Analysis,
+	analyzed, persist bool) []playback.TailItem {
+	var copies []playback.TextCopy
+	known := true
+	if analyzed {
+		var err error
+		copies, err = h.Playback.TextCopies(ctx, version, analysis, files.front)
+		known = err == nil
+	}
+	if known && len(copies) == 0 && len(files.later) == 0 {
+		return nil
+	}
+	slots := make([]int, len(copies))
+	for i, c := range copies {
+		slots[i] = c.Slot
+	}
+	later := externalStreams(files.later)
+	order := h.tailOrder(files.user, item, version.ID, slots, len(later), persist)
+	items := make([]playback.TailItem, 0, len(order))
+	for _, entry := range order {
+		switch slot := -1 - entry; {
+		case entry >= 0 && entry < len(later):
+			later[entry].Own = files.later[entry].Uploaded
+			items = append(items, playback.TailItem{File: later[entry], Later: entry})
+		case entry < 0 && analyzed && (!known || slices.Contains(slots, slot)):
+			// The original as the version's streams list it now.
+			if original, ok := playback.CopyOriginal(analysis, files.front, slot); ok {
+				items = append(items, playback.TailItem{Copy: &playback.TextCopy{Original: original, Slot: slot}})
+			}
+		}
+	}
+	return items
+}
+
+// tailAt returns what a version of item lists at index past its tracks
+// (see tailItems), and whether index names one.
+func (h *Handler) tailAt(ctx context.Context, item accounts.ID, version library.Version, files versionSubtitles, index int) (playback.TailItem, bool) {
+	analysis, known, analyzed := h.knownAnalysis(ctx, version)
+	if !known {
+		analysis = media.Analysis{}
+	}
+	at := index - playback.TailBase(analysis, len(files.front))
+	if at < 0 {
+		return playback.TailItem{}, false
+	}
+	items := h.tailItems(ctx, item, version, files, analysis, analyzed, false)
+	if at >= len(items) {
+		return playback.TailItem{}, false
+	}
+	return items[at], true
+}
+
+// knownAnalysis tells a version's tracks as its descriptions do: its
+// analysis, when analyzed, else RemuxDB's description of its file, when
+// known.
+func (h *Handler) knownAnalysis(ctx context.Context, version library.Version) (analysis media.Analysis, known, analyzed bool) {
+	analysis, analyzed = h.Playback.Analyzed(ctx, version.ID)
+	known = analyzed
+	if !known {
+		analysis, known = h.RemuxDB.Described(version)
+	}
+	return analysis, known, analyzed
+}
+
+// currentFile returns a version's subtitle file to serve now: one of its
+// own listed with its stream as it is now, as the links an addon lists
+// with a stream expire with its version list (see
+// library.Service.VersionSubtitle). A file inside a torrent, or one of the
+// title's, is served as it is.
+func (h *Handler) currentFile(ctx context.Context, version library.Version, file library.ExternalSubtitle) (library.ExternalSubtitle, error) {
+	if file.Torrent != nil || !slices.ContainsFunc(version.Subtitles, func(own library.ExternalSubtitle) bool { return own.ID == file.ID }) {
 		return file, nil
 	}
 	return h.Library.VersionSubtitle(ctx, version, file)
-}
-
-// insideTorrent counts the files inside a version's torrent, which come
-// last among its subtitle files.
-func insideTorrent(files []library.ExternalSubtitle) int {
-	n := 0
-	for n < len(files) && files[len(files)-1-n].Torrent != nil {
-		n++
-	}
-	return n
 }
 
 // pictureCodecs are the codecs of the picture subtitle files beside local
@@ -316,15 +400,8 @@ func (h *Handler) mediaSources(r *http.Request, p playable, opened accounts.ID) 
 // (see playName); one whose tracks are unknown, with an estimate from its
 // labels, which names it only (see likelyName).
 func (h *Handler) describedSource(r *http.Request, p playable, version library.Version, id accounts.ID, n *versionNamer) MediaSourceInfo {
-	analysis, analyzed := h.Playback.Analyzed(r.Context(), version.ID)
-	known := analyzed
-	if !known {
-		analysis, known = h.RemuxDB.Described(version)
-	}
-	source := h.baseSource(r, p, version, id, analysis, known)
-	if analyzed {
-		source.MediaStreams = h.withTextCopies(r.Context(), p, version, analysis, source.MediaStreams)
-	}
+	analysis, known, analyzed := h.knownAnalysis(r.Context(), version)
+	source := h.baseSource(r, p, version, id, analysis, known, analyzed)
 	whole := !h.Playback.ReadsInput(version)
 	source.SupportsDirectPlay, source.SupportsDirectStream = whole, whole
 	if known {
@@ -345,15 +422,15 @@ func (h *Handler) describedSource(r *http.Request, p playable, version library.V
 // the first version.
 func (h *Handler) placeholderSource(r *http.Request, item library.Item) MediaSourceInfo {
 	version := library.Version{ID: item.ID, Item: item.ID, Name: item.Name, Runtime: item.Runtime}
-	source := h.baseSource(r, playable{item: item}, version, item.ID, media.Analysis{}, false)
+	source := h.baseSource(r, playable{item: item}, version, item.ID, media.Analysis{}, false, false)
 	source.SupportsDirectPlay, source.SupportsDirectStream = true, true
 	return source
 }
 
 // baseSource fills what every description of a version shares. analysis
-// tells the version's tracks when known: its analysis, or RemuxDB's
-// description of its file.
-func (h *Handler) baseSource(r *http.Request, p playable, version library.Version, id accounts.ID, analysis media.Analysis, known bool) MediaSourceInfo {
+// tells the version's tracks when known: its analysis, when analyzed, or
+// RemuxDB's description of its file.
+func (h *Handler) baseSource(r *http.Request, p playable, version library.Version, id accounts.ID, analysis media.Analysis, known, analyzed bool) MediaSourceInfo {
 	source := MediaSourceInfo{
 		Protocol:               "Http",
 		Id:                     id.String(),
@@ -385,7 +462,7 @@ func (h *Handler) baseSource(r *http.Request, p playable, version library.Versio
 		source.HasSegments = h.Commercials.Has(r.Context(), p.item.ID)
 	}
 	size, runtime := version.Size, version.Runtime
-	source.MediaStreams = h.sourceStreams(r.Context(), p, version, analysis, known)
+	source.MediaStreams = h.sourceStreams(r.Context(), p, version, analysis, known, analyzed)
 	if known {
 		source.MediaAttachments = mediaAttachments(analysis)
 		size = cmp.Or(analysis.Size, size)
@@ -407,40 +484,31 @@ func (h *Handler) baseSource(r *http.Request, p playable, version library.Versio
 }
 
 // sourceStreams lists a version's streams as baseSource describes them:
-// the subtitle files, then its tracks when analysis tells them.
-func (h *Handler) sourceStreams(ctx context.Context, p playable, version library.Version, analysis media.Analysis, known bool) []playback.MediaStream {
+// the subtitle files, then its tracks when analysis tells them, then what
+// comes after them (see tailItems), numbered 0, 1, 2 and so on, as
+// Jellyfin numbers them, since some apps read a stream by its place.
+func (h *Handler) sourceStreams(ctx context.Context, p playable, version library.Version, analysis media.Analysis, known, analyzed bool) []playback.MediaStream {
 	language := h.Accounts.Settings().Language
+	files := h.versionFiles(ctx, p.subtitles, version)
+	var streams []playback.MediaStream
 	if known {
-		return playback.MediaStreams(analysis, h.externals(ctx, p, version), language)
+		streams = playback.MediaStreams(analysis, files.streams(), language)
+	} else {
+		analysis = media.Analysis{}
+		streams = playback.ExternalStreams(files.streams(), language)
 	}
-	return playback.ExternalStreams(h.externals(ctx, p, version), language)
+	items := h.tailItems(ctx, p.item.ID, version, files, analysis, analyzed, true)
+	if len(items) == 0 {
+		return streams
+	}
+	return playback.AppendTail(streams, playback.TailBase(analysis, len(files.front)), items, language)
 }
 
 // versionStreams lists a version's streams as describedSource describes
-// them, with the text copies of its picture subtitles.
+// them.
 func (h *Handler) versionStreams(ctx context.Context, p playable, version library.Version) []playback.MediaStream {
-	analysis, analyzed := h.Playback.Analyzed(ctx, version.ID)
-	known := analyzed
-	if !known {
-		analysis, known = h.RemuxDB.Described(version)
-	}
-	streams := h.sourceStreams(ctx, p, version, analysis, known)
-	if analyzed {
-		streams = h.withTextCopies(ctx, p, version, analysis, streams)
-	}
-	return streams
-}
-
-// withTextCopies lists after a version's streams the text copies of its
-// picture subtitles that were read (see playback.Service.TextCopies).
-// They follow the version's own analysis, never RemuxDB's description.
-func (h *Handler) withTextCopies(ctx context.Context, p playable, version library.Version, analysis media.Analysis,
-	streams []playback.MediaStream) []playback.MediaStream {
-	copies := h.Playback.TextCopies(ctx, version, analysis, h.versionFiles(ctx, p.subtitles, version))
-	if len(copies) == 0 {
-		return streams
-	}
-	return playback.AppendTextCopies(streams, copies, h.Accounts.Settings().Language)
+	analysis, known, analyzed := h.knownAnalysis(ctx, version)
+	return h.sourceStreams(ctx, p, version, analysis, known, analyzed)
 }
 
 // textCopyOf is the index of the text copy of the subtitle of index
@@ -456,19 +524,17 @@ func textCopyOf(streams []playback.MediaStream, index int) int {
 
 // streamURL is the address players fetch a version from when they use a
 // media source's Path. Players send no credentials with it, so it carries a
-// grant signed for the caller, which tells whether Polyfin must relay the
-// source rather than redirect the player to it; a relayed one also says
-// so in relayParameter, for Polyfin's script (see boostRelay). The grant
-// names the caller's device: the bytes of the address are that device's
-// playback's (see mediaDevice).
+// grant signed for the caller (see keyedGrant), which tells whether Polyfin
+// must relay the source rather than redirect the player to it; a relayed
+// one also says so in relayParameter, for Polyfin's script (see
+// boostRelay). The grant names the caller's device: the bytes of the
+// address are that device's playback's (see mediaDevice).
 func (h *Handler) streamURL(r *http.Request, item, sourceID accounts.ID, version library.Version, container string, relay bool) string {
-	caller := callerFrom(r.Context())
-	grant := h.grant(playback.Grant{Version: version.ID, User: caller.User.ID, Device: caller.Device.ID, Relay: relay})
 	query := url.Values{
 		"static":        {"true"},
 		"mediaSourceId": {sourceID.String()},
 		"Tag":           {version.ID.String()},
-		grantParameter:  {grant},
+		grantParameter:  {h.grant(keyedGrant(r, version.ID, relay))},
 	}
 	if relay {
 		query.Set(relayParameter, "1")
@@ -576,12 +642,21 @@ func containerOfName(filename string) string {
 	}
 }
 
-// subtitleURL is a subtitle's DeliveryUrl: relative, with the caller's
-// token, as Jellyfin writes it.
-func subtitleURL(r *http.Request, item, sourceID accounts.ID, index int, format string) string {
-	target := "/Videos/" + hyphenated(item) + "/" + sourceID.String() + "/Subtitles/" + strconv.Itoa(index) + "/0/Stream." + format
-	if token := callerFrom(r.Context()).Token; token != "" {
-		target += "?ApiKey=" + url.QueryEscape(token)
+// subtitleURL is a subtitle's DeliveryUrl: relative, as Jellyfin writes
+// it, with a grant for the caller (see deliveryQuery).
+func (h *Handler) subtitleURL(r *http.Request, item, sourceID accounts.ID, index int, format string) string {
+	return "/Videos/" + hyphenated(item) + "/" + sourceID.String() + "/Subtitles/" + strconv.Itoa(index) + "/0/Stream." + format + h.deliveryQuery(r)
+}
+
+// deliveryQuery is the query of a DeliveryUrl made for r's caller: a
+// grant given to the caller (see keyedGrant), for its device, or for an
+// API key's caller naming the key, for the user it named. Jellyfin writes
+// the caller's token there, which would open the whole API to whoever
+// reads the address; a grant plays media alone, and ends with the device's
+// sign-in or the key. Empty for a request made with neither.
+func (h *Handler) deliveryQuery(r *http.Request) string {
+	if callerFrom(r.Context()).Token == "" {
+		return ""
 	}
-	return target
+	return "?" + grantParameter + "=" + h.grant(keyedGrant(r, accounts.ID{}, false))
 }
