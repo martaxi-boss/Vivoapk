@@ -1,0 +1,9 @@
+# Polyfin v0.100.1 — first SQL migration component
+
+Reference tree `6ef232102a6a6886d6a643713fddb3be09f8895a`, MIT (see `third_party/polyfin/LICENSE`). This is the first functional database component, **not yet the active bridge catalog**. No production configuration or database migration is authorised by its CI alone.
+
+- `upstream.go`: source-extracted `Title`, `listing`, `episodeEntry`, `storeTitles` (vod.go); `Fold` (names.go); `likePattern` (lineup.go); `Backoff`, `Due` (iptv.go); catalog helpers, count/page SQL and scan (vodserve.go); group/name SQL (groups.go, titlenames.go). Only account ID becomes pgtype.UUID, service receives a transaction and returns Title for later Jellyfin adaptation rather than Stremio.Meta.
+- `schema.sql`: original VOD table definitions and indexes (0040, 0290, 0291); iptv_sources limited to relevant original fields, because this connector uses its authenticated Mega OTT source identity rather than the original addon registration. No provider credentials or media addresses stored by registration.
+- `store.go`: thin transaction/schema adapter: both validated Xtream lists are replaced together; repeatable-read count/page; old rows kept on failure; original Backoff/Due; stale completion rejected. Complete lists and opaque source ID must come from the authorised session boundary, never HTTP request parameters. Credentials/URL headers prohibited; image reference validation remains an integration gate. No production wiring, scheduler, live channel import, Xtream on-demand details or client acceptance claimed yet.
+- `store_test.go`: synthetic fixture scopes in disposable PostgreSQL 16 only; check original paging/search/categories, duplicate handling, rollback, stale cleanup, retry schedule, persistence on pool restart and scope isolation.
+- Exact pgx/v5 and x/text versions from the reference, with pinned sums and build-only Go toolchain; no new VPS server or runtime dependency installation.

@@ -1,5 +1,10 @@
 # Estado efetivo — 03/12/2026
 
+## Primeira integração SQL — 03/12/2026
+
+Componente VOD extraído diretamente do Polyfin v0.100.1: schema, storeTitles/CopyFrom, CatalogWindow, Backoff/Due, testes PostgreSQL 16 e proveniência em `internal/polyfiniptv`. CI pendente desta revisão; ainda não ligado ao conector, sem instalação. REA #47080002547 confirmou base existente com quatro objetos legados, sem role vivoapk; não apagar dados ou reutilizar tabelas antigas. Esquema dedicado necessário. Não confundir esta componente com a conclusão da migração, lineup, detalhes, cache ou aceitação real.
+
+
 ## Revisão de contrato e auditoria 03/12/2026
 
 A ordem atual autoriza catálogo PostgreSQL persistente no serviço já existente; substitui a proibição histórica. Ver [BOOTSTRAP](../BOOTSTRAP.md). Esta revisão é **documental**, sem implementação ou implantação da nova arquitetura. O estado atual continua com catálogo RAM e TTL 15 min; persistência, sincronização 12h e cache original ainda não implementadas.
