@@ -756,6 +756,9 @@ func (s *Service) view(ctx context.Context, user accounts.User) (view, error) {
 // kept, but not used. A request without a user, made with an API key,
 // browses the server's addons too.
 func viewSources(user accounts.User, settings accounts.Settings) (shared, personal bool) {
+	if user.ProviderIssuer==accounts.MegaOTTIssuer{
+		return false,!user.Restricted()&&settings.PersonalAddonsAllowed(user)
+	}
 	if user.Restricted() || user.ID == (accounts.ID{}) || !settings.PersonalAddonsAllowed(user) {
 		return true, false
 	}
@@ -789,6 +792,20 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 		}
 		v.others = others
 	}
+	if user.ProviderIssuer==accounts.MegaOTTIssuer{
+		// Treat other variants and all shared sources as outside the
+		// device's native view, even when a cached item names them.
+		for _,scope:=range []addons.Scope{addons.Shared(),addons.Personal(user.ID)}{
+			list,err:=s.addons.Addons(ctx,scope)
+			if err!=nil{return view{},err}
+			for _,a:=range list{
+				if scope.Owner==nil||!personal||!a.Enabled||!accounts.SubscriptionSourceAllowed(ctx,user,a.ID){
+					v.others[a.ID]=true
+					v.withheld=append(v.withheld,a.ID)
+				}
+			}
+		}
+	}
 	if user.ID != (accounts.ID{}) {
 		hidden, err := s.hiddenTitles(ctx, user.ID)
 		if err != nil {
@@ -810,7 +827,7 @@ func (s *Service) buildView(ctx context.Context, user accounts.User) (view, erro
 		byID := map[accounts.ID]installed{}
 		for _, addon := range list {
 			switch {
-			case !addon.Enabled:
+			case !addon.Enabled || !accounts.SubscriptionSourceAllowed(ctx,user,addon.ID):
 			case scope.Owner == nil && !addon.UsedBy.Uses(user):
 				v.withheld = append(v.withheld, addon.ID)
 			default:

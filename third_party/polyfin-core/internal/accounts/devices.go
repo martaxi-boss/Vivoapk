@@ -106,6 +106,7 @@ type Device struct {
 	UserID ID
 	DeviceInfo
 	Capabilities   Capabilities
+	SubscriptionSource *ID `json:"-"`
 	CreatedAt      time.Time
 	LastActivityAt time.Time
 	// Unfamiliar is set by SignInDevice only: the account signed in from
@@ -113,13 +114,13 @@ type Device struct {
 	Unfamiliar bool
 }
 
-const deviceColumns = "d.id, d.user_id, d.device_id, d.device_name, d.client, d.client_version, d.remote_address, d.capabilities, d.created_at, d.last_activity_at, d.provider"
+const deviceColumns = "d.id, d.user_id, d.device_id, d.device_name, d.client, d.client_version, d.remote_address, d.capabilities, d.created_at, d.last_activity_at, d.provider, d.subscription_source_id"
 
 func scanDevice(row pgx.Row, extra ...any) (Device, error) {
 	var device Device
 	var capabilities []byte
 	err := row.Scan(append([]any{&device.ID, &device.UserID, &device.DeviceID, &device.DeviceName, &device.Client,
-		&device.ClientVersion, &device.RemoteAddress, &capabilities, &device.CreatedAt, &device.LastActivityAt, &device.Provider}, extra...)...)
+		&device.ClientVersion, &device.RemoteAddress, &capabilities, &device.CreatedAt, &device.LastActivityAt, &device.Provider, &device.SubscriptionSource}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return device, ErrNotFound
 	}
@@ -147,16 +148,21 @@ func scanDevice(row pgx.Row, extra ...any) (Device, error) {
 // through the same path as any other sign-out, the device signing in
 // never. A user who held more before the bound is brought down to it.
 func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (string, Device, error) {
-	return s.signInDevice(ctx,user,info,"")
+	return s.signInDevice(ctx,user,info,"",nil)
 }
 
 // SignInProviderDevice rechecks the native commercial user under its row
 // lock, so a revocation between login and device issuance cannot revive it.
-func(s *Store)SignInProviderDevice(ctx context.Context,user ID,info DeviceInfo,issuer string)(string,Device,error){
-	if issuer==""{return "",Device{},ErrInvalidCredentials}
-	return s.signInDevice(ctx,user,info,issuer)
+func(s *Store)SignInProviderDevice(ctx context.Context,user ID,info DeviceInfo,issuer string,source ...ID)(string,Device,error){
+	if issuer==""||len(source)>1{return "",Device{},ErrInvalidCredentials}
+	var selected *ID
+	if len(source)==1{
+		if source[0]==(ID{}){return "",Device{},ErrInvalidCredentials}
+		selected=&source[0]
+	}
+	return s.signInDevice(ctx,user,info,issuer,selected)
 }
-func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer string)(string,Device,error){
+func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer string,selected *ID)(string,Device,error){
 	if !info.Bounded() {
 		return "", Device{}, ErrInvalidDevice
 	}
@@ -170,11 +176,20 @@ func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer st
 			current,e:=scanUser(tx.QueryRow(ctx,"SELECT "+userColumns+" FROM users WHERE id=$1 FOR UPDATE",user))
 			if e!=nil{return e}
 			if current.Refused(s.now())||current.IsAdministrator||!current.ProviderOnly||current.ProviderIssuer!=issuer{return ErrDisabled}
+			if selected!=nil{
+				var found ID
+				e=tx.QueryRow(ctx,"SELECT id FROM addons WHERE id=$1 AND owner_id=$2 AND kind='xtream' AND enabled FOR SHARE",*selected,user).Scan(&found)
+				if e!=nil{return ErrDisabled}
+				// Give every commercial re-login a fresh native device ID,
+				// so grants signed before a change of source cannot be reused.
+				signedOut,e=deletedDevices(tx.Query(ctx,"DELETE FROM devices d USING users u WHERE u.id=d.user_id AND d.user_id=$1 AND d.device_id=$2 RETURNING "+signedOutColumns,user,info.DeviceID))
+				if e!=nil{return e}
+			}
 		}
 		var err error
 		device, err = scanDevice(tx.QueryRow(ctx, `INSERT INTO devices AS d
-				(user_id, token_hash, device_id, device_name, client, client_version, remote_address, provider)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				(user_id, token_hash, device_id, device_name, client, client_version, remote_address, provider, subscription_source_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			ON CONFLICT (user_id, device_id) DO UPDATE SET
 				token_hash = excluded.token_hash,
 				device_name = excluded.device_name,
@@ -183,9 +198,10 @@ func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer st
 				remote_address = excluded.remote_address,
 				capabilities = '{}',
 				provider = excluded.provider,
+				subscription_source_id = excluded.subscription_source_id,
 				last_activity_at = greatest(d.last_activity_at, now())
 			RETURNING `+deviceColumns,
-			user, hash, info.DeviceID, info.DeviceName, info.Client, info.ClientVersion, info.RemoteAddress, info.Provider))
+			user, hash, info.DeviceID, info.DeviceName, info.Client, info.ClientVersion, info.RemoteAddress, info.Provider, selected))
 		if err != nil {
 			return err
 		}
@@ -197,13 +213,14 @@ func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer st
 		// The activity of a device is written once a minute while it asks
 		// for anything, as one that is playing does with its progress: it
 		// is among the latest, and goes after every device left unused.
-		signedOut, err = deletedDevices(tx.Query(ctx, `DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.id IN (
+		retired, err := deletedDevices(tx.Query(ctx, `DELETE FROM devices d USING users u WHERE u.id = d.user_id AND d.id IN (
 				SELECT id FROM devices WHERE user_id = $1 AND id <> $2
 				ORDER BY last_activity_at DESC, created_at DESC, id OFFSET $3)
 			RETURNING `+signedOutColumns, user, device.ID, MaxUserDevices-1))
 		if err != nil {
 			return err
 		}
+		signedOut=append(signedOut,retired...)
 		// The admin sessions taken from this device's sign-ins, this user's
 		// earlier one or another user's, end: the browser's web client now
 		// holds this sign-in, which the admin app takes again if asked.

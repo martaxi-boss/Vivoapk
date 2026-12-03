@@ -173,8 +173,8 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request, user accounts.U
 	var device accounts.Device
 	var err error
 	if h.SubscriptionUser!=nil{
-		if !h.SubscriptionUser(user){processingError(w,http.StatusForbidden);return}
-		token,device,err=h.Accounts.SignInProviderDevice(r.Context(),user.ID,info,user.ProviderIssuer)
+		if !h.SubscriptionUser(user)||user.LoginSource==(accounts.ID{}){processingError(w,http.StatusForbidden);return}
+		token,device,err=h.Accounts.SignInProviderDevice(r.Context(),user.ID,info,user.ProviderIssuer,user.LoginSource)
 	}else{
 		token,device,err=h.Accounts.SignInDevice(r.Context(),user.ID,info)
 	}
@@ -192,6 +192,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request, user accounts.U
 		h.internalError(w, r, err)
 		return
 	}
+	if h.SubscriptionUser!=nil&&!h.attachSubscriptionSource(r,user,device){processingError(w,http.StatusForbidden);return}
 	dto, err := h.userDto(r.Context(), user)
 	if err != nil {
 		h.internalError(w, r, err)

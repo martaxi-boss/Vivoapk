@@ -51,3 +51,34 @@ func(s *Store)EndProviderSubscription(ctx context.Context,id ID,issuer,subject s
  }
  return e
 }
+
+// MegaOTTIssuer identifies the narrowly scoped commercial accounts. It
+// does not identify a DNS or an individual client.
+const MegaOTTIssuer = "urn:vivoapk:megaott"
+
+type subscriptionScopeKey struct{}
+type subscriptionScope struct{ user, source ID }
+
+// WithSubscriptionSource is populated only from the authenticated native
+// device (or the just-provisioned device during sign-in), never a request
+// parameter or a client-supplied platform label.
+func WithSubscriptionSource(ctx context.Context,user,source ID)context.Context{
+ return context.WithValue(ctx,subscriptionScopeKey{},subscriptionScope{user,source})
+}
+func SubscriptionSource(ctx context.Context,user ID)(ID,bool){
+ scope,ok:=ctx.Value(subscriptionScopeKey{}).(subscriptionScope)
+ return scope.source,ok&&scope.user==user&&scope.source!=(ID{})
+}
+func SubscriptionSourceAllowed(ctx context.Context,u User,source ID)bool{
+ if u.ProviderIssuer!=MegaOTTIssuer{return true}
+ selected,ok:=SubscriptionSource(ctx,u.ID)
+ return ok&&selected==source
+}
+// KeepSubscriptionSource keeps the same narrow authority in work native
+// library requests share with background readers.
+func KeepSubscriptionSource(dst,src context.Context)context.Context{
+ if scope,ok:=src.Value(subscriptionScopeKey{}).(subscriptionScope);ok{
+  return context.WithValue(dst,subscriptionScopeKey{},scope)
+ }
+ return dst
+}

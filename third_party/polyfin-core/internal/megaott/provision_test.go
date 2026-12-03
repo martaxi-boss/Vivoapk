@@ -29,18 +29,24 @@ func (s *sourceRecorder) Add(_ context.Context,scope addons.Scope,source iptv.Ne
  if scope.Owner==nil||!confined||source.Account.Kind!=addons.KindXtream||source.Options==nil||source.Options.Movies==nil||!*source.Options.Movies||source.Options.Series==nil||!*source.Options.Series||source.Options.LiveTv==nil||!*source.Options.LiveTv||source.Guide!=iptv.ProviderGuide(source.Account){s.t.Fatal("invalid native source request")}
  s.calls++
  a:=addons.Addon{ID:accounts.ID{byte(s.calls)},Kind:addons.KindXtream,Enabled:true}
- s.entries[*scope.Owner]=[]addons.Addon{a}
+ s.entries[*scope.Owner]=append(s.entries[*scope.Owner],a)
  s.sources[a.ID]=source.Account
  return a,nil
 }
 func (s *sourceRecorder) SetEnabled(_ context.Context,scope addons.Scope,id accounts.ID,enabled bool)(addons.Addon,error){
- if scope.Owner==nil||len(s.entries[*scope.Owner])!=1||s.entries[*scope.Owner][0].ID!=id{return addons.Addon{},ErrDenied}
- s.entries[*scope.Owner][0].Enabled=enabled
- return s.entries[*scope.Owner][0],nil
+ if scope.Owner==nil{return addons.Addon{},ErrDenied}
+ for i,entry:=range s.entries[*scope.Owner]{
+  if entry.ID==id{entry.Enabled=enabled;s.entries[*scope.Owner][i]=entry;return entry,nil}
+ }
+ return addons.Addon{},ErrDenied
 }
 func (s *sourceRecorder) NativeAccount(_ context.Context,scope addons.Scope,id accounts.ID)(iptv.Account,error){
- if scope.Owner==nil||len(s.entries[*scope.Owner])!=1||s.entries[*scope.Owner][0].ID!=id{return iptv.Account{},ErrDenied}
- return s.sources[id],nil
+ if scope.Owner!=nil{
+  for _,entry:=range s.entries[*scope.Owner]{
+   if entry.ID==id{return s.sources[id],nil}
+  }
+ }
+ return iptv.Account{},ErrDenied
 }
 
 func TestNativeProvisionAndPersistentDevice(t *testing.T){
@@ -70,4 +76,26 @@ func TestNativeProvisionAndPersistentDevice(t *testing.T){
  if _,e=p.provision(ctx,changed);!errors.Is(e,ErrSourceChange)||rec.calls!=2{t.Fatal("changed device origin silently replaced")}
  if _,e=users.UpdateUser(ctx,u.ID,accounts.UserChanges{EndsAt:new(now.Add(-time.Second))},nil);e!=nil{t.Fatal(e)}
  if _,_,e=users.DeviceByToken(ctx,token,d.RemoteAddress);!errors.Is(e,accounts.ErrNotFound){t.Fatal("exact expiry did not refuse token")}
+}
+
+func TestSubscriptionVariantsNativePostgres(t *testing.T){
+ accounts.LowerPasswordCostForTests()
+ ctx:=t.Context()
+ pool:=migrated.New(t)
+ users,e:=accounts.Open(ctx,pool);if e!=nil{t.Fatal(e)}
+ if _,e=users.UpdateSettings(ctx,Policy(users.Settings()));e!=nil{t.Fatal(e)}
+ now:=time.Now().UTC().Truncate(time.Second)
+ rec:=&sourceRecorder{t:t,entries:map[accounts.ID][]addons.Addon{},sources:map[accounts.ID]iptv.Account{}}
+ p:=&Provisioner{users:users,sources:rec,addons:rec,now:func()time.Time{return now}}
+ g:=Grant{binding:megaBinding{ID:101,DNS:"https://alpha.zvpnm.com",SmartDNS:"https://alpha.daizsmart.com"},expiry:now.Add(time.Hour),connections:1,
+ source:iptv.Account{Kind:addons.KindXtream,Server:"https://alpha.zvpnm.com",Username:"alpha",Password:"fixture-only"}}
+ first,e:=p.provision(ctx,g);if e!=nil{t.Fatal(e)}
+ tv:=g;tv.binding.TV=true;tv.source.Server=g.binding.SmartDNS;tv.connections=2;tv.expiry=now.Add(2*time.Hour)
+ second,e:=p.provision(ctx,tv);if e!=nil{t.Fatal(e)}
+ if first.ID!=second.ID||first.LoginSource==second.LoginSource||rec.calls!=2||second.MaxPlaybacks!=1||!second.EndsAt.Equal(g.expiry){t.Fatal("variant identity, source or shared entitlement mismatch")}
+ again,e:=p.provision(ctx,g);if e!=nil||again.LoginSource!=first.LoginSource||rec.calls!=2{t.Fatal("source duplicated per device")}
+ wrong:=tv;wrong.source.Password="new-password"
+ if _,e=p.provision(ctx,wrong);!errors.Is(e,ErrSourceChange){t.Fatal("uncoordinated credential rotation accepted")}
+ wrong=tv;wrong.binding.SmartDNS="https://new.daizsmart.com";wrong.source.Server=wrong.binding.SmartDNS
+ if _,e=p.provision(ctx,wrong);!errors.Is(e,ErrSourceChange)||rec.calls!=2{t.Fatal("uncoordinated third source accepted")}
 }

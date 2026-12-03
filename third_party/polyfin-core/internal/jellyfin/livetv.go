@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -1327,6 +1328,15 @@ func (h *Handler) serveChannel(w http.ResponseWriter, r *http.Request, user acco
 func (h *Handler) liveLink(r *http.Request, channel accounts.ID, grant string) func(target, name string) string {
 	base := baseURL(r) + "/Videos/" + channel.String() + "/live/"
 	return func(target, name string) string {
+		if h.SubscriptionUser!=nil{
+			// A signed base64 URL is not confidential. Keep the native
+			// playlist/file relay and conceal both target and filename.
+			sealed:=h.Playback.Signer().SealLink(grant,target)
+			ext:=strings.ToLower(path.Ext(name))
+			switch ext{case ".m3u8",".ts",".m4s",".mp4",".aac",".vtt",".key",".mp3",".webvtt":default:ext=""}
+			q:=url.Values{grantParameter:{grant},"sealed":{sealed}}
+			return base+"media"+ext+"?"+q.Encode()
+		}
 		q := url.Values{grantParameter: {grant}, "target": {base64.RawURLEncoding.EncodeToString([]byte(target))},
 			"sign": {h.Playback.Signer().Link(grant, target)}}
 		return base + url.PathEscape(name) + "?" + q.Encode()
@@ -1339,9 +1349,19 @@ func (h *Handler) liveLink(r *http.Request, channel accounts.ID, grant string) f
 func (h *Handler) liveFile(w http.ResponseWriter, r *http.Request) {
 	token := query(r, grantParameter)
 	user, grant, stands := h.granted(r, token)
-	target, decodeErr := base64.RawURLEncoding.DecodeString(query(r, "target"))
+	var target []byte
+	validLink:=false
+	if stands{
+		if h.SubscriptionUser!=nil{
+			decoded,err:=h.Playback.Signer().OpenLink(token,query(r,"sealed"))
+			target,validLink=[]byte(decoded),err==nil
+		}else{
+			decoded,err:=base64.RawURLEncoding.DecodeString(query(r,"target"))
+			target,validLink=decoded,err==nil&&h.Playback.Signer().VerifyLink(token,string(decoded),query(r,"sign"))
+		}
+	}
 	opened, ok := parseGUID(r.PathValue("itemId"))
-	if !stands || !ok || decodeErr != nil || !h.Playback.Signer().VerifyLink(token, string(target), query(r, "sign")) {
+	if !stands || !ok || !validLink {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}

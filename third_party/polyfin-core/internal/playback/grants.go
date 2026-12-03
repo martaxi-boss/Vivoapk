@@ -2,6 +2,8 @@ package playback
 
 import (
 	"cmp"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -171,4 +173,32 @@ func (s Signer) Mark(purpose, value string) string {
 // VerifyMark reports whether signature is Mark's for purpose and value.
 func (s Signer) VerifyMark(purpose, value, signature string) bool {
 	return hmac.Equal([]byte(s.Mark(purpose, value)), []byte(signature))
+}
+
+// The commercial listener keeps provider URLs confidential, including
+// the signed HLS targets. Use a domain-separated key from the existing
+// server signing secret, with the original grant as associated data.
+func(s Signer)linkCipher()(cipher.AEAD,error){
+ h:=hmac.New(sha256.New,s.secret)
+ h.Write([]byte("vivoapk.playback.sealed-link.v1\x00"+cmp.Or(s.domain,grantDomain)))
+ block,e:=aes.NewCipher(h.Sum(nil))
+ if e!=nil{return nil,e}
+ return cipher.NewGCM(block)
+}
+const maxSealedTarget=16384
+func(s Signer)SealLink(grant,target string)string{
+ if grant==""||target==""||len(target)>maxSealedTarget{return ""}
+ a,e:=s.linkCipher();if e!=nil{return ""}
+ nonce:=make([]byte,a.NonceSize())
+ if _,e=rand.Read(nonce);e!=nil{return ""}
+ return base64.RawURLEncoding.EncodeToString(a.Seal(nonce,nonce,[]byte(target),[]byte(grant)))
+}
+func(s Signer)OpenLink(grant,sealed string)(string,error){
+ if grant==""||sealed==""||len(sealed)>base64.RawURLEncoding.EncodedLen(maxSealedTarget+64){return "",ErrInvalidGrant}
+ a,e:=s.linkCipher();if e!=nil{return "",ErrInvalidGrant}
+ raw,e:=base64.RawURLEncoding.DecodeString(sealed)
+ if e!=nil||len(raw)<a.NonceSize()+a.Overhead(){return "",ErrInvalidGrant}
+ plain,e:=a.Open(nil,raw[:a.NonceSize()],raw[a.NonceSize():],[]byte(grant))
+ if e!=nil||len(plain)==0||len(plain)>maxSealedTarget{return "",ErrInvalidGrant}
+ return string(plain),nil
 }

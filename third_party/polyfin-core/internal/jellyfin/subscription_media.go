@@ -6,6 +6,7 @@ import (
  "sync"
 
  "github.com/moodiness/polyfin/internal/accounts"
+ "github.com/moodiness/polyfin/internal/library"
 )
 
 // A request lease cancels only the in-flight HTTP media requests of the
@@ -61,6 +62,8 @@ func(h *Handler)bindSubscriptionMedia(r *http.Request,user accounts.User,device 
  // either sees this lease or the recheck sees the deleted native device.
  signed,e:=h.Accounts.SignedIn(r.Context(),device)
  if e!=nil||!signed||r.Context().Err()!=nil{l.cancel();return false}
+ native,e:=h.Accounts.Device(r.Context(),device)
+ if e!=nil||!h.attachSubscriptionSource(r,user,native){l.cancel();return false}
  if user.EndsAt!=nil{
   ctx,cancel:=context.WithDeadline(r.Context(),*user.EndsAt)
   // Parent cancellation frees the deadline timer at request completion.
@@ -83,4 +86,17 @@ func(h *Handler)stopSubscriptionPlayback(device accounts.SignedOutDevice){
  }
  h.sessions.Stop(device.ID)
  h.served.stopped(device.UserID,device.ID)
+}
+
+// Device source is the sealed native sign-in's association, not the
+// untrusted app headers of subsequent requests.
+func(h *Handler)attachSubscriptionSource(r *http.Request,user accounts.User,device accounts.Device)bool{
+ if h.SubscriptionUser==nil{return true}
+ if device.UserID!=user.ID||device.SubscriptionSource==nil||*device.SubscriptionSource==(accounts.ID{}){return false}
+ if selected,ok:=accounts.SubscriptionSource(r.Context(),user.ID);ok{
+  return selected==*device.SubscriptionSource
+ }
+ ctx:=accounts.WithSubscriptionSource(r.Context(),user.ID,*device.SubscriptionSource)
+ *r=*r.WithContext(library.PerRequest(ctx))
+ return true
 }

@@ -48,6 +48,9 @@ const (
 
 // User is an account usable from Jellyfin apps and the admin interface.
 type User struct {
+	// LoginSource is a transient result of authorized commercial provisioning.
+	// Never persisted as a user property or exposed through the API.
+	LoginSource ID `json:"-"`
 	ID              ID
 	Name            string
 	IsAdministrator bool

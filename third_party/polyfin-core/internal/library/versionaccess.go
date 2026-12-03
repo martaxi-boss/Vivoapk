@@ -21,6 +21,7 @@ import (
 func (s *Service) listedFor(ctx context.Context, user accounts.User, version Version) (Version, bool, error) {
 	shared, personal := viewSources(user, s.settings())
 	theirs := func(addon accounts.ID) (bool, error) {
+		if !accounts.SubscriptionSourceAllowed(ctx,user,addon){return false,nil}
 		installed, owner, err := s.addons.FindOwner(ctx, addon)
 		if errors.Is(err, addons.ErrNotFound) {
 			return false, nil

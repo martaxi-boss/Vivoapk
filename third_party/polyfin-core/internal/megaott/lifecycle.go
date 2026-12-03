@@ -39,20 +39,26 @@ func(p *Provisioner)revalidateOne(ctx context.Context,sub accounts.ProviderSubje
  owned,e:=p.addons.Addons(ctx,scope)
  if e!=nil{return ErrOrigin}
  if u.Refused(now){return p.end(ctx,sub,scope,owned,now)}
- if len(owned)!=1||owned[0].Kind!=addons.KindXtream||!owned[0].Enabled{
-  // An incomplete provisioning attempt has no right to serve old data.
-  return p.end(ctx,sub,scope,owned,now)
+ if len(owned)==0||len(owned)>2{return p.end(ctx,sub,scope,owned,now)}
+ limit:=accounts.MaxMaxPlaybacks
+ var expiry time.Time
+ active:=0
+ for _,entry:=range owned{
+  if entry.Kind!=addons.KindXtream{return p.end(ctx,sub,scope,owned,now)}
+  if !entry.Enabled{continue}
+  active++
+  stored,e:=p.sources.NativeAccount(ctx,scope,entry.ID)
+  if e!=nil{return ErrOrigin}
+  g,e:=p.resolver.CheckStored(ctx,id,stored,now)
+  if errors.Is(e,ErrDenied)||errors.Is(e,ErrSourceChange){
+   return p.end(ctx,sub,scope,owned,now)
+  }
+  if e!=nil{return ErrOrigin} // Keep the last confirmed, unexpired state.
+  if g.Connections()<=0{return p.end(ctx,sub,scope,owned,now)}
+  limit=min(limit,g.Connections())
+  expiry=earlierExpiry(expiry,g.Expiry())
  }
- stored,e:=p.sources.NativeAccount(ctx,scope,owned[0].ID)
- if e!=nil{return ErrOrigin}
- g,e:=p.resolver.CheckStored(ctx,id,stored,now)
- if errors.Is(e,ErrDenied)||errors.Is(e,ErrSourceChange){
-  return p.end(ctx,sub,scope,owned,now)
- }
- if e!=nil{return ErrOrigin} // Keep the last confirmed, unexpired state.
- if g.Connections()<=0{return p.end(ctx,sub,scope,owned,now)}
- limit:=min(g.Connections(),accounts.MaxMaxPlaybacks)
- expiry:=g.Expiry()
+ if active==0{return p.end(ctx,sub,scope,owned,now)}
  sameEnd:=u.EndsAt==nil&&expiry.IsZero()||u.EndsAt!=nil&&u.EndsAt.Equal(expiry)
  if sameEnd&&u.MaxPlaybacks==limit{return nil}
  if limit<u.MaxPlaybacks{

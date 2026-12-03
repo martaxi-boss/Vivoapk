@@ -169,7 +169,7 @@ func (h *Handler) signedInCaller(r *http.Request) (c caller, ok bool, err error)
 	if err != nil {
 		return caller{}, false, err
 	}
-	if h.SubscriptionUser != nil && !h.SubscriptionUser(user) {
+	if h.SubscriptionUser != nil && (!h.SubscriptionUser(user)||!h.attachSubscriptionSource(r,user,device)) {
 		return caller{}, false, nil
 	}
 	return caller{User: user, Device: device, Token: credentials.Token, Client: readCredentials(r, true).Client}, true, nil

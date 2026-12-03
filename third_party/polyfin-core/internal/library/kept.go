@@ -1221,9 +1221,9 @@ func PerRequest(ctx context.Context) context.Context {
 func SharedViews(ctx context.Context) context.Context {
 	views, _ := ctx.Value(requestViewsKey{}).(*requestViews)
 	if views == nil {
-		return PerRequest(context.Background())
+		return accounts.KeepSubscriptionSource(PerRequest(context.Background()),ctx)
 	}
-	return context.WithValue(context.Background(), requestViewsKey{}, views)
+	return accounts.KeepSubscriptionSource(context.WithValue(context.Background(), requestViewsKey{}, views),ctx)
 }
 
 // WarmInterval is how often the first pages of libraries are read again

@@ -115,6 +115,17 @@ jobs:
           go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/megaott -run '^TestSubscriptionLifecycleNativePostgres$' | tee "$RUNNER_TEMP/lifecycle-pg16.log"
           grep -F -- '--- PASS: TestSubscriptionLifecycleNativePostgres' "$RUNNER_TEMP/lifecycle-pg16.log"
           go test -mod=readonly -race -count=1 -timeout=5m ./internal/jellyfin -run '^TestSubscriptionRequestRevocation$'
+      - name: Verify native distinct-origin devices and catalog isolation
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/megaott -run '^TestSubscriptionVariantsNativePostgres$' | tee "$RUNNER_TEMP/variants-pg16.log"
+          grep -F -- '--- PASS: TestSubscriptionVariantsNativePostgres' "$RUNNER_TEMP/variants-pg16.log"
+          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/jellyfin -run '^TestSubscriptionDeviceSourcesNativePostgres$' | tee "$RUNNER_TEMP/device-sources-pg16.log"
+          grep -F -- '--- PASS: TestSubscriptionDeviceSourcesNativePostgres' "$RUNNER_TEMP/device-sources-pg16.log"
+          go test -mod=readonly -race -count=1 -timeout=5m ./internal/playback -run '^TestVivoAPKSealedHLSLink$'
       - name: Check native schema isolation on restricted PostgreSQL 16
         env:
           GOPROXY: 'off'

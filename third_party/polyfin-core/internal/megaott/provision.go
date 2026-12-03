@@ -13,7 +13,7 @@ import (
  "github.com/moodiness/polyfin/internal/iptv"
 )
 
-const subscriptionIssuer = "urn:vivoapk:megaott"
+const subscriptionIssuer = accounts.MegaOTTIssuer
 var ErrSourceChange = errors.New("assigned source change needs safe migration")
 
 // IsSubscriptionUser rejects tokens of local accounts on the customer listener.
@@ -85,47 +85,70 @@ func(p *Provisioner) provision(ctx context.Context,g Grant)(accounts.User,error)
  scope:=addons.Personal(u.ID)
  owned,e:=p.addons.Addons(ctx,scope)
  if e!=nil{return accounts.User{},ErrOrigin}
- var reenable *accounts.ID
- switch len(owned){
- case 0:
-  // All three types must be explicit; the original default is TV only.
-  if _,e=p.sources.Add(ctx,scope,iptv.NewSource{
+ // The old native source's exact host and credentials are part of its
+ // identity. Two distinct authorized origins may own separate native
+ // catalogs; identical origins always reuse the same native addon.
+ if len(owned)>2{return accounts.User{},ErrSourceChange}
+ var selected addons.Addon
+ otherActive:=false
+ for _,entry:=range owned{
+  if entry.Kind!=addons.KindXtream{return accounts.User{},ErrSourceChange}
+  stored,e:=p.sources.NativeAccount(ctx,scope,entry.ID)
+  if e!=nil{return accounts.User{},ErrOrigin}
+  if stored==a{
+   if selected.ID!=(accounts.ID{}){return accounts.User{},ErrSourceChange}
+   selected=entry
+   continue
+  }
+  same:=stored
+  same.Server=a.Server
+  if same!=a||!assignedPair(g.binding,stored.Server,a.Server){return accounts.User{},ErrSourceChange}
+  otherActive=otherActive||entry.Enabled
+ }
+ limit:=min(g.Connections(),accounts.MaxMaxPlaybacks)
+ expiry:=g.Expiry()
+ now:=p.now()
+ // Never increase the commercial limit or extend an existing grant based
+ // on just one of two active origins. The scheduled check verifies both.
+ if otherActive&&!u.Refused(now){
+  if u.MaxPlaybacks>0{limit=min(limit,u.MaxPlaybacks)}
+  if u.EndsAt!=nil{expiry=earlierExpiry(expiry,*u.EndsAt)}
+ }
+ // Renewals must not bring expired device tokens back to life, even when
+ // the periodic check has not yet run. A lower quota also retires tokens.
+ if u.Ended(now)||u.MaxPlaybacks>0&&limit<u.MaxPlaybacks{
+  subject:=accounts.ProviderSubject{ID:u.ID,Name:u.Name,Subject:strconv.FormatInt(g.SubscriptionID(),10)}
+  if e=p.end(ctx,subject,scope,owned,now);e!=nil{return accounts.User{},ErrOrigin}
+  selected.Enabled=false
+  // Other variants require their own fresh authorization after renewal.
+ }
+ if selected.ID==(accounts.ID{}){
+  if len(owned)>=2{return accounts.User{},ErrSourceChange}
+  selected,e=p.sources.Add(ctx,scope,iptv.NewSource{
     Name:"Mega OTT",Account:a,Guide:iptv.ProviderGuide(a),
     Options:&iptv.OptionsPatch{LiveTv:new(true),Movies:new(true),Series:new(true),
       Categories:new(iptv.CategoriesOriginal),Channels:new(iptv.ChannelsOriginal),
       VODLibraries:new(iptv.LibrariesByType)},
-   },true);e!=nil{return accounts.User{},ErrOrigin}
- case 1:
-  // Refuse conflicting source variants until native routing and safe
-  // rotation are certified. Never replace another device's active source.
-  if owned[0].Kind!=addons.KindXtream{return accounts.User{},ErrSourceChange}
-  kept,e:=p.sources.NativeAccount(ctx,scope,owned[0].ID)
-  if e!=nil{return accounts.User{},ErrOrigin}
-  if kept!=a{return accounts.User{},ErrSourceChange}
-  if !owned[0].Enabled {
-   if !u.Ended(p.now()){return accounts.User{},ErrSourceChange}
-   reenable=&owned[0].ID
-  }
- default:
-  return accounts.User{},ErrSourceChange
+   },true)
+  if e!=nil||selected.ID==(accounts.ID{}){return accounts.User{},ErrOrigin}
  }
- // Original account restrictions and exact expiry. No raw bearer or
- // customer password goes into the user table. MaxPlaybacks bounds devices,
- // not all upstream connections; that requires separate acceptance.
- if reenable!=nil {
-  if _,e=p.addons.SetEnabled(ctx,scope,*reenable,true);e!=nil{return accounts.User{},ErrOrigin}
+ reenabled:=!selected.Enabled
+ if reenabled{
+  if _,e=p.addons.SetEnabled(ctx,scope,selected.ID,true);e!=nil{return accounts.User{},ErrOrigin}
  }
+ // Preserve the original user, expiry and subscription-wide device quota.
  u,e=p.users.UpdateUser(ctx,u.ID,accounts.UserChanges{
   IsHidden:new(true),PersonalAddons:new(true),UseSharedAddons:new(false),
   RemoteAccess:new(true),LiveTv:new(true),ContentDownloading:new(false),
   CanShare:new(false),TorrentStreams:new(false),RemoteControl:new(false),
-  SyncPlay:new(accounts.SyncPlayNone),MaxPlaybacks:new(min(g.Connections(),accounts.MaxMaxPlaybacks)),
-  EndsAt:new(g.Expiry()),
+  SyncPlay:new(accounts.SyncPlayNone),MaxPlaybacks:&limit,
+  EndsAt:&expiry,
  },nil)
  if e!=nil||u.Refused(p.now()){
-  if reenable!=nil{_,_=p.addons.SetEnabled(context.WithoutCancel(ctx),scope,*reenable,false)}
+  if reenabled{_,_=p.addons.SetEnabled(context.WithoutCancel(ctx),scope,selected.ID,false)}
   return accounts.User{},ErrOrigin
  }
+ u.LoginSource=selected.ID
  return u,nil
 }
 
@@ -136,4 +159,15 @@ func(p *Provisioner) nameLock(name string)*sync.Mutex{
 }
 func(p *Provisioner) subscriptionLock(id int64)*sync.Mutex{
  return &p.locks[uint64(id)%uint64(len(p.locks))]
+}
+
+// assignedPair uses the exact authoritative fields of the verified grant,
+// never a guessed domain or shared credentials from another subscription.
+func assignedPair(b megaBinding,stored,selected string)bool{
+ return b.ID>0&&b.DNS!=""&&b.SmartDNS!=""&&b.DNS!=b.SmartDNS&&
+  (stored==b.DNS&&selected==b.SmartDNS||stored==b.SmartDNS&&selected==b.DNS)
+}
+func earlierExpiry(a,b time.Time)time.Time{
+ if a.IsZero()||!b.IsZero()&&b.Before(a){return b}
+ return a
 }

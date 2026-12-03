@@ -41,6 +41,7 @@ func (s *Service) withholdsHolder(ctx context.Context, v view, r record) bool {
 // user does not use, from the addons held in memory, with no view built.
 // An error reads as yes: the caller then checks the title.
 func (s *Service) withholdsAny(ctx context.Context, user accounts.User) bool {
+	if user.ProviderIssuer==accounts.MegaOTTIssuer{return true}
 	list, err := s.addons.Addons(ctx, addons.Shared())
 	return err != nil || slices.ContainsFunc(list, func(addon addons.Addon) bool { return addon.Enabled && !addon.UsedBy.Uses(user) })
 }
