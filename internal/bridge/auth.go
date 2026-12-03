@@ -9,8 +9,10 @@ import (
  "crypto/rand"
  "crypto/sha256"
  "encoding/hex"
+ "errors"
  "encoding/binary"
  "net/http"
+ "log"
  "net/url"
  "strings"
  "sync"
@@ -138,14 +140,20 @@ func (b *Bridge) revokeScope(s *session){
 }
 func (b *Bridge) lookup(r *http.Request)(*session,error){
  c:=readCredentials(r)
- hash,ok:=accessTokenHash(c.Token);if !ok{return nil,ErrDenied}
+ // Fixed labels only, to distinguish a client that did not restore its
+ // token from a server-side token/revalidation failure. Never log tokens.
+ info:=strings.EqualFold(strings.Trim(r.URL.Path,"/"),"System/Info")||strings.EqualFold(strings.Trim(r.URL.Path,"/"),"jellyfin/System/Info")
+ diagnostic:=func(reason string){if info{log.Printf("auth native system info: %s",reason)}}
+ hash,ok:=accessTokenHash(c.Token);if !ok{if c.Token==""{diagnostic("missing_token")}else{diagnostic("invalid_token_format")};return nil,ErrDenied}
  b.mu.Lock();s:=b.sessions[hash];b.mu.Unlock()
- if s==nil{return nil,ErrDenied}
+ if s==nil{diagnostic("unknown_token");return nil,ErrDenied}
  // Like Polyfin signedInCaller/DeviceByToken, the authenticated device
  // is the device that owns this token. An updated or reopened client
  // may send a different device label or ID; that is not another session.
  // All owner/user/scope and subscription checks still use the stored device.
- return b.validateSession(r.Context(),s)
+ restored,e:=b.validateSession(r.Context(),s)
+ if e!=nil{if errors.Is(e,ErrDenied){diagnostic("subscription_refused")}else{diagnostic("revalidation_unavailable")}}
+ return restored,e
 }
 func(b *Bridge) validateSession(ctx context.Context,s *session)(*session,error){
  s.mu.Lock();defer s.mu.Unlock()

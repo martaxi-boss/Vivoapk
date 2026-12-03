@@ -91,7 +91,13 @@ func decodeBounded[T any](res *http.Response,max int64, read func(*json.Decoder)
  l:=&io.LimitedReader{R:res.Body,N:max+1}
  d:=json.NewDecoder(l)
  v,e:=read(d)
- if e!=nil {if l.N<=0{return zero,catalogCapacity{"response_bytes"}};return zero,e}
+ if e!=nil {
+  if l.N<=0{return zero,catalogCapacity{"response_bytes"}}
+  if errors.Is(e,ErrLimit)||errors.Is(e,ErrDenied)||errors.Is(e,ErrOrigin){return zero,e}
+  var callback catalogBuildError
+  if errors.As(e,&callback){return zero,callback.err}
+  return zero,ErrOrigin
+ }
  var extra json.RawMessage
  if e=d.Decode(&extra);e!=io.EOF||l.N<=0 {if l.N<=0{return zero,catalogCapacity{"response_bytes"}};return zero,ErrOrigin}
  return v,nil
@@ -250,7 +256,7 @@ func (p *Provider) walkCatalog(ctx context.Context,a account,kind string,addCate
    item.epg=catalogOptional(item.epg,4096)
    item.modified=catalogOptional(item.modified,4096)
    item.extension=catalogOptional(item.extension,128)
-   return add(item,names[item.category])
+   if e:=add(item,names[item.category]);e!=nil{return catalogBuildError{e}};return nil
   })
  })
  if e!=nil{catalogLoadDiagnostic(kind,"titles decode/build",e)}else{log.Printf("catalog %s complete: accepted=%d",kind,len(seen))}
@@ -268,6 +274,9 @@ func catalogOptional(v string,max int)string{
  if len(v)>max||strings.ContainsRune(v,0){return ""}
  return v
 }
+type catalogBuildError struct{err error}
+func(c catalogBuildError)Error()string{return "catalog callback failed"}
+func(c catalogBuildError)Unwrap()error{return c.err}
 type catalogCapacity struct{reason string}
 func(c catalogCapacity) Error()string{return "catalog capacity: "+c.reason}
 func(c catalogCapacity) Unwrap()error{return ErrLimit}
