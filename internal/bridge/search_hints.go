@@ -74,15 +74,22 @@ func(b *Bridge) searchHints(w http.ResponseWriter,r *http.Request,s *session){
  }
  // Traverse the same immutable parts and folded names as catalogWindow.
  // Count all matches, construct only the requested page.
- for rank:=1;rank<=3;rank++{
+ if b.sqlCatalog!=nil{
+  items,n,e:=b.catalogPage(r.Context(),s,parts,catalogFilter{term:fold},"rank",false,start,limit)
+  if e!=nil{catalogFailure(w,e);return}
+  total=n
+  for _,x:=range items{appendHint(x.id,x.name,x.kind,x.image,x.year,nil)}
+ }else{for rank:=1;rank<=3;rank++{
   for _,p:=range parts{
    for i,rec:=range p.records{
     if hintRank(p.str(rec.folded),fold)!=rank||!inPage(){continue}
     x:=p.item(uint32(i));appendHint(x.id,x.name,x.kind,x.image,x.year,nil)
    }
   }
- }
+ }}
  if useEpisodes&&seriesPart!=nil{
+  var currentSQL map[string]string
+  if b.sqlCatalog!=nil{var e error;currentSQL,e=b.sqlCurrentDetails(r.Context(),s);if e!=nil{catalogFailure(w,e);return}}
   // Like Polyfin, search the details already loaded for opened series.
   // Validate the current catalog membership and provider revision before
   // exposing any child. Hold the detail lock only for in-memory work.
@@ -90,7 +97,9 @@ func(b *Bridge) searchHints(w http.ResponseWriter,r *http.Request,s *session){
   keys:=[]string{}
   for key,d:=range b.details.entries{
    if key.scope!=s.scope||!b.now().Before(d.until){continue}
-   current,ok:=seriesPart.find(d.root.id);if !ok||current.modified!=d.root.modified{continue}
+   if b.sqlCatalog!=nil{version,ok:=currentSQL[d.root.id];if !ok||version!=d.root.modified{continue}}else{
+    current,ok:=seriesPart.find(d.root.id);if !ok||current.modified!=d.root.modified{continue}
+   }
    if !root&&parent!=seriesView&&parent!=d.root.id{
     child,ok:=d.childIndex[parent];if !ok||!child.season{continue}
    }

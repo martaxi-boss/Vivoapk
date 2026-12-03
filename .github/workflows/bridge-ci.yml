@@ -59,7 +59,7 @@ jobs:
           VIVOAPK_SCALE_TEST=1 /usr/bin/time -v go test -count=1 -run "^TestCatalogScale$" -v ./internal/bridge
           test "$size" -lt 150000000
           echo "OFFLINE_CONTRACT_CHECK=PASS"
-          echo "POSTGRESQL_COMPONENT_ONLY=NOT_WIRED_TO_BRIDGE"
+          echo "POSTGRESQL_NATIVE_BRIDGE_CANDIDATE=NOT_DEPLOYED"
           echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
           echo "DEPLOYMENT=NOT_AUTHORIZED_BY_CI"
       - name: Package the exact compiled candidate and immutable provenance
@@ -73,7 +73,7 @@ jobs:
           go version > "$out/GO_VERSION"
           cp third_party/polyfin/LICENSE "$out/licenses/polyfin-MIT.txt"
           cp third_party/websocket/LICENSE.txt "$out/licenses/websocket-ISC.txt"
-          printf '%s\n' 'Offline candidate; Contract and Media from the same head SHA must both succeed. SQL VOD component is not yet wired to bridge; not authorised for deployment.' 'REAL_CLIENT_ACCEPTANCE=NOT_RUN' 'DEPLOYMENT=NOT_AUTHORIZED_BY_CI' > "$out/ACCEPTANCE"
+          printf '%s\n' 'Offline candidate; Contract and Media from the same head SHA must both succeed. SQL bridge candidate; guide/details/cache migration and deployment acceptance still required; not authorised for deployment.' 'REAL_CLIENT_ACCEPTANCE=NOT_RUN' 'DEPLOYMENT=NOT_AUTHORIZED_BY_CI' > "$out/ACCEPTANCE"
           (cd "$out"; sha256sum vivoapk SOURCE_COMMIT GO_VERSION ACCEPTANCE licenses/* > SHA256SUMS; sha256sum -c SHA256SUMS)
           tar -czf "$RUNNER_TEMP/vivoapk-linux-amd64.tar.gz" -C "$out" .
           sha256sum "$RUNNER_TEMP/vivoapk-linux-amd64.tar.gz"

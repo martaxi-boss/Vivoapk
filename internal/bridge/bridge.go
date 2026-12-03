@@ -46,6 +46,7 @@ type Bridge struct {
  guide *guideCache
  state *userStateStore
  budget *resourceBudget
+ sqlCatalog *sqlCatalog
 }
 type cacheKey struct{scope,kind string}
 const cacheTTL=15*time.Minute
@@ -115,6 +116,7 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
  b.sessions[s.tokenHash]=s
  b.mu.Unlock()
  for _,old:=range retired{b.dropUnusedCatalog(old.scope)}
+ if b.sqlCatalog!=nil{b.queueSQLRefresh(s)}
  writeJSON(w,200,map[string]any{"User":b.user(s),"SessionInfo":b.sessionInfo(s),"AccessToken":token,"ServerId":b.serverID})
 }
 
@@ -126,6 +128,7 @@ func (b *Bridge) Sweep(){
  b.pruneDetails()
  b.media.prune(b.now())
  b.guide.prune(b.now())
+ if b.sqlCatalog!=nil{b.sweepSQL(ss)}
  b.catalogMu.Lock();defer b.catalogMu.Unlock()
  b.pruneCatalogLocked()
 }
@@ -136,6 +139,7 @@ func (b *Bridge) pruneCatalogLocked(){
  for k,p:=range b.catalog{if p.refs==0&&(p.invalid||!b.now().Before(p.until)){b.removePartLocked(k)}}
 }
 func (b *Bridge) invalidateCatalog(scope string){
+ if b.sqlCatalog!=nil{b.deleteSQLCatalog(scope)}
  b.invalidateDetails(scope)
  b.media.revoke(scope)
  b.guide.invalidate(scope)
@@ -165,6 +169,10 @@ func (b *Bridge) cachedPart(k cacheKey)(*part,error){
  return p,nil
 }
 func (b *Bridge) catalogPart(r *http.Request,s *session,kind string)(*part,func(),error){
+ if b.sqlCatalog!=nil{
+  if e:=b.ensureSQL(r.Context(),s,true);e!=nil{return nil,nil,e}
+  return &part{kind:kind},func(){},nil
+ }
  k:=cacheKey{s.scope,kind}
  get:=func()(*part,func(),error){
   if s.ctx.Err()!=nil{return nil,nil,ErrDenied}
@@ -281,10 +289,15 @@ func (b *Bridge) filters(r *http.Request,s *session,parts []*part)(catalogFilter
   for _,v:=range splitFilter(ids){wanted[strings.ToLower(v)]=true}
   if f.genres==nil{f.genres=map[string]bool{}}
   matched:=map[string]bool{}
-  for _,p:=range parts{for _,c:=range p.categories[1:]{
-   n:=p.str(c.name);folded:=p.str(c.folded)
-   if wanted[b.genreID(s,n)]&&(len(f.genres)==0||f.genres[folded]){matched[folded]=true}
-  }}
+  if b.sqlCatalog!=nil{
+   names,_,e:=b.sqlFacets(r.Context(),s,parts);if e!=nil{return f,e}
+   for _,n:=range names{folded:=strings.ToLower(n);if wanted[b.genreID(s,n)]&&(len(f.genres)==0||f.genres[folded]){matched[folded]=true}}
+  }else{
+   for _,p:=range parts{for _,c:=range p.categories[1:]{
+    n:=p.str(c.name);folded:=p.str(c.folded)
+    if wanted[b.genreID(s,n)]&&(len(f.genres)==0||f.genres[folded]){matched[folded]=true}
+   }}
+  }
   // A nonempty filter with no matching category must not match all.
   if len(matched)==0{matched["\x00"]=true}
   f.genres=matched
@@ -321,13 +334,9 @@ func (b *Bridge) list(w http.ResponseWriter,r *http.Request,s *session,live bool
  parts,release,e:=b.selectedParts(r,s,live);if e!=nil{catalogFailure(w,e);return};defer release()
  f,e:=b.filters(r,s,parts);if e!=nil{catalogFailure(w,e);return}
  if e=b.fillMarkFilter(s,&f,m);e!=nil{failure(w,e);return}
- if wholeLive{
-  total:=0;for _,p:=range parts{total+=p.count(f)}
-  // Explicit overload response rather than reporting a partial channel list.
-  if total-start>20000{w.WriteHeader(503);return}
-  limit=max(0,total-start)
- }
- items,total:=catalogWindow(parts,f,order,desc,start,limit)
+ if wholeLive{limit=-1}
+ items,total,e:=b.catalogPage(r.Context(),s,parts,f,order,desc,start,limit)
+ if e!=nil{catalogFailure(w,e);return}
  out:=make([]map[string]any,0,len(items));for _,x:=range items{out=append(out,b.dto(s,x))}
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
  writeJSON(w,200,result(out,total,start))
@@ -337,12 +346,16 @@ func (b *Bridge) categories(w http.ResponseWriter,r *http.Request,s *session,mod
  parts,release,e:=b.selectedParts(r,s,false);if e!=nil{catalogFailure(w,e);return};defer release()
  type genre struct{Id,Name string}
  byName:=map[string]genre{};ys:=map[int]bool{}
- for _,p:=range parts{
+ if b.sqlCatalog!=nil{
+  names,years,e:=b.sqlFacets(r.Context(),s,parts);if e!=nil{catalogFailure(w,e);return}
+  for _,n:=range names{if n!=""{key:=strings.ToLower(n);if _,ok:=byName[key];!ok{byName[key]=genre{b.genreID(s,n),n}}}}
+  if mode=="filters"{for _,y:=range years{ys[int(y)]=true}}
+ }else{for _,p:=range parts{
   for _,c:=range p.categories[1:]{
    n:=p.str(c.name);if n!=""{key:=p.str(c.folded);if _,ok:=byName[key];!ok{byName[key]=genre{b.genreID(s,n),n}}}
   }
   if mode=="filters"{for _,r:=range p.records{if r.year>0{ys[int(r.year)]=true}}}
- }
+ }}
  keys:=make([]string,0,len(byName));for k:=range byName{keys=append(keys,k)};sort.Strings(keys)
  genres:=make([]genre,0,len(keys));for _,k:=range keys{genres=append(genres,byName[k])}
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
@@ -361,6 +374,13 @@ func (b *Bridge) categories(w http.ResponseWriter,r *http.Request,s *session,mod
  }
 }
 func (b *Bridge) findItem(r *http.Request,s *session,id string,live bool)(catalogItem,func(),error){
+ if b.sqlCatalog!=nil{
+  if !validID(id){return catalogItem{},nil,errNotFound}
+  if e:=b.ensureSQL(r.Context(),s,true);e!=nil{return catalogItem{},nil,e}
+  selected:=kinds;if live{selected=[]string{"TvChannel"}}
+  x,ok,e:=b.sqlFind(r.Context(),s,id,selected);if e!=nil{return catalogItem{},nil,e};if !ok{return catalogItem{},nil,errNotFound}
+  return x,func(){},nil
+ }
  // Prefer a current cached snapshot, so opening an item does not download
  // unrelated large libraries merely to identify its type.
  for _,kind:=range kinds{
@@ -391,7 +411,9 @@ func (b *Bridge) item(w http.ResponseWriter,r *http.Request,s *session,id string
 }
 func(b *Bridge) liveInfo(w http.ResponseWriter,r *http.Request,s *session){
  p,release,e:=b.catalogPart(r,s,"TvChannel");if e!=nil{catalogFailure(w,e);return};defer release()
- enabled:=[]string{};if len(p.records)>0{enabled=append(enabled,s.uid)}
+ n:=len(p.records)
+ if b.sqlCatalog!=nil{_,total,e:=b.catalogPage(r.Context(),s,[]*part{p},catalogFilter{},"",false,0,0);if e!=nil{catalogFailure(w,e);return};n=total}
+ enabled:=[]string{};if n>0{enabled=append(enabled,s.uid)}
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
  writeJSON(w,200,map[string]any{"IsEnabled":len(enabled)>0,"EnabledUsers":enabled,"Services":[]map[string]any{{"Name":"VivoAPK","Status":"Ok","Tuners":[]string{}}}})
 }

@@ -34,6 +34,12 @@ func main(){
  if e=b.ConfigureState(os.Getenv("VIVOAPK_STATE_DIR"));e!=nil{log.Fatal("invalid private user state directory")}
  // Same cgroup/GOMEMLIMIT planning as Polyfin; its cache share governs the shared retained-data budget.
  if e=b.ConfigureMemoryShare(limitMemory(slog.Default()));e!=nil{log.Fatal("invalid memory plan")}
+ // The production executable requires the dedicated local PostgreSQL
+ // schema. A failed database configuration never falls back to RAM.
+ dbCtx,dbCancel:=context.WithTimeout(context.Background(),30*time.Second)
+ e=b.ConfigurePostgres(dbCtx);dbCancel()
+ if e!=nil{log.Fatal("dedicated VivoAPK PostgreSQL catalogue unavailable")}
+ defer b.ClosePostgres()
  // No public listener. Existing Nginx will own HTTPS after acceptance.
  l,e:=net.Listen("tcp","127.0.0.1:18096");if e!=nil{log.Fatal("cannot bind local listener")}
  srv:=&http.Server{Handler:b,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:120*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16<<10,ErrorLog:log.New(os.Stderr,"http: ",0)}

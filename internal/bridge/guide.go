@@ -328,10 +328,16 @@ type guideChannel struct{id,name,number,image string}
 // data; a missing guide is fetched for the next request, not this one.
 // Only the existing authorized channel/guide snapshots are used.
 func(b *Bridge) keptGuide(s *session)(*part,func(),*guideSnapshot,func()){
- k:=cacheKey{s.scope,"TvChannel"}
- p,e:=b.cachedPart(k)
+ var p *part;var release func();var e error
+ if b.sqlCatalog!=nil{
+  ctx,cancel:=context.WithTimeout(s.ctx,2*time.Second);defer cancel()
+  p,release,e=b.sqlGuidePart(ctx,s,false)
+ }else{
+  k:=cacheKey{s.scope,"TvChannel"}
+  p,e=b.cachedPart(k)
+  release=func(){b.releasePart(k,p)}
+ }
  if e!=nil||p==nil{return nil,nil,nil,nil}
- release:=func(){b.releasePart(k,p)}
  keys,e:=guideKeys(p);if e!=nil{release();return nil,nil,nil,nil}
  g:=b.guide
  g.mu.Lock()
@@ -359,7 +365,7 @@ func(b *Bridge) queueGuide(s *session){
   ctx,cancel:=context.WithTimeout(s.ctx,6*time.Minute);defer cancel()
   if _,e:=b.validateSession(ctx,s);e!=nil{return}
   r:=(&http.Request{}).WithContext(ctx)
-  p,release,e:=b.catalogPart(r,s,"TvChannel")
+  p,release,e:=b.guideCatalogPart(r,s)
   if e!=nil{if ctx.Err()==nil{log.Print("guide refresh: channel catalog unavailable")};return};defer release()
   _,done,e:=b.guidePart(r,s,p)
   if e!=nil{if ctx.Err()==nil{log.Print("guide refresh: programme data unavailable")};return}
@@ -392,7 +398,7 @@ func(b *Bridge) programs(w http.ResponseWriter,r *http.Request,s *session,recomm
   }
  }else{
   if !b.waitGuideRequest(w,r,s){return};defer func(){<-b.guide.requests}()
-  p,release,e=b.catalogPart(r,s,"TvChannel");if e!=nil{catalogFailure(w,e);return}
+  p,release,e=b.guideCatalogPart(r,s);if e!=nil{catalogFailure(w,e);return}
   defer release()
   v,done,e=b.guidePart(r,s,p);if e!=nil{catalogFailure(w,e);return}
  }
@@ -458,7 +464,7 @@ func(b *Bridge) programDTO(s *session,v *guideSnapshot,row guideRecord,c guideCh
 }
 func(b *Bridge) resolveProgram(r *http.Request,s *session,id string)(map[string]any,catalogItem,bool,error){
  if !validID(id)||!strings.HasPrefix(id,programmePrefix){return nil,catalogItem{},false,errNotFound}
- p,release,e:=b.catalogPart(r,s,"TvChannel");if e!=nil{return nil,catalogItem{},false,e};defer release()
+ p,release,e:=b.guideCatalogPart(r,s);if e!=nil{return nil,catalogItem{},false,e};defer release()
  channel,ok,e:=p.linkedParent(id);if e!=nil{return nil,catalogItem{},false,e};if !ok{return nil,catalogItem{},false,errNotFound}
  v,done,e:=b.guidePart(r,s,p);if e!=nil{return nil,catalogItem{},false,e};defer done()
  key:=v.keys[strings.TrimSpace(channel.epg)];if key==0{return nil,catalogItem{},false,errNotFound}

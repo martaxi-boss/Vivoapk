@@ -73,6 +73,9 @@ func (p *Provider) request(ctx context.Context,a account,action string,extra url
  if res.StatusCode!=http.StatusOK {
   res.Body.Close()
   if res.StatusCode==401||res.StatusCode==403{return nil,ErrDenied}
+  if action!=""&&(res.StatusCode==429||res.StatusCode==503){
+   if after:=providerRetryAfter(res.Header.Get("Retry-After"),time.Now());after>0{return nil,retryOriginError{after}}
+  }
   return nil,ErrOrigin
  }
  return res,nil
@@ -193,34 +196,40 @@ func eachCatalogItem[T any](d *json.Decoder,limit int,allowNull bool,add func(T)
 // Read the response incrementally. A complete, immutable snapshot is published
 // only after JSON closure, EOF, capacity and unique-ID validation.
 func (p *Provider) load(ctx context.Context,a account,kind string,id func(string,string)string,retainedLimit int64)(*part,error){
+ builder:=newPartBuilder(kind,retainedLimit)
+ e:=p.walkCatalog(ctx,a,kind,builder.addCategory,func(x catalogItem,category string)error{
+  return builder.add(id(kind,x.key),x.key,x.name,x.category,x.number,x.image,x.extension,x.epg,x.modified,x.added,x.year)
+ })
+ if e!=nil{return nil,e}
+ return builder.finish()
+}
+
+// The single bounded Xtream decoder feeds the original Polyfin SQL
+// importer in production. The compact builder is retained for existing
+// regression tests and the request-scoped live guide only.
+func (p *Provider) walkCatalog(ctx context.Context,a account,kind string,addCategory func(string,string)error,add func(catalogItem,string)error)error{
  var ca,li string
  limit,byteLimit:=maxTitles,maxVODListBytes
  switch kind {
  case "Movie": ca,li="get_vod_categories","get_vod_streams"
  case "Series": ca,li="get_series_categories","get_series"
  case "TvChannel": ca,li="get_live_categories","get_live_streams";limit,byteLimit=maxChannels,maxLiveListBytes
- default:return nil,ErrOrigin
+ default:return ErrOrigin
  }
- builder:=newPartBuilder(kind,retainedLimit)
- // Match Polyfin's category map (null means no categories, last
- // name for a repeated ID wins) while retaining complete JSON validation.
  names:=map[string]string{};order:=[]string{}
- res,e:=p.request(ctx,a,ca,nil);if e!=nil{catalogLoadDiagnostic(kind,"categories request",e);return nil,e}
+ res,e:=p.request(ctx,a,ca,nil);if e!=nil{catalogLoadDiagnostic(kind,"categories request",e);return e}
  _,e=decodeBounded(res,8<<20,func(d *json.Decoder)(int,error){
   return 0,eachCatalogItem(d,maxCategories,true,func(v categoryWire)error{
    k:=string(v.ID);if k==""||len(k)>128||strings.ContainsRune(k,0){return nil}
    if _,ok:=names[k];!ok{order=append(order,k)}
    names[k]=strings.TrimSpace(v.Name);return nil
   })
- });if e!=nil{catalogLoadDiagnostic(kind,"categories decode",e);return nil,e}
- for _,k:=range order{if e=builder.addCategory(k,names[k]);e!=nil{catalogLoadDiagnostic(kind,"categories build",e);return nil,e}}
- res,e=p.request(ctx,a,li,nil);if e!=nil{catalogLoadDiagnostic(kind,"titles request",e);return nil,e}
- // Polyfin storeTitles keeps the first provider record for each key.
- // Preserve that identity rule without weakening the snapshot's final
- // uniqueness, capacity, completeness or origin checks.
+ });if e!=nil{catalogLoadDiagnostic(kind,"categories decode",e);return e}
+ if addCategory!=nil{for _,k:=range order{if e=addCategory(k,names[k]);e!=nil{catalogLoadDiagnostic(kind,"categories build",e);return e}}}
+ res,e=p.request(ctx,a,li,nil);if e!=nil{catalogLoadDiagnostic(kind,"titles request",e);return e}
  seen:=map[string]struct{}{}
- part,e:=decodeBounded(res,byteLimit,func(d *json.Decoder)(*part,error){
-  if e:=eachItem(d,limit,func(v titleWire)error{
+ _,e=decodeBounded(res,byteLimit,func(d *json.Decoder)(int,error){
+  return 0,eachItem(d,limit,func(v titleWire)error{
    if ctx.Err()!=nil{return ErrOrigin}
    k:=string(v.StreamID);if kind=="Series"{k=string(v.SeriesID)}
    name:=strings.TrimSpace(v.Name)
@@ -230,12 +239,23 @@ func (p *Provider) load(ctx context.Context,a account,kind string,id func(string
    added,_:=strconv.ParseInt(string(v.Added),10,64)
    year,_:=strconv.Atoi(string(v.Year));if year<1800||year>3000{year=0}
    if added<0||added>253402300799{added=0}
-   return builder.add(id(kind,k),k,name,string(v.Category),string(v.Number),image,strings.Trim(strings.TrimSpace(v.Extension),"."),strings.TrimSpace(v.EPG),string(v.Modified),added,year)
-  });e!=nil{return nil,e}
-  return builder.finish()
+   item:=catalogItem{kind:kind,key:k,name:name,category:string(v.Category),number:string(v.Number),image:image,extension:strings.Trim(strings.TrimSpace(v.Extension),"."),epg:strings.TrimSpace(v.EPG),modified:string(v.Modified),added:added,year:year}
+   if len(item.name)>4096||len(item.number)>4096||len(item.image)>4096||len(item.epg)>4096||len(item.modified)>4096||len(item.extension)>128{return ErrLimit}
+   return add(item,names[item.category])
+  })
  })
  if e!=nil{catalogLoadDiagnostic(kind,"titles decode/build",e)}
- return part,e
+ return e
+}
+
+type retryOriginError struct{after time.Duration}
+func(retryOriginError)Error()string{return ErrOrigin.Error()}
+func(retryOriginError)Unwrap()error{return ErrOrigin}
+func providerRetryAfter(raw string,now time.Time)time.Duration{
+ raw=strings.TrimSpace(raw)
+ if n,e:=strconv.ParseInt(raw,10,64);e==nil&&n>0&&n<=int64((1<<63-1)/time.Second){return time.Duration(n)*time.Second}
+ if at,e:=http.ParseTime(raw);e==nil&&at.After(now){return at.Sub(now)}
+ return 0
 }
 
 // Never log provider addresses, response bodies, account identifiers or

@@ -328,7 +328,8 @@ func(b *Bridge) latest(w http.ResponseWriter,r *http.Request,s *session){
  m,e:=parseMarkFilter(r);if e!=nil{catalogFailure(w,e);return}
  if m.played==nil&&configuration.HidePlayedInLatest{unplayed:=false;m.played=&unplayed}
  if e=b.fillMarkFilter(s,&f,m);e!=nil{failure(w,e);return}
- items,_:=catalogWindow(parts,f,"added",true,0,limit)
+ items,_,e:=b.catalogPage(r.Context(),s,parts,f,"added",true,0,limit)
+ if e!=nil{catalogFailure(w,e);return}
  out:=[]map[string]any{};for _,x:=range items{out=append(out,b.dto(s,x))}
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
  writeJSON(w,200,out)

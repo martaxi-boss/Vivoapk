@@ -1,5 +1,10 @@
 # Estado efetivo — 03/12/2026
 
+## Integração nativa SQL — 03/12/2026
+
+[CI #47084560945](https://github.com/martaxi-boss/Vivoapk/actions/runs/47084560945): Contract/Media verdes, `POSTGRESQL_COMPLETE_SNAPSHOT_LINEUP_CATEGORIES_ROLLBACK_STABLE_IDS_ISOLATION=PASS`. A revisão seguinte incorpora consultas SQL nas rotas reais do conector, importação Xtream sem catálogo RAM retido, scheduler original e expiração, com teste HTTP sintético usando PostgreSQL 16. Falta CI desta revisão, persistência original EPG/detalhes, política de cache, preparação isolada da role/schema e aceitação/instalação. Sem alterações na VPS.
+
+
 ## Componente SQL Live TV — 03/12/2026
 
 [CI #47080768599](https://github.com/martaxi-boss/Vivoapk/actions/runs/47080768599) concluída com Contract/Media verdes; `TestPostgreSQLVOD`, `TestOriginalBackoffAndDue` e prova `POSTGRESQL_VOD_COPYFROM_TRANSACTION_PAGING_RESTART_ISOLATION=PASS` confirmados. Nova revisão incorpora reconciliação original de canais/categorias e substitui a API ReplaceVOD por ReplaceSnapshot (TV/filmes/séries em transação). Migração 1→2 sem eliminação VOD; testes de identidade e rollback. Ainda não ligada ao conector nem instalada. Prova e adaptações em `internal/polyfiniptv/PROVENANCE.md`. Sem mutações na VPS.

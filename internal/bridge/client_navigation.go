@@ -1,7 +1,7 @@
 // Jellyfin navigation contracts from Polyfin v0.100.1
 // internal/jellyfin/{users,root,browse,auxiliary,recordings}.go and
 // internal/library/library.go (MIT; third_party/polyfin/LICENSE).
-// The source of truth is the current subscriber's existing RAM catalog,
+// The source of truth is the current subscriber's SQL catalogue in production,
 // detail cache and user marks. No recording engine or second catalog.
 package bridge
 
@@ -56,6 +56,8 @@ func(b *Bridge) itemCounts(w http.ResponseWriter,r *http.Request,s *session){
    kind,_:=item["Type"].(string)
    counts.add(kind,1)
   }
+ }else if b.sqlCatalog!=nil{
+  if e:=b.sqlNavigationCounts(r.Context(),s,&counts,marks,filter);e!=nil{catalogFailure(w,e);return}
  }else{
   // Lease existing snapshots: no cold download, no catalog copy.
   var series *part
