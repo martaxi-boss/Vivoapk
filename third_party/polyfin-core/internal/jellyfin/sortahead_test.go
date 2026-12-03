@@ -59,9 +59,10 @@ func (c *statementCounter) sentMatching(pattern *regexp.Regexp) int {
 }
 
 // readsLibraries matches the statements that read a library's titles
-// whole: an IPTV source's stored list, an addon's catalog pages kept, when
+// whole: an IPTV source's stored list (including the commercial SQL view),
+// an addon's catalog pages kept, when
 // its titles were first seen, and the records of what they list.
-var readsLibraries = regexp.MustCompile(`FROM iptv_titles|FROM catalog_pages|FROM catalog_arrivals|JOIN item_records`)
+var readsLibraries = regexp.MustCompile(`FROM (vivoapk_)?iptv_titles|FROM catalog_pages|FROM catalog_arrivals|JOIN item_records`)
 
 // Once Polyfin started and read its libraries' first pages, it sorts the
 // libraries its users see ahead: the first sorted listing after a restart,
