@@ -1,0 +1,77 @@
+name: VivoAPK - phase 4 connector-only acceptance package
+# Public compiled software and licenses only; no VPS access or credentials.
+on:
+  push:
+    branches: [phase4/package-a0f085a]
+    paths:
+      - '.github/workflows/phase4-connector-package.yml'
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: vivoapk-phase4-acceptance-a0f085a
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE: a0f085a85c69ae7fd1e05732dfe021edf9030a04
+      CI_RUN: '47108830084'
+      CANDIDATE_ARTIFACT: '15720239944'
+      CANDIDATE_ZIP_SHA: 28baa03ee7df422ec8d44fd9a260af8b4ee889c16f7044eb1d03757e845abeb1
+      CANDIDATE_TAR_SHA: f60c957b7e6c267a223902b3e237acf319e02575dc47c573cd04980fefe01466
+      TAG: vivoapk-acceptance-a0f085a
+    steps:
+      - name: Confirm the exact approved CI and immutable artifact
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # Wait only inside this owner-authorized packaging job; never publish
+          # while either original CI job is still running or has failed.
+          for attempt in $(seq 1 100); do
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN")"
+            jq -e --arg sha "$CANDIDATE" '.head_sha == $sha' <<< "$state" >/dev/null
+            if jq -e '.status == "completed"' <<< "$state" >/dev/null; then
+              jq -e '.conclusion == "success"' <<< "$state" >/dev/null
+              break
+            fi
+            sleep 10
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" | jq -e --arg sha "$CANDIDATE" '.head_sha == $sha and .status == "completed" and .conclusion == "success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN/jobs" --jq '.jobs | map(select(.conclusion=="success") | .name) | sort' | jq -e '. == ["contract","media"]' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ARTIFACT" | jq -e --arg digest "sha256:$CANDIDATE_ZIP_SHA" --arg name "vivoapk-linux-amd64-$CANDIDATE" '.expired==false and .digest==$digest and .name==$name' >/dev/null
+          echo 'APPROVED_SOURCE=PASS'
+      - name: Verify the exact compiled candidate
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/phase4"
+          mkdir -p "$dir/check"
+          cd "$dir"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ARTIFACT/zip" > candidate.zip
+          printf '%s  candidate.zip\n' "$CANDIDATE_ZIP_SHA" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          test "$(unzip -Z1 candidate.zip)" = vivoapk-linux-amd64.tar.gz
+          unzip -p candidate.zip vivoapk-linux-amd64.tar.gz > vivoapk-linux-amd64.tar.gz
+          printf '%s  vivoapk-linux-amd64.tar.gz\n' "$CANDIDATE_TAR_SHA" | sha256sum -c -
+          tar -xzf vivoapk-linux-amd64.tar.gz -C check
+          test "$(cat check/SOURCE_COMMIT)" = "$CANDIDATE"
+          (cd check; sha256sum -c SHA256SUMS)
+          test "$(stat -c '%s' check/vivoapk)" = 14704800
+          printf '%s  check/vivoapk\n' '18f444a09e07ece0d6b3f8307257ddbdfef522485cbbc19066ede8443550c1fc' | sha256sum -c -
+          echo 'APPROVED_ARTIFACT_BYTES=PASS'
+      - name: Publish only the connector acceptance transport
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$RUNNER_TEMP/phase4"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'RELEASE_ALREADY_EXISTS; refusing to replace assets'
+            exit 1
+          fi
+          gh release create "$TAG" candidate.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$CANDIDATE" --prerelease --title 'VivoAPK a0f085a - connector acceptance package' --notes 'Exact approved Contract/Media CI #47108830084. Connector only; retain previously installed official Web and FFmpeg. No credentials. No production authorization; real client acceptance pending.'
+          echo 'PHASE4_CONNECTOR_PACKAGE_PUBLISHED=PASS'
+          echo 'VPS_DEPLOYMENT=NOT_RUN'
