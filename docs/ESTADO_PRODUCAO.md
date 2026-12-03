@@ -1,10 +1,18 @@
 # Estado efetivo — VivoAPK
 
+## Evidência vigente — candidato residual validado no GitHub (03/12/2026)
+
+- Código `526799332033c550b81c1f2361e7abdcfd678ffb`, [CI #47187007975](https://github.com/martaxi-boss/Vivoapk/actions/runs/47187007975) success em native, postgres16 e package, incluindo os novos testes e a suite original.
+- [Pacote #15766996957](https://github.com/martaxi-boss/Vivoapk/actions/runs/47187007975/artifacts/15766996957), ZIP 22383799 bytes, SHA256 `9036b9070bb702406cf509dad91e3c40b8dbed314e20fb197fc2a86ad1646eb7`; ELF amd64 62722208 bytes, SHA256 `60f26341f2837cc192817cc454891ae6f580ee5e066fa4d17c2a29cc4a1e5cf4`; versão 0.101.1-vivoapk.52679933. [Smoke #47191061322](https://github.com/martaxi-boss/Vivoapk/actions/runs/47191061322), job 144556396488, success: ZIP e manifestos verificados, dois arranques, identidade persistente, Web oficial, isolamento de schemas antigos, encerramento limpo e DISPOSABLE_STATE_REMOVED=PASS. Auxiliares temporários retirados da árvore vigente; evidência preservada no commit `140ee983cefb44fcd72d5461adb8819691a51124`.
+- Catálogo privado sintético: 163466 filmes, 65713 séries e 7611 entradas TV, importação 13,302690057 s, base SQL 131759127 bytes, RSS máximo 427524 KiB. Pesquisa nativa contada por termo seletivo sem pg_trgm: filme 52,721859 ms e série 32,133729 ms, ambos total=1. São medições de fixture em runner, não latência de todos os termos, concorrência de produção ou medições VPS.
+- PASS: TestVivoAPKRevocationDuringCatalogueCOPY (revogação com e sem renovação); TestVivoAPKPrivateCatalogue (marcadores de credenciais em tabelas do fixture, remoção das fontes e conta preservada); TestSubscriptionArtworkHTTP (filme, série e canal, duas origens, acesso por tag e autenticação, logout e revogação); TestSubscriptionQuotaAcrossOrigins (reserva e libertação lógica).
+- **NO-GO VPS:** resta validar contagem de ligações físicas simultâneas e libertação no fornecedor autorizado, exposição de segredos fora dos percursos e marcadores cobertos, retenção de favoritos/histórico numa renovação com remoção/recriação de fonte, pesquisa com termos comuns e concorrência, EPG e reprodução reais e os cinco clientes oficiais. O smoke não testa o fornecedor nem aplicações reais. Nenhuma escrita na VPS, tokens/cofres e serviço existente preservados. Não promover pacotes históricos nem avançar sem autorização expressa e critérios de aceitação.
+
 ## Estado vigente único — auditoria comparativa, 03/12/2026
 
 **NO-GO: não preparar nem instalar na VPS.** Auditoria comparativa de código identificou armazenamento de credenciais Xtream em claro nos URLs de canais SQL, lacunas de quota comercial, revogação de imagens e ausência de validação integrada da via comercial em escala. Restantes lacunas e provas em [AUDITORIA COMPARATIVA FINAL](AUDITORIA_COMPARATIVA_FINAL_20261203.md). Corrigir no GitHub, preservar Polyfin v0.101.1 e Jellyfin original, validar em conjunto e obter autorização expressa antes de qualquer escrita na VPS. CI/smoke anteriores continuam aprovados nos seus âmbitos, mas não autorizam promoção. Preservar dois tokens/cofres, serviço e recuperação. Esta secção prevalece sobre quaisquer ordens históricas.
 
-## Evidência atual — candidato corrigido, 03/12/2026 às 19:30 UTC
+## Evidência histórica — candidato anterior, 03/12/2026 às 19:30 UTC
 
 - Código `278fc691d1327593f705bd824c5651c4c832ba87`, CI [#47174062949](https://github.com/martaxi-boss/Vivoapk/actions/runs/47174062949) success nos três jobs; pacote [#15760244012](https://github.com/martaxi-boss/Vivoapk/actions/runs/47174062949/artifacts/15760244012) verificado integralmente no [smoke #47185616310](https://github.com/martaxi-boss/Vivoapk/actions/runs/47185616310). Executável 62722208 bytes, SHA256 `e50e6c3475519c4961d12c969d3a67656d6f34b7a32b79e9dcf91a5c6ac41040`, ZIP SHA256 `d507830401167631080fd4e8948828338f2496bfac75342083d1b66b78922160`.
 - Catálogo privado sintético e diferido: 163466 filmes, 65713 séries e 7611 entradas TV, 13,31 s, 131783703 bytes SQL e 410640 KiB de pico RSS. Não são medições de VPS/Mega OTT real.
@@ -12,11 +20,11 @@
 - **NO-GO mantido:** CI e smoke não provam ainda quota física de todas as ligações, isolamento/revogação HTTP de imagens em todos os percursos, concorrência revogação/COPY, pesquisa sem pg_trgm, limpeza/renovação SQL com dados pessoais ou aceitação real. Ver [registo de evidência e lacunas residuais](CORRECAO_INTEGRADA_20261203.md). Corrigir/validar lacunas aplicáveis ao GitHub antes de pedir autorização expressa para a VPS. Não alterar dois tokens, cofres ou serviço ativo.
 
 
-## Intervenção residual — candidato posterior, por validar
+## Intervenção residual — implementação validada na CI e smoke
 
 - Corrigida a corrida de revogação/renovação na atualização nativa: a geração da autorização (`subscription_epoch`) observada antes do download tem de corresponder à geração antes e depois do COPY; falhas antigas não devem alterar o backoff de outra geração. Regressão no PostgreSQL descartável bloqueia o COPY com advisory lock e revoga/renova durante a transação.
 - Novos ensaios obrigatórios: pesquisa nativa com e sem nomes aprendidos pelo mesmo mecanismo SQL (medição sem extensão pg_trgm em base descartável), inspeção de tabelas derivadas com credenciais sintéticas, retirada SQL da fonte expirada preservando conta e recusa do token anterior; cartazes/logótipos por HTTP nas duas origens, tags, sessão, logout e revogação. A quota lógica acrescenta libertação após Stop; não confundir com contagem de ligações físicas reais.
-- A validação anterior e o smoke continuam evidência histórica do executável 278fc691. A próxima CI é obrigatória para o novo candidato e nenhum pacote anterior pode ser promovido. **NO-GO VPS**, sem alteração aos tokens/cofres, sem extensão em produção nem ensaio real.
+- A nova CI e o smoke exato passaram; os resultados constam da evidência vigente. O executável 278fc691 é apenas histórico. Mantém-se **NO-GO VPS**.
 
 ## Evidência histórica — CI e pré-gate anteriores, não executar
 
