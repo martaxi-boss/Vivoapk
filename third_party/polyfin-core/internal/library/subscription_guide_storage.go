@@ -67,12 +67,13 @@ func (grant guideGrant)authorizePublication(ctx context.Context,tx pgx.Tx)error{
 // programmes), not the raw XML, channel count or the provider's domain.
 // Sort fixed 32-byte row hashes, including duplicate rows, and stream them
 // instead of building a second EPG in memory. PostgreSQL's SHA256 is native.
-func guideFingerprint(ctx context.Context,tx pgx.Tx,guide accounts.ID,generation int)(string,error){
+func guideFingerprint(ctx context.Context,tx pgx.Tx,guide accounts.ID,generation int,stage guideStage)(string,error){
 	h:=sha256.New()
 	_,_=h.Write([]byte("vivoapk.native-epg.v1\x00"))
-	for _,table:=range []string{"live_guide_channels","live_guide_programmes"}{
-		_,_=h.Write([]byte(table+"\x00"))
-		rows,err:=tx.Query(ctx,"SELECT sha256(convert_to((to_jsonb(r)-'guide_id'-'generation')::text,'UTF8')) AS row_hash FROM "+table+
+	for i,table:=range []pgx.Identifier{stage.channels,stage.programmes}{
+		label:=[]string{"live_guide_channels","live_guide_programmes"}[i]
+		_,_=h.Write([]byte(label+"\x00"))
+		rows,err:=tx.Query(ctx,"SELECT sha256(convert_to((to_jsonb(r)-'guide_id'-'generation')::text,'UTF8')) AS row_hash FROM "+table.Sanitize()+
 			" r WHERE guide_id=$1 AND generation=$2 ORDER BY row_hash",guide,generation)
 		if err!=nil{return "",err}
 		for rows.Next(){
@@ -91,16 +92,23 @@ func guideFingerprint(ctx context.Context,tx pgx.Tx,guide accounts.ID,generation
 // Ordinary native guides and legacy unfolded rows remain in native
 // storage. All reference changes and old snapshot collection are atomic
 // with the native generation publication.
-func shareGuideGeneration(ctx context.Context,tx pgx.Tx,owner,guide accounts.ID,generation int)error{
+func shareGuideGeneration(ctx context.Context,tx pgx.Tx,owner,guide accounts.ID,generation int,stage guideStage)error{
 	var unfolded bool
-	err:=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM live_guide_programmes
+	err:=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM `+stage.programmes.Sanitize()+`
 		WHERE guide_id=$1 AND generation=$2 AND search IS NULL)`,guide,generation).Scan(&unfolded)
 	if err!=nil{return err}
 	if unfolded {
+		// Native legacy programme rows may not yet have folded search.
+		// Keep the original fallback, now copying the completed temporary
+		// generation into ordinary native storage only in this rare case.
+		for i,table:=range []pgx.Identifier{stage.channels,stage.programmes}{
+			dest:=[]pgx.Identifier{nativeGuideStage.channels,nativeGuideStage.programmes}[i]
+			if _,err:=tx.Exec(ctx,"INSERT INTO "+dest.Sanitize()+" SELECT * FROM "+table.Sanitize()+" WHERE guide_id=$1 AND generation=$2",guide,generation);err!=nil{return err}
+		}
 		_,err=tx.Exec(ctx,"DELETE FROM vivoapk_guide_refs WHERE guide_id=$1",guide)
 		return err
 	}
-	digest,err:=guideFingerprint(ctx,tx,guide,generation)
+	digest,err:=guideFingerprint(ctx,tx,guide,generation,stage)
 	if err!=nil{return err}
 	var set accounts.ID
 	write:=false
@@ -116,18 +124,15 @@ func shareGuideGeneration(ctx context.Context,tx pgx.Tx,owner,guide accounts.ID,
 	}
 	if write{
 		if _,err:=tx.Exec(ctx,`INSERT INTO vivoapk_guide_channel_rows(guide_id,generation,xmltv_id,names,icon,search)
-			SELECT $1,1,xmltv_id,names,icon,search FROM live_guide_channels WHERE guide_id=$2 AND generation=$3`,set,guide,generation);err!=nil{return err}
+			SELECT $1,1,xmltv_id,names,icon,search FROM `+stage.channels.Sanitize()+` WHERE guide_id=$2 AND generation=$3`,set,guide,generation);err!=nil{return err}
 		if _,err:=tx.Exec(ctx,`INSERT INTO vivoapk_guide_programme_rows(guide_id,generation,xmltv_id,starts_at,ends_at,title,subtitle,description,categories,season,episode,icon,is_new,previously_shown,search)
 			SELECT $1,1,xmltv_id,starts_at,ends_at,title,subtitle,description,categories,season,episode,icon,is_new,previously_shown,search
-			FROM live_guide_programmes WHERE guide_id=$2 AND generation=$3`,set,guide,generation);err!=nil{return err}
+			FROM `+stage.programmes.Sanitize()+` WHERE guide_id=$2 AND generation=$3`,set,guide,generation);err!=nil{return err}
 	}
 	if _,err:=tx.Exec(ctx,`INSERT INTO vivoapk_guide_refs(guide_id,generation,owner_id,set_id) VALUES($1,$2,$3,$4)
 		ON CONFLICT(guide_id) DO UPDATE SET generation=excluded.generation,owner_id=excluded.owner_id,set_id=excluded.set_id`,
 		guide,generation,owner,set);err!=nil{return err}
-	// The native staging rows are no longer needed. Its current
-	// generation and the new reference are published by the caller.
-	for _,table:=range []string{"live_guide_channels","live_guide_programmes"}{
-		if _,err:=tx.Exec(ctx,"DELETE FROM "+table+" WHERE guide_id=$1 AND generation=$2",guide,generation);err!=nil{return err}
-	}
+	// The caller publishes the new generation in the same transaction.
+	// PostgreSQL drops the temporary input relations at commit/rollback.
 	return nil
 }

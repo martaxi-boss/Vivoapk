@@ -62,6 +62,10 @@ func (s *Service) guideArchives(ctx context.Context, guide accounts.ID) (map[str
 // past days, and a programme stays in an archive. It reports how many it
 // copied.
 func keepArchived(ctx context.Context, tx pgx.Tx, g addons.Guide, generation int, at time.Time, archives map[string]time.Duration) (int, error) {
+	return keepArchivedInto(ctx,tx,g,generation,at,archives,nativeGuideStage)
+}
+
+func keepArchivedInto(ctx context.Context,tx pgx.Tx,g addons.Guide,generation int,at time.Time,archives map[string]time.Duration,stage guideStage)(int,error){
 	if len(archives) == 0 || g.Generation == 0 {
 		return 0, nil
 	}
@@ -70,13 +74,13 @@ func keepArchived(ctx context.Context, tx pgx.Tx, g addons.Guide, generation int
 	for id, reach := range archives {
 		ids, since = append(ids, id), append(since, at.Add(-reach))
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO live_guide_programmes (guide_id, generation, xmltv_id, starts_at, ends_at, title, subtitle,
+	tag, err := tx.Exec(ctx, `INSERT INTO `+stage.programmes.Sanitize()+` (guide_id, generation, xmltv_id, starts_at, ends_at, title, subtitle,
 			description, categories, season, episode, icon, is_new, previously_shown, search)
 		SELECT p.guide_id, $2, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description, p.categories, p.season, p.episode, p.icon,
 			p.is_new, p.previously_shown, p.search
 		FROM unnest($4::text[], $5::timestamptz[]) AS a (xmltv_id, since)
 		JOIN vivoapk_live_guide_programmes p ON p.guide_id = $1 AND p.generation = $3 AND p.xmltv_id = a.xmltv_id
-		WHERE p.ends_at <= $6 AND p.ends_at > a.since AND NOT EXISTS (SELECT 1 FROM live_guide_programmes n
+		WHERE p.ends_at <= $6 AND p.ends_at > a.since AND NOT EXISTS (SELECT 1 FROM `+stage.programmes.Sanitize()+` n
 			WHERE n.guide_id = $1 AND n.generation = $2 AND n.xmltv_id = p.xmltv_id AND n.starts_at < p.ends_at AND n.ends_at > p.starts_at)`,
 		g.ID, generation, g.Generation, ids, since, at)
 	return int(tag.RowsAffected()), err

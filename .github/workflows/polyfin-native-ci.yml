@@ -130,6 +130,8 @@ jobs:
           check ./internal/iptv TestVivoAPKIdenticalVODStorage
           check ./internal/library TestVivoAPKIdenticalGuideStorage
           check ./internal/library TestVivoAPKGuideRevocationDuringDownload
+          check ./internal/library TestVivoAPKTemporaryGuideRollbackAndReplay
+          check ./internal/library TestVivoAPKCommercialGuideImportSlot
           check ./internal/iptv TestVivoAPKRevocationDuringCatalogueCOPY
           check ./internal/playback TestSubscriptionQuotaAcrossOrigins
           check ./internal/playback TestSubscriptionPhysicalConnections
@@ -160,6 +162,26 @@ jobs:
           cat "$RUNNER_TEMP/native-scale-resources.txt"
           # This measures synthetic importer+fixture peak RSS on a runner.
           # It does not certify the VPS cgroup, provider or real apps.
+      - name: Measure full EPG repeated refreshes without permanent staging
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+          VIVOAPK_EPG_SCALE_TEST: '1'
+          GOMEMLIMIT: '1GiB'
+          GOMAXPROCS: '2'
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(df --output=avail -B1 /var/lib/postgresql | tail -n 1 | tr -d ' ')" -ge 10000000000
+          go test -mod=readonly -c -o "$RUNNER_TEMP/epg-scale.test" ./internal/library
+          /usr/bin/time -v -o "$RUNNER_TEMP/epg-scale-resources.txt" "$RUNNER_TEMP/epg-scale.test" -test.v -test.run '^TestVivoAPKRealScaleEPGPreflight$' -test.timeout=30m | tee "$RUNNER_TEMP/epg-scale.log"
+          grep -F -- '--- PASS: TestVivoAPKRealScaleEPGPreflight' "$RUNNER_TEMP/epg-scale.log"
+          grep -F 'EPG_SCALE_EQUAL channels=7611 physical=1278648 logical=2557296' "$RUNNER_TEMP/epg-scale.log"
+          grep -F 'EPG_SCALE_DIVERGED channels=7611 physical=2557296 logical=2557296' "$RUNNER_TEMP/epg-scale.log"
+          grep -F 'EPG_TEMP_STAGING_CLEAN=PASS' "$RUNNER_TEMP/epg-scale.log"
+          grep -F 'EPG_SCALE_RETIRED=PASS' "$RUNNER_TEMP/epg-scale.log"
+          cat "$RUNNER_TEMP/epg-scale-resources.txt"
+          rm -- "$RUNNER_TEMP/epg-scale.test"
       - name: Match original upstream test database privileges for cleanup only
         run: |
           set -euo pipefail

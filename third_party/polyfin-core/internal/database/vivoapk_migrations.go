@@ -162,6 +162,23 @@ JOIN addons a ON a.id=g.addon_id AND a.owner_id=r.owner_id AND a.kind='xtream'
 JOIN users u ON u.id=r.owner_id AND u.provider_only AND u.provider_issuer='urn:vivoapk:megaott' AND NOT u.is_administrator
 JOIN vivoapk_guide_programme_rows p ON p.guide_id=r.set_id AND p.generation=1;
 `,
+ `
+-- Prompt reuse of pages belonging to retired immutable EPG snapshots.
+-- This is local to these two commercial tables in the dedicated schema;
+-- it does not change server-wide autovacuum, work_mem or WAL settings.
+ALTER TABLE vivoapk_guide_programme_rows SET (
+    autovacuum_vacuum_scale_factor=0.05,
+    autovacuum_vacuum_threshold=1000,
+    autovacuum_analyze_scale_factor=0.05,
+    autovacuum_analyze_threshold=1000
+);
+ALTER TABLE vivoapk_guide_channel_rows SET (
+    autovacuum_vacuum_scale_factor=0.05,
+    autovacuum_vacuum_threshold=1000,
+    autovacuum_analyze_scale_factor=0.05,
+    autovacuum_analyze_threshold=1000
+);
+`,
 }
 func vivoapkChecksum(sql string)string{
  sum:=sha256.Sum256([]byte(sql));return hex.EncodeToString(sum[:])

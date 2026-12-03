@@ -2,6 +2,8 @@ package library
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -61,7 +63,7 @@ type guideVariant struct{
 	id accounts.ID
 }
 
-func(e commercialGuideEnv)addVariant(u accounts.User,body string,beforeGuide func())*guideVariant{
+func(e commercialGuideEnv)addVariant(u accounts.User,body string,beforeGuide func(),archiveDays ...int)*guideVariant{
 	t:=e.t
 	t.Helper()
 	f:=new(guideVariant)
@@ -80,7 +82,10 @@ func(e commercialGuideEnv)addVariant(u accounts.User,body string,beforeGuide fun
 		switch r.URL.Query().Get("action"){
 		case "":v=map[string]any{"user_info":map[string]any{"auth":1,"max_connections":"2","allowed_output_formats":[]string{"ts"}}}
 		case "get_live_categories":v=[]map[string]any{{"category_id":"1","category_name":"Fixture TV"}}
-		case "get_live_streams":v=[]map[string]any{{"stream_id":1,"name":"Fixture One","epg_channel_id":"one","category_id":"1","num":1}}
+		case "get_live_streams":
+			stream:=map[string]any{"stream_id":1,"name":"Fixture One","epg_channel_id":"one","category_id":"1","num":1}
+			if len(archiveDays)>0 {stream["tv_archive"]=1;stream["tv_archive_duration"]=archiveDays[0]}
+			v=[]map[string]any{stream}
 		default:http.NotFound(w,r);return
 		}
 		_=json.NewEncoder(w).Encode(v)
@@ -139,6 +144,16 @@ func(e commercialGuideEnv)assertStorage(owner accounts.ID,sets,refs,programmes,l
 	var channelRows int
 	if err:=e.service.db.QueryRow(t.Context(),"SELECT count(*) FROM vivoapk_guide_channel_rows c JOIN vivoapk_aux_sets s ON s.id=c.guide_id WHERE s.owner_id=$1",owner).Scan(&channelRows);err!=nil||channelRows!=sets{
 		t.Fatal("EPG channel snapshot rows mismatch",channelRows,err)
+	}
+	e.assertGuideStageGone()
+}
+
+func(e commercialGuideEnv)assertGuideStageGone(){
+	e.t.Helper()
+	var n int
+	if err:=e.service.db.QueryRow(e.t.Context(),`SELECT count(*) FROM pg_class WHERE relpersistence='t'
+		AND relname IN ('vivoapk_epg_stage_channels','vivoapk_epg_stage_programmes')`).Scan(&n);err!=nil||n!=0{
+		e.t.Fatal("transaction-local EPG tables were not removed",n,err)
 	}
 }
 
@@ -230,4 +245,96 @@ func TestVivoAPKGuideRevocationDuringDownload(t *testing.T){
 	e.remove(u,a)
 	e.assertStorage(u.ID,0,0,0,0)
 	t.Log("EPG_REVOCATION_AND_RENEWAL=PASS")
+}
+
+
+// Exercise the native XMLTV COPY rollback after valid rows and the Replay
+// retention of an earlier programme, through the real commercial refresh.
+func TestVivoAPKTemporaryGuideRollbackAndReplay(t *testing.T){
+	e:=newCommercialGuideEnv(t)
+	u:=e.subscriber("fixture-epg-replay")
+	prefix:=`<tv><channel id="one"><display-name>Fixture One</display-name></channel>`
+	past:=programme("one",e.now.Add(-4*time.Hour),e.now.Add(-3*time.Hour),"Archived programme")
+	now:=programme("one",e.now,e.now.Add(time.Hour),"Current programme")
+	first:=prefix+past+now+"</tv>"
+	a:=e.addVariant(u,first,nil,2)
+	e.refresh(u,a)
+	e.assertStorage(u.ID,1,1,2,2)
+	e.assertGuide(u,a,"Current programme")
+	initial:=e.guideOf(addons.Personal(u.ID),a.key)
+	// A partial XML document with a valid programme must not replace the
+	// previous snapshot. Its COPY rows are rolled back with the temp table.
+	broken:=prefix+programme("one",e.now,e.now.Add(time.Hour),"Never publish")+"<programme"
+	a.body.Store(&broken)
+	e.refresh(u,a)
+	status:=e.guideOf(addons.Personal(u.ID),a.key)
+	if status.Error!=guideMalformed||status.Generation!=initial.Generation||status.FetchedAt==nil||!status.FetchedAt.Equal(*initial.FetchedAt){
+		t.Fatal("partial guide changed the current generation or retry policy",status.Error,status.Generation)
+	}
+	if _,ok:=e.service.GuideRetry(a.id);!ok{t.Fatal("native retry not recorded")}
+	e.assertStorage(u.ID,1,1,2,2)
+	e.assertGuide(u,a,"Current programme")
+	// The provider no longer gives a past programme still in its archive.
+	// Retain it through the native keepArchivedInto SQL against the temp
+	// input, and keep the latest current programme.
+	updated:=prefix+programme("one",e.now,e.now.Add(time.Hour),"Updated programme")+"</tv>"
+	a.body.Store(&updated)
+	e.refresh(u,a)
+	e.assertStorage(u.ID,1,1,2,2)
+	e.assertGuide(u,a,"Updated programme")
+	var archived int
+	if err:=e.service.db.QueryRow(t.Context(),`SELECT count(*) FROM vivoapk_live_guide_programmes
+		WHERE guide_id=$1 AND title='Archived programme'`,a.id).Scan(&archived);err!=nil||archived!=1{
+		t.Fatal("native Replay programme was lost",archived,err)
+	}
+	if _,ok:=e.service.GuideRetry(a.id);ok{t.Fatal("retry not cleared after publication")}
+	// A normal repeated update still has only one snapshot.
+	e.refresh(u,a)
+	e.assertStorage(u.ID,1,1,2,2)
+	e.remove(u,a)
+	e.assertStorage(u.ID,0,0,0,0)
+	t.Log("TEMPORARY_GUIDE_ROLLBACK_REPLAY_AND_CLEANUP=PASS")
+}
+
+
+// Even independent origins must not reserve multiple full-size staging
+// workspaces in the same process. Cancellation while queued must not
+// download anything, replace the current generation or leak a slot.
+func TestVivoAPKCommercialGuideImportSlot(t *testing.T){
+	e:=newCommercialGuideEnv(t)
+	u:=e.subscriber("fixture-epg-slot")
+	scope:=addons.Personal(u.ID)
+	ctx:=t.Context()
+	body:=`<tv><channel id="one"><display-name>Fixture One</display-name></channel>`+
+		programme("one",e.now,e.now.Add(time.Hour),"Current programme")+"</tv>"
+	entered:=make(chan struct{})
+	release:=make(chan struct{})
+	var released,blocked sync.Once
+	unblock:=func(){released.Do(func(){close(release)})}
+	defer unblock()
+	// The first HTTP request blocks without holding a subscription row lock.
+	a:=e.addVariant(u,body,func(){blocked.Do(func(){close(entered);<-release})})
+	b:=e.addVariant(u,body,nil)
+	finished:=make(chan error,1)
+	go func(){finished<-e.service.RefreshGuide(ctx,scope,a.key)}()
+	select{case <-entered:case <-time.After(10*time.Second):t.Fatal("first EPG download did not start")}
+	wait,cancel:=context.WithTimeout(ctx,150*time.Millisecond)
+	err:=e.service.RefreshGuide(wait,scope,b.key)
+	cancel()
+	if !errors.Is(err,context.DeadlineExceeded)||b.downloads.Load()!=0{
+		t.Fatal("second commercial EPG downloaded despite the occupied slot",err)
+	}
+	unblock()
+	select{
+	case err:=<-finished:if err!=nil{t.Fatal(err)}
+	case <-time.After(20*time.Second):t.Fatal("first EPG did not finish")
+	}
+	e.assertStorage(u.ID,1,1,1,1)
+	e.refresh(u,b)
+	e.assertStorage(u.ID,1,2,1,2)
+	e.assertGuide(u,b,"Current programme")
+	e.remove(u,a)
+	e.remove(u,b)
+	e.assertStorage(u.ID,0,0,0,0)
+	t.Log("COMMERCIAL_EPG_SINGLE_IMPORT_AND_CANCEL=PASS")
 }

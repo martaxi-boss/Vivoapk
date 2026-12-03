@@ -156,6 +156,9 @@ type guideState struct {
 	mu        sync.Mutex
 	retries   map[accounts.ID]time.Time
 	lastSweep time.Time
+	// Commercial guides can require hundreds of MB of transaction-local
+	// storage. Only one such import per process may occupy it at a time.
+	importSlot chan struct{}
 }
 
 // sweepDue reports whether past programmes are deleted now, at most every
@@ -240,6 +243,9 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 	_, err, _ := s.flight.Do("guide "+g.ID.String(), func() (any, error) {
 		grant, permitted, err := s.guideGrant(ctx,c,g)
 		if err != nil || !permitted { return nil,err }
+		if grant.commercial {
+			return nil, s.fetchCommercialGuide(ctx,c,g,grant)
+		}
 		at := s.now()
 		generation := g.Generation + 1
 		// What an interrupted download left is dropped first.
@@ -256,32 +262,9 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		code := ""
-		switch {
-		case err == nil && programmes == 0 && g.Programmes > 0:
-			// A valid guide without a programme in the window, such as
-			// <tv/>, would leave the channels without any: the last
-			// guide that had some is kept, as for a failed download.
-			code = guideEmpty
-		case err == nil:
-		case errors.Is(err, stremio.ErrPrivateNetwork):
-			code = guidePrivateNetwork
-		case errors.Is(err, xmltv.ErrTooLarge), errors.Is(err, errTooManyProgrammes):
-			code = guideTooLarge
-		case errors.Is(err, xmltv.ErrMalformed):
-			code = guideMalformed
-		case errors.Is(err, iptv.ErrRateLimited):
-			code = guideRateLimited
-		case errors.Is(err, serverfile.ErrMissing), errors.Is(err, serverfile.ErrUnreadable):
-			code = guideFileUnreadable
-		case errors.Is(err, iptv.ErrLocalFile):
-			code = guideFileRefused
-		default:
-			var pgErr interface{ SQLState() string }
-			if errors.As(err, &pgErr) {
-				return nil, err
-			}
-			code = guideUnreachable
+		code, classifyErr := guideFailureCode(err,programmes,g.Programmes)
+		if classifyErr != nil {
+			return nil,classifyErr
 		}
 		if code != "" {
 			s.logger.Warn("A Live TV guide could not be fetched", "catalog", c.Catalog.ID, "reason", code)
@@ -305,14 +288,9 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			return nil, err
 		}
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-			if err:=grant.lockGuide(ctx,tx,c,g);err!=nil{return err}
 			kept, err := keepArchived(ctx, tx, g, generation, at, archives)
 			if err != nil {
 				return err
-			}
-			if grant.commercial {
-				if err:=shareGuideGeneration(ctx,tx,grant.owner,g.ID,generation);err!=nil{return err}
-				if err:=grant.authorizePublication(ctx,tx);err!=nil{return err}
 			}
 			tag, err := tx.Exec(ctx, `UPDATE live_guides SET generation = $2, checked_at = $3, fetched_at = $3, error = '', channels = $4,
 				programmes = $5, failures = 0, next_try_at = NULL WHERE id = $1`, g.ID, generation, at, channels, programmes+kept)
@@ -327,14 +305,6 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			}
 			return nil
 		})
-		if errors.Is(err, errGuidePublicationRevoked) {
-			// A stale generation must not become visible, even after a
-			// revoke followed by a renewal. Remove only noncurrent staging.
-			for _, table:=range []string{"live_guide_programmes","live_guide_channels"}{
-				if _,err:=s.db.Exec(ctx,"DELETE FROM "+table+" WHERE guide_id=$1 AND generation=$2 AND NOT EXISTS (SELECT 1 FROM live_guides WHERE id=$1 AND generation=$2)",g.ID,generation);err!=nil{return nil,err}
-			}
-			return nil,nil
-		}
 		if err != nil {
 			return nil, err
 		}
@@ -370,6 +340,17 @@ func (p *programmeRows) Err() error { return nil }
 // how many it wrote.
 func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g addons.Guide, generation int, at time.Time,
 	archives map[string]time.Duration) (int, int, error) {
+	return s.downloadGuideInto(ctx,c,g,generation,at,archives,s.db,nativeGuideStage)
+}
+
+// Both native and commercial imports use the same streaming parser and
+// row encoding; only the SQL destination and transaction ownership differ.
+type guideCopyWriter interface {
+	CopyFrom(context.Context,pgx.Identifier,[]string,pgx.CopyFromSource)(int64,error)
+}
+
+func (s *Service) downloadGuideInto(ctx context.Context,c addons.LiveCatalog,g addons.Guide,generation int,at time.Time,
+	archives map[string]time.Duration,writer guideCopyWriter,stage guideStage)(int,int,error){
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	from, to := at.Add(-guidePast), at.AddDate(0, 0, guideAhead)
@@ -428,7 +409,7 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 			})
 	}()
 	source := &programmeRows{rows: rows}
-	written, copyErr := s.db.CopyFrom(ctx, pgx.Identifier{"live_guide_programmes"}, []string{"guide_id", "generation", "xmltv_id", "starts_at",
+	written, copyErr := writer.CopyFrom(ctx, stage.programmes, []string{"guide_id", "generation", "xmltv_id", "starts_at",
 		"ends_at", "title", "subtitle", "description", "categories", "season", "episode", "icon", "is_new", "previously_shown", "search"}, source)
 	if copyErr != nil {
 		cancel()
@@ -447,7 +428,7 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 			channels = append(channels, []any{g.ID, generation, id, []string{}, "", iptv.Fold(id)})
 		}
 	}
-	if _, err := s.db.CopyFrom(ctx, pgx.Identifier{"live_guide_channels"}, []string{"guide_id", "generation", "xmltv_id", "names", "icon", "search"},
+	if _, err := writer.CopyFrom(ctx, stage.channels, []string{"guide_id", "generation", "xmltv_id", "names", "icon", "search"},
 		pgx.CopyFromRows(channels)); err != nil {
 		return 0, 0, err
 	}
@@ -708,4 +689,36 @@ func guideVideo(p xmltv.Programme) stremio.Video {
 		EndTime:   p.Stop.UTC().Format(time.RFC3339),
 		Genres:    slices.Clip(p.Categories),
 	}
+}
+
+// guideFailureCode preserves the native download errors and empty-guide policy.
+func guideFailureCode(err error,programmes,previous int)(string,error){
+	code := ""
+	switch {
+	case err == nil && programmes == 0 && previous > 0:
+		// A valid guide without a programme in the window, such as
+		// <tv/>, would leave the channels without any: the last
+		// guide that had some is kept, as for a failed download.
+		code = guideEmpty
+	case err == nil:
+	case errors.Is(err, stremio.ErrPrivateNetwork):
+		code = guidePrivateNetwork
+	case errors.Is(err, xmltv.ErrTooLarge), errors.Is(err, errTooManyProgrammes):
+		code = guideTooLarge
+	case errors.Is(err, xmltv.ErrMalformed):
+		code = guideMalformed
+	case errors.Is(err, iptv.ErrRateLimited):
+		code = guideRateLimited
+	case errors.Is(err, serverfile.ErrMissing), errors.Is(err, serverfile.ErrUnreadable):
+		code = guideFileUnreadable
+	case errors.Is(err, iptv.ErrLocalFile):
+		code = guideFileRefused
+	default:
+		var pgErr interface{ SQLState() string }
+		if errors.As(err, &pgErr) {
+			return "", err
+		}
+		code = guideUnreachable
+	}
+	return code,nil
 }
