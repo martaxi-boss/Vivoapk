@@ -22,6 +22,7 @@ import (
  "sync"
  "time"
 
+ "github.com/jackc/pgx/v5/pgxpool"
  "github.com/moodiness/polyfin/internal/accounts"
  "github.com/moodiness/polyfin/internal/addons"
  "github.com/moodiness/polyfin/internal/iptv"
@@ -49,6 +50,10 @@ type entitlement struct { expiry time.Time; connections int; formats []string }
 
 const megaAPIBase = "https://megaott.net/api"
 const maxMegaResponse = 2 << 20
+// A fresh provider confirmation is required at least daily, even for
+// subscriptions without a reported expiry. This is local authorization,
+// not a change to the commercial subscription expiry.
+const maxAuthorizationAge=24*time.Hour
 
 // Normal domains supplied by the owner (panel screenshot, 2026-12-02).
 // daizsmart.com is the historical PINK IPTV TV-domain reference, not a
@@ -65,6 +70,8 @@ type megaResolver struct {
  retryMu sync.Mutex
  retryUntil time.Time
  failures int
+ retryDB *pgxpool.Pool
+ retrySaveFailed bool
 }
 type megaBinding struct {
  ID int64
@@ -295,6 +302,7 @@ func (r *Resolver) resolve(ctx context.Context,v megaMetadata,username,password 
  auth,e:=p.validate(ctx,account{name:username,password:password},now);if e!=nil{return Grant{},e}
  if !meta.expiry.IsZero()&&(auth.expiry.IsZero()||meta.expiry.Before(auth.expiry)){auth.expiry=meta.expiry}
  if meta.connections<auth.connections{auth.connections=meta.connections}
+ if deadline:=now.Add(maxAuthorizationAge);auth.expiry.IsZero()||deadline.Before(auth.expiry){auth.expiry=deadline}
  return Grant{binding:meta.binding,expiry:auth.expiry,connections:auth.connections,
  source:iptv.Account{Kind:addons.KindXtream,Server:origin.String(),Username:username,Password:password,UserAgent:r.userAgent}},nil
 }
@@ -359,7 +367,7 @@ func (p *authSource) validate(ctx context.Context,a account,now time.Time)(entit
 // An outstanding Retry-After is never cleared by an in-flight success.
 func(m *megaResolver)requestDue(now time.Time)bool{
  m.retryMu.Lock();defer m.retryMu.Unlock()
- return !now.Before(m.retryUntil)
+ return !m.retrySaveFailed&&!now.Before(m.retryUntil)
 }
 func(m *megaResolver)backoff(now time.Time,header string){
  m.retryMu.Lock();defer m.retryMu.Unlock()
@@ -370,10 +378,11 @@ func(m *megaResolver)backoff(now time.Time,header string){
  m.failures=min(m.failures+1,3)
  until:=now.Add(iptv.Backoff(m.failures,12*time.Hour,after))
  if until.After(m.retryUntil){m.retryUntil=until}
+ m.persistRetry()
 }
 func(m *megaResolver)clearBackoff(now time.Time){
  m.retryMu.Lock();defer m.retryMu.Unlock()
- if !now.Before(m.retryUntil){m.retryUntil=time.Time{};m.failures=0}
+ if !now.Before(m.retryUntil)&&m.failures!=0{m.retryUntil=time.Time{};m.failures=0;m.persistRetry()}
 }
 
 // CheckStored revalidates the original, sealed native source by its exact
@@ -393,4 +402,27 @@ func(r *Resolver)CheckStored(ctx context.Context,id int64,a iptv.Account,now tim
  if e!=nil{return Grant{},e}
  if g.source.Server!=a.Server{return Grant{},ErrSourceChange}
  return g,nil
+}
+
+// BindRetryState loads the same commercial API's last backoff from the
+// native database before accepting requests. No provider credential or
+// user identity is stored here. A write failure refuses further calls.
+func(r *Resolver)BindRetryState(ctx context.Context,pool *pgxpool.Pool)error{
+ if r==nil||r.meta==nil||pool==nil{return ErrOrigin}
+ m:=r.meta
+ m.retryMu.Lock();defer m.retryMu.Unlock()
+ var until *time.Time
+ var failures int
+ if err:=pool.QueryRow(ctx,"SELECT retry_until, failures FROM vivoapk_provider_retry WHERE singleton").Scan(&until,&failures);err!=nil{return ErrOrigin}
+ if until!=nil{m.retryUntil=*until}
+ m.failures=failures;m.retryDB=pool;m.retrySaveFailed=false
+ return nil
+}
+func(m *megaResolver)persistRetry(){
+ if m.retryDB==nil{return}
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ var until *time.Time
+ if !m.retryUntil.IsZero(){until=&m.retryUntil}
+ _,err:=m.retryDB.Exec(ctx,"UPDATE vivoapk_provider_retry SET retry_until=$1, failures=$2 WHERE singleton",until,m.failures)
+ m.retrySaveFailed=err!=nil
 }

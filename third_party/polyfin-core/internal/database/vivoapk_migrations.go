@@ -15,6 +15,7 @@ import (
 var vivoapkMigrations=[]string{
  "ALTER TABLE devices ADD COLUMN subscription_source_id uuid REFERENCES addons(id) ON DELETE SET NULL;",
  "ALTER TABLE users ADD COLUMN subscription_epoch bigint NOT NULL DEFAULT 0 CHECK (subscription_epoch >= 0);",
+ "CREATE TABLE vivoapk_provider_retry(singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton), retry_until timestamptz, failures integer NOT NULL CHECK (failures BETWEEN 0 AND 3)); INSERT INTO vivoapk_provider_retry(singleton,failures) VALUES(true,0);",
 }
 func vivoapkChecksum(sql string)string{
  sum:=sha256.Sum256([]byte(sql));return hex.EncodeToString(sum[:])

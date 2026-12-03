@@ -340,6 +340,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	if err := database.Migrate(ctx, pool, logger); err != nil {
 		return fmt.Errorf("migrate the database: %w", err)
 	}
+	if resolver!=nil{if err:=resolver.BindRetryState(ctx,pool);err!=nil{return errors.New("vivoapk: persistent provider retry state unavailable")}}
 	serverID, err := database.ServerID(ctx, pool)
 	if err != nil {
 		return err

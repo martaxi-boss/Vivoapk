@@ -81,6 +81,8 @@ type Service struct {
 	settings func() accounts.Settings
 	now      func() time.Time
 	flight   singleflight.Group
+	// Bound commercial catalog download and commit memory across sources.
+	catalogSlot chan struct{}
 	// changed is told when a source's line-up changed (see OnChange).
 	changed func(ctx context.Context, source accounts.ID)
 	// retry is told of a channel whose streams an administrator asked to
@@ -189,7 +191,7 @@ func (s *Service) fetchCached(ctx context.Context, account Account, confined boo
 // New returns the IPTV service. settings gives LiveTvRefreshHours, read
 // whenever lists due are looked for.
 func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *slog.Logger, settings func() accounts.Settings) *Service {
-	return &Service{db: db, addons: store, client: client, logger: logger, settings: settings, now: time.Now,
+	return &Service{db: db, addons: store, client: client, logger: logger, settings: settings, now: time.Now, catalogSlot:make(chan struct{},1),
 		shown: map[accounts.ID][]stremio.Meta{}, archives: map[accounts.ID]map[string]int{}, lists: map[string]cachedList{}, pacer: Hosts,
 		described: map[accounts.ID]countedDescriptions{}}
 }
@@ -381,6 +383,9 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 	account.UserAgent = agent
 	var list downloaded
 	if !source.DeferredImport {
+		if confined&&source.Account.Kind==addons.KindXtream {
+			if err:=s.acquireCatalog(ctx);err!=nil{return addons.Addon{},err};defer s.releaseCatalog()
+		}
 		list, err = s.fetchCached(ctx, account, confined, "", partsOf(options), false)
 		if err != nil { return addons.Addon{},err }
 	}
@@ -695,6 +700,12 @@ func(s *Service)refreshDue(ctx context.Context,all,pending bool)error{
 // tells again (see located).
 func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool) error {
 	_, err, _ := s.flight.Do(addon.ID.String(), func() (any, error) {
+		if confined&&addon.Kind==addons.KindXtream{
+			if err:=s.acquireCatalog(ctx);err!=nil{return nil,err};defer s.releaseCatalog()
+		}
+		var permitted bool
+		if err:=s.db.QueryRow(ctx,`SELECT u.provider_issuer IS DISTINCT FROM $2 OR (a.enabled AND NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>now())) FROM addons a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=$1`,addon.ID,accounts.MegaOTTIssuer).Scan(&permitted);err!=nil{return nil,err}
+		if !permitted{return nil,nil}
 		at := s.now()
 		options, err := loadOptions(ctx, s.db, addon.ID)
 		if err != nil {
@@ -724,13 +735,18 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 				addon.ID, at, code, next)
 			return nil, err
 		}
+		published:=false
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			var permitted bool
+			if e:=tx.QueryRow(ctx,`SELECT u.provider_issuer IS DISTINCT FROM $2 OR (a.enabled AND NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>now())) FROM addons a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=$1 FOR UPDATE OF a`,addon.ID,accounts.MegaOTTIssuer).Scan(&permitted);e!=nil{return e}
+			if !permitted{return nil}
+			published=true
 			if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {
 				return err
 			}
 			return s.reconcile(ctx, tx, addon.ID, at)
 		})
-		if err == nil {
+		if err == nil && published {
 			s.analyzeTitles(ctx)
 			s.lineupChanged(ctx, addon.ID)
 		}
@@ -1152,3 +1168,8 @@ func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([
 	}
 	return append(healthy, failing...), nil
 }
+
+func(s *Service)acquireCatalog(ctx context.Context)error{
+ select{case s.catalogSlot<-struct{}{}:return nil;case <-ctx.Done():return ctx.Err()}
+}
+func(s *Service)releaseCatalog(){<-s.catalogSlot}

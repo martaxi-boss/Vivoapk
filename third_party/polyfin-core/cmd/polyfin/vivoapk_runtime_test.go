@@ -89,5 +89,5 @@ func TestVivoAPKNativeSchemaIsolation(t *testing.T) {
 	if err:=verifyNativeSchema(ctx,pool);err!=nil {t.Fatal(err)}
 	if err:=database.Migrate(ctx,pool,logger);err!=nil{t.Fatal(err)}
 	var commercial int
-	if err:=pool.QueryRow(ctx,"SELECT count(*) FROM vivoapk_schema_migrations").Scan(&commercial);err!=nil||commercial!=2{t.Fatal("separate commercial migration ledger missing")}
+	if err:=pool.QueryRow(ctx,"SELECT count(*) FROM vivoapk_schema_migrations").Scan(&commercial);err!=nil||commercial!=3{t.Fatal("separate commercial migration ledger missing")}
 }
