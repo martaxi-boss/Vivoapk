@@ -9,6 +9,10 @@
 - Todos os registos de incidentes e versões instaladas abaixo são históricos para diagnóstico e recuperação, não autorização para reinstalar a arquitetura bridge. A arquitetura nativa acima prevalece.
 
 
+### Validação PostgreSQL 16 — correção de ambiente CI
+- Na execução [#47127350352](https://github.com/martaxi-boss/Vivoapk/actions/runs/47127350352), a compilação nativa, os testes de login/sessão em PostgreSQL 16 e as suítes IPTV e accounts passaram. Dois subtestes originais de migração do tema falharam apenas na limpeza DROP DATABASE WITH (FORCE), SQLSTATE 42501 (permissão de terminar processo). Nenhuma asserção de migração falhou nos logs.
+- A CI original usa POSTGRES_USER, superuser da instância descartável. A validação candidata passa a manter a role CREATEDB restrita durante a prova de integração e a reproduzir os privilégios originais apenas durante a suíte de regressão no runner GitHub-hosted e na instância local 127.0.0.1. No fim, retira o privilégio mesmo se a suíte falhar. Nenhum teste omitido; nenhuma alteração à VPS, às roles de produção, aos tokens ou ao núcleo. Nova execução ainda por certificar.
+
 ## Histórico: incidente da arquitetura bridge — 03/12/2026 (correção parcial NÃO instalada)
 
 - Capturas Android 13:04 confirmam listas e Latest corretos (163 466 filmes/65 713 séries), sem cartazes, Programas vazio. [REA #47113247235](https://github.com/martaxi-boss/VPS/actions/runs/47113247235), artefacto 15723422471, exit 0: **0 poster** em ambos os tipos, 0 logos, 3456 entradas com EPG (1790 IDs distintos), guia 0 programas/0 mapas, 3 detalhes, 3 PlaybackInfo HTTP 200 sem pedidos stream observados; 10 programas 503. Uma saída explícita de sessão HTTP 204, um System/Info 401 por token ausente (não token inválido/desconhecido/revogação). Não afirmar que toda a sessão Android está certificada.

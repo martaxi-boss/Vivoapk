@@ -105,6 +105,20 @@ jobs:
           grep -F -- '--- PASS: TestNativeProvisionAndPersistentDevice' "$RUNNER_TEMP/megaott-pg16.log"
           go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/jellyfin -run '^TestSubscriptionLoginUsesNativeDeviceSession$' | tee "$RUNNER_TEMP/jellyfin-pg16.log"
           grep -F -- '--- PASS: TestSubscriptionLoginUsesNativeDeviceSession' "$RUNNER_TEMP/jellyfin-pg16.log"
+      - name: Match original upstream test database privileges for cleanup
+        run: |
+          set -euo pipefail
+          # Original CI creates its temporary database user through
+          # POSTGRES_USER (a superuser). The integration checks above
+          # deliberately ran first with a restricted CREATEDB role.
+          # PostgreSQL 16 DROP DATABASE WITH (FORCE) may need to stop
+          # a privileged background worker; do not skip cleanup tests.
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$POLYFIN_TEST_DATABASE_URL" = 'postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable'
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c 'ALTER ROLE polyfin SUPERUSER'
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = t
       - name: Native database, IPTV and account regression on PostgreSQL 16
         env:
           GOPROXY: 'off'
@@ -115,3 +129,14 @@ jobs:
           echo "DATABASE_MAJOR_COMPATIBILITY=16"
           echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
           echo "DEPLOYMENT=NOT_AUTHORIZED"
+      - name: Restore restricted disposable test role
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$POLYFIN_TEST_DATABASE_URL" = 'postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable'
+          if sudo -u postgres psql -Atc "SELECT 1 FROM pg_roles WHERE rolname='polyfin'" | grep -Fxq 1; then
+            sudo -u postgres psql -v ON_ERROR_STOP=1 -c 'ALTER ROLE polyfin NOSUPERUSER'
+          fi
+
