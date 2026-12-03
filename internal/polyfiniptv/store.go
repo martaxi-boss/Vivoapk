@@ -20,6 +20,9 @@ const RefreshInterval = 12 * time.Hour
 //go:embed schema.sql
 var schema string
 
+//go:embed schema_live.sql
+var schemaLive string
+
 type Store struct { db *pgxpool.Pool }
 func NewStore(db *pgxpool.Pool) *Store { return &Store{db:db} }
 
@@ -29,7 +32,7 @@ type queryer interface {
 }
 type queryService struct { db queryer }
 
-// Init creates only the original IPTV VOD schema in an explicitly
+// Init creates only the original IPTV VOD/live schema in an explicitly
 // provisioned dedicated schema. It refuses to modify a different schema.
 func (s *Store) Init(ctx context.Context) error {
  return pgx.BeginFunc(ctx,s.db,func(tx pgx.Tx)error{
@@ -38,13 +41,20 @@ func (s *Store) Init(ctx context.Context) error {
   if current!="vivoapk_catalog"{return errors.New("dedicated catalog schema required")}
   if _,e:=tx.Exec(ctx,"SELECT pg_advisory_xact_lock(76824303120301)");e!=nil{return e}
   if _,e:=tx.Exec(ctx,"CREATE TABLE IF NOT EXISTS catalog_schema_version (version integer PRIMARY KEY CHECK (version=1))");e!=nil{return e}
-  var count int
-  if e:=tx.QueryRow(ctx,"SELECT count(*) FROM catalog_schema_version").Scan(&count);e!=nil{return e}
-  if count==1{return nil}
-  if count!=0{return errors.New("unknown catalog schema version")}
-  if _,e:=tx.Exec(ctx,schema);e!=nil{return e}
-  _,e:=tx.Exec(ctx,"INSERT INTO catalog_schema_version(version) VALUES(1)")
-  return e
+  var count,version int
+  if e:=tx.QueryRow(ctx,"SELECT count(*),coalesce(max(version),0) FROM catalog_schema_version").Scan(&count,&version);e!=nil{return e}
+  if count!=version||version>2{return errors.New("unknown catalog schema version")}
+  if version==0{
+   if _,e:=tx.Exec(ctx,schema);e!=nil{return e}
+   if _,e:=tx.Exec(ctx,"INSERT INTO catalog_schema_version(version) VALUES(1)");e!=nil{return e}
+   version=1
+  }
+  if version==1{
+   if _,e:=tx.Exec(ctx,schemaLive);e!=nil{return e}
+   if _,e:=tx.Exec(ctx,"ALTER TABLE catalog_schema_version DROP CONSTRAINT catalog_schema_version_version_check, ADD CONSTRAINT catalog_schema_version_version_check CHECK (version BETWEEN 1 AND 2)");e!=nil{return e}
+   if _,e:=tx.Exec(ctx,"INSERT INTO catalog_schema_version(version) VALUES(2)");e!=nil{return e}
+  }
+  return nil
  })
 }
 
@@ -67,19 +77,21 @@ func lockSource(ctx context.Context,tx pgx.Tx,source pgtype.UUID)(*time.Time,int
 }
 var ErrStaleRefresh=errors.New("stale catalogue refresh")
 
-// ReplaceVOD uses Polyfin's storeTitles, CopyFrom and a single transaction
-// for both complete provider lists. The old snapshot remains on any error.
+// ReplaceSnapshot uses Polyfin's storeList, storeTitles, reconcileLineup and
+// CopyFrom in one transaction for all three complete provider lists.
+// The old snapshot remains on any error.
 // Xtream episode details are on-demand in Polyfin; its M3U episode path is
 // not used for these accounts. No alternative episode importer is added.
-func(s *Store) ReplaceVOD(ctx context.Context,source pgtype.UUID,at time.Time,movies,series []Title)error{
- if !validScope(source)||at.IsZero()||!validTitles(movies)||!validTitles(series){return errors.New("invalid or incomplete Xtream snapshot")}
+func(s *Store) ReplaceSnapshot(ctx context.Context,source pgtype.UUID,at time.Time,movies,series []Title,channels []Entry)error{
+ if !validScope(source)||at.IsZero()||!validTitles(movies)||!validTitles(series)||!validLive(channels){return errors.New("invalid or incomplete Xtream snapshot")}
  return pgx.BeginFunc(ctx,s.db,func(tx pgx.Tx)error{
   last,_,e:=lockSource(ctx,tx,source);if e!=nil{return e}
   if last!=nil&&!at.After(*last){return ErrStaleRefresh}
   if e=storeTitles(ctx,tx,source,typeMovie,movies,nil);e!=nil{return e}
   if e=storeTitles(ctx,tx,source,typeSeries,series,nil);e!=nil{return e}
-  _,e=tx.Exec(ctx,"UPDATE iptv_sources SET checked_at=$2,fetched_at=$2,error='',failures=0,next_try_at=NULL WHERE addon_id=$1",source,at)
-  return e
+  if e=storeList(ctx,tx,source,channels,at);e!=nil{return e}
+  options,e:=loadOptions(ctx,tx,source);if e!=nil{return e}
+  return reconcileLineup(ctx,tx,source,at,options)
  })
 }
 

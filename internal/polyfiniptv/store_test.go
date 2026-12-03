@@ -39,8 +39,8 @@ func TestPostgreSQLVOD(t *testing.T){
  earlier:=at.Add(-time.Hour)
  movies:=[]Title{{Key:"1",Name:"Ação",Category:"Drama",Added:&at},{Key:"2",Name:"Cinema 100%",Category:"Drama",Added:&earlier},{Key:"1",Name:"duplicate ignored"},{Key:"3",Name:"Cinema 100X",Category:"Other"}}
  series:=[]Title{{Key:"10",Name:"Series"}}
- if e=s.ReplaceVOD(ctx,a,at,movies,series);e!=nil{t.Fatal(e)}
- if e=s.ReplaceVOD(ctx,b,at,[]Title{{Key:"1",Name:"Other account"}},[]Title{});e!=nil{t.Fatal(e)}
+ if e=s.ReplaceSnapshot(ctx,a,at,movies,series,[]Entry{});e!=nil{t.Fatal(e)}
+ if e=s.ReplaceSnapshot(ctx,b,at,[]Title{{Key:"1",Name:"Other account"}},[]Title{},[]Entry{});e!=nil{t.Fatal(e)}
  check:=func(source pgtype.UUID,cat,search string,start,count,total int,key string){
   t.Helper();list,n,e:=s.CatalogWindow(ctx,source,typeMovie,cat,"",search,start,count)
   if e!=nil||n!=total||len(list)!=1||list[0].Key!=key{t.Fatalf("window total=%d items=%v err=%v",n,list,e)}
@@ -53,7 +53,7 @@ func TestPostgreSQLVOD(t *testing.T){
  check(b,"movies","",0,1,1,"1")
  if _,e=pool.Exec(ctx,"INSERT INTO iptv_details(addon_id,type,key,fetched_at,details) VALUES($1,'movie','1',$2,'{}')",a,at);e!=nil{t.Fatal(e)}
  // A SQL constraint failure in the series list must roll back the movies.
- if e=s.ReplaceVOD(ctx,a,at.Add(time.Second),[]Title{{Key:"99",Name:"New"}},[]Title{{Key:"bad",Name:"Bad",Year:1}});e==nil{t.Fatal("constraint accepted")}
+ if e=s.ReplaceSnapshot(ctx,a,at.Add(time.Second),[]Title{{Key:"99",Name:"New"}},[]Title{{Key:"bad",Name:"Bad",Year:1}},[]Entry{});e==nil{t.Fatal("constraint accepted")}
  check(a,"movies","",0,1,3,"1")
  for i,wait:=range []time.Duration{5*time.Minute,15*time.Minute,time.Hour}{
   failed:=at.Add(time.Duration(i+2)*time.Second)
@@ -63,8 +63,8 @@ func TestPostgreSQLVOD(t *testing.T){
   check(a,"movies","",0,1,3,"1")
  }
  later:=at.Add(time.Hour)
- if e=s.ReplaceVOD(ctx,a,later,[]Title{{Key:"99",Name:"New"}},[]Title{});e!=nil{t.Fatal(e)}
- if e=s.ReplaceVOD(ctx,a,at,movies,series);!errors.Is(e,ErrStaleRefresh){t.Fatal("stale refresh",e)}
+ if e=s.ReplaceSnapshot(ctx,a,later,[]Title{{Key:"99",Name:"New"}},[]Title{},[]Entry{});e!=nil{t.Fatal(e)}
+ if e=s.ReplaceSnapshot(ctx,a,at,movies,series,[]Entry{});!errors.Is(e,ErrStaleRefresh){t.Fatal("stale refresh",e)}
  check(a,"movies","",0,1,1,"99")
  var oldDetails int
  if e=pool.QueryRow(ctx,"SELECT count(*) FROM iptv_details WHERE addon_id=$1",a).Scan(&oldDetails);e!=nil||oldDetails!=0{t.Fatal("stale details retained",e)}
