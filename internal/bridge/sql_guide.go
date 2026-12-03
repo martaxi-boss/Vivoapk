@@ -5,6 +5,7 @@ import (
  "encoding/hex"
  "errors"
  "net/http"
+ "log"
  "strings"
  "time"
 
@@ -35,24 +36,16 @@ func(b *Bridge) queueSQLGuide(s *session)<-chan struct{}{
    var ids []string
    ids,e=c.store.GuideKeys(ctx,source)
    if e==nil{
-    keys:=map[string]uint32{};byIndex:=map[uint32]string{}
-    for i,k:=range ids{idx:=uint32(i+1);keys[k]=idx;byIndex[idx]=k}
-    var v *guideSnapshot
-    if len(keys)==0{e=errNoGuide}else{v,e=b.sourceFor(s).xmltv(ctx,s.account,keys,at,b.budget.limit)}
-    noData:=errors.Is(e,errNoGuide)
-    if noData{v=&guideSnapshot{keys:keys,from:at.Add(-guidePast),to:at.Add(guideAhead)};e=nil}
-    if e==nil{
-     _,e=b.refreshAuthorization(ctx,s)
-     if e==nil&&ctx.Err()==nil{
-      e=c.store.ReplaceGuide(ctx,source,at,v.from,v.to,ids,len(v.rows),func(i int)polyfiniptv.Programme{
-       row:=v.rows[i];genres:=[]string{};if raw:=v.str(row.genres);raw!=""{genres=strings.Split(raw,"\x1f")}
-       return polyfiniptv.Programme{XMLTVID:byIndex[row.channel],Starts:time.Unix(row.start,0).UTC(),Ends:time.Unix(row.end,0).UTC(),
-        Title:v.str(row.title),Subtitle:v.str(row.subtitle),Description:v.str(row.description),Genres:genres}
-      },noData)
-     }
-    }
+    from,to:=at.Add(-guidePast).UTC(),at.Add(guideAhead).UTC()
+    var count int
+    count,e=c.store.ReplaceGuideStream(ctx,source,at,from,to,ids,func(add func(polyfiniptv.Programme)error)(bool,error){
+     if len(ids)==0{return true,nil}
+     return b.sourceFor(s).streamXMLTV(ctx,s.account,ids,from,to,add)
+    },func(ctx context.Context)error{_,e:=b.refreshAuthorization(ctx,s);return e})
+    if e==nil{log.Printf("guide SQL snapshot committed: keys=%d programmes=%d",len(ids),count)}
    }
   }
+  if e!=nil{catalogSQLDiagnostic("guide_refresh",e)}
   if errors.Is(e,ErrDenied){if ctx.Err()==nil{b.revokeScope(s)};return}
   if e!=nil&&!errors.Is(e,polyfiniptv.ErrStaleRefresh)&&ctx.Err()==nil{
    var retry retryOriginError;after:=time.Duration(0);if errors.As(e,&retry){after=retry.after}

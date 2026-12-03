@@ -86,7 +86,8 @@ func sqlArtwork(p *Provider,a account,address string)string{
  // including encoded paths and query parameters; never copy auth headers.
  if strings.ContainsAny(address,"\r\n\x00"){return ""}
  for _,v:=range strings.Split(u.Path,"/"){if v!=""&&(v==a.name||v==a.password){return ""}}
- for k,values:=range u.Query(){
+ query,e:=url.ParseQuery(u.RawQuery);if e!=nil{return ""}
+ for k,values:=range query{
   switch strings.ToLower(k){case "username","user","password","pass","token","api_key","apikey","access_token","auth":return ""}
   for _,v:=range values{if v==a.name||v==a.password{return ""}}
  }

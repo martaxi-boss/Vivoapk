@@ -115,30 +115,12 @@ func syncGuideMappings(ctx context.Context,tx pgx.Tx,source pgtype.UUID,at time.
 // If a previously populated provider guide unexpectedly comes back empty,
 // keep its valid generation and retry, as in migration 0267.
 func(s *Store) ReplaceGuide(ctx context.Context,source pgtype.UUID,at,from,to time.Time,keys []string,count int,programme func(int)Programme,noData bool)error{
- if !validScope(source)||at.IsZero()||!to.After(from)||count<0||count>500000||programme==nil{return errors.New("invalid guide")}
- keys=append([]string{},keys...);slices.Sort(keys)
- return pgx.BeginFunc(ctx,s.db,func(tx pgx.Tx)error{
-  id,generation,checked,failures,prior,e:=lockGuide(ctx,tx,source);if e!=nil{return e}
-  if checked!=nil&&!at.After(*checked){return ErrStaleRefresh}
-  current,e:=guideKeysSQL(ctx,tx,source);if e!=nil{return e}
-  if !slices.Equal(keys,current){return ErrStaleRefresh}
-  if count==0&&prior>0{return guideFailure(ctx,tx,id,at,failures,0,"empty")}
-  generation++
-  if _,e=tx.CopyFrom(ctx,pgx.Identifier{"live_guide_channels"},[]string{"guide_id","generation","xmltv_id","names","icon","search"},
-   pgx.CopyFromSlice(len(keys),func(i int)([]any,error){return []any{id,generation,keys[i],[]string{},"",Fold(keys[i])},nil}));e!=nil{return e}
-  allowed:=make(map[string]bool,len(keys));for _,key:=range keys{allowed[key]=true}
-  if _,e=tx.CopyFrom(ctx,pgx.Identifier{"live_guide_programmes"},[]string{"guide_id","generation","xmltv_id","starts_at","ends_at","title","subtitle","description","categories","search"},
-   pgx.CopyFromSlice(count,func(i int)([]any,error){
-    p:=programme(i);if !allowed[p.XMLTVID]||p.Title==""||!p.Ends.After(p.Starts)||!p.Ends.After(from)||!p.Starts.Before(to){return nil,errors.New("invalid programme")}
-    if p.Genres==nil{p.Genres=[]string{}}
-    return []any{id,generation,p.XMLTVID,p.Starts,p.Ends,p.Title,p.Subtitle,p.Description,p.Genres,Fold(p.Title)},nil
-   }));e!=nil{return e}
-  var retry *time.Time
-  if noData||count==0{next:=at.Add(5*time.Minute);retry=&next}
-  if _,e=tx.Exec(ctx,`UPDATE live_guides SET generation=$2,checked_at=$3,fetched_at=$3,error='',channels=$4,programmes=$5,
- failures=0,next_try_at=$6,window_from=$7,window_to=$8 WHERE id=$1`,id,generation,at,len(keys),count,retry,from,to);e!=nil{return e}
-  return syncGuideMappings(ctx,tx,source,at)
- })
+ if count<0||count>maxGuideProgrammes||programme==nil{return errors.New("invalid guide")}
+ _,e:=s.ReplaceGuideStream(ctx,source,at,from,to,keys,func(add func(Programme)error)(bool,error){
+  for i:=0;i<count;i++{if e:=add(programme(i));e!=nil{return false,e}}
+  return noData,nil
+ },func(context.Context)error{return nil})
+ return e
 }
 
 type GuideFlag struct{Genres []string;Value bool}
