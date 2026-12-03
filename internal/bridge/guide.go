@@ -1,7 +1,7 @@
 // XMLTV streaming import, based on the principles of Polyfin v0.100.1
 // internal/xmltv/xmltv.go and internal/library/guide.go (MIT notice retained).
 // Only channels authorized by the Xtream list are mapped. No name guessing,
-// no database, no guide files on disk.
+// no guide files on disk. Production publishes through sql_guide.go.
 package bridge
 
 import (
