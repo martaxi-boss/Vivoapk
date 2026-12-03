@@ -176,7 +176,7 @@ func(p *rangeProbe) ServeHTTP(w http.ResponseWriter,r *http.Request){
 
 // One private seekable input for both analysis and on-demand file remux.
 // All reads are checked by the existing rangeProbe; no new origin relay.
-func(b *Bridge) openPrivateFile(parent context.Context,u *url.URL,ext string,known int64)(*rangeProbe,[]string,func(),error){
+func(b *Bridge) openPrivateFile(parent context.Context,u *url.URL,ext string,known int64,cached ...*source.Source)(*rangeProbe,[]string,func(),error){
  format:=""
  switch ext{
  case "mp4","mov":format="mov"
@@ -190,6 +190,9 @@ func(b *Bridge) openPrivateFile(parent context.Context,u *url.URL,ext string,kno
  token,e:=randomToken();if e!=nil{listener.Close();return nil,nil,nil,ErrOrigin}
  ctx,cancel:=context.WithCancel(parent)
  p:=&rangeProbe{provider:b.sourceIn(parent),ctx:ctx,source:u,host:listener.Addr().String(),path:"/"+token+"/media."+ext,total:known}
+ // Publish the immutable source reference before starting the HTTP server.
+ // All subsequent range reads therefore see fully initialized state.
+ if len(cached)>0{p.cached=cached[0]}
  proxy:="http://"+p.host
  srv:=&http.Server{Handler:p,ReadHeaderTimeout:3*time.Second,MaxHeaderBytes:8192,ErrorLog:log.New(io.Discard,"",0),BaseContext:func(net.Listener)context.Context{return ctx}}
  done:=make(chan struct{})

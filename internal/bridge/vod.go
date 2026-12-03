@@ -20,6 +20,7 @@ import (
  "time"
 
  "github.com/martaxi-boss/Vivoapk/internal/container"
+ "github.com/martaxi-boss/Vivoapk/internal/polyfinsource"
 )
 
 const (
@@ -264,13 +265,16 @@ func(b *Bridge) encodeVODSegment(ctx context.Context,g *playGrant,n int,from tim
  if initOnly{n=0}
  if extracted!=nil&&(initOnly||p.grid||len(extracted.indices)==0){return nil,errMediaFormat}
  child,stopChild:=context.WithCancel(ctx);defer stopChild()
- input,args,closeInput,e:=b.openPrivateFile(b.withSource(child,g.owner),g.source,p.ext,g.meta.size)
- if e!=nil{return nil,e};defer closeInput()
+ var cached *source.Source
  if b.media.sourceCache!=nil&&g.cacheID!=sourceIDZero(){
-  cached,releaseCache,e:=b.openGrantSource(g);if e!=nil{return nil,e}
-  input.cached=cached
-  defer func(){closeInput();releaseCache()}()
+  var releaseCache func()
+  var e error
+  cached,releaseCache,e=b.openGrantSource(g);if e!=nil{return nil,e}
+  // The HTTP input closes before the source reference is released.
+  defer releaseCache()
  }
+ input,args,closeInput,e:=b.openPrivateFile(b.withSource(child,g.owner),g.source,p.ext,g.meta.size,cached)
+ if e!=nil{return nil,e};defer closeInput()
  if extracted!=nil{input.mu.Lock();input.maxRead=extractedReadLimit;input.mu.Unlock()}
  ff:=[]string{"-hide_banner","-nostdin","-loglevel","error"}
  if from>0{
