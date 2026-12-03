@@ -31,3 +31,12 @@ Resultado efetivo: `config_installed=true`, `native_discovery=true`, `service_in
 O acesso autorizado ao painel confirmou que os dois tokens permanecem ativos e com os escopos esperados: o histórico PINK apenas com `subscription_read`, e o VivoAPK com `user_read` mais `subscription_read`. O painel mostra utilização recente do VivoAPK compatível com a validação #47041321751. Nenhuma credencial foi copiada ou alterada.
 
 Foram igualmente confirmadas duas linhas M3U ativas. Os IDs existem no sistema Mega OTT e foram observados sem serem persistidos nos repositórios. O antigo ID guardado pelo backend PINK não precisa de ser recuperado: a implementação vigente resolve cada subscrição pelo username exato, recebe o ID autoritativo e usa-o nas revalidações seguintes. Portanto, a higienização do PINK não causou a regressão de autenticação e não deve ser revertida.
+
+
+## Rota Jellyfin pública corrigida — 03/12/2026
+
+A captura do cliente Jellyfin demonstrou falha anterior à autenticação: nenhuma tentativa alcançava `/System/Info/Public`. A auditoria [#47042864710](https://github.com/martaxi-boss/VPS/actions/runs/47042864710) confirmou DuckDNS resolvido, TLS/Nginx ativos, mas HTTP 502, serviço `vivoapk-bridge` inativo/disabled e ausência de listener local. Portanto, `user_read` e `subscription_read` não participavam nessa falha.
+
+A causa completa era infraestrutura histórica ainda não migrada: `/etc/nginx/conf.d/jellyfin-serveriptv.conf` continuava a usar o upstream `jellyfin_pink_backend` e o socket removido `/srv/projects/jellyfin-server/run/jellyfin.sock`. A ativação protegida [#47043826704](https://github.com/martaxi-boss/VPS/actions/runs/47043826704) arrancou primeiro o conector e confirmou descoberta local; depois substituiu atomicamente apenas o upstream dedicado por `vivoapk_backend` em `127.0.0.1:18096`, validou e recarregou o Nginx e confirmou a descoberta pública HTTPS.
+
+Resultado real: `local_discovery=true`, `public_status=200`, `public_json=true`, `public_discovery=true`, serviço `active/enabled`, Nginx ativo e válido, `public_route_changed=true`, `tokens_changed=false`. A primeira tentativa protegida que ainda recebeu 502 fez rollback completo antes desta correção. DuckDNS, certificados, Web/FFmpeg oficiais e binário `d2c81da` foram preservados. O próximo teste deve ser feito na app Jellyfin original com servidor `https://serveriptv.duckdns.org`.
