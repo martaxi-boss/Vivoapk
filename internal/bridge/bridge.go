@@ -56,7 +56,7 @@ func New(p *Provider,key []byte,publicURL string)(*Bridge,error){
  budget:=newResourceBudget()
  return &Bridge{budget:budget,provider:p,key:append([]byte(nil),key...),serverID:stableID(key,"server",publicURL),publicURL:publicURL,now:time.Now,sessions:map[[32]byte]*session{},sessionLimit:maxSessions,loginClients:map[string]*loginClient{},loginGate:make(chan struct{},2),catalog:map[cacheKey]*part{},loading:map[cacheKey]chan struct{}{},fetchGate:make(chan struct{},2),requestGate:make(chan struct{},8),socketGate:make(chan struct{},maxSessions*clientSocketsPerSession),details:newDetailCache(budget),artGate:make(chan struct{},4),media:newMediaManager(budget),guide:newGuideCache(budget),state:newUserState()},nil
 }
-func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
+func(b *Bridge) acquireRequest(ctx context.Context)bool{\n select{case b.requestGate<-struct{}{}:return true;case <-ctx.Done():return false}\n}\nfunc writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json");w.WriteHeader(status);_ = json.NewEncoder(w).Encode(v)}
 func failure(w http.ResponseWriter,e error){if errors.Is(e,ErrDenied){w.WriteHeader(401)}else{w.WriteHeader(503)}}
 func (b *Bridge) publicInfo()map[string]any{return map[string]any{"LocalAddress":b.publicURL,"ServerName":"VivoAPK","Version":"12.4.0","ProductName":jellyfinProduct,"OperatingSystem":"Linux","Id":b.serverID,"StartupWizardCompleted":true}}
 func (b *Bridge) user(s *session)map[string]any{return map[string]any{"Name":s.account.name,"Id":s.uid,"ServerId":b.serverID,"HasPassword":true,"HasConfiguredPassword":true,"Configuration":b.userConfiguration(s),"Policy":map[string]any{"IsAdministrator":false,"IsDisabled":false,"IsHidden":true,"EnableRemoteAccess":true,"EnableUserPreferenceAccess":true,"EnableAllDevices":true,"EnableAllFolders":true,"EnableAllChannels":true,"EnableLiveTvAccess":true,"EnableMediaPlayback":b.media.probePath!="","EnablePlaybackRemuxing":b.media.remuxPath!="","EnableAudioPlaybackTranscoding":b.media.remuxPath!="","EnableVideoPlaybackTranscoding":b.media.probePath!=""&&b.media.remuxPath!=""&&b.media.videoCaps.h264,"EnableContentDownloading":false,"EnableMediaConversion":false,"EnableContentDeletion":false,"EnableLiveTvManagement":false,"EnableRemoteControlOfOtherUsers":false,"EnableSharedDeviceControl":false,"EnableCollectionManagement":false,"EnableSubtitleManagement":false,"EnablePublicSharing":false,"SyncPlayAccess":"None"}}}
@@ -430,7 +430,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter,r *http.Request){
  if get&&len(parts)>=4&&len(parts)<=5&&strings.EqualFold(parts[0],"Items")&&strings.EqualFold(parts[2],"Images"){
   if len(parts)==5&&parts[4]!="0"{w.WriteHeader(404);return};b.artwork(w,r,strings.ToLower(parts[1]),strings.ToLower(parts[3]));return
  }
- select{case b.requestGate<-struct{}{}:defer func(){<-b.requestGate}();default:w.WriteHeader(503);return}
+ if !b.acquireRequest(r.Context()){return};defer func(){<-b.requestGate}()
  s,e:=b.lookup(r);if e!=nil{failure(w,e);return}
  if s.ctx.Err()!=nil{w.WriteHeader(401);return}
  if uid:=query(r,"UserId");uid!=""&&!strings.EqualFold(uid,s.uid){w.WriteHeader(403);return}
