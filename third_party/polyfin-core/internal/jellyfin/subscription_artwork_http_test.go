@@ -180,7 +180,7 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	renewed:=items(renewedToken)
 	for n,item:=range renewed{
 		if item.Id!=fresh[n].Id{t.Fatal("native item identity changed on exact-source renewal")}
-		var data UserItemDataDto
+		var data UserItemData
 		if code:=s.get(t,"/UserItems/"+item.Id+"/UserData",renewedToken,&data);code!=http.StatusOK||!data.IsFavorite{t.Fatalf("native favorite lost: status=%d",code)}
 		if n==0&&(data.PlayCount!=3||data.PlaybackPositionTicks!=1200000000){t.Fatal("native history/resume lost")}
 		_,oldTag:=paths(fresh[n])
@@ -189,7 +189,7 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	if code,_:=s.call(http.MethodGet,"/Users/Me",app("phone",phoneToken),nil);code!=http.StatusUnauthorized{t.Fatal("retired token revived")}
 	otherToken:=s.signIn("fixture-art","tv")
 	for _,item:=range items(otherToken){
-		var data UserItemDataDto
+		var data UserItemData
 		if code:=s.get(t,"/UserItems/"+item.Id+"/UserData",otherToken,&data);code!=http.StatusOK||data.IsFavorite{t.Fatal("personal state crossed origin")}
 	}
 	t.Log("EXACT_SOURCE_RENEWAL_PERSONAL_DATA=PASS")
