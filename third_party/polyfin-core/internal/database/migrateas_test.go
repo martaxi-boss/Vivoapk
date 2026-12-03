@@ -57,16 +57,17 @@ func shippedChecksums(t *testing.T) ([]migration, map[int]string) {
 	return migrations, applied
 }
 
-// The schema MigrateAs makes in one transaction, for a database that
-// applied every migration, is the one Migrate makes one migration at a
-// time: a backup restored into it finds the tables it was made of.
+// MigrateAs reconstructs only the checksummed upstream schema described
+// by a backup. VivoAPK's independent commercial ledger is applied by
+// Migrate after that schema exists; commercial runtime backup/restore
+// remains blocked. Compare both stages rather than hiding extra objects.
 func TestMigrateAsMakesTheSchemaMigrateMakes(t *testing.T) {
 	t.Parallel()
 	// One transaction makes every table: it holds as many locks as a
 	// restore does.
 	testdb.LockRestores(t)
 	ctx := t.Context()
-	_, applied := shippedChecksums(t)
+	migrations, applied := shippedChecksums(t)
 	fingerprint, err := Fingerprint()
 	if err != nil {
 		t.Fatal(err)
@@ -76,23 +77,68 @@ func TestMigrateAsMakesTheSchemaMigrateMakes(t *testing.T) {
 	if err := pgx.BeginFunc(ctx, once, func(tx pgx.Tx) error { return MigrateAs(ctx, tx, applied) }); err != nil {
 		t.Fatal(err)
 	}
-	want, got := madeSchema(t, migrated), madeSchema(t, once)
-	if len(want) < 1000 {
-		t.Fatalf("the schema Migrate makes is described in %d lines", len(want))
+	upstream := testdb.Empty(t)
+	if err := (migrator{logger: quiet}).migrate(ctx, upstream, migrations); err != nil {
+		t.Fatal(err)
 	}
-	for _, line := range got {
-		if !slices.Contains(want, line) {
-			t.Errorf("made in one transaction only: %s", line)
+	compare := func(stage string, want, got []string) {
+		t.Helper()
+		if len(want) < 1000 {
+			t.Fatalf("%s: expected schema is described in only %d lines", stage, len(want))
+		}
+		for _, line := range got {
+			if !slices.Contains(want, line) {
+				t.Errorf("%s: made in one transaction only: %s", stage, line)
+			}
+		}
+		for _, line := range want {
+			if !slices.Contains(got, line) {
+				t.Errorf("%s: made by regular migration only: %s", stage, line)
+			}
 		}
 	}
-	for _, line := range want {
-		if !slices.Contains(got, line) {
-			t.Errorf("made by Migrate only: %s", line)
-		}
+	compare("upstream only", madeSchema(t, upstream), madeSchema(t, once))
+	var commercialLedger bool
+	if err := once.QueryRow(ctx, "SELECT to_regclass('vivoapk_schema_migrations') IS NOT NULL").Scan(&commercialLedger); err != nil || commercialLedger {
+		t.Fatalf("MigrateAs unexpectedly made the commercial ledger: %v, %v", commercialLedger, err)
 	}
-	// Migrate finds nothing left to apply.
+	// Complete the separate commercial migrations, then require exact
+	// equality with a database initialized by normal VivoAPK startup.
 	if err := Migrate(ctx, once, quiet); err != nil {
-		t.Errorf("Migrate on the schema made in one transaction: %v", err)
+		t.Fatal(err)
+	}
+	compare("complete VivoAPK", madeSchema(t, migrated), madeSchema(t, once))
+	ledger := func(pool *pgxpool.Pool) []string {
+		t.Helper()
+		rows, err := pool.Query(ctx, "SELECT checksum FROM vivoapk_schema_migrations ORDER BY version")
+		if err != nil {
+			t.Fatal(err)
+		}
+		checksums, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return checksums
+	}
+	wantLedger := make([]string, len(vivoapkMigrations))
+	for i, sql := range vivoapkMigrations {
+		wantLedger[i] = vivoapkChecksum(sql)
+	}
+	if !slices.Equal(ledger(migrated), wantLedger) || !slices.Equal(ledger(once), wantLedger) {
+		t.Fatal("commercial migration ledger differs from shipped checksums")
+	}
+	if err := Migrate(ctx, once, quiet); err != nil {
+		t.Fatalf("repeat Migrate: %v", err)
+	}
+	compare("idempotent VivoAPK", madeSchema(t, migrated), madeSchema(t, once))
+	if !slices.Equal(ledger(once), wantLedger) {
+		t.Fatal("repeat Migrate changed the commercial migration ledger")
+	}
+	if _, err := once.Exec(ctx, "UPDATE vivoapk_schema_migrations SET checksum = 'changed' WHERE version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, once, quiet); err == nil {
+		t.Fatal("Migrate accepted an edited commercial migration checksum")
 	}
 }
 

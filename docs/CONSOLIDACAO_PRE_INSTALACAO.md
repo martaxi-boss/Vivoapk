@@ -1,6 +1,12 @@
 # Consolidação pré-instalação — revisão de código, 03/12/2026
 
-## Estado vigente — consolidação pré-instalação, 03/12/2026
+## Correção das duas regressões da CI — 03/12/2026
+
+**Não instalar na VPS.** A execução [#47146857351](https://github.com/martaxi-boss/Vivoapk/actions/runs/47146857351) terminou às 16:27 UTC com failure e nenhum artefacto. Reconcile e native passaram; os testes comerciais na role restrita e a escala sintética passaram (163466 filmes, 65713 séries, 7611 canais, 131431447 bytes de base, 20,47 s de importação e 416500 KiB de pico RSS do processo de teste/fixture). IPTV, accounts, Jellyfin, playback, HLS, source, media, forwarded e XMLTV passaram. Duas falhas: a prova upstream MigrateAs comparava o seu ledger original com o schema já ampliado pelo Migrate comercial; a prova TOAST usava pg_column_toast_chunk_id, não disponível em PostgreSQL 16.
+
+Correção limitada a testes: comparação integral do schema upstream isolado, seguida de comparação integral após Migrate comercial, verificação de checksums, idempotência e recusa de ledger adulterado. A prova de TOAST lê a relação física no PostgreSQL descartável da CI (role de regressão já privilegiada); confirma os dois valores externos e mantém a asserção de zero reescritas de TOAST. Não omitir testes, não alterar SQL numerado, não reativar backup/restauro comercial, não atualizar PostgreSQL de produção. A próxima CI é disparada por este commit; resultado e pacote ainda pendentes. Os testes são sintéticos, não certificam a VPS nem clientes reais. Preservar arquitetura, cofres e serviço existente.
+
+## Estado anterior — consolidação pré-instalação, 03/12/2026
 
 **Não instalar na VPS.** Código reconciliado em 4185d25874285a8a9516cb7f9e482514842c2262, upstream Polyfin v0.101.1 (0d5f5adbf1f13b9355c74187268a9356531df80e, árvore cddbce60ace4de8d3d0ea007f64939bfa7e21ce5), [CI agrupada #47146857351](https://github.com/martaxi-boss/Vivoapk/actions/runs/47146857351). O job reconcile passou; nova comparação exata confirma 3643 blobs originais, 3622 idênticos, 21 modificados, 21 adicionados e zero removidos. Todas as cinco migrações upstream 0299–0303 presentes; ledger comercial separado. Jobs de validação ainda em curso nesta revisão, sem aceite real. Referência de correções: [CONSOLIDACAO_PRE_INSTALACAO](CONSOLIDACAO_PRE_INSTALACAO.md). Preservar old branch/main e VPS; não reinstalar bridge. A revisão presente só limpa auxiliares one-shot já concluídos e atualiza estado. CI testa o SHA de código pinado, não esta revisão documental. Não afirmar validação integral ou instalação autorizada enquanto os jobs não passarem. Quota real das origens, preparação inicial, rotação e segurança multimédia permanecem gates de aceitação.
 

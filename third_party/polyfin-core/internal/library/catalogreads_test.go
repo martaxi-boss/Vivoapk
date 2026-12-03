@@ -109,10 +109,28 @@ func TestAPageFetchedAgainWritesNothing(t *testing.T) {
 	}
 	tables := []string{"catalog_pages", "catalog_reach", "catalog_arrivals"}
 	read()
-	var toasted bool
-	if err := e.service.db.QueryRow(t.Context(), `SELECT bool_and(pg_column_toast_chunk_id(metas) IS NOT NULL)
-		FROM catalog_pages`).Scan(&toasted); err != nil || !toasted {
-		t.Fatalf("pages kept in the TOAST table: %v, %v", toasted, err)
+	// PostgreSQL 16 does not expose pg_column_toast_chunk_id. Inspect
+	// the actual TOAST relation of this disposable test database instead.
+	// The fixture has two pages with a large, incompressible metas value;
+	// their other columns are small. Each external value has one chunk_id.
+	// Keep the later assertion of zero TOAST writes unchanged.
+	var toastSchema, toastName string
+	if err := e.service.db.QueryRow(t.Context(), `SELECT n.nspname, toast.relname
+		FROM pg_class c JOIN pg_class toast ON toast.oid = c.reltoastrelid
+		JOIN pg_namespace n ON n.oid = toast.relnamespace
+		WHERE c.oid = 'catalog_pages'::regclass`).Scan(&toastSchema, &toastName); err != nil {
+		t.Fatal(err)
+	}
+	var pages, toasted int
+	if err := e.service.db.QueryRow(t.Context(), "SELECT count(*) FROM catalog_pages").Scan(&pages); err != nil {
+		t.Fatal(err)
+	}
+	toastRelation := pgx.Identifier{toastSchema, toastName}.Sanitize()
+	if err := e.service.db.QueryRow(t.Context(), "SELECT count(DISTINCT chunk_id) FROM "+toastRelation).Scan(&toasted); err != nil {
+		t.Fatal(err)
+	}
+	if pages != 2 || toasted != pages {
+		t.Fatalf("pages kept in the TOAST table: %d external values for %d pages, want 2", toasted, pages)
 	}
 
 	at.advance(61 * time.Minute)
