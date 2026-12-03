@@ -84,6 +84,10 @@ func TestSubscriptionPhysicalConnections(t *testing.T){
 		if got!=nil{got.Body.Close();t.Fatal("another body opened while quota occupied")}
 		if !errors.Is(err,context.DeadlineExceeded){t.Fatalf("expected cancelled wait, got %v",err)}
 	}
+	if r,err:=s.openVersion(ctx,tv,http.MethodGet,tv.URL,nil,true);!errors.Is(err,source.ErrConnectionQuota)||!errors.Is(err,ErrSlotsInUse){
+		if r!=nil{r.Body.Close()}
+		t.Fatalf("bounded quota wait did not return retryable admission pressure: %v",err)
+	}
 	if calls.Load()!=1||peak.Load()!=1{t.Fatal("quota was exceeded at upstream HTTP servers")}
 	// Independent subscriptions are admitted even while this one is full.
 	independent:=tv;independent.Origin.Addon=other
@@ -114,6 +118,7 @@ func TestSubscriptionPhysicalConnections(t *testing.T){
 	}))
 	defer cancelServer.Close()
 	bodyCtx,cancelBody:=context.WithCancel(ctx)
+	defer cancelBody()
 	cancelled,err:=s.openVersion(bodyCtx,v,http.MethodGet,cancelServer.URL,nil,true)
 	if err!=nil{cancelBody();t.Fatal(err)}
 	<-cancelStarted
