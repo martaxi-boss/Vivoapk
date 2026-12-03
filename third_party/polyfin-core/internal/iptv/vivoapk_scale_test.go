@@ -46,7 +46,7 @@ func TestVivoAPKRealScaleCatalog(t *testing.T){
 	testPrivateCatalogue(t,163466,65713,7611,58)
 }
 
-func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,groups int) {
+func newPrivateCatalogueFixture(t *testing.T, movieCount, seriesCount, channelCount, groups int) (env, *synthetic, addons.Addon, accounts.User, string, time.Time) {
 	t.Helper()
 	accounts.LowerPasswordCostForTests()
 	e:=newEnv(t)
@@ -56,6 +56,10 @@ func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,group
 	e.addons=addons.New(e.service.db,stremio.NewClient("test"),addons.Sealing(box))
 	e.service.addons=e.addons
 	data:=newSynthetic(channelCount,groups).withVOD(movieCount,seriesCount)
+	// Distinct names provide exact search assertions without relying on
+	// ordering or on a trigram extension.
+	data.movies[len(data.movies)-1].Name = "VivoFixture Unique Movie Needle"
+	data.series[len(data.series)-1].Name = "VivoFixture Unique Series Needle"
 	server:=newSyntheticServer(data,nil)
 	server.Start()
 	t.Cleanup(server.Close)
@@ -76,7 +80,16 @@ func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,group
 	if err=e.service.db.QueryRow(ctx,"SELECT fetched_at FROM iptv_sources WHERE addon_id=$1",a.ID).Scan(&fetched);err!=nil||fetched!=nil{t.Fatal("catalogue marked complete prematurely",err)}
 	if _,err=e.addons.SetEnabled(ctx,scope,a.ID,true);err!=nil{t.Fatal(err)}
 	user.LoginSource=a.ID
-	if _,_,err=e.users.SignInBoundProviderDevice(ctx,user,accounts.DeviceInfo{DeviceID:"fixture-device",Client:"Jellyfin"});err!=nil{t.Fatal(err)}
+	token, _, err := e.users.SignInBoundProviderDevice(ctx, user, accounts.DeviceInfo{DeviceID:"fixture-device",Client:"Jellyfin"})
+	if err != nil { t.Fatal(err) }
+	return e, data, a, user, token, start
+}
+
+func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,groups int) {
+	t.Helper()
+	e, data, a, user, token, start := newPrivateCatalogueFixture(t,movieCount,seriesCount,channelCount,groups)
+	ctx := t.Context()
+	var err error
 	if err=e.service.RefreshPending(ctx);err!=nil{t.Fatal(err)}
 	var movies,series,live int
 	if err=e.service.db.QueryRow(ctx,"SELECT count(*) FILTER(WHERE type='movie'),count(*) FILTER(WHERE type='series') FROM iptv_titles WHERE addon_id=$1",a.ID).Scan(&movies,&series);err!=nil{t.Fatal(err)}
@@ -100,9 +113,18 @@ func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,group
 	if err=e.service.db.QueryRow(ctx,"SELECT count(*) FROM iptv_streams WHERE addon_id=$1 AND ok_at IS NOT NULL",a.ID).Scan(&healthy);err!=nil||healthy==0{t.Fatal("sealed stream health update missing",err)}
 	limit,err:=e.service.Connections(ctx,a.ID)
 	if err!=nil||limit.Connections!=1||limit.Subscription!=user.ID{t.Fatal("commercial source quota not bound",err)}
-	if err=e.users.EndProviderSubscription(ctx,user.ID,accounts.MegaOTTIssuer,"fixture-private-scale",time.Now().Add(-time.Second));err!=nil{t.Fatal(err)}
-	if _,err=e.service.Connections(ctx,a.ID);err==nil{t.Fatal("revoked source quota still grants access")}
 	var size int64
 	if err=e.service.db.QueryRow(ctx,"SELECT pg_database_size(current_database())").Scan(&size);err!=nil{t.Fatal(err)}
 	t.Logf("SCALE_CATALOG movies=%d series=%d live_entries=%d database_bytes=%d elapsed=%s",movies,series,live,size,time.Since(start))
+	// Run the actual native catalogue query without pg_trgm in this test's
+	// disposable database, not in production or in the migrated template.
+	assertPrivateSearchWithoutTrigram(t, e, a.ID)
+	if movieCount < 1000 {
+		assertPrivateFixtureCredentials(t, e, a.ID)
+	}
+	if err=e.users.EndProviderSubscription(ctx,user.ID,accounts.MegaOTTIssuer,"fixture-private-scale",time.Now().Add(-time.Second));err!=nil{t.Fatal(err)}
+	if _,err=e.service.Connections(ctx,a.ID);err==nil{t.Fatal("revoked source quota still grants access")}
+	if movieCount < 1000 {
+		assertRetiredFixture(t, e, a, user, token)
+	}
 }

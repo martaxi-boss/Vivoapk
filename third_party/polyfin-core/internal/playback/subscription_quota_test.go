@@ -40,4 +40,13 @@ func TestSubscriptionQuotaAcrossOrigins(t *testing.T) {
 	release,err:=s.Hold(t.Context(),version(23,other,"movie"))
 	if err!=nil{t.Fatal("another subscription incorrectly limited",err)}
 	release()
+	// The original accounting must release an unused reservation so a
+	// different DNS can start after Stop, without affecting another account.
+	segment()
+	first()
+	if after, err := s.Hold(t.Context(), version(24, smart, "movie")); err != nil {
+		t.Fatalf("subscription reservation not reusable after release: %v", err)
+	} else {
+		after()
+	}
 }

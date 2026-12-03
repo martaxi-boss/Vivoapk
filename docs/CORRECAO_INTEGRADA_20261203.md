@@ -19,6 +19,13 @@ Estado: **CI consolidada e arranque isolado do pacote exato aprovados; lacunas r
 - O teste de ciclo de vida usa o registo nativo de contas em PostgreSQL, mas fonte simulada; falta provar retirada real de fontes e retenção de favoritos/histórico/renovação no catálogo SQL nativo. Falta medir latência e planos de pesquisa sem pg_trgm com o perfil de role realista.
 - Permanecem pendentes ensaio em dispositivos reais, EPG e reprodução Mega OTT autorizada; não promover o artefacto nem preparar VPS antes de resolver os bloqueios aplicáveis ao GitHub e obter autorização expressa.
 
+
+## Intervenção residual — candidato posterior, por validar
+
+- Corrigida a corrida de revogação/renovação na atualização nativa: a geração da autorização (`subscription_epoch`) observada antes do download tem de corresponder à geração antes e depois do COPY; falhas antigas não devem alterar o backoff de outra geração. Regressão no PostgreSQL descartável bloqueia o COPY com advisory lock e revoga/renova durante a transação.
+- Novos ensaios obrigatórios: pesquisa nativa com e sem nomes aprendidos pelo mesmo mecanismo SQL (medição sem extensão pg_trgm em base descartável), inspeção de tabelas derivadas com credenciais sintéticas, retirada SQL da fonte expirada preservando conta e recusa do token anterior; cartazes/logótipos por HTTP nas duas origens, tags, sessão, logout e revogação. A quota lógica acrescenta libertação após Stop; não confundir com contagem de ligações físicas reais.
+- A validação anterior e o smoke continuam evidência histórica do executável 278fc691. A próxima CI é obrigatória para o novo candidato e nenhum pacote anterior pode ser promovido. **NO-GO VPS**, sem alteração aos tokens/cofres, sem extensão em produção nem ensaio real.
+
 ## Contrato preservado
 
 Jellyfin original, login em https://serveriptv.duckdns.org com username/password Mega OTT fornecidos pelo cliente. DNS normal e Samsung/LG descobertos apenas pela autorização individual. Sem redirect do cliente à origem, outro servidor/player, API alternativa, alteração de tokens ou preparação da VPS. Polyfin v0.101.1 permanece o núcleo. O PostgreSQL existente será utilizado com o schema dedicado e permissões mínimas, apenas após autorização.

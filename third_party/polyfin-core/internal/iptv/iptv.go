@@ -703,9 +703,19 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 		if confined&&addon.Kind==addons.KindXtream{
 			if err:=s.acquireCatalog(ctx);err!=nil{return nil,err};defer s.releaseCatalog()
 		}
-		var permitted bool
-		if err:=s.db.QueryRow(ctx,`SELECT u.provider_issuer IS DISTINCT FROM $2 OR (a.enabled AND NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>now())) FROM addons a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=$1`,addon.ID,accounts.MegaOTTIssuer).Scan(&permitted);err!=nil{return nil,err}
-		if !permitted{return nil,nil}
+		// Bind a commercial refresh to the exact authorization generation
+		// observed before downloading. A revoke followed by a renewal must
+		// not publish a catalogue downloaded under the old authorization.
+		var commercial, permitted bool
+		var epoch int64
+		if err := s.db.QueryRow(ctx, `SELECT coalesce(u.provider_issuer=$2,false), coalesce(u.subscription_epoch,0),
+			u.provider_issuer IS DISTINCT FROM $2 OR (a.enabled AND NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>clock_timestamp()))
+			FROM addons a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=$1`, addon.ID, accounts.MegaOTTIssuer).Scan(&commercial, &epoch, &permitted); err != nil {
+			return nil, err
+		}
+		if !permitted {
+			return nil, nil
+		}
 		at := s.now()
 		options, err := loadOptions(ctx, s.db, addon.ID)
 		if err != nil {
@@ -731,32 +741,49 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 			}
 			next := at.Add(Backoff(failures+1, s.interval(), after))
 			s.logger.Warn("An IPTV channel list could not be fetched", "source", addon.LogName(), "reason", code, "retry", next.Sub(at).Round(time.Second))
-			_, err := s.db.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, error = $3, failures = failures + 1, next_try_at = $4 WHERE addon_id = $1",
-				addon.ID, at, code, next)
+			_, err := s.db.Exec(ctx, `UPDATE iptv_sources SET checked_at = $2, error = $3, failures = failures + 1, next_try_at = $4
+				WHERE addon_id = $1 AND (NOT $5::boolean OR EXISTS (
+					SELECT 1 FROM addons a JOIN users u ON u.id=a.owner_id
+					WHERE a.id=$1 AND a.enabled AND u.provider_issuer=$6 AND u.subscription_epoch=$7
+					AND NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>clock_timestamp())))`,
+				addon.ID, at, code, next, commercial, accounts.MegaOTTIssuer, epoch)
 			return nil, err
 		}
 		published:=false
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-			var permitted bool
-			if e:=tx.QueryRow(ctx,`SELECT u.provider_issuer IS DISTINCT FROM $2 OR (a.enabled AND NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>now())) FROM addons a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=$1 FOR UPDATE OF a`,addon.ID,accounts.MegaOTTIssuer).Scan(&permitted);e!=nil{return e}
-			if !permitted{return nil}
+			var currentCommercial, permitted bool
+			var currentEpoch int64
+			if e := tx.QueryRow(ctx, `SELECT coalesce(u.provider_issuer=$2,false), coalesce(u.subscription_epoch,0),
+				u.provider_issuer IS DISTINCT FROM $2 OR (a.enabled AND NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>clock_timestamp()))
+				FROM addons a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=$1 FOR UPDATE OF a`, addon.ID, accounts.MegaOTTIssuer).Scan(&currentCommercial, &currentEpoch, &permitted); e != nil {
+				return e
+			}
+			if !permitted || currentCommercial != commercial || (commercial && currentEpoch != epoch) {
+				return nil
+			}
 			if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {
 				return err
 			}
 			if err := s.reconcile(ctx, tx, addon.ID, at); err != nil {
 				return err
 			}
-			// Recheck after the potentially long COPY. Lock the commercial
-			// owner through commit so revocation cannot race publication.
-			var active bool
-			err := tx.QueryRow(ctx, `SELECT NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at > clock_timestamp())
-				FROM users u JOIN addons a ON a.owner_id=u.id
-				WHERE a.id=$1 AND u.provider_issuer=$2 FOR SHARE OF u`, addon.ID, accounts.MegaOTTIssuer).Scan(&active)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
-			if err == nil && !active {
-				return errPublicationRevoked
+			// Recheck after COPY and reconciliation, including the original
+			// authorization epoch. Lock the owner through publication.
+			if commercial {
+				var active bool
+				err := tx.QueryRow(ctx, `SELECT NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at > clock_timestamp())
+					FROM users u JOIN addons a ON a.owner_id=u.id
+					WHERE a.id=$1 AND a.enabled AND u.provider_issuer=$2 AND u.subscription_epoch=$3
+					FOR SHARE OF u`, addon.ID, accounts.MegaOTTIssuer, epoch).Scan(&active)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return errPublicationRevoked
+				}
+				if err != nil {
+					return err
+				}
+				if !active {
+					return errPublicationRevoked
+				}
 			}
 			published = true
 			return nil
