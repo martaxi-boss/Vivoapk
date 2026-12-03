@@ -474,6 +474,8 @@ func (s *Source) reaches(c *conn, block int64) bool {
 // each time, a read elsewhere, as of a file's index, one block. It never
 // goes past the connection's stretch. The source's lock is held.
 func (s *Source) askedUntil(c *conn, block int64) int64 {
+	// Never hold an origin subscription connection beyond one complete block.
+	if s.cache.strictLimit { return block + 1 }
 	if _, file := s.origin.Opener.(FileOpener); file {
 		return noEnd
 	}

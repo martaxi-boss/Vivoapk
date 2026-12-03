@@ -24,6 +24,17 @@ type Fetcher interface {
 	Fetch(ctx context.Context, off int64, n int) ([]byte, error)
 }
 
+// Range is a span of a file: the N bytes at Off.
+// Original Polyfin v0.100.1 internal/container/blocks.go shared source type.
+type Range struct {
+ Off int64
+ N int
+}
+
+// ErrMultiRangeUnsupported reports a source that does not serve several
+// ranges with one request.
+var ErrMultiRangeUnsupported = errors.New("the source does not serve several ranges at once")
+
 // ErrIncompleteIndex reports Cues that do not list every block of a
 // subtitle track. It is an ErrUnreadable.
 var ErrIncompleteIndex = fmt.Errorf("the Cues do not list every block of the track: %w", ErrUnreadable)

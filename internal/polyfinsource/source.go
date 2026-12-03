@@ -306,6 +306,10 @@ type Cache struct {
 	linger, attachedLinger                                    time.Duration
 	connections, hostConnections                              int
 
+	// VivoAPK: serialize disk writes before admission to the original LRU.
+	// With one block per chunk there is no quota overrun by recent chunks.
+	strictLimit bool
+	writeGate sync.Mutex
 	mu      sync.Mutex
 	sources map[accounts.ID]*Source
 	chunks  map[chunkKey]*chunkUse
@@ -1343,6 +1347,13 @@ func (s *Source) sizeUnknown() bool {
 // whose file was found gone (see write).
 func (s *Source) store(block int64, data []byte, last bool) error {
 	index := block / s.cache.chunkBlocks
+	if s.cache.strictLimit {
+		s.cache.writeGate.Lock()
+		defer s.cache.writeGate.Unlock()
+		if err := s.cache.admitBlock(s, chunkKey{s.id,index}, int64(len(data))); err != nil {
+			return err
+		}
+	}
 	for lost := false; ; {
 		evictions := s.evictions.Load()
 		s.writing.RLock()
