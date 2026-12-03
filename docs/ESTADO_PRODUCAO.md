@@ -1,5 +1,13 @@
 # Estado efetivo — 03/12/2026
 
+## Estado vigente — SQL validado e VPS preparada (03/12/2026)
+
+- Candidato `ff35e39d6bef5bf283ebc361b7ef99b5c063a302`, [CI #47096688462](https://github.com/martaxi-boss/Vivoapk/actions/runs/47096688462): Contract e Media verdes; binário 14 348 448 bytes. Provas nos logs: `NATIVE_JELLYFIN_HTTP_SQL_CATALOG_PAGING_MARKS_SCOPE_NO_RAM=PASS`, `POSTGRESQL_NATIVE_DETAILS_EPISODES_SEARCH_RESTART_ISOLATION=PASS`, `POSTGRESQL_NATIVE_GUIDE_GENERATION_PAGING_RESTART_ISOLATION=PASS`, `TestSQLHomeGuideDoesNotBlockLatest` aprovado. Ensaios sintéticos, não aceitação real.
+- [REA #47098933900](https://github.com/martaxi-boss/VPS/actions/runs/47098933900), artefacto 15714871959, resultado interno `pass=true` e exit 0. Role local restrita `vivoapk` sem password e schema isolado vazio `vivoapk_catalog` criados na base existente. Autenticação peer e DDL transacional revertido confirmados; quatro objetos legados preservados, base 8 387 607 bytes antes/depois, autovacuum on, root livre 30 611 415 040 bytes. Serviço atual ativo. Sem alterações aos tokens, DNS, Nginx, configuração global ou binário. Pedido one-shot removido em [VPS d5bf031](https://github.com/martaxi-boss/VPS/commit/d5bf0315692dddb9c09295fb0da00b6dafcc1ef3).
+- Cache: o conector atual não armazena filmes/segmentos em cache de disco; o orçamento RAM adaptativo não é o cache original Off de ficheiros. O limite original de 2 GB, Keep=0, Credit=0, sem preloads e timeshift, continua por integrar sem introduzir outro motor ou enfraquecer os limites por subscrição. Referências: Polyfin v0.100.1 `internal/source/source.go` e `persist.go` (Policy, load, fit, Close, Discard), documentação `reading-the-sources.md`. Não confundir ausência de armazenamento de media com implementação da cache de leitura de 2 GB.
+- A VPS continua com o executável anteriormente instalado. Não autorizar instalação até concluir cache, higienização de código substituído, ensaios e gate de instalação. Medir a ocupação real da base e cache após importação autorizada e testar os clientes oficiais. As notas antigas abaixo são históricas, não o estado vigente.
+
+
 ## Integração nativa SQL — 03/12/2026
 
 [CI #47084560945](https://github.com/martaxi-boss/Vivoapk/actions/runs/47084560945): Contract/Media verdes, `POSTGRESQL_COMPLETE_SNAPSHOT_LINEUP_CATEGORIES_ROLLBACK_STABLE_IDS_ISOLATION=PASS`. A revisão seguinte incorpora consultas SQL nas rotas reais do conector, importação Xtream sem catálogo RAM retido, scheduler original e expiração, com teste HTTP sintético usando PostgreSQL 16. Falta CI desta revisão, persistência original EPG/detalhes, política de cache, preparação isolada da role/schema e aceitação/instalação. Sem alterações na VPS.

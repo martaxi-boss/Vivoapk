@@ -1,5 +1,13 @@
 # BOOTSTRAP — VivoAPK (contrato vigente, 03/12/2026)
 
+## Estado vigente — SQL validado e VPS preparada (03/12/2026)
+
+- Candidato `ff35e39d6bef5bf283ebc361b7ef99b5c063a302`, [CI #47096688462](https://github.com/martaxi-boss/Vivoapk/actions/runs/47096688462): Contract e Media verdes; binário 14 348 448 bytes. Provas nos logs: `NATIVE_JELLYFIN_HTTP_SQL_CATALOG_PAGING_MARKS_SCOPE_NO_RAM=PASS`, `POSTGRESQL_NATIVE_DETAILS_EPISODES_SEARCH_RESTART_ISOLATION=PASS`, `POSTGRESQL_NATIVE_GUIDE_GENERATION_PAGING_RESTART_ISOLATION=PASS`, `TestSQLHomeGuideDoesNotBlockLatest` aprovado. Ensaios sintéticos, não aceitação real.
+- [REA #47098933900](https://github.com/martaxi-boss/VPS/actions/runs/47098933900), artefacto 15714871959, resultado interno `pass=true` e exit 0. Role local restrita `vivoapk` sem password e schema isolado vazio `vivoapk_catalog` criados na base existente. Autenticação peer e DDL transacional revertido confirmados; quatro objetos legados preservados, base 8 387 607 bytes antes/depois, autovacuum on, root livre 30 611 415 040 bytes. Serviço atual ativo. Sem alterações aos tokens, DNS, Nginx, configuração global ou binário. Pedido one-shot removido em [VPS d5bf031](https://github.com/martaxi-boss/VPS/commit/d5bf0315692dddb9c09295fb0da00b6dafcc1ef3).
+- Cache: o conector atual não armazena filmes/segmentos em cache de disco; o orçamento RAM adaptativo não é o cache original Off de ficheiros. O limite original de 2 GB, Keep=0, Credit=0, sem preloads e timeshift, continua por integrar sem introduzir outro motor ou enfraquecer os limites por subscrição. Referências: Polyfin v0.100.1 `internal/source/source.go` e `persist.go` (Policy, load, fit, Close, Discard), documentação `reading-the-sources.md`. Não confundir ausência de armazenamento de media com implementação da cache de leitura de 2 GB.
+- A VPS continua com o executável anteriormente instalado. Não autorizar instalação até concluir cache, higienização de código substituído, ensaios e gate de instalação. Medir a ocupação real da base e cache após importação autorizada e testar os clientes oficiais. As notas antigas abaixo são históricas, não o estado vigente.
+
+
 > **Ordem vinculativa do proprietário — 03/12/2026:** corrigir a arquitetura integrada, reutilizando os mecanismos originais de Polyfin v0.100.1, incluindo o catálogo persistente no PostgreSQL já existente na VPS. Esta decisão substitui explicitamente as antigas restrições a catálogo persistente e SQL. A implementação existente ainda usa catálogo RAM; a autorização não é prova de implementação, implantação ou aceitação.
 
 ## Arquitetura e limites da autorização
