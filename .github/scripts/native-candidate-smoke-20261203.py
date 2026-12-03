@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Verify approved artifact and startup in a disposable, isolated CI runner."""
+import base64, hashlib, json, os, pwd, re, secrets, signal, stat, subprocess, sys, time
+from pathlib import Path
+import urllib.error, urllib.request, zipfile
+
+SOURCE = "99191d8c53fdfb0912ddf870cbee97fd99e278f3"
+UPSTREAM = "0d5f5adbf1f13b9355c74187268a9356531df80e"
+PACKAGE = "30b38d132b3cd11ac2c3731303ab2a5af296c90f8a00108c6b6bf8013639332a"
+WEB = "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
+BASE = "http://127.0.0.1:18097"
+def require(ok, label):
+    if not ok:
+        raise RuntimeError(label)
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+def unzip(path, out, expected, limit):
+    require(digest(path) == expected, "ZIP digest mismatch")
+    out.mkdir(mode=0o755)
+    with zipfile.ZipFile(path) as z:
+        names, total = set(), 0
+        for member in z.infolist():
+            p = Path(member.filename)
+            kind = stat.S_IFMT(member.external_attr >> 16)
+            require(not p.is_absolute() and ".." not in p.parts and "\\" not in member.filename
+                    and member.filename not in names and kind in (0, stat.S_IFREG, stat.S_IFDIR),
+                    "unsafe ZIP entry")
+            names.add(member.filename)
+            total += member.file_size
+            require(total <= limit, "unpacked size exceeds budget")
+        z.extractall(out)
+def run(args, **kw):
+    return subprocess.run(args, check=True, text=True, **kw)
+def sql(q):
+    return run(["runuser", "-u", "postgres", "--", "/usr/bin/psql", "-X", "-w", "-qAt",
+                "-v", "ON_ERROR_STOP=1", "-d", "vivoapk_smoke", "-c", q],
+               capture_output=True, timeout=30).stdout.strip()
+def request(path):
+    try:
+        with urllib.request.urlopen(BASE + path, timeout=3) as r:
+            return r.status, r.read(4 * 1024 * 1024)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(4096)
+def check_info():
+    status, data = request("/System/Info/Public")
+    require(status == 200, "public discovery did not answer 200")
+    info = json.loads(data)
+    require(info.get("ServerName") == "VivoAPK"
+            and info.get("LocalAddress") == "https://serveriptv.duckdns.org"
+            and info.get("StartupWizardCompleted") is True
+            and re.fullmatch(r"[a-f0-9]{32}", info.get("Id", "")), "invalid public discovery")
+    return info["Id"]
+def stop(proc):
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            proc.wait(timeout=35)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=10)
+            raise RuntimeError("forced termination required")
+    require(proc.returncode == 0, "native process did not stop cleanly")
+def smoke(work):
+    require(os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "not a hosted runner")
+    require(work.is_dir() and not work.is_symlink() and work.resolve() == work
+            and work.name == "vivoapk-native-smoke-20261203", "unexpected workspace")
+    unzip(work / "candidate.zip", work / "package", PACKAGE, 160_000_000)
+    package = work / "package"
+    require({p.name for p in package.iterdir()} ==
+            {"vivoapk", "SOURCE_COMMIT", "UPSTREAM_COMMIT", "LICENSE", "ACCEPTANCE", "SHA256SUMS"},
+            "unexpected candidate manifest")
+    require((package / "SOURCE_COMMIT").read_text().strip() == SOURCE
+            and (package / "UPSTREAM_COMMIT").read_text().strip() == UPSTREAM, "incorrect provenance")
+    expected = {"vivoapk", "SOURCE_COMMIT", "UPSTREAM_COMMIT", "LICENSE", "ACCEPTANCE"}
+    manifest = {}
+    for line in (package / "SHA256SUMS").read_text().splitlines():
+        h, name = line.split("  ", 1)
+        require(name in expected and name not in manifest and re.fullmatch(r"[a-f0-9]{64}", h)
+                and digest(package / name) == h, "candidate checksum mismatch")
+        manifest[name] = h
+    require(set(manifest) == expected, "incomplete manifest")
+    binary = package / "vivoapk"
+    with binary.open("rb") as f:
+        elf = f.read(20)
+    require(elf[:6] == b"\x7fELF\x02\x01" and int.from_bytes(elf[18:20], "little") == 62, "not ELF linux amd64")
+    binary.chmod(0o755)
+    print("PACKAGE_SHA256_VERIFIED=" + PACKAGE, flush=True)
+    print("BINARY_SHA256=" + manifest["vivoapk"], "BINARY_BYTES=" + str(binary.stat().st_size), flush=True)
+    unzip(work / "web.zip", work / "official", WEB, 500_000_000)
+    web = work / "official" / "web"
+    require((web / "index.html").is_file(), "official Web missing")
+    sums = work / "official" / "compliance" / "WEB_SHA256SUMS"
+    require(sums.is_file(), "official Web manifest missing")
+    run(["sha256sum", "--quiet", "-c", str(sums)], cwd=web, timeout=120)
+    print("OFFICIAL_WEB_SHA256_VERIFIED=" + WEB, flush=True)
+    user = pwd.getpwnam("vivoapk_smoke")
+    data = work / "data"
+    data.mkdir(mode=0o700)
+    os.chown(data, user.pw_uid, user.pw_gid)
+    tmp = data / "tmp"
+    tmp.mkdir(mode=0o700)
+    os.chown(tmp, user.pw_uid, user.pw_gid)
+    ff = work / "ffmpeg"
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(data), "TMPDIR": str(tmp),
+           "LANG": "C.UTF-8", "GOMEMLIMIT": "1GiB", "GOMAXPROCS": "2",
+           "POLYFIN_DATABASE_URL": "postgresql://vivoapk_smoke:fixture-only@127.0.0.1:5432/vivoapk_smoke?sslmode=disable&search_path=vivoapk_native",
+           "POLYFIN_SECRET_KEY": base64.b64encode(secrets.token_bytes(32)).decode(),
+           "POLYFIN_LISTEN": "127.0.0.1:18097", "POLYFIN_DATA_DIR": str(data),
+           "POLYFIN_FFMPEG": str(ff / "bin/ffmpeg"), "POLYFIN_FFPROBE": str(ff / "bin/ffprobe"),
+           "POLYFIN_WEB_DIR": str(web), "LD_LIBRARY_PATH": str(ff / "lib"),
+           "MEGA_OTT_API_BASE": "https://megaott.net/api", "MEGA_OTT_API_TOKEN": "fixture-only",
+           "VIVOAPK_ALLOW_HTTP_ORIGIN": "0"}
+    for cmd in (["iptables", "-C", "OUTPUT", "-m", "owner", "--uid-owner", str(user.pw_uid), "-j", "VIVOAPK_SMOKE"],
+                ["ip6tables", "-C", "OUTPUT", "-m", "owner", "--uid-owner", str(user.pw_uid), "-j", "VIVOAPK_SMOKE"]):
+        run(cmd, timeout=10)
+    print("FIXTURE_EGRESS=LOOPBACK_DATABASE_AND_ESTABLISHED_ONLY", flush=True)
+    version = run([str(binary), "version"], env=env, user=user.pw_uid, group=user.pw_gid,
+                  extra_groups=[], capture_output=True, timeout=10).stdout.strip()
+    require(version == "0.101.1-vivoapk.99191d8c", "wrong executable version")
+    ids = []
+    for attempt in (1, 2):
+        log = work / ("startup-" + str(attempt) + ".log")
+        with log.open("wb") as stream:
+            proc = subprocess.Popen([str(binary), "serve"], env=env, cwd=data, stdout=stream, stderr=subprocess.STDOUT,
+                                    user=user.pw_uid, group=user.pw_gid, extra_groups=[], start_new_session=True)
+            try:
+                deadline = time.monotonic() + 150
+                while time.monotonic() < deadline:
+                    require(proc.poll() is None, "native process exited before readiness")
+                    try:
+                        if request("/healthz")[0] == 200:
+                            break
+                    except (OSError, urllib.error.URLError):
+                        pass
+                    time.sleep(0.5)
+                else:
+                    raise RuntimeError("native readiness timeout")
+                ids.append(check_info())
+                require(request("/System/Info")[0] == 401, "anonymous private route not refused")
+                require(request("/admin")[0] == 404, "admin surface exposed")
+                status, content = request("/web/index.html")
+                require(status == 200 and b"<html" in content.lower(), "official Web not served")
+                require(sql("SELECT count(*) FROM vivoapk_native.vivoapk_schema_migrations") == "3", "commercial ledger incomplete")
+                require(sql("SELECT id FROM public.smoke_guard") == "42"
+                        and sql("SELECT id FROM vivoapk_catalog.smoke_guard") == "43", "legacy sentinels changed")
+                print("START_" + str(attempt) + "=PASS", flush=True)
+            finally:
+                stop(proc)
+    require(ids[0] == ids[1], "server identity changed after restart")
+    require(sql("SELECT replace(id::text,'-','') FROM vivoapk_native.server_identity") == ids[0],
+            "database identity mismatch")
+    print("NATIVE_RESTART_IDENTITY_PERSISTENT=PASS", flush=True)
+    print("NATIVE_STARTUP_AND_SHUTDOWN=PASS", flush=True)
+    print("LEGACY_SCHEMA_SENTINELS=PASS", flush=True)
+    print("REAL_CLIENT_ACCEPTANCE=NOT_RUN", flush=True)
+    print("DEPLOYMENT=NOT_AUTHORIZED", flush=True)
+if __name__ == "__main__":
+    work = Path(sys.argv[1])
+    try:
+        smoke(work)
+    except Exception as e:
+        print("SMOKE_FAILED:", type(e).__name__, str(e), flush=True)
+        for log in sorted(work.glob("startup-*.log")):
+            print("---", log.name, "---", flush=True)
+            print(log.read_text(errors="replace")[-14000:], flush=True)
+        raise
