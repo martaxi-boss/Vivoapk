@@ -24,3 +24,10 @@ A execução privada corrigida [#47041321751](https://github.com/martaxi-boss/VP
 A causa exata da regressão no nosso procedimento foi a ordem incorreta do gate: [#47000221681](https://github.com/martaxi-boss/VPS/actions/runs/47000221681) abortava num 403 de `/v1/user` antes de executar qualquer operação de `subscription_read`. Esse 403 anterior já não é reproduzível com o secret atualmente autorizado e não demonstra falha do conector, do DuckDNS ou do motor multimédia. Não há evidência suficiente para distinguir propagação da autorização de alteração do valor guardado; não inventar uma causa do lado do fornecedor.
 
 Resultado efetivo: `config_installed=true`, `native_discovery=true`, `service_inactive_after=true`, `loopback_listener_absent_after=true`, `public_route_changed=false` e `real_client_acceptance=false`. A configuração fica privada; o binário permanece `d2c81da`; Nginx/DuckDNS e aplicações Jellyfin originais não foram alterados. O runtime PINK histórico já tinha sido higienizado e não foi recuperado. Produção continua fechada até login e media reais autorizados.
+
+
+## Confirmação da conta Mega OTT — 03/12/2026
+
+O acesso autorizado ao painel confirmou que os dois tokens permanecem ativos e com os escopos esperados: o histórico PINK apenas com `subscription_read`, e o VivoAPK com `user_read` mais `subscription_read`. O painel mostra utilização recente do VivoAPK compatível com a validação #47041321751. Nenhuma credencial foi copiada ou alterada.
+
+Foram igualmente confirmadas duas linhas M3U ativas. Os IDs existem no sistema Mega OTT e foram observados sem serem persistidos nos repositórios. O antigo ID guardado pelo backend PINK não precisa de ser recuperado: a implementação vigente resolve cada subscrição pelo username exato, recebe o ID autoritativo e usa-o nas revalidações seguintes. Portanto, a higienização do PINK não causou a regressão de autenticação e não deve ser revertida.
