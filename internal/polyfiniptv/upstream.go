@@ -33,6 +33,7 @@ const (
 // gives; what an Xtream series' listing says beyond that; and what tells
 // its details changed.
 type Title struct {
+	JellyfinID pgtype.UUID // existing keyed VivoAPK client identity
 	Type, Key, Name, Category, Poster string
 	Year                              int
 	Rating                            string
@@ -90,10 +91,10 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source pgtype.UUID, typ string,
 			headers = map[string]string{}
 		}
 		rows = append(rows, []any{source, typ, t.Key, len(rows) + 1, t.Name, t.Category, t.Poster, year, t.Rating, t.Added, t.Extension, t.Quality,
-			t.TMDB, t.IMDb, address, headers, t.Listing, t.Version, Fold(t.Name)})
+			t.TMDB, t.IMDb, address, headers, t.Listing, t.Version, Fold(t.Name), t.JellyfinID})
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_titles"}, []string{"addon_id", "type", "key", "position", "name", "category", "poster",
-		"year", "rating", "added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search"},
+		"year", "rating", "added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search", "jellyfin_id"},
 		pgx.CopyFromRows(rows)); err != nil {
 		return err
 	}

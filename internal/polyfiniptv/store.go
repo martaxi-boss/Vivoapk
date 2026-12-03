@@ -23,6 +23,9 @@ var schema string
 //go:embed schema_live.sql
 var schemaLive string
 
+//go:embed schema_jellyfin.sql
+var schemaJellyfin string
+
 type Store struct { db *pgxpool.Pool }
 func NewStore(db *pgxpool.Pool) *Store { return &Store{db:db} }
 
@@ -43,7 +46,7 @@ func (s *Store) Init(ctx context.Context) error {
   if _,e:=tx.Exec(ctx,"CREATE TABLE IF NOT EXISTS catalog_schema_version (version integer PRIMARY KEY CHECK (version=1))");e!=nil{return e}
   var count,version int
   if e:=tx.QueryRow(ctx,"SELECT count(*),coalesce(max(version),0) FROM catalog_schema_version").Scan(&count,&version);e!=nil{return e}
-  if count!=version||version>2{return errors.New("unknown catalog schema version")}
+  if count!=version||version>3{return errors.New("unknown catalog schema version")}
   if version==0{
    if _,e:=tx.Exec(ctx,schema);e!=nil{return e}
    if _,e:=tx.Exec(ctx,"INSERT INTO catalog_schema_version(version) VALUES(1)");e!=nil{return e}
@@ -53,6 +56,12 @@ func (s *Store) Init(ctx context.Context) error {
    if _,e:=tx.Exec(ctx,schemaLive);e!=nil{return e}
    if _,e:=tx.Exec(ctx,"ALTER TABLE catalog_schema_version DROP CONSTRAINT catalog_schema_version_version_check, ADD CONSTRAINT catalog_schema_version_version_check CHECK (version BETWEEN 1 AND 2)");e!=nil{return e}
    if _,e:=tx.Exec(ctx,"INSERT INTO catalog_schema_version(version) VALUES(2)");e!=nil{return e}
+   version=2
+  }
+  if version==2{
+   if _,e:=tx.Exec(ctx,schemaJellyfin);e!=nil{return e}
+   if _,e:=tx.Exec(ctx,"ALTER TABLE catalog_schema_version DROP CONSTRAINT catalog_schema_version_version_check, ADD CONSTRAINT catalog_schema_version_version_check CHECK (version BETWEEN 1 AND 3)");e!=nil{return e}
+   if _,e:=tx.Exec(ctx,"INSERT INTO catalog_schema_version(version) VALUES(3)");e!=nil{return e}
   }
   return nil
  })
@@ -83,6 +92,21 @@ var ErrStaleRefresh=errors.New("stale catalogue refresh")
 // Xtream episode details are on-demand in Polyfin; its M3U episode path is
 // not used for these accounts. No alternative episode importer is added.
 func(s *Store) ReplaceSnapshot(ctx context.Context,source pgtype.UUID,at time.Time,movies,series []Title,channels []Entry)error{
+ return s.replaceSnapshot(ctx,source,at,nil,movies,series,channels)
+}
+
+// ReplaceAuthorizedSnapshot is the live adapter's only complete write path.
+// A source is derived after successful authentication; never from an HTTP
+// parameter. Preserve its existing Jellyfin IDs, not a second catalog.
+func(s *Store) ReplaceAuthorizedSnapshot(ctx context.Context,source pgtype.UUID,at time.Time,expiry *time.Time,movies,series []Title,channels []Entry)error{
+ if expiry!=nil&&!at.Before(*expiry){return errors.New("expired snapshot")}
+ for _,t:=range movies{if !validScope(t.JellyfinID){return errors.New("missing client identity")}}
+ for _,t:=range series{if !validScope(t.JellyfinID){return errors.New("missing client identity")}}
+ for _,c:=range channels{if !validScope(c.JellyfinID){return errors.New("missing client identity")}}
+ return s.replaceSnapshot(ctx,source,at,expiry,movies,series,channels)
+}
+
+func(s *Store) replaceSnapshot(ctx context.Context,source pgtype.UUID,at time.Time,expiry *time.Time,movies,series []Title,channels []Entry)error{
  if !validScope(source)||at.IsZero()||!validTitles(movies)||!validTitles(series)||!validLive(channels){return errors.New("invalid or incomplete Xtream snapshot")}
  return pgx.BeginFunc(ctx,s.db,func(tx pgx.Tx)error{
   last,_,e:=lockSource(ctx,tx,source);if e!=nil{return e}
@@ -91,7 +115,9 @@ func(s *Store) ReplaceSnapshot(ctx context.Context,source pgtype.UUID,at time.Ti
   if e=storeTitles(ctx,tx,source,typeSeries,series,nil);e!=nil{return e}
   if e=storeList(ctx,tx,source,channels,at);e!=nil{return e}
   options,e:=loadOptions(ctx,tx,source);if e!=nil{return e}
-  return reconcileLineup(ctx,tx,source,at,options)
+  if e=reconcileLineup(ctx,tx,source,at,options);e!=nil{return e}
+  _,e=tx.Exec(ctx,"UPDATE iptv_sources SET authorized_until=$2 WHERE addon_id=$1",source,expiry)
+  return e
  })
 }
 

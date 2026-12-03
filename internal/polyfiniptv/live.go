@@ -18,6 +18,7 @@ import (
 // Entry retains only Xtream list metadata. URLs and credentials are
 // resolved by the authorised session at playback time, never in SQL.
 type Entry struct {
+ JellyfinID pgtype.UUID // original connector's opaque client ID
  ID, Name, Logo, Group, GuideID string
  Number int
  GuideNumber string
@@ -55,11 +56,11 @@ func storeList(ctx context.Context, tx pgx.Tx, source pgtype.UUID, entries []Ent
 			number = &e.Number
 		}
 		rows = append(rows, []any{source, key, len(rows) + 1, e.Name, number, e.Logo, e.Group, e.GuideID, "", map[string]string{}, kindLive, "", nil, nil,
-			e.Catchup.Type, e.Catchup.Days, "", e.GuideNumber, e.Favorite, nil})
+			e.Catchup.Type, e.Catchup.Days, "", e.GuideNumber, e.Favorite, nil, e.JellyfinID})
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_entries"},
 		[]string{"addon_id", "key", "position", "name", "number", "logo", "group_title", "guide_id", "url", "headers", "kind", "series_name", "season", "episode",
-			"catchup", "catchup_days", "catchup_source", "guide_number", "favorite", "protection"},
+			"catchup", "catchup_days", "catchup_source", "guide_number", "favorite", "protection", "jellyfin_id"},
 		pgx.CopyFromRows(rows)); err != nil {
 		return err
 	}
