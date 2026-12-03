@@ -1,0 +1,66 @@
+name: VivoAPK - phase 4 connector-only acceptance package
+# Public compiled software and licenses only; no VPS access or credentials.
+on:
+  push:
+    branches: [phase4/package-3d2e7b4]
+    paths:
+      - '.github/workflows/phase4-connector-package.yml'
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: vivoapk-phase4-acceptance-3d2e7b4
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE: 3d2e7b4fa94c0fd7c27d514a0f0137cf3a497354
+      CI_RUN: '47103246509'
+      CANDIDATE_ARTIFACT: '15716747899'
+      CANDIDATE_ZIP_SHA: a121bf72c7b41a94a769af71dce15c6870a0f3b7a764f052a1dc7011e38d65c1
+      CANDIDATE_TAR_SHA: 014c5816431688b440837f680667db5e68aabf0ebf0cddaad7e56b30970bfa6e
+      TAG: vivoapk-acceptance-3d2e7b4
+    steps:
+      - name: Confirm the exact approved CI and immutable artifact
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN" | jq -e --arg sha "$CANDIDATE" '.head_sha == $sha and .status == "completed" and .conclusion == "success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN/jobs" --jq '.jobs | map(select(.conclusion=="success") | .name) | sort' | jq -e '. == ["contract","media"]' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ARTIFACT" | jq -e --arg digest "sha256:$CANDIDATE_ZIP_SHA" --arg name "vivoapk-linux-amd64-$CANDIDATE" '.expired==false and .digest==$digest and .name==$name' >/dev/null
+          echo 'APPROVED_SOURCE=PASS'
+      - name: Verify the exact compiled candidate
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/phase4"
+          mkdir -p "$dir/check"
+          cd "$dir"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ARTIFACT/zip" > candidate.zip
+          printf '%s  candidate.zip\n' "$CANDIDATE_ZIP_SHA" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          test "$(unzip -Z1 candidate.zip)" = vivoapk-linux-amd64.tar.gz
+          unzip -p candidate.zip vivoapk-linux-amd64.tar.gz > vivoapk-linux-amd64.tar.gz
+          printf '%s  vivoapk-linux-amd64.tar.gz\n' "$CANDIDATE_TAR_SHA" | sha256sum -c -
+          tar -xzf vivoapk-linux-amd64.tar.gz -C check
+          test "$(cat check/SOURCE_COMMIT)" = "$CANDIDATE"
+          (cd check; sha256sum -c SHA256SUMS)
+          test "$(stat -c '%s' check/vivoapk)" = 14688416
+          printf '%s  check/vivoapk\n' '7a85c238e686666d33cf57a221562c8e88bd1129f0bd0ac5a75b44a737c9855c' | sha256sum -c -
+          echo 'APPROVED_ARTIFACT_BYTES=PASS'
+      - name: Publish only the connector acceptance transport
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$RUNNER_TEMP/phase4"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'RELEASE_ALREADY_EXISTS; refusing to replace assets'
+            exit 1
+          fi
+          gh release create "$TAG" candidate.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$CANDIDATE" --prerelease --title 'VivoAPK 3d2e7b4 - connector acceptance package' --notes 'Exact approved Contract/Media CI #47103246509. Connector only; retain previously installed official Web and FFmpeg. No credentials. No production authorization; real client acceptance pending.'
+          echo 'PHASE4_CONNECTOR_PACKAGE_PUBLISHED=PASS'
+          echo 'VPS_DEPLOYMENT=NOT_RUN'
