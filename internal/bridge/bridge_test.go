@@ -3,6 +3,7 @@ package bridge
 import (
  "context"
  "encoding/json"
+ "errors"
  "fmt"
  "net/http"
  "net/http/httptest"
@@ -50,7 +51,7 @@ func signIn(t *testing.T,f *fixture,name,device string)loginReply{
  w:=call(f.b,"POST","/Users/AuthenticateByName",string(body),strings.Replace(deviceHeader,"d1",device,1),"")
  if w.Code!=200{t.Fatalf("login status %d",w.Code)}
  var reply loginReply
- if e:=json.Unmarshal(w.Body.Bytes(),&reply);e!=nil||len(reply.AccessToken)!=64||len(reply.User.Id)!=32{t.Fatal("invalid authentication result")}
+ if e:=json.Unmarshal(w.Body.Bytes(),&reply);e!=nil||len(reply.AccessToken)!=32||len(reply.User.Id)!=32{t.Fatal("invalid authentication result")}
  for _,secret:=range []string{"correct-password",f.server.URL,"secret.invalid"}{if strings.Contains(w.Body.String(),secret){t.Fatal("private origin exposed")}}
  return reply
 }
@@ -64,7 +65,7 @@ func TestDiscoveryAndSessionIsolation(t *testing.T){
   if w=call(f.b,"GET",path,"","",a.AccessToken);w.Code!=403{t.Fatalf("cross-user request %d",w.Code)}
  }
  w=call(f.b,"GET","/Users/Me","",strings.Replace(deviceHeader,"d1","d2",1),a.AccessToken)
- if w.Code!=401{t.Fatal("token usable with mismatched device")}
+ if w.Code!=200||!strings.Contains(w.Body.String(),a.User.Id)||strings.Contains(w.Body.String(),b.User.Id){t.Fatal("reopened client lost its token-bound identity")}
  a2:=signIn(t,f,"alice","d1")
  if a2.User.Id!=a.User.Id||a2.AccessToken==a.AccessToken{t.Fatal("unstable ID or reused token")}
  if call(f.b,"GET","/Users/Me","","",a.AccessToken).Code!=401{t.Fatal("replaced token still works")}
@@ -126,7 +127,7 @@ func TestArrayCompleteness(t *testing.T){
  v:="[{},{}]"
  res:=&http.Response{Body:ioNop(v),ContentLength:int64(len(v))}
  _,e:=decodeBounded(res,1024,func(d *json.Decoder)(int,error){return 0,eachItem(d,1,func(_ titleWire)error{return nil})})
- if e!=ErrLimit{t.Fatal("did not reject over-limit list")}
+ if !errors.Is(e,ErrLimit){t.Fatal("did not reject over-limit list")}
 }
 type closeReader struct{*strings.Reader}
 func(closeReader)Close()error{return nil}

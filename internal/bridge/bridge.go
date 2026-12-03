@@ -96,7 +96,7 @@ func (b *Bridge) login(w http.ResponseWriter,r *http.Request){
  a:=account{name:body.Username,password:body.Pw}
  source,binding,ent,e:=b.loginSource(r.Context(),a,c,r.UserAgent(),now);if e!=nil{if errors.Is(e,ErrDenied){b.failedLogin(address,b.now())};failure(w,e);return}
  now=b.now();if !ent.expiry.IsZero()&&!now.Before(ent.expiry){w.WriteHeader(401);return}
- token,e:=randomToken();if e!=nil{w.WriteHeader(503);return}
+ token,e:=newAccessToken();if e!=nil{w.WriteHeader(503);return}
  id,e:=randomToken();if e!=nil{w.WriteHeader(503);return}
  c.Token=""
  ctx,cancel:=context.WithCancel(context.Background())

@@ -25,9 +25,7 @@ func TestJellyfinSocketKeepaliveAndIsolation(t *testing.T){
  if c,response,e:=open("/socket",strings.Repeat("x",64),"d1");e==nil||response==nil||response.StatusCode!=403{
   if c!=nil{_=c.CloseNow()};t.Fatalf("invalid token accepted: %v",e)
  }
- if c,response,e:=open("/socket",a.AccessToken,"d2");e==nil||response==nil||response.StatusCode!=403{
-  if c!=nil{_=c.CloseNow()};t.Fatalf("foreign device accepted: %v",e)
- }
+ if c,_,e:=open("/socket",a.AccessToken,"d2");e!=nil{t.Fatal("token-bound socket rejected after app device header change",e)}else{_ = c.CloseNow()}
  if call(f.b,"GET","/socket","","",a.AccessToken).Code!=404{t.Fatal("plain socket route")}
  connected:=func(path string,reply loginReply,device string)*websocket.Conn{
   t.Helper();c,_,e:=open(path,reply.AccessToken,device);if e!=nil{t.Fatal(e)}

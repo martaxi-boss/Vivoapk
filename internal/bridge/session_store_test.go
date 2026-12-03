@@ -23,7 +23,7 @@ func TestPersistentDeviceSessionsAndRevocation(t *testing.T){
  b:=restart();calls:=f.calls.Load()
  if call(b,"GET","/Users/Me","","",a.AccessToken).Code!=200||f.calls.Load()!=calls+1{t.Fatal("restored token not revalidated")}
  s:=fixtureSession(t,b,a);s.mu.Lock();ready:=s.profile!=nil&&s.profile.Name=="Jellyfin for Android"&&s.caps!=nil&&!s.caps.persistent&&len(s.caps.mediaTypes)==1;s.mu.Unlock();if !ready{t.Fatal("device profile lost")}
- if call(b,"GET","/Users/Me","",strings.Replace(deviceHeader,"d1","other",1),a.AccessToken).Code!=401{t.Fatal("restored token usable from wrong device")}
+ if w:=call(b,"GET","/Users/Me","",strings.Replace(deviceHeader,"d1","other",1),strings.ToUpper(a.AccessToken));w.Code!=200||!strings.Contains(w.Body.String(),a.User.Id){t.Fatal("restored token lost on client/device header change")}
  if call(b,"POST","/Sessions/Logout","","",a.AccessToken).Code!=204{t.Fatal("durable logout")}
  b=restart()
  if call(b,"GET","/Users/Me","","",a.AccessToken).Code!=401||call(b,"GET","/Users/Me","","",bob.AccessToken).Code!=200{t.Fatal("logout resurrected or another account lost")}

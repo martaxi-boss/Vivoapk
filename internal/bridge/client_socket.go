@@ -58,8 +58,9 @@ func(b *Bridge) serveClientSocket(w http.ResponseWriter,r *http.Request){
  s,e:=b.lookup(r)
  <-b.requestGate
  if e!=nil{if e==ErrDenied{w.WriteHeader(403)}else{failure(w,e)};return}
- device,present,e:=singleParam(r,"deviceId")
- if e!=nil||present&&device!=""&&device!=s.device.DeviceID{w.WriteHeader(403);return}
+ // The token owns the socket, not the client-supplied device identifier.
+ // Keep the duplicate/invalid query guard.
+ if _,_,e:=singleParam(r,"deviceId");e!=nil{w.WriteHeader(403);return}
  select{case b.socketGate<-struct{}{}:defer func(){<-b.socketGate}();default:w.WriteHeader(503);return}
 
  ctx,cancel:=context.WithCancel(r.Context())

@@ -20,6 +20,10 @@ func TestNativeCatalogPostgreSQL(t *testing.T){
  cfg.ConnConfig.RuntimeParams["search_path"]="vivoapk_catalog,pg_catalog"
  pool,e:=pgxpool.NewWithConfig(ctx,cfg);if e!=nil{t.Fatal(e)}
  f:=setup(t);f.b.sqlCatalog=newSQLCatalog(pool);defer f.b.ClosePostgres()
+ // The old implementation failed production by charging the full import
+ // to this unrelated retained media budget. Even a small test list must
+ // import with this tiny budget (no playback is performed here).
+ f.b.budget.limit=256
  if _,e=pool.Exec(ctx,"CREATE SCHEMA IF NOT EXISTS vivoapk_catalog");e!=nil{t.Fatal(e)}
  if e=f.b.sqlCatalog.store.Init(ctx);e!=nil{t.Fatal(e)}
  a:=signIn(t,f,"alice","d1");b:=signIn(t,f,"bob","d2")

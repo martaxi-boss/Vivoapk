@@ -91,7 +91,7 @@ func decodeBounded[T any](res *http.Response,max int64, read func(*json.Decoder)
  l:=&io.LimitedReader{R:res.Body,N:max+1}
  d:=json.NewDecoder(l)
  v,e:=read(d)
- if e!=nil {if errors.Is(e,ErrLimit){return zero,e};if l.N<=0{return zero,catalogCapacity{"response_bytes"}};return zero,ErrOrigin}
+ if e!=nil {if l.N<=0{return zero,catalogCapacity{"response_bytes"}};return zero,e}
  var extra json.RawMessage
  if e=d.Decode(&extra);e!=io.EOF||l.N<=0 {if l.N<=0{return zero,catalogCapacity{"response_bytes"}};return zero,ErrOrigin}
  return v,nil

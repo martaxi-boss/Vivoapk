@@ -156,7 +156,7 @@ func megaLogin(t *testing.T,b *Bridge,name,pw,device,client,agent string,want in
  if w.Code!=want{t.Fatalf("login status %d, want %d",w.Code,want)}
  var reply loginReply
  if want==200{
-  if json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.AccessToken)!=64||len(reply.User.Id)!=32{t.Fatal("invalid native response")}
+  if json.Unmarshal(w.Body.Bytes(),&reply)!=nil||len(reply.AccessToken)!=32||len(reply.User.Id)!=32{t.Fatal("invalid native response")}
   for _,secret:=range []string{"correct-password","synthetic-bearer","not-the-user-password","zvpnm.com","beuaya.com","daizsmart.com","megaott.net"}{
    if strings.Contains(w.Body.String(),secret){t.Fatal("native response leaked source data")}
   }

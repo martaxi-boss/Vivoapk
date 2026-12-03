@@ -56,9 +56,13 @@ func query(r *http.Request,name string)string{
 func readCredentials(r *http.Request) credentials {
  var c credentials
  header:=r.Header.Get("Authorization")
- if header==""{header=r.Header.Get("X-Emby-Authorization")}
  scheme,params,_:=strings.Cut(strings.TrimSpace(header)," ")
- if strings.EqualFold(scheme,"MediaBrowser")||strings.EqualFold(scheme,"Emby"){c=parseParameters(params)}
+ if strings.EqualFold(scheme,"MediaBrowser")||strings.EqualFold(scheme,"Emby"){
+  c=parseParameters(params)
+ }else{
+  scheme,params,_=strings.Cut(strings.TrimSpace(r.Header.Get("X-Emby-Authorization"))," ")
+  if strings.EqualFold(scheme,"MediaBrowser")||strings.EqualFold(scheme,"Emby"){c=parseParameters(params)}
+ }
  if c.Token==""{c.Token=query(r,"ApiKey")}
  if c.Token==""{c.Token=r.Header.Get("X-Emby-Token")}
  if c.Token==""{c.Token=r.Header.Get("X-MediaBrowser-Token")}
@@ -71,6 +75,18 @@ func stableID(key []byte,parts ...string)string{
  h:=hmac.New(sha256.New,key)
  for _,p:=range parts{var n [8]byte;binary.BigEndian.PutUint64(n[:],uint64(len(p)));h.Write(n[:]);h.Write([]byte(p))}
  return hex.EncodeToString(h.Sum(nil)[:16])
+}
+// Jellyfin/Polyfin issue 128-bit access tokens as 32 hex characters.
+ // The existing 256-bit VivoAPK tokens remain valid during migration.
+func newAccessToken()(string,error){
+ var b [16]byte
+ if _,e:=rand.Read(b[:]);e!=nil{return "",e}
+ return hex.EncodeToString(b[:]),nil
+}
+func accessTokenHash(token string)([32]byte,bool){
+ if len(token)!=32&&len(token)!=64{return [32]byte{},false}
+ if _,e:=hex.DecodeString(token);e!=nil{return [32]byte{},false}
+ return sha256.Sum256([]byte(strings.ToLower(token))),true
 }
 func randomToken()(string,error){
  var b [32]byte
@@ -122,11 +138,13 @@ func (b *Bridge) revokeScope(s *session){
 }
 func (b *Bridge) lookup(r *http.Request)(*session,error){
  c:=readCredentials(r)
- if len(c.Token)!=64{return nil,ErrDenied}
- hash:=sha256.Sum256([]byte(c.Token))
+ hash,ok:=accessTokenHash(c.Token);if !ok{return nil,ErrDenied}
  b.mu.Lock();s:=b.sessions[hash];b.mu.Unlock()
  if s==nil{return nil,ErrDenied}
- if c.DeviceID!=""&&c.DeviceID!=s.device.DeviceID{return nil,ErrDenied}
+ // Like Polyfin signedInCaller/DeviceByToken, the authenticated device
+ // is the device that owns this token. An updated or reopened client
+ // may send a different device label or ID; that is not another session.
+ // All owner/user/scope and subscription checks still use the stored device.
  return b.validateSession(r.Context(),s)
 }
 func(b *Bridge) validateSession(ctx context.Context,s *session)(*session,error){
