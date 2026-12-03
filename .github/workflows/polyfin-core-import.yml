@@ -1,0 +1,50 @@
+name: VivoAPK - pinned upstream source import (candidate only)
+on:
+  push:
+    branches: ['vivoapk/polyfin-core-20261203']
+    paths:
+      - '.github/workflows/polyfin-core-import.yml'
+permissions:
+  contents: write
+concurrency:
+  group: vivoapk-polyfin-core-import
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.ref == 'refs/heads/vivoapk/polyfin-core-20261203'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+      - name: Import verified Git objects, without executing upstream code
+        shell: bash
+        env:
+          UPSTREAM_COMMIT: 6ef232102a6a6886d6a643713fddb3be09f8895a
+          UPSTREAM_TREE: 608ae8773c39591ee49df00aaccaeb5b5fc80071
+          TARGET_BRANCH: vivoapk/polyfin-core-20261203
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git branch --show-current)" = "$TARGET_BRANCH"
+          prefix=third_party/polyfin-core
+          if git cat-file -e "HEAD:$prefix" 2>/dev/null; then
+            test "$(git rev-parse "HEAD:$prefix")" = "$UPSTREAM_TREE"
+            echo "PINNED_SOURCE_ALREADY_PRESENT"
+            exit 0
+          fi
+          git -c protocol.file.allow=never fetch --no-tags --depth=1 https://github.com/moodiness/polyfin.git refs/tags/v0.100.1
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$UPSTREAM_COMMIT"
+          test "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$UPSTREAM_TREE"
+          # Copy the actual source tree, not a submodule or external pointer.
+          # No upstream workflow is executed; its nested .github is inert.
+          git read-tree --prefix="$prefix/" "$UPSTREAM_TREE"
+          staged=$(git write-tree)
+          test "$(git rev-parse "$staged:$prefix")" = "$UPSTREAM_TREE"
+          test "$(git cat-file -t "$staged:$prefix/LICENSE")" = blob
+          git -c user.name='VivoAPK source import' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Vendor exact Polyfin v0.100.1 source tree (inactive candidate)'
+          test "$(git rev-parse "HEAD:$prefix")" = "$UPSTREAM_TREE"
+          git push origin "HEAD:refs/heads/$TARGET_BRANCH"
+          printf 'VENDORED_COMMIT=%s\nUPSTREAM_TREE=%s\nDEPLOYMENT=NOT_AUTHORIZED\n' "$(git rev-parse HEAD)" "$UPSTREAM_TREE"
