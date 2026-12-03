@@ -198,6 +198,7 @@ type Handler struct {
 	Options
 	routes http.Handler
 	images imageCache
+	subscriptionMedia subscriptionMedia
 	// names remembers the genres and studios identifiers were given to
 	// (see names.go).
 	names namedItems
@@ -494,6 +495,11 @@ func New(options Options) *Handler {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.SubscriptionUser!=nil{
+		var done func()
+		r,done=h.subscriptionMedia.begin(r)
+		defer done()
+	}
 	if isSocket(r) {
 		h.socket(w, r)
 		return

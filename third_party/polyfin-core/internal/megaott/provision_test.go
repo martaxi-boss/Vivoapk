@@ -33,6 +33,11 @@ func (s *sourceRecorder) Add(_ context.Context,scope addons.Scope,source iptv.Ne
  s.sources[a.ID]=source.Account
  return a,nil
 }
+func (s *sourceRecorder) SetEnabled(_ context.Context,scope addons.Scope,id accounts.ID,enabled bool)(addons.Addon,error){
+ if scope.Owner==nil||len(s.entries[*scope.Owner])!=1||s.entries[*scope.Owner][0].ID!=id{return addons.Addon{},ErrDenied}
+ s.entries[*scope.Owner][0].Enabled=enabled
+ return s.entries[*scope.Owner][0],nil
+}
 func (s *sourceRecorder) NativeAccount(_ context.Context,scope addons.Scope,id accounts.ID)(iptv.Account,error){
  if scope.Owner==nil||len(s.entries[*scope.Owner])!=1||s.entries[*scope.Owner][0].ID!=id{return iptv.Account{},ErrDenied}
  return s.sources[id],nil

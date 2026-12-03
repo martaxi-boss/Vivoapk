@@ -274,6 +274,10 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 // forgets it with the device.
 func (h *Handler) signedOut(out accounts.SignOut) {
 	for _, device := range out.Devices {
+		if h.SubscriptionUser!=nil{
+			h.subscriptionMedia.revoke(device.ID)
+			h.stopSubscriptionPlayback(device)
+		}
 		h.sockets.close(device.ID)
 		h.syncPlay.sessionLeft(device.ID)
 		h.plays.Delete(device.ID)

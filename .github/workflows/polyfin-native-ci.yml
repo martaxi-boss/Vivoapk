@@ -106,6 +106,15 @@ jobs:
           grep -F -- '--- PASS: TestNativeProvisionAndPersistentDevice' "$RUNNER_TEMP/megaott-pg16.log"
           go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/jellyfin -run '^TestSubscriptionLoginUsesNativeDeviceSession$' | tee "$RUNNER_TEMP/jellyfin-pg16.log"
           grep -F -- '--- PASS: TestSubscriptionLoginUsesNativeDeviceSession' "$RUNNER_TEMP/jellyfin-pg16.log"
+      - name: Verify native commercial lifecycle and request revocation
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/megaott -run '^TestSubscriptionLifecycleNativePostgres$' | tee "$RUNNER_TEMP/lifecycle-pg16.log"
+          grep -F -- '--- PASS: TestSubscriptionLifecycleNativePostgres' "$RUNNER_TEMP/lifecycle-pg16.log"
+          go test -mod=readonly -race -count=1 -timeout=5m ./internal/jellyfin -run '^TestSubscriptionRequestRevocation$'
       - name: Check native schema isolation on restricted PostgreSQL 16
         env:
           GOPROXY: 'off'

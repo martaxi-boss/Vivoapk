@@ -84,6 +84,9 @@ func (h *Handler) granted(r *http.Request, token string) (accounts.User, playbac
 	if err != nil || user.Refused(h.now()) || h.outsideHours(user) || remoteRefused(r, user) {
 		return accounts.User{}, playback.Grant{}, false
 	}
+	if h.SubscriptionUser!=nil && !h.bindSubscriptionMedia(r,user,grant.Device){
+		return accounts.User{},playback.Grant{},false
+	}
 	// Only the grants about to end, or past their life, need their uses
 	// remembered, and only those a sign-out can end.
 	if named && age > grantLife-grantIdle {

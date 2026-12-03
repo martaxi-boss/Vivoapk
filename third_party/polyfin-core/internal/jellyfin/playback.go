@@ -1483,7 +1483,7 @@ func (h *Handler) streamAccess(r *http.Request, route mediaRoute) (accounts.User
 	}
 	if token := h.mediaToken(r, route); token != "" {
 		if device, user, err := h.Accounts.DeviceByToken(r.Context(), token, forwarded.Client(r)); err == nil && !h.outsideHours(user) &&
-			!remoteRefused(r, user) {
+			!remoteRefused(r, user) && h.bindSubscriptionMedia(r,user,device.ID) {
 			h.Accounts.TellBackOnline(user, device)
 			return user, playback.Grant{Device: device.ID}, true
 		}

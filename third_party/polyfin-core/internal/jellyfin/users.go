@@ -162,13 +162,23 @@ func (h *Handler) signInRefusedRemote(w http.ResponseWriter, r *http.Request, us
 // signIn issues a token for the calling device and answers with Jellyfin's
 // AuthenticationResult.
 func (h *Handler) signIn(w http.ResponseWriter, r *http.Request, user accounts.User, c credentials) {
-	token, device, err := h.Accounts.SignInDevice(r.Context(), user.ID, accounts.DeviceInfo{
+	info := accounts.DeviceInfo{
 		DeviceID:      c.DeviceID,
 		DeviceName:    c.Device,
 		Client:        c.Client,
 		ClientVersion: c.Version,
 		RemoteAddress: forwarded.Client(r),
-	})
+	}
+	var token string
+	var device accounts.Device
+	var err error
+	if h.SubscriptionUser!=nil{
+		if !h.SubscriptionUser(user){processingError(w,http.StatusForbidden);return}
+		token,device,err=h.Accounts.SignInProviderDevice(r.Context(),user.ID,info,user.ProviderIssuer)
+	}else{
+		token,device,err=h.Accounts.SignInDevice(r.Context(),user.ID,info)
+	}
+	if errors.Is(err,accounts.ErrDisabled){processingError(w,http.StatusForbidden);return}
 	if err != nil {
 		h.internalError(w, r, err)
 		return

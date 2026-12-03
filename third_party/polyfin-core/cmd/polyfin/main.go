@@ -815,6 +815,9 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	var subscriptionUser func(accounts.User) bool
 	if resolver != nil {
 		provisioner := megaott.NewProvisioner(resolver, store, channels, addonStore)
+		registry.Register(tasks.Task{Key:"RevalidateMegaOTTSubscriptions",Category:tasks.CategoryMaintenance,
+			Text:map[string]tasks.Text{"en":{Name:"Revalidate subscriptions",Description:"Revalidate stored authorized subscriptions and revoke expired sessions."}},
+			Triggers:[]tasks.Trigger{tasks.AtStartup(),tasks.Every(15*time.Minute)},Limits:tasks.Limits{Locked:tasks.LockedSettings},Run:provisioner.RevalidateSubscriptions})
 		subscriptionLogin = provisioner.Login
 		subscriptionUser = megaott.IsSubscriptionUser
 	}

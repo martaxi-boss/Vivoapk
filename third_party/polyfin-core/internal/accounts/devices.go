@@ -147,6 +147,16 @@ func scanDevice(row pgx.Row, extra ...any) (Device, error) {
 // through the same path as any other sign-out, the device signing in
 // never. A user who held more before the bound is brought down to it.
 func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (string, Device, error) {
+	return s.signInDevice(ctx,user,info,"")
+}
+
+// SignInProviderDevice rechecks the native commercial user under its row
+// lock, so a revocation between login and device issuance cannot revive it.
+func(s *Store)SignInProviderDevice(ctx context.Context,user ID,info DeviceInfo,issuer string)(string,Device,error){
+	if issuer==""{return "",Device{},ErrInvalidCredentials}
+	return s.signInDevice(ctx,user,info,issuer)
+}
+func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer string)(string,Device,error){
 	if !info.Bounded() {
 		return "", Device{}, ErrInvalidDevice
 	}
@@ -156,6 +166,11 @@ func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (str
 	var device Device
 	var signedOut []SignedOutDevice
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if issuer!=""{
+			current,e:=scanUser(tx.QueryRow(ctx,"SELECT "+userColumns+" FROM users WHERE id=$1 FOR UPDATE",user))
+			if e!=nil{return e}
+			if current.Refused(s.now())||current.IsAdministrator||!current.ProviderOnly||current.ProviderIssuer!=issuer{return ErrDisabled}
+		}
 		var err error
 		device, err = scanDevice(tx.QueryRow(ctx, `INSERT INTO devices AS d
 				(user_id, token_hash, device_id, device_name, client, client_version, remote_address, provider)

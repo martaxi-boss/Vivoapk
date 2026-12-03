@@ -19,6 +19,7 @@ import (
  "regexp"
  "strconv"
  "strings"
+ "sync"
  "time"
 
  "github.com/moodiness/polyfin/internal/accounts"
@@ -61,6 +62,9 @@ type megaResolver struct {
  client *http.Client
  normal, smart []string
  allowHTTP bool
+ retryMu sync.Mutex
+ retryUntil time.Time
+ failures int
 }
 type megaBinding struct {
  ID int64
@@ -160,6 +164,7 @@ func publicSourceDial(ctx context.Context,network,address string)(net.Conn,error
 
 func (m *megaResolver) read(ctx context.Context,path string,q url.Values)(megaMetadata,error){
  var zero megaMetadata
+ if !m.requestDue(time.Now()){return zero,ErrOrigin}
  ctx,cancel:=context.WithTimeout(ctx,10*time.Second);defer cancel()
  u:=m.base+path;if len(q)>0{u+="?"+q.Encode()}
  r,e:=http.NewRequestWithContext(ctx,http.MethodGet,u,nil);if e!=nil{return zero,ErrOrigin}
@@ -168,12 +173,15 @@ func (m *megaResolver) read(ctx context.Context,path string,q url.Values)(megaMe
  res,e:=m.client.Do(r);if e!=nil{return zero,ErrOrigin}
  if res.StatusCode!=200{
   res.Body.Close()
-  switch res.StatusCode{case 404,409,422:return zero,ErrDenied}
+  if res.StatusCode==http.StatusTooManyRequests||res.StatusCode==http.StatusServiceUnavailable{m.backoff(time.Now(),res.Header.Get("Retry-After"))}
+  if res.StatusCode==404 || strings.HasSuffix(path,"/by-username")&&(res.StatusCode==409||res.StatusCode==422){return zero,ErrDenied}
   // A reseller-token refusal is a configuration/upstream failure, not
   // a definitive invalid customer password. Do not retry another origin.
   return zero,ErrOrigin
  }
- return decodeBounded(res,maxMegaResponse,func(d *json.Decoder)(megaMetadata,error){var v megaMetadata;e:=d.Decode(&v);return v,e})
+ v,e:=decodeBounded(res,maxMegaResponse,func(d *json.Decoder)(megaMetadata,error){var v megaMetadata;e:=d.Decode(&v);return v,e})
+ if e==nil{m.clearBackoff(time.Now())}
+ return v,e
 }
 func (m *megaResolver) metadata(v megaMetadata,name string,id int64,tv bool,now time.Time)(megaGrant,error){
  var out megaGrant
@@ -346,3 +354,43 @@ func (p *authSource) validate(ctx context.Context,a account,now time.Time)(entit
  return entitlement{expiry:expires,connections:n,formats:u.Formats},nil
 }
 
+
+// Apply the native 5/15/60 minute backoff to the commercial API too.
+// An outstanding Retry-After is never cleared by an in-flight success.
+func(m *megaResolver)requestDue(now time.Time)bool{
+ m.retryMu.Lock();defer m.retryMu.Unlock()
+ return !now.Before(m.retryUntil)
+}
+func(m *megaResolver)backoff(now time.Time,header string){
+ m.retryMu.Lock();defer m.retryMu.Unlock()
+ var after time.Duration
+ if seconds,e:=strconv.ParseInt(strings.TrimSpace(header),10,64);e==nil&&seconds>0{
+  after=time.Duration(min(seconds,int64((1<<63-1)/time.Second)))*time.Second
+ }else if date,e:=http.ParseTime(header);e==nil&&date.After(now){after=date.Sub(now)}
+ m.failures=min(m.failures+1,3)
+ until:=now.Add(iptv.Backoff(m.failures,12*time.Hour,after))
+ if until.After(m.retryUntil){m.retryUntil=until}
+}
+func(m *megaResolver)clearBackoff(now time.Time){
+ m.retryMu.Lock();defer m.retryMu.Unlock()
+ if !now.Before(m.retryUntil){m.retryUntil=time.Time{};m.failures=0}
+}
+
+// CheckStored revalidates the original, sealed native source by its exact
+// commercial subscription ID. Never follows a changed host or substitutes
+// the Smart TV origin for the normal origin (or vice versa).
+func(r *Resolver)CheckStored(ctx context.Context,id int64,a iptv.Account,now time.Time)(Grant,error){
+ if id<=0||a.Kind!=addons.KindXtream||a.Username==""||a.Password==""{return Grant{},ErrOrigin}
+ v,e:=r.meta.read(ctx,"/v1/subscriptions/"+strconv.FormatInt(id,10),nil)
+ if e!=nil{return Grant{},e}
+ // An inconsistent API response is not evidence of cancellation.
+ if v.ID!=id||v.Username!=a.Username{return Grant{},ErrOrigin}
+ meta,e:=r.meta.metadata(v,a.Username,id,false,now)
+ if e!=nil{return Grant{},e}
+ tv:=a.Server!=meta.binding.DNS
+ if tv && (meta.binding.SmartDNS==""||a.Server!=meta.binding.SmartDNS){return Grant{},ErrSourceChange}
+ g,e:=r.resolve(ctx,v,a.Username,a.Password,id,tv,now)
+ if e!=nil{return Grant{},e}
+ if g.source.Server!=a.Server{return Grant{},ErrSourceChange}
+ return g,nil
+}
