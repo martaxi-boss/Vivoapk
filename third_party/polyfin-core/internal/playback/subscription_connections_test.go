@@ -101,6 +101,39 @@ func TestSubscriptionPhysicalConnections(t *testing.T){
 	_,err=io.ReadAll(r.Body);_ = r.Body.Close()
 	if err!=nil{t.Fatal(err)}
 	<-started
+	// A canceled response must release admission even if the caller never
+	// calls Close. Use a separate blocked handler for this case.
+	cancelStarted:=make(chan struct{})
+	cancelEnded:=make(chan struct{})
+	cancelServer:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		defer close(cancelEnded)
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		close(cancelStarted)
+		<-r.Context().Done()
+	}))
+	defer cancelServer.Close()
+	bodyCtx,cancelBody:=context.WithCancel(ctx)
+	cancelled,err:=s.openVersion(bodyCtx,v,http.MethodGet,cancelServer.URL,nil,true)
+	if err!=nil{cancelBody();t.Fatal(err)}
+	<-cancelStarted
+	cancelBody()
+	select{case <-cancelEnded:case <-ctx.Done():t.Fatal("cancelled upstream stayed open")}
+	r,err=s.openVersion(ctx,tv,http.MethodGet,tv.URL,nil,true)
+	if err!=nil{t.Fatal("cancelled body did not release physical place",err)}
+	_,err=io.ReadAll(r.Body);_ = r.Body.Close()
+	if err!=nil{t.Fatal(err)}
+	<-started
+	// Repeated Close must not release another active response.
+	_ = cancelled.Body.Close()
+	_ = cancelled.Body.Close()
+	// A failed opening must also release its place.
+	if bad,err:=s.openVersion(ctx,v,http.MethodGet,"://invalid",nil,true);err==nil{bad.Body.Close();t.Fatal("invalid HTTP request succeeded")}
+	r,err=s.openVersion(ctx,tv,http.MethodGet,tv.URL,nil,true)
+	if err!=nil{t.Fatal("failed opening retained quota",err)}
+	_,err=io.ReadAll(r.Body);_ = r.Body.Close()
+	if err!=nil{t.Fatal(err)}
+	<-started
 	// Revocation or deletion refuses the physical opener before any request.
 	revoked.Store(true)
 	if r,err:=location.Opener.Open(ctx,http.MethodGet,normal.URL+"/range",nil,true);err==nil{r.Body.Close();t.Fatal("revoked source reopened")}

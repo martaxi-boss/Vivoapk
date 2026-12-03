@@ -20,6 +20,7 @@ import (
 	"github.com/moodiness/polyfin/internal/drm"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
+	"github.com/moodiness/polyfin/internal/source"
 )
 
 // A channel's DASH stream (an MPD manifest) is read by FFmpeg's dash

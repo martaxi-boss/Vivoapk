@@ -18,6 +18,7 @@ import (
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/relayed"
+	"github.com/moodiness/polyfin/internal/source"
 )
 
 const (
