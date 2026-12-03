@@ -8,11 +8,13 @@ import (
  "encoding/json"
  "errors"
  "io"
+ "log"
  "net/http"
  "net/url"
  "strconv"
  "strings"
  "time"
+ "unicode"
 )
 
 var (
@@ -121,23 +123,48 @@ func (p *Provider) validate(ctx context.Context,a account,now time.Time)(entitle
  return entitlement{expiry:expires,connections:n,formats:u.Formats},nil
 }
 
+// Polyfin v0.100.1 internal/iptv/fetch.go text: optional descriptive
+// scalar fields may be numbers, strings or absent. Keep wireText strict
+// for authentication and entitlement. MIT, third_party/polyfin/LICENSE.
+type catalogText string
+func(t *catalogText) UnmarshalJSON(b []byte) error {
+ var v wireText
+ if v.UnmarshalJSON(b)!=nil{*t="";return nil}
+ *t=catalogText(v);return nil
+}
+
+// Polyfin v0.100.1 internal/iptv/m3u.go heading (MIT).
+func catalogHeading(name string) bool {
+ const decoration = "#=-*~_:|/\\<>[](){}"
+ run,alphanumeric:=0,false
+ for _,r:=range name{
+  switch{
+  case unicode.IsLetter(r)||unicode.IsDigit(r):alphanumeric,run=true,0
+  case strings.ContainsRune(decoration,r)||unicode.Is(unicode.So,r)||unicode.Is(unicode.Pd,r):
+   run++;if run>=3{return true}
+  default:run=0
+  }
+ }
+ return !alphanumeric
+}
+
 type categoryWire struct {
- ID wireText `json:"category_id"`
+ ID catalogText `json:"category_id"`
  Name string `json:"category_name"`
 }
 type titleWire struct {
- StreamID wireText `json:"stream_id"`
- SeriesID wireText `json:"series_id"`
- Number wireText `json:"num"`
+ StreamID catalogText `json:"stream_id"`
+ SeriesID catalogText `json:"series_id"`
+ Number catalogText `json:"num"`
  Name string
- Category wireText `json:"category_id"`
+ Category catalogText `json:"category_id"`
  Icon string `json:"stream_icon"`
  Cover string
  Extension string `json:"container_extension"`
  EPG string `json:"epg_channel_id"`
- Added wireText
- Year wireText
- Modified wireText `json:"last_modified"`
+ Added catalogText
+ Year catalogText
+ Modified catalogText `json:"last_modified"`
 }
 const maxVODListBytes int64=400<<20
 const maxLiveListBytes int64=100<<20
@@ -147,7 +174,12 @@ const maxCategories=10000
 
 // Adapted streaming JSON array decoder. Close token and EOF are checked.
 func eachItem[T any](d *json.Decoder,limit int,add func(T)error) error {
- t,e:=d.Token();if e!=nil||t!=json.Delim('['){return ErrOrigin}
+ return eachCatalogItem(d,limit,false,add)
+}
+func eachCatalogItem[T any](d *json.Decoder,limit int,allowNull bool,add func(T)error) error {
+ t,e:=d.Token();if e!=nil{return ErrOrigin}
+ if allowNull&&t==nil{return nil}
+ if t!=json.Delim('['){return ErrOrigin}
  for n:=0;d.More();n++ {
   if n>=limit{return ErrLimit}
   var v T
@@ -170,25 +202,49 @@ func (p *Provider) load(ctx context.Context,a account,kind string,id func(string
  default:return nil,ErrOrigin
  }
  builder:=newPartBuilder(kind,retainedLimit)
- res,e:=p.request(ctx,a,ca,nil);if e!=nil{return nil,e}
+ // Match Polyfin's category map (null means no categories, last
+ // name for a repeated ID wins) while retaining complete JSON validation.
+ names:=map[string]string{};order:=[]string{}
+ res,e:=p.request(ctx,a,ca,nil);if e!=nil{catalogLoadDiagnostic(kind,"categories request",e);return nil,e}
  _,e=decodeBounded(res,8<<20,func(d *json.Decoder)(int,error){
-  return 0,eachItem(d,maxCategories,func(v categoryWire)error{return builder.addCategory(string(v.ID),v.Name)})
- });if e!=nil{return nil,e}
- res,e=p.request(ctx,a,li,nil);if e!=nil{return nil,e}
- return decodeBounded(res,byteLimit,func(d *json.Decoder)(*part,error){
+  return 0,eachCatalogItem(d,maxCategories,true,func(v categoryWire)error{
+   k:=string(v.ID);if k==""||len(k)>128||strings.ContainsRune(k,0){return nil}
+   if _,ok:=names[k];!ok{order=append(order,k)}
+   names[k]=strings.TrimSpace(v.Name);return nil
+  })
+ });if e!=nil{catalogLoadDiagnostic(kind,"categories decode",e);return nil,e}
+ for _,k:=range order{if e=builder.addCategory(k,names[k]);e!=nil{catalogLoadDiagnostic(kind,"categories build",e);return nil,e}}
+ res,e=p.request(ctx,a,li,nil);if e!=nil{catalogLoadDiagnostic(kind,"titles request",e);return nil,e}
+ // Polyfin storeTitles keeps the first provider record for each key.
+ // Preserve that identity rule without weakening the snapshot's final
+ // uniqueness, capacity, completeness or origin checks.
+ seen:=map[string]struct{}{}
+ part,e:=decodeBounded(res,byteLimit,func(d *json.Decoder)(*part,error){
   if e:=eachItem(d,limit,func(v titleWire)error{
    if ctx.Err()!=nil{return ErrOrigin}
    k:=string(v.StreamID);if kind=="Series"{k=string(v.SeriesID)}
-   if k==""||strings.TrimSpace(v.Name)==""||strings.ContainsRune(k,0){return ErrOrigin}
-   if len(k)>128{return ErrLimit}
-   image:=v.Icon;if image==""{image=v.Cover}
+   name:=strings.TrimSpace(v.Name)
+   if k==""||catalogHeading(name)||strings.ContainsRune(k,0)||len(k)>128{return nil}
+   if _,ok:=seen[k];ok{return nil};seen[k]=struct{}{}
+   image:=strings.TrimSpace(v.Icon);if image==""{image=strings.TrimSpace(v.Cover)}
    added,_:=strconv.ParseInt(string(v.Added),10,64)
    year,_:=strconv.Atoi(string(v.Year));if year<1800||year>3000{year=0}
    if added<0||added>253402300799{added=0}
-   return builder.add(id(kind,k),k,v.Name,string(v.Category),string(v.Number),image,v.Extension,v.EPG,string(v.Modified),added,year)
+   return builder.add(id(kind,k),k,name,string(v.Category),string(v.Number),image,strings.Trim(strings.TrimSpace(v.Extension),"."),strings.TrimSpace(v.EPG),string(v.Modified),added,year)
   });e!=nil{return nil,e}
   return builder.finish()
  })
+ if e!=nil{catalogLoadDiagnostic(kind,"titles decode/build",e)}
+ return part,e
+}
+
+// Never log provider addresses, response bodies, account identifiers or
+// net/url errors: only a fixed operation and error class.
+func catalogLoadDiagnostic(kind,stage string,e error){
+ reason:="invalid_or_unavailable"
+ if errors.Is(e,ErrLimit){reason="capacity"}
+ if errors.Is(e,ErrDenied){reason="denied"}
+ log.Printf("catalog %s %s: %s",kind,stage,reason)
 }
 
 func mediaTransport(base *http.Transport)*http.Transport{

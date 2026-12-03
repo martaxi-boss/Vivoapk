@@ -151,3 +151,28 @@ func TestCatalogScale(t *testing.T){
  t.Logf("SCALE_QUERY avg_page_100_us=%d avg_search_us=%d complete_movie_traversal=PASS combined_total=%d",pageUS,searchUS,n)
  runtime.KeepAlive(parts)
 }
+
+
+// Original Polyfin import semantics: optional scalars, empty category
+// lists, decorative headings, last category label and first title ID.
+func TestPolyfinCatalogImportContract(t *testing.T){
+ srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  switch r.URL.Query().Get("action"){
+  case "get_vod_categories":fmt.Fprint(w,`[{"category_id":7,"category_name":"old"},{"category_id":"7","category_name":" Filmes "}]`)
+  case "get_vod_streams":fmt.Fprint(w,`[{"name":"### MOVIES ###"},{"stream_id":1,"name":" Real movie ","category_id":7,"year":{}},{"stream_id":1,"name":"Duplicate"},{"stream_id":"2","name":"Second movie","num":false}]`)
+  case "get_live_categories":fmt.Fprint(w,"null")
+  case "get_live_streams":fmt.Fprint(w,`[{"stream_id":9,"name":"Channel A","num":1}]`)
+  default:w.WriteHeader(400)
+  }
+ }))
+ defer srv.Close()
+ provider,e:=NewProvider(srv.URL,true);if e!=nil{t.Fatal(e)}
+ id:=func(k,v string)string{return stableID([]byte("fixture"),k,v)}
+ movies,e:=provider.load(context.Background(),account{"fixture","fixture"},"Movie",id,fullCacheBudget)
+ if e!=nil||len(movies.records)!=2{t.Fatal("movie list rejected",e)}
+ first,ok:=movies.find(id("Movie","1"));if !ok||first.name!="Real movie"||first.category!="Filmes"{t.Fatal("Polyfin identity and category rules")}
+ live,e:=provider.load(context.Background(),account{"fixture","fixture"},"TvChannel",id,fullCacheBudget)
+ if e!=nil||len(live.records)!=1{t.Fatal("null category list rejected",e)}
+ var auth wireText
+ if auth.UnmarshalJSON([]byte("{}"))==nil{t.Fatal("authentication scalar validation weakened")}
+}

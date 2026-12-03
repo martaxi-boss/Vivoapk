@@ -10,6 +10,7 @@ import (
  "net/http/httptest"
  "strings"
  "sync/atomic"
+ "sync"
  "testing"
  "time"
 )
@@ -92,4 +93,59 @@ func TestXMLTVCompletenessGzipAndLimits(t *testing.T){
  }
  ctx,cancel:=context.WithCancel(context.Background());cancel()
  if _,e:=readGuide(ctx,strings.NewReader(doc),keys,now,fullCacheBudget);e==nil{t.Fatal("canceled XML load accepted")}
+}
+
+
+// Exercise the exact home ordering: Jellyfin Web waits for its On Now
+// probe before it starts Latest Media. Slow XMLTV must not block it.
+func TestPolyfinHomeGuideDoesNotBlockLatest(t *testing.T){
+ now:=time.Now().UTC()
+ var once sync.Once
+ entered:=make(chan struct{});unblock:=make(chan struct{})
+ var releaseOnce sync.Once
+ releaseXML:=func(){releaseOnce.Do(func(){close(unblock)})}
+ f:=&fixture{}
+ f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  q:=r.URL.Query()
+  if q.Get("password")!="correct-password"{w.WriteHeader(403);return}
+  if r.URL.Path=="/xmltv.php"{
+   once.Do(func(){close(entered)})
+   select{case <-unblock:case <-r.Context().Done():return}
+   fmt.Fprint(w,guideDocument(now));return
+  }
+  switch q.Get("action"){
+  case "":fmt.Fprint(w,`{"user_info":{"auth":1,"status":"Active","exp_date":null,"max_connections":1}}`)
+  case "get_live_categories","get_vod_categories","get_series_categories":fmt.Fprint(w,"[]")
+  case "get_live_streams":fmt.Fprint(w,`[{"stream_id":1,"name":"Channel A","epg_channel_id":"epg.a"}]`)
+  case "get_vod_streams":fmt.Fprint(w,`[{"stream_id":2,"name":"Real movie","added":1700000000}]`)
+  case "get_series":fmt.Fprint(w,`[{"series_id":3,"name":"Real series","added":1700000001}]`)
+  default:w.WriteHeader(400)
+  }
+ }))
+ t.Cleanup(f.server.Close);defer releaseXML()
+ p,e:=NewProvider(f.server.URL,true);if e!=nil{t.Fatal(e)}
+ f.b,e=New(p,bytes.Repeat([]byte("x"),32),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ a:=signIn(t,f,"alice","d1")
+ defer func(){call(f.b,"POST","/Sessions/Logout","","",a.AccessToken)}()
+ path:="/LiveTv/Programs/Recommended?IsAiring=true&Limit=1"
+ if w:=call(f.b,"GET",path,"","","");w.Code!=401{t.Fatal("anonymous On Now",w.Code)}
+ probe:=make(chan *httptest.ResponseRecorder,1)
+ go func(){probe<-call(f.b,"GET",path,"","",a.AccessToken)}()
+ select{
+ case w:=<-probe:if w.Code!=200||!strings.Contains(w.Body.String(),"\"TotalRecordCount\":0"){t.Fatal("cold On Now",w.Code)}
+ case <-time.After(time.Second):t.Fatal("On Now blocked the home")
+ }
+ select{case <-entered:case <-time.After(time.Second):t.Fatal("guide refresh not queued")}
+ for _,kind:=range []string{"Movie","Series"}{
+  w:=call(f.b,"GET","/Items/Latest?IncludeItemTypes="+kind+"&Limit=16","","",a.AccessToken)
+  if w.Code!=200||!strings.Contains(w.Body.String(),"Real "+strings.ToLower(kind)){t.Fatal("native latest row",kind,w.Code)}
+ }
+ releaseXML()
+ deadline:=time.After(3*time.Second)
+ for{
+  w:=call(f.b,"GET",path,"","",a.AccessToken)
+  if w.Code!=200{t.Fatal("On Now status",w.Code)}
+  if strings.Contains(w.Body.String(),"Notícias"){break}
+  select{case <-deadline:t.Fatal("kept programme not available");case <-time.After(10*time.Millisecond):}
+ }
 }

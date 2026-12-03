@@ -13,6 +13,7 @@ import (
  "encoding/xml"
  "errors"
  "io"
+ "log"
  "net/http"
  "net/url"
  "sort"
@@ -48,16 +49,21 @@ type guideSnapshot struct{
  refs int
  invalid bool
 }
+type guideWarm struct{ pending bool; retry time.Time }
 type guideCache struct{
  mu sync.Mutex
  entries map[string]*guideSnapshot
  budget *resourceBudget
  load chan struct{}
  requests chan struct{}
+ warming map[string]*guideWarm
 }
-func newGuideCache(budget *resourceBudget)*guideCache{return &guideCache{budget:budget,entries:map[string]*guideSnapshot{},load:make(chan struct{},1),requests:make(chan struct{},3)}}
+func newGuideCache(budget *resourceBudget)*guideCache{return &guideCache{budget:budget,entries:map[string]*guideSnapshot{},load:make(chan struct{},1),requests:make(chan struct{},3),warming:map[string]*guideWarm{}}}
 func(g *guideCache) removeLocked(scope string){if v:=g.entries[scope];v!=nil{delete(g.entries,scope);g.budget.release(v.cost)}}
-func(g *guideCache) pruneLocked(now time.Time){for key,v:=range g.entries{if v.refs==0&&(v.invalid||!now.Before(v.until)){g.removeLocked(key)}}}
+func(g *guideCache) pruneLocked(now time.Time){
+ for key,v:=range g.entries{if v.refs==0&&(v.invalid||!now.Before(v.until)){g.removeLocked(key)}}
+ for key,w:=range g.warming{if !w.pending&&!now.Before(w.retry){delete(g.warming,key)}}
+}
 func(g *guideCache) prune(now time.Time){g.mu.Lock();defer g.mu.Unlock();g.pruneLocked(now)}
 func(g *guideCache) invalidate(scope string){g.mu.Lock();defer g.mu.Unlock();if v:=g.entries[scope];v!=nil{v.invalid=true;if v.refs==0{g.removeLocked(scope)}}}
 func(g *guideCache) release(scope string,v *guideSnapshot){g.mu.Lock();defer g.mu.Unlock();v.refs--;if v.refs==0&&v.invalid&&g.entries[scope]==v{g.removeLocked(scope)}}
@@ -316,12 +322,82 @@ func(f guideFilter) matches(v *guideSnapshot,r guideRecord)([]string,map[string]
  return genres,flags,true
 }
 type guideChannel struct{id,name,number,image string}
+
+// Polyfin v0.100.1 internal/jellyfin/livetv.go programs: the official
+// Web home waits for On Now before loading its other rows. Serve kept
+// data; a missing guide is fetched for the next request, not this one.
+// Only the existing authorized channel/guide snapshots are used.
+func(b *Bridge) keptGuide(s *session)(*part,func(),*guideSnapshot,func()){
+ k:=cacheKey{s.scope,"TvChannel"}
+ p,e:=b.cachedPart(k)
+ if e!=nil||p==nil{return nil,nil,nil,nil}
+ release:=func(){b.releasePart(k,p)}
+ keys,e:=guideKeys(p);if e!=nil{release();return nil,nil,nil,nil}
+ g:=b.guide
+ g.mu.Lock()
+ v:=g.entries[s.scope]
+ if v==nil||v.invalid||!b.now().Before(v.until)||!sameGuideKeys(v.keys,keys)||s.ctx.Err()!=nil{
+  g.mu.Unlock();release();return nil,nil,nil,nil
+ }
+ v.refs++;v.last=b.now()
+ g.mu.Unlock()
+ return p,release,v,func(){g.release(s.scope,v)}
+}
+
+// One bounded refresh per scope, using the existing catalog fetch and
+// XMLTV gates. It ends on logout, expiry or the normal import deadline.
+// No separate catalog or synthetic programme is introduced.
+func(b *Bridge) queueGuide(s *session){
+ g:=b.guide
+ g.mu.Lock();g.pruneLocked(b.now())
+ if s.ctx.Err()!=nil||g.warming[s.scope]!=nil||len(g.warming)>=maxSessions{g.mu.Unlock();return}
+ job:=&guideWarm{pending:true};g.warming[s.scope]=job;g.mu.Unlock()
+ go func(){
+  defer func(){g.mu.Lock();defer g.mu.Unlock();if g.warming[s.scope]==job{
+   job.pending=false;job.retry=b.now().Add(guideNoDataTTL)
+  }}()
+  ctx,cancel:=context.WithTimeout(s.ctx,6*time.Minute);defer cancel()
+  if _,e:=b.validateSession(ctx,s);e!=nil{return}
+  r:=(&http.Request{}).WithContext(ctx)
+  p,release,e:=b.catalogPart(r,s,"TvChannel")
+  if e!=nil{if ctx.Err()==nil{log.Print("guide refresh: channel catalog unavailable")};return};defer release()
+  _,done,e:=b.guidePart(r,s,p)
+  if e!=nil{if ctx.Err()==nil{log.Print("guide refresh: programme data unavailable")};return}
+  done()
+ }()
+}
+
+func(b *Bridge) waitGuideRequest(w http.ResponseWriter,r *http.Request,s *session)bool{
+ select{
+ case b.guide.requests<-struct{}{}:return true
+ case <-r.Context().Done():return false
+ case <-s.ctx.Done():w.WriteHeader(401);return false
+ }
+}
 func(b *Bridge) programs(w http.ResponseWriter,r *http.Request,s *session,recommended bool){
  q,e:=readGuideQuery(w,r);if e!=nil{if errors.Is(e,errUnsupported){w.WriteHeader(501)}else{w.WriteHeader(400)};return}
  if q.UserId!=""&&!strings.EqualFold(q.UserId,s.uid){w.WriteHeader(403);return}
  f,e:=makeGuideFilter(q,b.now());if e!=nil{w.WriteHeader(400);return}
- p,release,e:=b.catalogPart(r,s,"TvChannel");if e!=nil{catalogFailure(w,e);return};defer release()
- v,done,e:=b.guidePart(r,s,p);if e!=nil{catalogFailure(w,e);return};defer done()
+ var p *part
+ var v *guideSnapshot
+ var release,done func()
+ kept:=recommended&&q.IsAiring!=nil&&*q.IsAiring
+ if kept{
+  p,release,v,done=b.keptGuide(s)
+  if p==nil{
+   if s.ctx.Err()!=nil{w.WriteHeader(401);return}
+   b.queueGuide(s)
+   start:=0;if q.StartIndex!=nil{start=*q.StartIndex}
+   writeJSON(w,200,result([]map[string]any{},0,start));return
+  }
+ }else{
+  if !b.waitGuideRequest(w,r,s){return};defer func(){<-b.guide.requests}()
+  p,release,e=b.catalogPart(r,s,"TvChannel");if e!=nil{catalogFailure(w,e);return}
+  defer release()
+  v,done,e=b.guidePart(r,s,p);if e!=nil{catalogFailure(w,e);return}
+ }
+ if kept{defer release()}
+ defer done()
  wanted:=map[string]bool{};for _,id:=range q.ChannelIds{wanted[strings.ToLower(strings.TrimSpace(id))]=true}
  channels:=map[uint32][]guideChannel{}
  for i,row:=range p.records{
@@ -360,7 +436,6 @@ func(b *Bridge) guideRoute(w http.ResponseWriter,r *http.Request,p string)bool{
  if strings.HasPrefix(p,"livetv/programs/")&&validID(strings.TrimPrefix(p,"livetv/programs/")){programID=strings.TrimPrefix(p,"livetv/programs/")}
  if p!="livetv/guideinfo"&&p!="livetv/programs"&&p!="livetv/programs/recommended"&&programID==""{return false}
  if r.Method!="GET"&&r.Method!="POST"&&r.Method!="HEAD"{w.WriteHeader(405);return true}
- select{case b.guide.requests<-struct{}{}:defer func(){<-b.guide.requests}();default:w.WriteHeader(503);return true}
  s,e:=b.lookup(r);if e!=nil{failure(w,e);return true}
  if uid:=query(r,"UserId");uid!=""&&!strings.EqualFold(uid,s.uid){w.WriteHeader(403);return true}
  if p=="livetv/guideinfo"{
@@ -370,7 +445,7 @@ func(b *Bridge) guideRoute(w http.ResponseWriter,r *http.Request,p string)bool{
  }
  _=http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6*time.Minute))
  ctx,cancel:=context.WithTimeout(r.Context(),6*time.Minute);defer cancel()
- if programID!=""{if r.Method=="POST"{w.WriteHeader(405);return true};v,_,_,e:=b.resolveProgram(r.WithContext(ctx),s,programID);if e!=nil{catalogFailure(w,e);return true};writeJSON(w,200,v);return true}
+ if programID!=""{if r.Method=="POST"{w.WriteHeader(405);return true};if !b.waitGuideRequest(w,r.WithContext(ctx),s){return true};defer func(){<-b.guide.requests}();v,_,_,e:=b.resolveProgram(r.WithContext(ctx),s,programID);if e!=nil{catalogFailure(w,e);return true};writeJSON(w,200,v);return true}
  b.programs(w,r.WithContext(ctx),s,p=="livetv/programs/recommended")
  return true
 }

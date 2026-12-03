@@ -63,7 +63,10 @@ func(b *Bridge) artworkAddress(r *http.Request,s *session,id,kind string)(string
 func(b *Bridge) artwork(w http.ResponseWriter,r *http.Request,id,kind string){
  if len(id)!=32||(kind!="primary"&&kind!="backdrop"){w.WriteHeader(404);return}
  s,e:=b.artworkSession(r,id,kind);if e!=nil{failure(w,e);return}
- select{case b.artGate<-struct{}{}:defer func(){<-b.artGate}();default:w.WriteHeader(503);return}
+ // Native home rows request many images at once. Keep the existing
+ // capacity but let the browser queue requests instead of losing posters.
+ wait,stopWait:=context.WithTimeout(r.Context(),30*time.Second);defer stopWait()
+ select{case b.artGate<-struct{}{}:defer func(){<-b.artGate}();case <-wait.Done():if r.Context().Err()==nil{w.WriteHeader(503)};return;case <-s.ctx.Done():w.WriteHeader(401);return}
  address,e:=b.artworkAddress(r,s,id,kind);if e!=nil{catalogFailure(w,e);return}
  if !b.sourceFor(s).allowedArtwork(address){w.WriteHeader(404);return}
  ctx,cancel:=context.WithTimeout(r.Context(),20*time.Second);defer cancel()
