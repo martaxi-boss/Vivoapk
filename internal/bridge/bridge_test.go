@@ -132,7 +132,6 @@ type closeReader struct{*strings.Reader}
 func(closeReader)Close()error{return nil}
 func ioNop(s string)closeReader{return closeReader{strings.NewReader(s)}}
 
-
 func TestRequestGateQueuesOfficialClientBurst(t *testing.T){
  b:=&Bridge{requestGate:make(chan struct{},1)}
  b.requestGate<-struct{}{}
@@ -154,4 +153,31 @@ func TestRequestGateQueuesOfficialClientBurst(t *testing.T){
  b.requestGate<-struct{}{}
  if b.acquireRequest(cancelled){t.Fatal("cancelled request acquired a saturated gate")}
  <-b.requestGate
+ if b.acquireRequest(cancelled){t.Fatal("cancelled request acquired an available gate")}
+ if len(b.requestGate)!=0{t.Fatal("gate capacity leaked")}
+}
+
+// Exercise the real Jellyfin HTTP catalog handler, not just the semaphore.
+func TestOfficialCatalogBurstAfterGateCapacityReturns(t *testing.T){
+ f:=setup(t);a:=signIn(t,f,"alice","d1")
+ path:="/Items?IncludeItemTypes=Movie&Limit=1"
+ if w:=call(f.b,"GET",path,"","",a.AccessToken);w.Code!=200{t.Fatal("warm catalog",w.Code)}
+ for i:=0;i<cap(f.b.requestGate);i++{f.b.requestGate<-struct{}{}}
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ const n=16
+ started:=make(chan struct{},n);done:=make(chan *httptest.ResponseRecorder,n)
+ for i:=0;i<n;i++{go func(){
+  r:=httptest.NewRequest("GET",path,nil).WithContext(ctx)
+  r.Header.Set("X-Emby-Token",a.AccessToken)
+  w:=httptest.NewRecorder();started<-struct{}{};f.b.ServeHTTP(w,r);done<-w
+ }()}
+ for i:=0;i<n;i++{<-started}
+ select{case w:=<-done:t.Fatalf("catalog returned before capacity was released: %d",w.Code);case <-time.After(30*time.Millisecond):}
+ for i:=0;i<cap(f.b.requestGate);i++{<-f.b.requestGate}
+ for i:=0;i<n;i++{select{
+ case w:=<-done:
+  if w.Code!=200||!strings.Contains(w.Body.String(),"alice movie"){t.Fatalf("catalog burst response: %d",w.Code)}
+ case <-ctx.Done():t.Fatal("catalog burst did not finish")
+ }}
+ if f.listed.Load()!=1||len(f.b.requestGate)!=0{t.Fatal("duplicate catalog fetch or leaked gate")}
 }
