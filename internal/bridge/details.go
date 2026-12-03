@@ -202,6 +202,7 @@ func(b *Bridge) pruneDetails(){
  for k,v:=range d.entries{if !b.now().Before(v.until){d.removeLocked(k)}}
 }
 func(b *Bridge) getDetails(r *http.Request,s *session,x catalogItem)(*detailEntry,error){
+ if b.sqlCatalog!=nil{return b.getSQLDetails(r,s,x)}
  d:=b.details;k:=detailKey{s.scope,x.id}
  get:=func()*detailEntry{
   d.mu.Lock();defer d.mu.Unlock()

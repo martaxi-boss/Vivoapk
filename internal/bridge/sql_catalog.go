@@ -239,20 +239,6 @@ func(b *Bridge) sqlLinked(ctx context.Context,s *session,kind,prefix string)(cat
  x,ok,e:=b.sqlCatalog.store.LinkedParent(ctx,sqlUUID(s.scope),kind,prefix)
  return sqlItem(x),ok,sqlError(e)
 }
-func(b *Bridge) sqlCurrentDetails(ctx context.Context,s *session)(map[string]string,error){
- ctx,stop:=sqlContext(ctx,s);defer stop()
- ids:=[]pgtype.UUID{}
- b.details.mu.Lock()
- for key,d:=range b.details.entries{if key.scope==s.scope&&b.now().Before(d.until)&&d.root.kind=="Series"{ids=append(ids,sqlUUID(d.root.id))}}
- b.details.mu.Unlock()
- out:=map[string]string{}
- for len(ids)>0{
-  n:=min(1000,len(ids));items,_,e:=b.sqlCatalog.store.Items(ctx,sqlUUID(s.scope),polyfiniptv.ItemQuery{Kinds:[]string{"Series"},IDs:ids[:n],Limit:n})
-  if e!=nil{return nil,sqlError(e)}
-  for _,x:=range items{out[hex.EncodeToString(x.ID.Bytes[:])]=x.Modified};ids=ids[n:]
- }
- return out,nil
-}
 func(b *Bridge) sqlNavigationCounts(ctx context.Context,s *session,counts *navigationCounts,marks markMap,filter bool)error{
  ctx,stop:=sqlContext(ctx,s);defer stop()
  st,e:=b.sqlCatalog.store.RefreshState(ctx,sqlUUID(s.scope),b.now());if e!=nil{return ErrOrigin};if !st.Fetched{return nil}
@@ -262,14 +248,11 @@ func(b *Bridge) sqlNavigationCounts(ctx context.Context,s *session,counts *navig
   _,n,e:=b.sqlCatalog.store.Items(ctx,sqlUUID(s.scope),polyfiniptv.ItemQuery{Kinds:[]string{kind},ExcludeIDs:excluded,Limit:0})
   if e!=nil{return sqlError(e)};counts.add(kind,n)
  }
- versions,e:=b.sqlCurrentDetails(ctx,s);if e!=nil{return e}
- b.details.mu.Lock();defer b.details.mu.Unlock()
- for key,d:=range b.details.entries{
-  version,ok:=versions[d.root.id];if key.scope!=s.scope||!b.now().Before(d.until)||!ok||version!=d.root.modified{continue}
-  seasons,episodes:=len(d.seasons),len(d.episodes)
-  if filter{for id,m:=range marks{if !m.Favorite{continue};if child,ok:=d.childIndex[id];ok{if child.season{seasons--}else{episodes--}}}}
-  counts.add("Season",seasons);counts.add("Episode",episodes)
- }
+ excludedChildren:=[]string{}
+ if filter{for id,m:=range marks{if m.Favorite{excludedChildren=append(excludedChildren,id)}}}
+ seasons,episodes,e:=b.sqlCatalog.store.KnownChildCounts(ctx,sqlUUID(s.scope),b.now(),excludedChildren)
+ if e!=nil{return sqlError(e)}
+ counts.add("Season",seasons);counts.add("Episode",episodes)
  return nil
 }
 

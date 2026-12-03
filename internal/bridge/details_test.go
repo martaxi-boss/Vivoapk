@@ -9,7 +9,9 @@ import(
  "sync/atomic"
  "testing"
 )
-func TestDetailsAndArtwork(t *testing.T){
+func TestDetailsAndArtwork(t *testing.T){testDetailsAndArtwork(t,false)}
+func TestDetailsAndArtworkPostgreSQL(t *testing.T){testDetailsAndArtwork(t,true)}
+func testDetailsAndArtwork(t *testing.T,sqlMode bool){
  f:=&fixture{}
  var detailCalls atomic.Int32
  f.server=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
@@ -34,6 +36,7 @@ func TestDetailsAndArtwork(t *testing.T){
  defer f.server.Close()
  p,e:=NewProvider(f.server.URL,true);if e!=nil{t.Fatal(e)}
  f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ if sqlMode{attachTestSQL(t,f.b)}
  a:=signIn(t,f,"alice","d1");b:=signIn(t,f,"bob","d2")
  type item struct{Id,Name,Type,SeriesId,SeasonId,ParentId,Overview string;IndexNumber,ParentIndexNumber int;ImageTags map[string]string;RunTimeTicks int64}
  type list struct{Items []item;TotalRecordCount int}
@@ -65,9 +68,14 @@ func TestDetailsAndArtwork(t *testing.T){
  if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&counts)!=nil||counts.MovieCount!=1||counts.SeriesCount!=1||counts.EpisodeCount!=3||counts.ItemCount!=7{t.Fatal("known episode counts",w.Code,w.Body.String())}
  // New process: no detail cache, same signing key, same authorized account.
  old:=f.b;f.b,e=New(p,[]byte(strings.Repeat("x",32)),"https://bridge.invalid");if e!=nil{t.Fatal(e)}
+ if sqlMode{attachTestSQL(t,f.b)}
  fresh:=signIn(t,f,"alice","d1")
+ if sqlMode{
+  hint:=call(f.b,"GET","/Search/Hints?SearchTerm=First&IncludeItemTypes=Episode&ParentId="+seasons.Items[0].Id,"","",fresh.AccessToken)
+  if hint.Code!=200||!strings.Contains(hint.Body.String(),e1.Id){t.Fatal("persistent episode search after restart",hint.Code,hint.Body.String())}
+ }
  w=call(f.b,"GET","/Items/"+e1.Id,"","",fresh.AccessToken)
- if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&ep)!=nil||ep.Id!=e1.Id||detailCalls.Load()!=3{t.Fatal("episode ID failed after restart")}
+ if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&ep)!=nil||ep.Id!=e1.Id||detailCalls.Load()!=map[bool]int32{false:3,true:2}[sqlMode]{t.Fatal("episode ID failed after restart")}
  w=call(f.b,"GET","/Items?ParentId="+seasons.Items[0].Id+"&IncludeItemTypes=Episode","","",fresh.AccessToken)
  if w.Code!=200||!strings.Contains(w.Body.String(),e1.Id){t.Fatal("season resolution after restart")}
  req:=httptest.NewRequest("GET","/Items/"+e1.Id,nil);req.Header.Set("X-Emby-Token",fresh.AccessToken)
@@ -83,4 +91,5 @@ func TestDetailsAndArtwork(t *testing.T){
  if w.Code!=200||w.Header().Get("Content-Type")!="image/png"{t.Fatal("signed artwork")}
  if call(f.b,"GET",path+"?tag="+series.ImageTags["Primary"],"","","").Code!=401{t.Fatal("art tag replay on another item")}
  if call(f.b,"POST","/Sessions/Logout","","",a.AccessToken).Code!=204||call(f.b,"GET",path+"?tag="+movie.ImageTags["Primary"],"","","").Code!=401{t.Fatal("revoked artwork tag")}
+ if sqlMode{t.Log("POSTGRESQL_NATIVE_DETAILS_EPISODES_SEARCH_RESTART_ISOLATION=PASS")}
 }

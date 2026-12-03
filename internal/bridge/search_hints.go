@@ -87,9 +87,17 @@ func(b *Bridge) searchHints(w http.ResponseWriter,r *http.Request,s *session){
    }
   }
  }}
- if useEpisodes&&seriesPart!=nil{
-  var currentSQL map[string]string
-  if b.sqlCatalog!=nil{var e error;currentSQL,e=b.sqlCurrentDetails(r.Context(),s);if e!=nil{catalogFailure(w,e);return}}
+ if useEpisodes&&seriesPart!=nil&&b.sqlCatalog!=nil{
+  ctx,stop:=sqlContext(r.Context(),s);defer stop()
+  constraint:=parent;if root||parent==seriesView{constraint=""}
+  episodes,n,e:=b.sqlCatalog.store.EpisodeHints(ctx,sqlUUID(s.scope),b.now(),fold,constraint,max(0,start-total),max(0,limit-len(hints)))
+  if e!=nil{catalogFailure(w,sqlError(e));return}
+  total+=n
+  for _,ep:=range episodes{appendHint(ep.ID,ep.Name,"Episode",ep.Image,0,func(v map[string]any){
+   v["Series"]=ep.Series;v["IndexNumber"]=ep.Number;v["ParentIndexNumber"]=ep.Season
+   if ep.Ticks>0{v["RunTimeTicks"]=ep.Ticks}
+  })}
+ }else if useEpisodes&&seriesPart!=nil{
   // Like Polyfin, search the details already loaded for opened series.
   // Validate the current catalog membership and provider revision before
   // exposing any child. Hold the detail lock only for in-memory work.
@@ -97,9 +105,7 @@ func(b *Bridge) searchHints(w http.ResponseWriter,r *http.Request,s *session){
   keys:=[]string{}
   for key,d:=range b.details.entries{
    if key.scope!=s.scope||!b.now().Before(d.until){continue}
-   if b.sqlCatalog!=nil{version,ok:=currentSQL[d.root.id];if !ok||version!=d.root.modified{continue}}else{
-    current,ok:=seriesPart.find(d.root.id);if !ok||current.modified!=d.root.modified{continue}
-   }
+   current,ok:=seriesPart.find(d.root.id);if !ok||current.modified!=d.root.modified{continue}
    if !root&&parent!=seriesView&&parent!=d.root.id{
     child,ok:=d.childIndex[parent];if !ok||!child.season{continue}
    }
