@@ -163,7 +163,7 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 		if _,err:=s.addons.SetEnabled(ctx,scope,id,false);err!=nil{t.Fatal(err)}
 		if _,err:=s.addons.Remove(ctx,scope,id);err!=nil{t.Fatal(err)}
 		var rows int
-		if err:=s.pool.QueryRow(ctx,"SELECT count(*) FROM iptv_titles WHERE addon_id=$1",id).Scan(&rows);err!=nil||rows!=0{t.Fatal("retired catalogue remains",err)}
+		if err:=s.pool.QueryRow(ctx,"SELECT count(*) FROM vivoapk_iptv_titles WHERE addon_id=$1",id).Scan(&rows);err!=nil||rows!=0{t.Fatal("retired catalogue remains",err)}
 	}
 	user,err=s.store.UpdateUser(ctx,user.ID,accounts.UserChanges{EndsAt:new(time.Now().Add(time.Hour))},nil)
 	if err!=nil{t.Fatal(err)}

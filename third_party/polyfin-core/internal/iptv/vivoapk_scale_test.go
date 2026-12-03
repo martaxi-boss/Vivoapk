@@ -92,7 +92,7 @@ func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,group
 	var err error
 	if err=e.service.RefreshPending(ctx);err!=nil{t.Fatal(err)}
 	var movies,series,live int
-	if err=e.service.db.QueryRow(ctx,"SELECT count(*) FILTER(WHERE type='movie'),count(*) FILTER(WHERE type='series') FROM iptv_titles WHERE addon_id=$1",a.ID).Scan(&movies,&series);err!=nil{t.Fatal(err)}
+	if err=e.service.db.QueryRow(ctx,"SELECT count(*) FILTER(WHERE type='movie'),count(*) FILTER(WHERE type='series') FROM vivoapk_iptv_titles WHERE addon_id=$1",a.ID).Scan(&movies,&series);err!=nil{t.Fatal(err)}
 	if err=e.service.db.QueryRow(ctx,"SELECT count(*) FROM iptv_entries WHERE addon_id=$1",a.ID).Scan(&live);err!=nil{t.Fatal(err)}
 	if movies!=movieCount||series!=seriesCount||live!=len(data.streams){t.Fatalf("catalog count mismatch: %d %d %d",movies,series,live)}
 	rows,err:=e.service.db.Query(ctx,"SELECT url FROM iptv_entries WHERE addon_id=$1",a.ID)
@@ -121,6 +121,7 @@ func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,group
 	assertPrivateSearchWithoutTrigram(t, e, a.ID)
 	if movieCount >= 1000 {
 		assertConcurrentPrivateSearch(t, e, a.ID)
+		assertScaleMatchingVariant(t,e,data,a,user,movieCount+seriesCount)
 	}
 	if movieCount < 1000 {
 		assertPrivateFixtureCredentials(t, e, a.ID)

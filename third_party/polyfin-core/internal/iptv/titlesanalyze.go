@@ -13,7 +13,7 @@ import "context"
 // ANALYZE reads a sample of 30,000 rows, about 0.1 s. A failure is
 // logged, and leaves the download as it is.
 func (s *Service) analyzeTitles(ctx context.Context) {
-	if _, err := s.db.Exec(ctx, "ANALYZE iptv_titles"); err != nil && ctx.Err() == nil {
+	if _, err := s.db.Exec(ctx, "ANALYZE iptv_titles, vivoapk_title_rows"); err != nil && ctx.Err() == nil {
 		s.logger.Debug("The IPTV titles' statistics could not be refreshed", "error", err)
 	}
 }

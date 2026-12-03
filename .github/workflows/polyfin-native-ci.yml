@@ -127,6 +127,7 @@ jobs:
           check ./internal/iptv TestVivoAPKStagedNativeSource
           check ./internal/iptv TestVivoAPKDeferredNativeCatalog
           check ./internal/iptv TestVivoAPKPrivateCatalogue
+          check ./internal/iptv TestVivoAPKIdenticalVODStorage
           check ./internal/iptv TestVivoAPKRevocationDuringCatalogueCOPY
           check ./internal/playback TestSubscriptionQuotaAcrossOrigins
           check ./internal/playback TestSubscriptionPhysicalConnections
@@ -152,6 +153,7 @@ jobs:
           grep -F 'SEARCH_NO_PG_TRGM type=movie total=1' "$RUNNER_TEMP/native-scale.log"
           grep -F 'SEARCH_NO_PG_TRGM type=series total=1' "$RUNNER_TEMP/native-scale.log"
           grep -F 'SEARCH_CONCURRENT_NO_PG_TRGM workers=4 requests=12' "$RUNNER_TEMP/native-scale.log"
+          grep -F 'SCALE_SHARED_CATALOG logical_titles=458358 physical_titles=229179' "$RUNNER_TEMP/native-scale.log"
           cat "$RUNNER_TEMP/native-scale-resources.txt"
           # This measures synthetic importer+fixture peak RSS on a runner.
           # It does not certify the VPS cgroup, provider or real apps.

@@ -40,7 +40,7 @@ func assertPrivateSearchWithoutTrigram(t *testing.T, e env, source accounts.ID) 
 		// Count uses the original native catalogue predicates, including
 		// the optional learned-name branch. This is diagnostic, not a new
 		// search implementation.
-		explain := "EXPLAIN (FORMAT JSON) SELECT count(*) FROM iptv_titles t JOIN iptv_sources i ON i.addon_id=t.addon_id WHERE t.addon_id=$1 AND t.type=$2 AND " +
+		explain := "EXPLAIN (FORMAT JSON) SELECT count(*) FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id=t.addon_id WHERE t.addon_id=$1 AND t.type=$2 AND " +
 			shownTitle + " AND " + notGroupedAway + " AND (t.search LIKE $3 OR " + learnedMatch("3") + ")"
 		if err := e.service.db.QueryRow(ctx, explain, source, tc.typ, likePattern(tc.term)).Scan(&plan); err != nil {
 			t.Fatal("native search plan", err)
@@ -55,7 +55,7 @@ func assertPrivateSearchWithoutTrigram(t *testing.T, e env, source accounts.ID) 
 func assertPrivateFixtureCredentials(t *testing.T, e env, source accounts.ID) {
 	t.Helper()
 	ctx := t.Context()
-	for _, table := range []string{"addons", "iptv_sources", "iptv_entries", "iptv_titles", "iptv_episodes", "iptv_details", "iptv_streams", "live_guides", "libraries"} {
+	for _, table := range []string{"addons", "iptv_sources", "iptv_entries", "vivoapk_iptv_titles", "iptv_episodes", "iptv_details", "iptv_streams", "live_guides", "libraries"} {
 		key := "addon_id"
 		if table == "addons" { key = "id" }
 		q := fmt.Sprintf("SELECT count(*) FROM %s r WHERE %s=$1 AND (strpos(to_jsonb(r)::text, 'password=secret')>0 OR strpos(to_jsonb(r)::text, '/live/user/secret/')>0 OR strpos(to_jsonb(r)::text, '/movie/user/secret/')>0 OR strpos(to_jsonb(r)::text, '/series/user/secret/')>0)", table, key)
@@ -73,12 +73,14 @@ func assertRetiredFixture(t *testing.T, e env, a addons.Addon, user accounts.Use
 	if _, err := e.addons.Remove(ctx, addons.Personal(user.ID), a.ID); err != nil {
 		t.Fatal("native retired catalogue removal", err)
 	}
-	for _, table := range []string{"iptv_sources", "iptv_entries", "iptv_titles", "iptv_episodes", "iptv_details", "iptv_streams", "live_guides", "libraries"} {
+	for _, table := range []string{"iptv_sources", "iptv_entries", "vivoapk_iptv_titles", "iptv_episodes", "iptv_details", "iptv_streams", "live_guides", "libraries"} {
 		var n int
 		if err := e.service.db.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE addon_id=$1", a.ID).Scan(&n); err != nil || n != 0 {
 			t.Fatalf("retired rows in %s: %d / %v", table, n, err)
 		}
 	}
+	var remaining int
+	if err:=e.service.db.QueryRow(ctx,"SELECT count(*) FROM vivoapk_title_sets WHERE owner_id=$1",user.ID).Scan(&remaining);err!=nil||remaining!=0{t.Fatal("retired owner retained physical title sets",err)}
 	if _, err := e.users.User(ctx, user.ID); err != nil {
 		t.Fatal("retirement removed native account", err)
 	}
@@ -99,7 +101,7 @@ func TestVivoAPKRevocationDuringCatalogueCOPY(t *testing.T) {
 			defer cancel()
 			if _, err := e.service.db.Exec(ctx, `CREATE FUNCTION vivoapk_test_pause_copy() RETURNS trigger LANGUAGE plpgsql AS $$
 				BEGIN PERFORM pg_advisory_xact_lock(904303, 1); RETURN NULL; END $$;
-				CREATE TRIGGER vivoapk_test_pause_copy BEFORE INSERT ON iptv_titles
+				CREATE TRIGGER vivoapk_test_pause_copy BEFORE INSERT ON vivoapk_title_rows
 				FOR EACH STATEMENT EXECUTE FUNCTION vivoapk_test_pause_copy()`); err != nil {
 				t.Fatal(err)
 			}
@@ -142,7 +144,7 @@ func TestVivoAPKRevocationDuringCatalogueCOPY(t *testing.T) {
 			if err:=e.service.db.QueryRow(ctx,"SELECT fetched_at FROM iptv_sources WHERE addon_id=$1",a.ID).Scan(&fetched);err!=nil||fetched!=nil {
 				t.Fatal("revoked generation published fetched_at",err)
 			}
-			for _, table := range []string{"iptv_entries","iptv_titles","iptv_streams","iptv_details"} {
+			for _, table := range []string{"iptv_entries","vivoapk_iptv_titles","iptv_streams","iptv_details"} {
 				var n int
 				if err := e.service.db.QueryRow(ctx,"SELECT count(*) FROM "+table+" WHERE addon_id=$1",a.ID).Scan(&n);err!=nil||n!=0 {
 					t.Fatalf("revoked generation published %s: %d / %v",table,n,err)

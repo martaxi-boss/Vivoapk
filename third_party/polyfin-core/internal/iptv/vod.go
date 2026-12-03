@@ -336,8 +336,17 @@ func m3uSeries(entries []vodEntry) ([]Title, []episodeEntry) {
 // storeTitles replaces a source's titles of a type, and an M3U source's
 // episodes with its series; the details of titles gone are forgotten.
 func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string, titles []Title, episodes []episodeEntry) error {
+	destination, err := titleDestinationFor(ctx, tx, source, typ, titles, episodes)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM iptv_titles WHERE addon_id = $1 AND type = $2", source, typ); err != nil {
 		return err
+	}
+	if !destination.shared {
+		if _, err := tx.Exec(ctx, "DELETE FROM vivoapk_title_refs WHERE addon_id=$1 AND type=$2", source, typ); err != nil {
+			return err
+		}
 	}
 	// Stream the original row encoder through COPY. Keep the existing
 	// transaction, ordering and duplicate handling, without building a
@@ -356,13 +365,20 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string,
 			if t.URL!=""{address=&t.URL}
 			headers:=t.Headers
 			if headers==nil{headers=map[string]string{}}
-			return []any{source,typ,t.Key,position,t.Name,t.Category,t.Poster,year,t.Rating,t.Added,t.Extension,t.Quality,
+			return []any{destination.id,typ,t.Key,position,t.Name,t.Category,t.Poster,year,t.Rating,t.Added,t.Extension,t.Quality,
 				t.TMDB,t.IMDb,address,headers,t.Listing,t.Version,Fold(t.Name)},nil
 		}
 		return nil,nil
 	})
-	if _,err:=tx.CopyFrom(ctx,pgx.Identifier{"iptv_titles"},[]string{"addon_id","type","key","position","name","category","poster",
-		"year","rating","added","extension","quality","tmdb","imdb","url","headers","listing","version","search"},rows);err!=nil{return err}
+	if destination.write {
+		if _,err:=tx.CopyFrom(ctx,pgx.Identifier{destination.table},[]string{"addon_id","type","key","position","name","category","poster",
+			"year","rating","added","extension","quality","tmdb","imdb","url","headers","listing","version","search"},rows);err!=nil{return err}
+	}
+	if destination.shared {
+		if _,err:=tx.Exec(ctx,`INSERT INTO vivoapk_title_refs(addon_id,type,owner_id,set_id) VALUES($1,$2,$3,$4)
+			ON CONFLICT(addon_id,type) DO UPDATE SET owner_id=excluded.owner_id,set_id=excluded.set_id
+			WHERE vivoapk_title_refs.set_id IS DISTINCT FROM excluded.set_id`,source,typ,destination.owner,destination.id);err!=nil{return err}
+	}
 	if typ == typeSeries {
 		if _, err := tx.Exec(ctx, "DELETE FROM iptv_episodes WHERE addon_id = $1", source); err != nil {
 			return err
@@ -380,8 +396,8 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string,
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM iptv_details d WHERE addon_id = $1 AND type = $2
-		AND NOT EXISTS (SELECT 1 FROM iptv_titles t WHERE t.addon_id = d.addon_id AND t.type = d.type AND t.key = d.key)`, source, typ)
+	_, err = tx.Exec(ctx, `DELETE FROM iptv_details d WHERE addon_id = $1 AND type = $2
+		AND NOT EXISTS (SELECT 1 FROM vivoapk_iptv_titles t WHERE t.addon_id = d.addon_id AND t.type = d.type AND t.key = d.key)`, source, typ)
 	return err
 }
 

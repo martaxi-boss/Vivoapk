@@ -523,9 +523,9 @@ func (s *Service) formerGroupEpisode(ctx context.Context, source accounts.ID, le
 	if group, err := s.titleGroup(ctx, source, typeSeries, leader); err != nil || group != nil && group.leader == leader {
 		return "", err
 	}
-	rows, err := s.db.Query(ctx, `SELECT t.key FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id
+	rows, err := s.db.Query(ctx, `SELECT t.key FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id
 		WHERE t.addon_id = $1 AND t.type = $2 AND t.tmdb <> ''
-		AND t.tmdb = (SELECT tmdb FROM iptv_titles WHERE addon_id = $1 AND type = $2 AND key = $3) AND `+shownTitle+`
+		AND t.tmdb = (SELECT tmdb FROM vivoapk_iptv_titles WHERE addon_id = $1 AND type = $2 AND key = $3) AND `+shownTitle+`
 		ORDER BY t.key = $3 DESC, t.position`, source, typeSeries, leader)
 	if err != nil {
 		return "", err
@@ -654,7 +654,7 @@ func regroup(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string, on 
 		return split, nil, err
 	}
 	// The titles that may be grouped, by TMDB id, in the provider's order.
-	rows, err := tx.Query(ctx, `SELECT t.key, t.tmdb FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id
+	rows, err := tx.Query(ctx, `SELECT t.key, t.tmdb FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id
 		WHERE t.addon_id = $1 AND t.type = $2 AND t.tmdb <> '' AND `+shownTitle+`
 		AND NOT EXISTS (SELECT 1 FROM iptv_titles_apart a WHERE a.addon_id = t.addon_id AND a.type = t.type AND a.key = t.key)
 		ORDER BY t.position`, source, typ)
@@ -845,7 +845,7 @@ func storedGroups(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string
 // shownTitles are the TMDB ids the list gives those of a source's titles
 // of typ of keys that it shows, by key.
 func shownTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string, keys []string) (map[string]string, error) {
-	rows, err := tx.Query(ctx, `SELECT t.key, t.tmdb FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id
+	rows, err := tx.Query(ctx, `SELECT t.key, t.tmdb FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id
 		WHERE t.addon_id = $1 AND t.type = $2 AND t.key = ANY($3) AND `+shownTitle, source, typ, keys)
 	if err != nil {
 		return nil, err
@@ -1015,7 +1015,7 @@ func (s *Service) TitleEntries(ctx context.Context, id string) (accounts.ID, str
 	}
 	var tmdb string
 	err := s.db.QueryRow(ctx, `SELECT coalesce((SELECT tmdb FROM iptv_title_groups WHERE addon_id = i.addon_id AND type = $2 AND leader = $3),
-		(SELECT tmdb FROM iptv_titles WHERE addon_id = i.addon_id AND type = $2 AND key = $3), '')
+		(SELECT tmdb FROM vivoapk_iptv_titles WHERE addon_id = i.addon_id AND type = $2 AND key = $3), '')
 		FROM iptv_sources i WHERE i.addon_id = $1 AND i.title_versions`, source, typ, key).Scan(&tmdb)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && tmdb == "" {
 		return source, typ, []TitleEntry{}, nil
@@ -1027,11 +1027,11 @@ func (s *Service) TitleEntries(ctx context.Context, id string) (accounts.ID, str
 		SELECT m.key, coalesce(t.name, '') AS name, coalesce(t.category, '') AS category, coalesce(t.quality, '') AS quality, g.leader = m.key AS leader,
 			true AS member, false AS apart, m.listed, 0 AS rank, m.position
 		FROM iptv_title_groups g JOIN iptv_title_members m ON m.addon_id = g.addon_id AND m.type = g.type AND m.tmdb = g.tmdb
-		LEFT JOIN iptv_titles t ON t.addon_id = m.addon_id AND t.type = m.type AND t.key = m.key
+		LEFT JOIN vivoapk_iptv_titles t ON t.addon_id = m.addon_id AND t.type = m.type AND t.key = m.key
 		WHERE g.addon_id = $1 AND g.type = $2 AND g.tmdb = $3
 		UNION ALL
 		SELECT t.key, t.name, t.category, t.quality, false, false, a.key IS NOT NULL, true, 1, t.position
-		FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id
+		FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id
 		LEFT JOIN iptv_titles_apart a ON a.addon_id = t.addon_id AND a.type = t.type AND a.key = t.key
 		WHERE t.addon_id = $1 AND t.type = $2 AND t.tmdb = $3 AND `+shownTitle+`
 		AND NOT EXISTS (SELECT 1 FROM iptv_title_members m WHERE m.addon_id = t.addon_id AND m.type = t.type AND m.key = t.key AND m.tmdb = t.tmdb)

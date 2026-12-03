@@ -79,7 +79,7 @@ type vodCategory struct{ typ, name string }
 // vodCategories lists the categories of a source's titles, by type, in
 // the provider's order.
 func vodCategories(ctx context.Context, db queryer, source accounts.ID) ([]vodCategory, error) {
-	rows, err := db.Query(ctx, `SELECT type, category FROM iptv_titles WHERE addon_id = $1 GROUP BY type, category ORDER BY type, min(position)`, source)
+	rows, err := db.Query(ctx, `SELECT type, category FROM vivoapk_iptv_titles WHERE addon_id = $1 GROUP BY type, category ORDER BY type, min(position)`, source)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +284,7 @@ func (s *Service) CatalogWindow(ctx context.Context, source accounts.ID, catalog
 // index, and each one is hashed once, not each title's: the inner array
 // keeps the planner from moving the comparison back onto every title.
 func inHashedCategory(n string) string {
-	return `t.category = ANY(ARRAY(SELECT c FROM unnest(ARRAY(SELECT DISTINCT category FROM iptv_titles WHERE addon_id = $1 AND type = $2)) c
+	return `t.category = ANY(ARRAY(SELECT c FROM unnest(ARRAY(SELECT DISTINCT category FROM vivoapk_iptv_titles WHERE addon_id = $1 AND type = $2)) c
 		WHERE left(encode(sha256(convert_to(c, 'UTF8')), 'hex'), 16) = $` + n + `))`
 }
 
@@ -324,7 +324,7 @@ func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalog
 	} else if catalog == searchCatalogID(catalogType) {
 		return nil, 0, nil
 	}
-	from := ` FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id WHERE t.addon_id = $1 AND t.type = $2 AND ` + shownTitle + ` AND ` +
+	from := ` FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id WHERE t.addon_id = $1 AND t.type = $2 AND ` + shownTitle + ` AND ` +
 		notGroupedAway + filter
 	total := 0
 	if counted {
@@ -367,7 +367,7 @@ func (s *Service) title(ctx context.Context, source accounts.ID, typ, key string
 	var t storedTitle
 	err := scanTitle(s.db.QueryRow(ctx, `SELECT `+titleColumns+`, a.kind, a.manifest_url, a.manifest->>'name',
 		`+addons.ConfinedSQL("a")+`, i.user_agent, i.title_versions
-		FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id JOIN addons a ON a.id = t.addon_id
+		FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id JOIN addons a ON a.id = t.addon_id
 		WHERE t.addon_id = $1 AND t.type = $2 AND t.key = $3 AND `+shownTitle, source, typ, key), &t, &t.kind, &t.manifestAddress, &t.manifest, &t.confined,
 		&t.userAgent, &t.titleVersions)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -925,7 +925,7 @@ func (s *Service) vodCounts(ctx context.Context, source accounts.ID) (VODCounts,
 		(SELECT count(*) FROM iptv_episodes WHERE addon_id = $1) +
 			(SELECT coalesce(sum(jsonb_array_length(coalesce(details->'episodes', '[]'))), 0) FROM iptv_details WHERE addon_id = $1 AND type = 'series')
 		FROM iptv_sources i LEFT JOIN (SELECT t.type, t.category, count(*) AS titles, count(m.key) AS away
-			FROM iptv_titles t LEFT JOIN (`+groupedAway+`) ON m.addon_id = t.addon_id AND m.type = t.type AND m.key = t.key
+			FROM vivoapk_iptv_titles t LEFT JOIN (`+groupedAway+`) ON m.addon_id = t.addon_id AND m.type = t.type AND m.key = t.key
 			WHERE t.addon_id = $1 GROUP BY t.type, t.category) t ON true
 		WHERE i.addon_id = $1`, source).
 		Scan(&c.Movies, &c.Series, &c.ShownMovies, &c.ShownSeries, &c.MovieCategories, &c.SeriesCategories, &c.Episodes)
@@ -987,7 +987,7 @@ func titlesOf(d downloaded, typ string) []Title {
 
 // storedTitles reads a source's titles of a type, for previews.
 func storedTitles(ctx context.Context, db queryer, source accounts.ID, typ string) ([]Title, error) {
-	rows, err := db.Query(ctx, "SELECT key, category FROM iptv_titles WHERE addon_id = $1 AND type = $2 ORDER BY position", source, typ)
+	rows, err := db.Query(ctx, "SELECT key, category FROM vivoapk_iptv_titles WHERE addon_id = $1 AND type = $2 ORDER BY position", source, typ)
 	if err != nil {
 		return nil, err
 	}

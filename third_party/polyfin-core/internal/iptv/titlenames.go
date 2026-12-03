@@ -94,7 +94,7 @@ func (s *Service) LearnName(ctx context.Context, source accounts.ID, id, name st
 	tag, err := unsynced.Exec(ctx, s.db, `INSERT INTO iptv_title_names (addon_id, type, key, name, search, tmdb, imdb)
 		SELECT i.addon_id, $2::text, $3::text, $4::text, $5::text, coalesce(t.tmdb, g.tmdb), coalesce(t.imdb, '')
 		FROM iptv_sources i
-		LEFT JOIN iptv_titles t ON t.addon_id = i.addon_id AND t.type = $2 AND t.key = $3
+		LEFT JOIN vivoapk_iptv_titles t ON t.addon_id = i.addon_id AND t.type = $2 AND t.key = $3
 		LEFT JOIN iptv_title_groups g ON g.addon_id = i.addon_id AND g.type = $2 AND g.leader = $3
 		WHERE i.addon_id = $1 AND `+namesShown+` AND (t.key IS NOT NULL OR g.leader IS NOT NULL) AND `+stillListed("6", "7")+`
 		ON CONFLICT (addon_id, type, key) DO UPDATE SET name = excluded.name, search = excluded.search, tmdb = excluded.tmdb, imdb = excluded.imdb
@@ -123,7 +123,7 @@ func (s *Service) LearnName(ctx context.Context, source accounts.ID, id, name st
 func forgetGoneLearned(ctx context.Context, tx pgx.Tx, source accounts.ID) error {
 	for _, table := range []string{"iptv_title_names", "iptv_title_descriptions"} {
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` n WHERE n.addon_id = $1
-			AND NOT EXISTS (SELECT 1 FROM iptv_titles t WHERE t.addon_id = n.addon_id AND t.type = n.type AND t.key = n.key
+			AND NOT EXISTS (SELECT 1 FROM vivoapk_iptv_titles t WHERE t.addon_id = n.addon_id AND t.type = n.type AND t.key = n.key
 				AND t.tmdb = n.tmdb AND t.imdb = n.imdb)
 			AND NOT EXISTS (SELECT 1 FROM iptv_title_groups g WHERE g.addon_id = n.addon_id AND g.type = n.type AND g.leader = n.key
 				AND g.tmdb = n.tmdb)`, source); err != nil {

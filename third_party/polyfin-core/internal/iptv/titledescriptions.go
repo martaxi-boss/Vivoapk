@@ -103,8 +103,8 @@ type PendingTitle struct {
 // group a title is the face of.
 const pendingSelect = `SELECT ` + titleColumns + `, g.leader, coalesce(lt.tmdb, g.tmdb, t.tmdb),
 	coalesce(lt.imdb, CASE WHEN g.leader IS NULL THEN t.imdb ELSE '' END)
-	FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id` + describedJoin + `
-	LEFT JOIN iptv_titles lt ON lt.addon_id = t.addon_id AND lt.type = t.type AND lt.key = g.leader
+	FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id` + describedJoin + `
+	LEFT JOIN vivoapk_iptv_titles lt ON lt.addon_id = t.addon_id AND lt.type = t.type AND lt.key = g.leader
 	WHERE t.addon_id = $1 AND ` + shownTitle + ` AND ` + notGroupedAway + ` AND ` + pending
 
 // pendingOrder orders pendingSelect, the latest added first, then by key,
@@ -165,7 +165,7 @@ func (s *Service) Described(ctx context.Context, source accounts.ID) (Descriptio
 		count(*) FILTER (WHERE `+withID+` AND d.outcome = 'described'), count(*) FILTER (WHERE `+withID+` AND d.outcome = 'not_found'),
 		count(*) FILTER (WHERE `+withID+` AND d.outcome = 'failed'), count(*) FILTER (WHERE `+withID+` AND `+failing+`),
 		count(*) FILTER (WHERE NOT `+withID+`), count(*) FILTER (WHERE `+pending+`)
-		FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id`+describedJoin+`
+		FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id`+describedJoin+`
 		WHERE t.addon_id = $1 AND `+shownTitle+` AND `+notGroupedAway, source, s.now()).
 		Scan(&c.Titles, &c.Described, &c.NotFound, &c.Failed, &c.Failing, &c.NoID, &c.Waiting)
 	return c, err
@@ -207,7 +207,7 @@ func (s *Service) DescribedLately(ctx context.Context, source accounts.ID) (Desc
 // are described or no longer shown.
 func (s *Service) FailingDescriptions(ctx context.Context, source accounts.ID) (int, error) {
 	var n int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id`+describedJoin+`
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id`+describedJoin+`
 		WHERE t.addon_id = $1 AND `+shownTitle+` AND `+notGroupedAway+` AND `+withID+` AND `+failing, source).Scan(&n)
 	return n, err
 }
@@ -295,7 +295,7 @@ func (s *Service) record(ctx context.Context, source accounts.ID, id string, lis
 // titleOfKey joins, for source i, the title t of type $2 and key $3, and
 // the group g it leads.
 const titleOfKey = `
-	LEFT JOIN iptv_titles t ON t.addon_id = i.addon_id AND t.type = $2 AND t.key = $3
+	LEFT JOIN vivoapk_iptv_titles t ON t.addon_id = i.addon_id AND t.type = $2 AND t.key = $3
 	LEFT JOIN iptv_title_groups g ON g.addon_id = i.addon_id AND g.type = $2 AND g.leader = $3`
 
 // StillListed reports whether a source's movie or series of Stremio

@@ -159,7 +159,7 @@ func (s *Service) readDescription(ctx context.Context, source accounts.ID, typ, 
 	d := &description{}
 	err := scanTitle(s.db.QueryRow(ctx, `SELECT `+titleColumns+`, a.kind, i.xmin::text || ' ' || coalesce(i.fetched_at::text, ''), x.details,
 		coalesce(x.version, ''), x.fetched_at, `+learnedName+`
-		FROM iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id JOIN addons a ON a.id = t.addon_id
+		FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id JOIN addons a ON a.id = t.addon_id
 		LEFT JOIN iptv_details x ON x.addon_id = t.addon_id AND x.type = t.type AND x.key = t.key`+groupOfFace+learnedNames+`
 		WHERE t.addon_id = $1 AND t.type = $2 AND t.key = $3 AND `+shownTitle, source, typ, key), &t, &d.kind, &d.version, &d.details,
 		&d.detailsVersion, &d.detailsAt, &d.learned)
