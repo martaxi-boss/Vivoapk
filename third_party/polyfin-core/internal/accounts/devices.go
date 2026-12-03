@@ -148,21 +148,25 @@ func scanDevice(row pgx.Row, extra ...any) (Device, error) {
 // through the same path as any other sign-out, the device signing in
 // never. A user who held more before the bound is brought down to it.
 func (s *Store) SignInDevice(ctx context.Context, user ID, info DeviceInfo) (string, Device, error) {
-	return s.signInDevice(ctx,user,info,"",nil)
+	return s.signInDevice(ctx,user,info,"",nil,nil)
 }
 
 // SignInProviderDevice rechecks the native commercial user under its row
 // lock, so a revocation between login and device issuance cannot revive it.
-func(s *Store)SignInProviderDevice(ctx context.Context,user ID,info DeviceInfo,issuer string,source ...ID)(string,Device,error){
-	if issuer==""||len(source)>1{return "",Device{},ErrInvalidCredentials}
-	var selected *ID
-	if len(source)==1{
-		if source[0]==(ID{}){return "",Device{},ErrInvalidCredentials}
-		selected=&source[0]
-	}
-	return s.signInDevice(ctx,user,info,issuer,selected)
+func(s *Store)SignInProviderDevice(ctx context.Context,user ID,info DeviceInfo,issuer string)(string,Device,error){
+	if issuer==""{return "",Device{},ErrInvalidCredentials}
+	return s.signInDevice(ctx,user,info,issuer,nil,nil)
 }
-func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer string,selected *ID)(string,Device,error){
+
+// SignInBoundProviderDevice is the only commercial HTTP sign-in path.
+// It checks the source AND the exact revocation generation under the
+// native user row lock. A delayed pre-rotation callback cannot sign in
+// after a fresh login reactivates the subscription.
+func(s *Store)SignInBoundProviderDevice(ctx context.Context,user User,info DeviceInfo)(string,Device,error){
+	if user.ProviderIssuer!=MegaOTTIssuer||user.LoginSource==(ID{})||!user.ProviderOnly{return "",Device{},ErrInvalidCredentials}
+	return s.signInDevice(ctx,user.ID,info,user.ProviderIssuer,&user.LoginSource,&user.SubscriptionEpoch)
+}
+func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer string,selected *ID,epoch *int64)(string,Device,error){
 	if !info.Bounded() {
 		return "", Device{}, ErrInvalidDevice
 	}
@@ -177,6 +181,7 @@ func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer st
 			if e!=nil{return e}
 			if current.Refused(s.now())||current.IsAdministrator||!current.ProviderOnly||current.ProviderIssuer!=issuer{return ErrDisabled}
 			if selected!=nil{
+				if epoch==nil||current.SubscriptionEpoch!=*epoch{return ErrDisabled}
 				var found ID
 				e=tx.QueryRow(ctx,"SELECT id FROM addons WHERE id=$1 AND owner_id=$2 AND kind='xtream' AND enabled FOR SHARE",*selected,user).Scan(&found)
 				if e!=nil{return ErrDisabled}

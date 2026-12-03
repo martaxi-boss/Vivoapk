@@ -221,6 +221,9 @@ func (s *Service) UseDescribe(describe func(source accounts.ID)) { s.describe = 
 // guide of its catalog (empty for none), its import options (nil for the
 // defaults), and, for a server source, who uses it (see addons.UsedBy).
 type NewSource struct {
+	// InitiallyDisabled stages an authorized personal Xtream catalog in the
+	// original creation transaction. It is not a public API setting.
+	InitiallyDisabled bool
 	Name    string
 	Account Account
 	Guide   string
@@ -340,6 +343,7 @@ type Source struct {
 // keeps (see located). A tuner named nothing takes the name it gives
 // itself.
 func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource, confined bool) (addons.Addon, error) {
+	if source.InitiallyDisabled && (scope.Owner==nil||source.Account.Kind!=addons.KindXtream){return addons.Addon{},ErrInvalidAddress}
 	tuner := source.Account.Kind == addons.KindHDHomeRun
 	name, err := validName(source.Name)
 	if err != nil && !(tuner && strings.TrimSpace(source.Name) == "") {
@@ -405,9 +409,13 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 			if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {
 				return err
 			}
-			if err := s.reconcile(ctx, tx, addon.ID, at); err != nil || !source.UsedBy.Listed {
+			if err := s.reconcile(ctx, tx, addon.ID, at); err != nil {
 				return err
 			}
+			if source.InitiallyDisabled {
+				if _,err:=tx.Exec(ctx,"UPDATE addons SET enabled=false WHERE id=$1 AND owner_id=$2",addon.ID,scope.Owner);err!=nil{return err}
+			}
+			if !source.UsedBy.Listed{return nil}
 			stored, err := addons.WriteUsedBy(ctx, tx, addon.ID, source.UsedBy)
 			usedBy = stored
 			return err
@@ -416,11 +424,12 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 		return addons.Addon{}, err
 	}
 	addon.UsedBy, addon.Network = usedBy, list.network
+	if source.InitiallyDisabled{addon.Enabled=false}
 	s.analyzeTitles(ctx)
 	s.forget(addon.ID)
 	// Its titles are known: a source that describes them after each
 	// download describes them now.
-	s.describeChanged(ctx, addon.ID)
+	if !source.InitiallyDisabled{s.describeChanged(ctx, addon.ID)}
 	return addon, nil
 }
 

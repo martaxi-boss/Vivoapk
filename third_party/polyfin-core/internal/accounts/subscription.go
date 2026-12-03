@@ -39,7 +39,7 @@ func(s *Store)EndProviderSubscription(ctx context.Context,id ID,issuer,subject s
   if u.IsAdministrator||!u.ProviderOnly{return ErrNoProviderAccount}
   end:=at.UTC()
   if u.EndsAt!=nil&&u.EndsAt.Before(end){end=*u.EndsAt}
-  if _,e=tx.Exec(ctx,"UPDATE users SET ends_on=NULL,ends_at=$2,end_recorded=CASE WHEN ends_at IS NOT DISTINCT FROM $2 THEN end_recorded ELSE false END WHERE id=$1",id,end);e!=nil{return e}
+  if _,e=tx.Exec(ctx,"UPDATE users SET subscription_epoch=subscription_epoch+1,ends_on=NULL,ends_at=$2,end_recorded=CASE WHEN ends_at IS NOT DISTINCT FROM $2 THEN end_recorded ELSE false END WHERE id=$1",id,end);e!=nil{return e}
   removed,e=signOutEverywhere(ctx,tx,id,signIn{})
   if e!=nil{return e}
   return revokeShareLinks(ctx,tx,id)

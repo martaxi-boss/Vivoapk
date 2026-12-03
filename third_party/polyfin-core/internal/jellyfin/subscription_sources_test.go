@@ -3,6 +3,7 @@ package jellyfin
 import (
  "context"
  "encoding/json"
+ "errors"
  "net/http"
  "testing"
  "time"
@@ -66,4 +67,14 @@ func TestSubscriptionDeviceSourcesNativePostgres(t *testing.T){
  if newPhone==phoneToken{t.Fatal("token not rotated")}
  if code,_:=s.call(http.MethodGet,"/Users/Me",app("phone",phoneToken),nil);code!=http.StatusUnauthorized{t.Fatal("old token still active")}
  if code,_:=s.call(http.MethodGet,"/Users/Me",app("tv",tvToken),nil);code!=http.StatusOK{t.Fatal("other device lost session")}
+ stale:=user;stale.LoginSource=phone.ID
+ if e=s.store.EndProviderSubscription(ctx,user.ID,accounts.MegaOTTIssuer,"fixture-sub",time.Now().Add(-time.Second));e!=nil{t.Fatal(e)}
+ fresh,e:=s.store.UpdateUser(ctx,user.ID,accounts.UserChanges{EndsAt:new(time.Now().Add(time.Hour))},nil)
+ if e!=nil{t.Fatal(e)}
+ info:=accounts.DeviceInfo{DeviceID:"delayed-login",Client:"Jellyfin"}
+ if _,_,e=s.store.SignInBoundProviderDevice(ctx,stale,info);!errors.Is(e,accounts.ErrDisabled){t.Fatal("a delayed pre-rotation login issued a new token")}
+ fresh.LoginSource=phone.ID
+ valid,_,e:=s.store.SignInBoundProviderDevice(ctx,fresh,info)
+ if e!=nil||valid==""{t.Fatal("fresh bound login refused")}
+ if code,_:=s.call(http.MethodGet,"/Users/Me",app("tv",tvToken),nil);code!=http.StatusUnauthorized{t.Fatal("revoked token survived renewal")}
 }

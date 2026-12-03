@@ -174,7 +174,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request, user accounts.U
 	var err error
 	if h.SubscriptionUser!=nil{
 		if !h.SubscriptionUser(user)||user.LoginSource==(accounts.ID{}){processingError(w,http.StatusForbidden);return}
-		token,device,err=h.Accounts.SignInProviderDevice(r.Context(),user.ID,info,user.ProviderIssuer,user.LoginSource)
+		token,device,err=h.Accounts.SignInBoundProviderDevice(r.Context(),user,info)
 	}else{
 		token,device,err=h.Accounts.SignInDevice(r.Context(),user.ID,info)
 	}

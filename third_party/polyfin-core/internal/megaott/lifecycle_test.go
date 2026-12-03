@@ -46,7 +46,7 @@ func TestSubscriptionLifecycleNativePostgres(t *testing.T){
  })
  rec:=&sourceRecorder{t:t,entries:map[accounts.ID][]addons.Addon{},sources:map[accounts.ID]iptv.Account{}}
  p:=&Provisioner{users:users,resolver:r,sources:rec,addons:rec,now:func()time.Time{return now}}
- g:=Grant{binding:megaBinding{ID:101},expiry:now.Add(time.Hour),connections:2,source:iptv.Account{Kind:addons.KindXtream,Server:"https://alpha.zvpnm.com",Username:"alpha",Password:"fixture-only",UserAgent:r.userAgent}}
+ g:=Grant{binding:megaBinding{ID:101,DNS:"https://alpha.zvpnm.com",SmartDNS:"https://alpha.daizsmart.com"},expiry:now.Add(time.Hour),connections:2,source:iptv.Account{Kind:addons.KindXtream,Server:"https://alpha.zvpnm.com",Username:"alpha",Password:"fixture-only",UserAgent:r.userAgent}}
  u,e:=p.provision(ctx,g);if e!=nil{t.Fatal(e)}
  device:=accounts.DeviceInfo{DeviceID:"fixture-device",Client:"Jellyfin"}
  token,_,e:=users.SignInProviderDevice(ctx,u.ID,device,subscriptionIssuer);if e!=nil{t.Fatal(e)}

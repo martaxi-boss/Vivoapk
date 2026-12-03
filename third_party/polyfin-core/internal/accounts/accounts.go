@@ -51,6 +51,8 @@ type User struct {
 	// LoginSource is a transient result of authorized commercial provisioning.
 	// Never persisted as a user property or exposed through the API.
 	LoginSource ID `json:"-"`
+	// SubscriptionEpoch fences a previously verified login across revocation.
+	SubscriptionEpoch int64 `json:"-"`
 	ID              ID
 	Name            string
 	IsAdministrator bool
@@ -466,7 +468,7 @@ const userColumns = "id, name, is_administrator, is_hidden, is_disabled, created
 	"subtitle_management, image_tag, live_tv_management, quality_group, ends_on, ends_at, can_share, group_id, own_sections, metadata_language, two_step, torrent_streams, " +
 	"provider_issuer, provider_link_allowed, " +
 	"provider_only, web_theme, web_theme_locked, audio_region, remote_access, live_tv_channels, local_first, next_up_with_resume, " +
-	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only"
+	"boost_volume, convert_sound, interface_size, preferences_reset_at, moonfin, moonfin_locked, on_now_favorites_only, subscription_epoch"
 
 // fields lists where the userColumns of a row go.
 func (user *User) fields() []any {
@@ -482,7 +484,7 @@ func (user *User) fields() []any {
 		(*zeronull.Text)(&user.ProviderIssuer), &user.ProviderLinkAllowed,
 		&user.ProviderOnly, &user.WebTheme, &user.WebThemeLocked, &user.AudioRegion, &user.RemoteAccess, &user.LiveTvChannels, &user.LocalFirst,
 		&user.NextUpWithResume, &user.BoostVolume, &user.ConvertSound, &user.InterfaceSize, &user.PreferencesResetAt,
-		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly}
+		&user.Moonfin, &user.MoonfinLocked, &user.OnNowFavoritesOnly, &user.SubscriptionEpoch}
 }
 
 func scanUser(row pgx.Row) (User, error) {
