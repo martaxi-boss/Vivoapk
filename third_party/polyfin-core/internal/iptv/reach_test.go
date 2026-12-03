@@ -19,6 +19,18 @@ import (
 // local network.
 const reachPlaylist = "#EXTM3U\n#EXTINF:-1 tvg-logo=\"http://192.168.1.50/zeb.png\" group-title=\"News\",Zeb One\nhttp://192.168.1.50/zeb.ts\n"
 
+// reachClient returns the original network client used by newEnv.
+// The commercial catalogue fixture can substitute the opener in its own
+// tests, but these original network-confinement tests require the real client.
+func (e env) reachClient() *stremio.Client {
+	e.t.Helper()
+	client, ok := e.service.client.(*stremio.Client)
+	if !ok || client == nil {
+		e.t.Fatal("network reachability tests require the native stremio client")
+	}
+	return client
+}
+
 // networkOf reads where the source id is told to be.
 func (e env) networkOf(id accounts.ID) addons.Network {
 	e.t.Helper()
@@ -46,7 +58,7 @@ func (e env) zeb(scope addons.Scope, source accounts.ID) Channel {
 func TestAnIPTVSourceIsWhereItsListWasReadFrom(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	network := reachtest.New(e.service.client)
+	network := reachtest.New(e.reachClient())
 	ctx := t.Context()
 	bob, err := e.users.CreateUser(ctx, accounts.NewUser{Name: "bob", Password: "correct horse"})
 	if err != nil {
@@ -118,7 +130,7 @@ func TestAnIPTVSourceIsWhereItsListWasReadFrom(t *testing.T) {
 func TestAnIPTVSourceIsLocatedAgainByItsRefresh(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	network := reachtest.New(e.service.client)
+	network := reachtest.New(e.reachClient())
 	ctx, shared := t.Context(), addons.Shared()
 	var reconfined int
 	e.addons.SetReconfine(func(context.Context, pgx.Tx, *accounts.ID) error { reconfined++; return nil })
@@ -175,7 +187,7 @@ func TestAnIPTVSourceIsLocatedAgainByItsRefresh(t *testing.T) {
 func TestWhatAnOwnerGaveAnIPTVSourceIsReachedAsTheyMay(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	network := reachtest.New(e.service.client)
+	network := reachtest.New(e.reachClient())
 	ctx := t.Context()
 	bob, err := e.users.CreateUser(ctx, accounts.NewUser{Name: "bob", Password: "correct horse"})
 	if err != nil {
@@ -233,7 +245,7 @@ func TestWhatAnOwnerGaveAnIPTVSourceIsReachedAsTheyMay(t *testing.T) {
 func TestEveryReaderOfAnIPTVSourceFollowsWhereItIs(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	network := reachtest.New(e.service.client)
+	network := reachtest.New(e.reachClient())
 	ctx := t.Context()
 	bob, err := e.users.CreateUser(ctx, accounts.NewUser{Name: "bob", Password: "correct horse"})
 	if err != nil {
