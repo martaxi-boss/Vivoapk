@@ -17,7 +17,7 @@ import (
 // A channel's archive is that of the first of its enabled streams, in its
 // order, whose entry the provider keeps past programmes of: archiveSQL is
 // its number of days, NULL for none, of l joined as in channelColumns.
-const archiveSQL = `(SELECT e.catchup_days FROM iptv_streams s JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
+const archiveSQL = `(SELECT e.catchup_days FROM iptv_streams s JOIN vivoapk_iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
 	WHERE s.addon_id = l.addon_id AND s.channel_id = l.id AND s.enabled AND e.catchup <> '' AND e.catchup_days > 0
 	ORDER BY ` + streamOrder + ` LIMIT 1)`
 
@@ -39,7 +39,7 @@ func (s *Service) Archives(ctx context.Context, source accounts.ID) (map[string]
 		// than a sub-plan per channel.
 		rows, err := s.db.Query(ctx, `SELECT DISTINCT ON (l.id) l.id, e.catchup_days `+channelJoins+`
 			JOIN iptv_streams s ON s.addon_id = l.addon_id AND s.channel_id = l.id AND s.enabled
-			JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key AND e.catchup <> '' AND e.catchup_days > 0
+			JOIN vivoapk_iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key AND e.catchup <> '' AND e.catchup_days > 0
 			WHERE l.addon_id = $1 AND i.live_tv AND `+shownSQL+` ORDER BY l.id, `+streamOrder, source)
 		if err != nil {
 			return nil, err
@@ -167,7 +167,7 @@ func (s *Service) replayStreams(ctx context.Context, source accounts.ID, key str
 		FROM iptv_lineup l JOIN iptv_sources i ON i.addon_id = l.addon_id JOIN addons a ON a.id = l.addon_id
 		JOIN iptv_categories c ON c.id = coalesce(l.moved_to, l.category_id)
 		JOIN iptv_streams s ON s.addon_id = l.addon_id AND s.channel_id = l.id AND s.enabled
-		JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key AND e.catchup <> '' AND e.catchup_days > 0
+		JOIN vivoapk_iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key AND e.catchup <> '' AND e.catchup_days > 0
 		WHERE l.addon_id = $1 AND l.id = $2 AND i.live_tv AND `+shownSQL+` ORDER BY `+streamOrder+` LIMIT 1`, source, channel).
 		Scan(&name, &stream, &headers, &kind, &days, &template, &zone, &sourceKind, &agent.own)
 	if errors.Is(err, pgx.ErrNoRows) {

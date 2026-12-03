@@ -55,7 +55,7 @@ func assertPrivateSearchWithoutTrigram(t *testing.T, e env, source accounts.ID) 
 func assertPrivateFixtureCredentials(t *testing.T, e env, source accounts.ID) {
 	t.Helper()
 	ctx := t.Context()
-	for _, table := range []string{"addons", "iptv_sources", "iptv_entries", "vivoapk_iptv_titles", "iptv_episodes", "iptv_details", "iptv_streams", "live_guides", "libraries"} {
+	for _, table := range []string{"addons", "iptv_sources", "vivoapk_iptv_entries", "vivoapk_iptv_titles", "iptv_episodes", "iptv_details", "iptv_streams", "live_guides", "libraries"} {
 		key := "addon_id"
 		if table == "addons" { key = "id" }
 		q := fmt.Sprintf("SELECT count(*) FROM %s r WHERE %s=$1 AND (strpos(to_jsonb(r)::text, 'password=secret')>0 OR strpos(to_jsonb(r)::text, '/live/user/secret/')>0 OR strpos(to_jsonb(r)::text, '/movie/user/secret/')>0 OR strpos(to_jsonb(r)::text, '/series/user/secret/')>0)", table, key)
@@ -73,7 +73,7 @@ func assertRetiredFixture(t *testing.T, e env, a addons.Addon, user accounts.Use
 	if _, err := e.addons.Remove(ctx, addons.Personal(user.ID), a.ID); err != nil {
 		t.Fatal("native retired catalogue removal", err)
 	}
-	for _, table := range []string{"iptv_sources", "iptv_entries", "vivoapk_iptv_titles", "iptv_episodes", "iptv_details", "iptv_streams", "live_guides", "libraries"} {
+	for _, table := range []string{"iptv_sources", "vivoapk_iptv_entries", "vivoapk_iptv_titles", "iptv_episodes", "iptv_details", "iptv_streams", "live_guides", "libraries"} {
 		var n int
 		if err := e.service.db.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE addon_id=$1", a.ID).Scan(&n); err != nil || n != 0 {
 			t.Fatalf("retired rows in %s: %d / %v", table, n, err)
@@ -81,6 +81,7 @@ func assertRetiredFixture(t *testing.T, e env, a addons.Addon, user accounts.Use
 	}
 	var remaining int
 	if err:=e.service.db.QueryRow(ctx,"SELECT count(*) FROM vivoapk_title_sets WHERE owner_id=$1",user.ID).Scan(&remaining);err!=nil||remaining!=0{t.Fatal("retired owner retained physical title sets",err)}
+	if err:=e.service.db.QueryRow(ctx,"SELECT count(*) FROM vivoapk_aux_sets WHERE owner_id=$1",user.ID).Scan(&remaining);err!=nil||remaining!=0{t.Fatal("retired owner retained auxiliary snapshots",err)}
 	if _, err := e.users.User(ctx, user.ID); err != nil {
 		t.Fatal("retirement removed native account", err)
 	}
@@ -144,7 +145,7 @@ func TestVivoAPKRevocationDuringCatalogueCOPY(t *testing.T) {
 			if err:=e.service.db.QueryRow(ctx,"SELECT fetched_at FROM iptv_sources WHERE addon_id=$1",a.ID).Scan(&fetched);err!=nil||fetched!=nil {
 				t.Fatal("revoked generation published fetched_at",err)
 			}
-			for _, table := range []string{"iptv_entries","vivoapk_iptv_titles","iptv_streams","iptv_details"} {
+			for _, table := range []string{"vivoapk_iptv_entries","vivoapk_iptv_titles","iptv_streams","iptv_details"} {
 				var n int
 				if err := e.service.db.QueryRow(ctx,"SELECT count(*) FROM "+table+" WHERE addon_id=$1",a.ID).Scan(&n);err!=nil||n!=0 {
 					t.Fatalf("revoked generation published %s: %d / %v",table,n,err)

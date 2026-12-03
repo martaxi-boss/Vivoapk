@@ -168,7 +168,7 @@ func (s *Service) guideIcons(ctx context.Context, src source, metas []stremio.Me
 		return nil, nil
 	}
 	rows, err := s.db.Query(ctx, `SELECT m.channel_id, gc.icon FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
-		JOIN live_guide_channels gc ON gc.guide_id = g.id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
+		JOIN vivoapk_live_guide_channels gc ON gc.guide_id = g.id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
 		WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND m.channel_id = ANY($4) AND gc.icon <> ''`,
 		src.addon.addon.ID, src.catalog.Type, src.catalog.ID, bare)
 	if err != nil {
@@ -186,7 +186,7 @@ func (s *Service) guideIcons(ctx context.Context, src source, metas []stremio.Me
 func (s *Service) guideIcon(ctx context.Context, channel accounts.ID) (string, error) {
 	var icon string
 	err := s.db.QueryRow(ctx, `SELECT gc.icon FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
-		JOIN live_guide_channels gc ON gc.guide_id = g.id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
+		JOIN vivoapk_live_guide_channels gc ON gc.guide_id = g.id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
 		WHERE m.channel_id = $1 AND gc.icon <> '' ORDER BY m.addon_id, m.catalog_type, m.catalog_id LIMIT 1`, channel).Scan(&icon)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -651,7 +651,7 @@ func (s *Service) guideProgramme(ctx context.Context, ref programRef) (xmltv.Pro
 	var p xmltv.Programme
 	err := s.db.QueryRow(ctx, `SELECT p.starts_at, p.ends_at, p.title, p.subtitle, p.description, p.categories, coalesce(p.season, 0),
 		coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown
-		FROM live_guide_programmes p JOIN live_guides g ON g.id = p.guide_id AND p.generation = g.generation
+		FROM vivoapk_live_guide_programmes p JOIN live_guides g ON g.id = p.guide_id AND p.generation = g.generation
 		WHERE p.guide_id = $1 AND p.xmltv_id = $2 AND p.starts_at = $3 LIMIT 1`, ref.guide, ref.xmltvID, ref.start).
 		Scan(&p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Categories, &p.Season, &p.Episode, &p.Icon, &p.New, &p.PreviouslyShown)
 	if errors.Is(err, pgx.ErrNoRows) {

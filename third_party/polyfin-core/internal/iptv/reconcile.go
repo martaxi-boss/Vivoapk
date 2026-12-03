@@ -56,7 +56,7 @@ type queryer interface {
 
 // loadEntries reads a source's stored list in order.
 func loadEntries(ctx context.Context, db queryer, source accounts.ID) ([]storedEntry, error) {
-	rows, err := db.Query(ctx, `SELECT key, name, logo, group_title, guide_id, coalesce(number, 0), kind, guide_number, favorite FROM iptv_entries
+	rows, err := db.Query(ctx, `SELECT key, name, logo, group_title, guide_id, coalesce(number, 0), kind, guide_number, favorite FROM vivoapk_iptv_entries
 		WHERE addon_id = $1 ORDER BY position`, source)
 	if err != nil {
 		return nil, err

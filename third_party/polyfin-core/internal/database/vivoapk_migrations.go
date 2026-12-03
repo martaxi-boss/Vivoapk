@@ -70,6 +70,98 @@ JOIN addons a ON a.id=r.addon_id AND a.owner_id=r.owner_id AND a.kind='xtream'
 JOIN users u ON u.id=r.owner_id AND u.provider_only AND u.provider_issuer='urn:vivoapk:megaott' AND NOT u.is_administrator
 JOIN vivoapk_title_rows t ON t.addon_id=r.set_id AND t.type=r.type;
 `,
+ `
+-- Private identical live-list metadata and XMLTV snapshots. Native
+-- source/guide identities, media URLs and generation grants stay separate.
+CREATE TABLE vivoapk_aux_sets (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    kind text NOT NULL CHECK (kind IN ('live','epg')),
+    fingerprint text NOT NULL CHECK (length(fingerprint)=64),
+    UNIQUE (owner_id,kind,fingerprint),
+    UNIQUE (id,owner_id,kind)
+);
+CREATE TABLE vivoapk_live_rows (LIKE iptv_entries INCLUDING ALL);
+ALTER TABLE vivoapk_live_rows DROP COLUMN url, DROP COLUMN headers, DROP COLUMN protection;
+ALTER TABLE vivoapk_live_rows ADD FOREIGN KEY (addon_id) REFERENCES vivoapk_aux_sets(id) ON DELETE CASCADE;
+CREATE TABLE vivoapk_live_refs (
+    addon_id uuid PRIMARY KEY REFERENCES iptv_sources(addon_id) ON DELETE CASCADE,
+    owner_id uuid NOT NULL,
+    kind text NOT NULL DEFAULT 'live' CHECK (kind='live'),
+    set_id uuid NOT NULL,
+    FOREIGN KEY (set_id,owner_id,kind) REFERENCES vivoapk_aux_sets(id,owner_id,kind) ON DELETE CASCADE
+);
+CREATE INDEX vivoapk_live_refs_set ON vivoapk_live_refs(set_id);
+-- Each origin's URL is independently sealed, never copied from a sibling.
+CREATE TABLE vivoapk_live_routes (
+    addon_id uuid NOT NULL REFERENCES vivoapk_live_refs(addon_id) ON DELETE CASCADE,
+    key text NOT NULL,
+    url text NOT NULL CHECK (url <> ''),
+    PRIMARY KEY (addon_id,key)
+);
+CREATE TABLE vivoapk_guide_channel_rows (LIKE live_guide_channels INCLUDING ALL);
+CREATE TABLE vivoapk_guide_programme_rows (LIKE live_guide_programmes INCLUDING ALL);
+ALTER TABLE vivoapk_guide_channel_rows ADD FOREIGN KEY (guide_id) REFERENCES vivoapk_aux_sets(id) ON DELETE CASCADE;
+ALTER TABLE vivoapk_guide_programme_rows ADD FOREIGN KEY (guide_id) REFERENCES vivoapk_aux_sets(id) ON DELETE CASCADE;
+CREATE TABLE vivoapk_guide_refs (
+    guide_id uuid PRIMARY KEY REFERENCES live_guides(id) ON DELETE CASCADE,
+    generation integer NOT NULL CHECK (generation>0),
+    owner_id uuid NOT NULL,
+    kind text NOT NULL DEFAULT 'epg' CHECK (kind='epg'),
+    set_id uuid NOT NULL,
+    FOREIGN KEY (set_id,owner_id,kind) REFERENCES vivoapk_aux_sets(id,owner_id,kind) ON DELETE CASCADE
+);
+CREATE INDEX vivoapk_guide_refs_set ON vivoapk_guide_refs(set_id);
+CREATE FUNCTION vivoapk_collect_aux_set() RETURNS trigger LANGUAGE plpgsql AS $vivoapk_aux_gc$
+BEGIN
+    IF TG_OP='UPDATE' THEN
+        IF NEW.set_id=OLD.set_id THEN RETURN NULL; END IF;
+    END IF;
+    EXECUTE format('SELECT 1 FROM %I.vivoapk_aux_sets WHERE id=$1 FOR UPDATE',TG_TABLE_SCHEMA)
+        USING OLD.set_id;
+    EXECUTE format('DELETE FROM %1$I.vivoapk_aux_sets s WHERE s.id=$1
+        AND NOT EXISTS (SELECT 1 FROM %1$I.vivoapk_live_refs r WHERE r.set_id=s.id)
+        AND NOT EXISTS (SELECT 1 FROM %1$I.vivoapk_guide_refs r WHERE r.set_id=s.id)',TG_TABLE_SCHEMA)
+        USING OLD.set_id;
+    RETURN NULL;
+END;
+$vivoapk_aux_gc$;
+CREATE TRIGGER vivoapk_live_ref_removed AFTER DELETE OR UPDATE OF set_id ON vivoapk_live_refs
+    FOR EACH ROW EXECUTE FUNCTION vivoapk_collect_aux_set();
+CREATE TRIGGER vivoapk_guide_ref_removed AFTER DELETE OR UPDATE OF set_id ON vivoapk_guide_refs
+    FOR EACH ROW EXECUTE FUNCTION vivoapk_collect_aux_set();
+-- The original tables still serve ordinary native imports. Only a
+-- commercial source with an exact owner-scoped reference sees shared rows.
+CREATE VIEW vivoapk_iptv_entries AS
+SELECT addon_id,key,position,name,number,logo,group_title,guide_id,url,headers,kind,series_name,season,episode,catchup,catchup_days,catchup_source,guide_number,favorite,protection
+FROM iptv_entries
+UNION ALL
+SELECT r.addon_id,e.key,e.position,e.name,e.number,e.logo,e.group_title,e.guide_id,rte.url,'{}'::jsonb,e.kind,e.series_name,e.season,e.episode,e.catchup,e.catchup_days,e.catchup_source,e.guide_number,e.favorite,NULL::jsonb
+FROM vivoapk_live_refs r
+JOIN addons a ON a.id=r.addon_id AND a.owner_id=r.owner_id AND a.kind='xtream'
+JOIN users u ON u.id=r.owner_id AND u.provider_only AND u.provider_issuer='urn:vivoapk:megaott' AND NOT u.is_administrator
+JOIN vivoapk_live_rows e ON e.addon_id=r.set_id
+JOIN vivoapk_live_routes rte ON rte.addon_id=r.addon_id AND rte.key=e.key;
+CREATE VIEW vivoapk_live_guide_channels AS
+SELECT guide_id,generation,xmltv_id,names,icon,search FROM live_guide_channels
+UNION ALL
+SELECT r.guide_id,r.generation,c.xmltv_id,c.names,c.icon,c.search
+FROM vivoapk_guide_refs r
+JOIN live_guides g ON g.id=r.guide_id AND g.generation=r.generation
+JOIN addons a ON a.id=g.addon_id AND a.owner_id=r.owner_id AND a.kind='xtream'
+JOIN users u ON u.id=r.owner_id AND u.provider_only AND u.provider_issuer='urn:vivoapk:megaott' AND NOT u.is_administrator
+JOIN vivoapk_guide_channel_rows c ON c.guide_id=r.set_id AND c.generation=1;
+CREATE VIEW vivoapk_live_guide_programmes AS
+SELECT guide_id,generation,xmltv_id,starts_at,ends_at,title,subtitle,description,categories,season,episode,icon,is_new,previously_shown,search
+FROM live_guide_programmes
+UNION ALL
+SELECT r.guide_id,r.generation,p.xmltv_id,p.starts_at,p.ends_at,p.title,p.subtitle,p.description,p.categories,p.season,p.episode,p.icon,p.is_new,p.previously_shown,p.search
+FROM vivoapk_guide_refs r
+JOIN live_guides g ON g.id=r.guide_id AND g.generation=r.generation
+JOIN addons a ON a.id=g.addon_id AND a.owner_id=r.owner_id AND a.kind='xtream'
+JOIN users u ON u.id=r.owner_id AND u.provider_only AND u.provider_issuer='urn:vivoapk:megaott' AND NOT u.is_administrator
+JOIN vivoapk_guide_programme_rows p ON p.guide_id=r.set_id AND p.generation=1;
+`,
 }
 func vivoapkChecksum(sql string)string{
  sum:=sha256.Sum256([]byte(sql));return hex.EncodeToString(sum[:])

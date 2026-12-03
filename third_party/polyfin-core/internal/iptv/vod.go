@@ -266,7 +266,7 @@ type vodEntry struct {
 // loadVODEntries reads the stored entries of an M3U source of kind.
 func loadVODEntries(ctx context.Context, db queryer, source accounts.ID, kind string) ([]vodEntry, error) {
 	rows, err := db.Query(ctx, `SELECT key, name, logo, group_title, url, kind, series_name, coalesce(season, 0), coalesce(episode, 0), headers
-		FROM iptv_entries WHERE addon_id = $1 AND kind = $2 ORDER BY position`, source, kind)
+		FROM vivoapk_iptv_entries WHERE addon_id = $1 AND kind = $2 ORDER BY position`, source, kind)
 	if err != nil {
 		return nil, err
 	}

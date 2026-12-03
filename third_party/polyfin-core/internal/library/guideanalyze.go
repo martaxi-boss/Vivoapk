@@ -12,7 +12,7 @@ import "context"
 // by its identifier 27 seconds. ANALYZE reads a sample of 30,000 rows of
 // each table. A failure is logged, and leaves the download as it is.
 func (s *Service) analyzeGuides(ctx context.Context) {
-	if _, err := s.db.Exec(ctx, "ANALYZE live_guide_programmes, live_guide_channels"); err != nil && ctx.Err() == nil {
+	if _, err := s.db.Exec(ctx, "ANALYZE live_guide_programmes, live_guide_channels, vivoapk_guide_programme_rows, vivoapk_guide_channel_rows"); err != nil && ctx.Err() == nil {
 		s.logger.Debug("The guides' statistics could not be refreshed", "error", err)
 	}
 }

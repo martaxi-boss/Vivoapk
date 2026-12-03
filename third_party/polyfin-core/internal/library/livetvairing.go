@@ -62,7 +62,7 @@ func (s *Service) longestProgrammes(ctx context.Context, guides []accounts.ID) (
 	}
 	rows, err = s.db.Query(ctx, `SELECT m.guide_id, m.generation, coalesce(extract(epoch FROM max(p.ends_at - p.starts_at)), 0)::bigint
 		FROM unnest($1::uuid[], $2::int[]) AS m (guide_id, generation)
-		LEFT JOIN live_guide_programmes p ON p.guide_id = m.guide_id AND p.generation = m.generation
+		LEFT JOIN vivoapk_live_guide_programmes p ON p.guide_id = m.guide_id AND p.generation = m.generation
 		GROUP BY m.guide_id, m.generation`, missing, generations)
 	if err != nil {
 		return nil, err
@@ -128,7 +128,7 @@ func (s *Service) airingGuidePrograms(ctx context.Context, v view, channels map[
 		FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::int[], $5::int[], $6::timestamptz[])
 			AS c (channel_id, guide_id, xmltv_id, rank, generation, since)
 		JOIN live_guides g ON g.id = c.guide_id
-		JOIN live_guide_programmes p ON p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = c.xmltv_id
+		JOIN vivoapk_live_guide_programmes p ON p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = c.xmltv_id
 			AND p.starts_at > CASE WHEN g.generation = c.generation THEN c.since ELSE '-infinity' END
 		WHERE p.ends_at > $7 AND p.starts_at < $8
 		ORDER BY p.starts_at, c.rank`, channelIDs, guideIDs, xmltvIDs, ranks, generations, since, from, to)

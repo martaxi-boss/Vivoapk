@@ -110,7 +110,7 @@ func (s *Service) ReportStream(ctx context.Context, source accounts.ID, channel,
 	// Compare opened addresses but update only the exact persisted values.
 	// A refresh can replace ciphertext concurrently; its newer rows are left alone.
 	rows, err := s.db.Query(ctx, `SELECT coalesce(s.custom_url, e.url, '')
-		FROM iptv_streams s LEFT JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
+		FROM iptv_streams s LEFT JOIN vivoapk_iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
 		WHERE s.addon_id = $1 AND s.channel_id = $2`, source, key)
 	if err != nil {
 		return err
@@ -130,7 +130,7 @@ func (s *Service) ReportStream(ctx context.Context, source accounts.ID, channel,
 	}
 	hash := addressHash(address)
 	match := `s.addon_id = $1 AND s.channel_id = $2 AND coalesce(s.custom_url,
-		(SELECT e.url FROM iptv_entries e WHERE e.addon_id = s.addon_id AND e.key = s.key)) = ANY($3::text[])`
+		(SELECT e.url FROM vivoapk_iptv_entries e WHERE e.addon_id = s.addon_id AND e.key = s.key)) = ANY($3::text[])`
 	if failure == "" {
 		_, err = s.db.Exec(ctx, `UPDATE iptv_streams s SET health_url = $4, ok_at = $5, failure = NULL, failed_at = NULL, failures = 0
 			WHERE `+match, source, key, matches, hash, s.now())
@@ -182,7 +182,7 @@ func streamHealth(address, checked string, h health, now time.Time) StreamHealth
 func (s *Service) DeadChannels(ctx context.Context, items []accounts.ID) (map[accounts.ID]bool, error) {
 	rows, err := s.db.Query(ctx, `SELECT l.item_id, coalesce(s.custom_url, e.url), coalesce(s.health_url, ''), s.failure, s.failed_at, s.failures
 		FROM iptv_lineup l JOIN iptv_streams s ON s.addon_id = l.addon_id AND s.channel_id = l.id
-		LEFT JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
+		LEFT JOIN vivoapk_iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
 		WHERE l.item_id = ANY($1::uuid[]) AND s.enabled AND (s.custom_url IS NOT NULL OR e.url IS NOT NULL)`, items)
 	if err != nil {
 		return nil, err

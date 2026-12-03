@@ -905,13 +905,17 @@ func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Ent
 		rows = append(rows, []any{source, key, len(rows) + 1, e.Name, number, e.Logo, e.Group, e.GuideID, e.URL, headers, kind, e.Series, season, episode,
 			e.Catchup.Type, e.Catchup.Days, e.Catchup.Source, e.GuideNumber, e.Favorite, e.Protection})
 	}
+	shared, err := storeCommercialLive(ctx, tx, source, entries, rows)
+	if err != nil { return err }
+	if !shared {
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_entries"},
 		[]string{"addon_id", "key", "position", "name", "number", "logo", "group_title", "guide_id", "url", "headers", "kind", "series_name", "season", "episode",
 			"catchup", "catchup_days", "catchup_source", "guide_number", "favorite", "protection"},
 		pgx.CopyFromRows(rows)); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL WHERE addon_id = $1", source, at)
+	}
+	_, err = tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL WHERE addon_id = $1", source, at)
 	return err
 }
 
@@ -956,7 +960,7 @@ func (s *Service) Source(ctx context.Context, scope addons.Scope, id accounts.ID
 // can play (see playableSQL). A channel whose every enabled stream names
 // a DRM Polyfin does not support stays out of apps.
 const shownSQL = `l.enabled AND c.enabled AND EXISTS (SELECT 1 FROM iptv_streams s
-	LEFT JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
+	LEFT JOIN vivoapk_iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
 	WHERE s.addon_id = l.addon_id AND s.channel_id = l.id AND s.enabled AND ` + playableSQL + `)`
 
 // playableSQL tells a stream s, joined with its entry as e, whose list
@@ -980,7 +984,7 @@ func (s *Service) source(ctx context.Context, scope addons.Scope, id accounts.ID
 	o := &source.Options
 	var retry *time.Time
 	err = s.db.QueryRow(ctx, `SELECT checked_at, fetched_at, error, next_try_at, max_connections, user_agent, `+optionColumns+`,
-		(SELECT count(*) FROM iptv_entries WHERE addon_id = $1) FROM iptv_sources WHERE addon_id = $1`, id).
+		(SELECT count(*) FROM vivoapk_iptv_entries WHERE addon_id = $1) FROM iptv_sources WHERE addon_id = $1`, id).
 		Scan(append(append([]any{&source.CheckedAt, &source.FetchedAt, &source.Error, &retry, &source.MaxConnections, &source.UserAgent}, o.fields()...),
 			&source.Channels)...)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1191,7 +1195,7 @@ func (s *Service) Streams(ctx context.Context, source accounts.ID, id string) ([
 	rows, err := s.db.Query(ctx, `SELECT s.label, coalesce(s.custom_url, e.url), coalesce(e.headers, '{}'), e.protection,
 		coalesce(s.health_url, ''), s.ok_at, s.failure, s.failed_at, s.failures, s.custom_url IS NOT NULL,
 		(SELECT `+addons.MemberSQL("a")+` FROM addons a WHERE a.id = s.addon_id) FROM iptv_streams s
-		LEFT JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
+		LEFT JOIN vivoapk_iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
 		WHERE s.addon_id = $1 AND s.channel_id = $2 AND s.enabled AND (s.custom_url IS NOT NULL OR e.url IS NOT NULL)
 		ORDER BY `+streamOrder, source, strings.TrimPrefix(id, prefix(source)))
 	if err != nil {

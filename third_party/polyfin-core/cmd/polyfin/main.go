@@ -406,7 +406,9 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		var unsealed bool
 		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM iptv_entries e
 			JOIN addons a ON a.id=e.addon_id JOIN users u ON u.id=a.owner_id
-			WHERE a.kind='xtream' AND u.provider_issuer=$1 AND e.url NOT LIKE 'enc:v1:%')`,
+			WHERE a.kind='xtream' AND u.provider_issuer=$1 AND e.url NOT LIKE 'enc:v1:%'
+			UNION ALL SELECT 1 FROM vivoapk_live_routes r
+			WHERE r.url NOT LIKE 'enc:v1:%')`,
 			accounts.MegaOTTIssuer).Scan(&unsealed); err != nil || unsealed {
 			return errors.New("vivoapk: commercial stream storage requires sealed addresses")
 		}

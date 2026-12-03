@@ -119,7 +119,7 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 	}
 	titles := make([]map[string]int, len(c.Guides))
 	for position, g := range c.Guides {
-		rows, err := s.db.Query(ctx, `SELECT xmltv_id, names FROM live_guide_channels WHERE guide_id = $1 AND generation = $2 ORDER BY xmltv_id`,
+		rows, err := s.db.Query(ctx, `SELECT xmltv_id, names FROM vivoapk_live_guide_channels WHERE guide_id = $1 AND generation = $2 ORDER BY xmltv_id`,
 			g.ID, g.Generation)
 		if err != nil {
 			return AutomapResult{}, err
@@ -132,7 +132,7 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, mode string
 			return AutomapResult{}, err
 		}
 		counts := map[string]int{}
-		rows, err = s.db.Query(ctx, `SELECT xmltv_id, count(DISTINCT title) FROM live_guide_programmes WHERE guide_id = $1 AND generation = $2
+		rows, err = s.db.Query(ctx, `SELECT xmltv_id, count(DISTINCT title) FROM vivoapk_live_guide_programmes WHERE guide_id = $1 AND generation = $2
 			GROUP BY xmltv_id`, g.ID, g.Generation)
 		if err != nil {
 			return AutomapResult{}, err
@@ -330,8 +330,8 @@ func (s *Service) GuideChannels(ctx context.Context, scope addons.Scope, key add
 		filter += " AND c.search LIKE $" + strconv.Itoa(len(args))
 	}
 	rows, err := s.db.Query(ctx, `SELECT g.id, g.position, c.xmltv_id, c.names, c.icon, p.title, p.starts_at, p.ends_at, count(*) OVER ()
-		FROM live_guides g JOIN live_guide_channels c ON c.guide_id = g.id AND c.generation = g.generation
-		LEFT JOIN LATERAL (SELECT title, starts_at, ends_at FROM live_guide_programmes p WHERE p.guide_id = g.id AND p.generation = g.generation
+		FROM live_guides g JOIN vivoapk_live_guide_channels c ON c.guide_id = g.id AND c.generation = g.generation
+		LEFT JOIN LATERAL (SELECT title, starts_at, ends_at FROM vivoapk_live_guide_programmes p WHERE p.guide_id = g.id AND p.generation = g.generation
 			AND p.xmltv_id = c.xmltv_id AND p.starts_at <= $4 AND p.ends_at > $4 ORDER BY p.starts_at DESC LIMIT 1) p ON true
 		WHERE g.addon_id = $1 AND g.catalog_type = $2 AND g.catalog_id = $3`+filter+`
 		ORDER BY g.position, lower(coalesce(c.names[1], c.xmltv_id)), c.xmltv_id OFFSET `+strconv.Itoa(max(offset, 0))+` LIMIT `+strconv.Itoa(cmp.Or(limit, 100)), args...)
@@ -394,7 +394,7 @@ func (s *Service) mappingNames(ctx context.Context, maps map[accounts.ID]guideMa
 		}
 	}
 	rows, err := s.db.Query(ctx, `SELECT c.guide_id, c.xmltv_id, coalesce(c.names[1], '') FROM unnest($1::uuid[], $2::text[]) AS t(g, x)
-		JOIN live_guides g ON g.id = t.g JOIN live_guide_channels c ON c.guide_id = g.id AND c.generation = g.generation AND c.xmltv_id = t.x`,
+		JOIN live_guides g ON g.id = t.g JOIN vivoapk_live_guide_channels c ON c.guide_id = g.id AND c.generation = g.generation AND c.xmltv_id = t.x`,
 		guides, ids)
 	if err != nil {
 		return nil, err
@@ -519,7 +519,7 @@ func (s *Service) SetMapping(ctx context.Context, scope addons.Scope, key addons
 	}
 	if guide != nil {
 		var found bool
-		if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM live_guides g JOIN live_guide_channels c ON c.guide_id = g.id AND c.generation = g.generation
+		if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM live_guides g JOIN vivoapk_live_guide_channels c ON c.guide_id = g.id AND c.generation = g.generation
 			WHERE g.id = $1 AND g.addon_id = $2 AND g.catalog_type = $3 AND g.catalog_id = $4 AND c.xmltv_id = $5)`,
 			*guide, key.AddonID, key.CatalogType, key.CatalogID, *xmltvID).Scan(&found); err != nil {
 			return ChannelMapping{}, err

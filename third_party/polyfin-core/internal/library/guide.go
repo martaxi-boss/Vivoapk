@@ -238,6 +238,8 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 // a failure keeps the last download's and records why.
 func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons.Guide) error {
 	_, err, _ := s.flight.Do("guide "+g.ID.String(), func() (any, error) {
+		grant, permitted, err := s.guideGrant(ctx,c,g)
+		if err != nil || !permitted { return nil,err }
 		at := s.now()
 		generation := g.Generation + 1
 		// What an interrupted download left is dropped first.
@@ -303,9 +305,14 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			return nil, err
 		}
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if err:=grant.lockGuide(ctx,tx,c,g);err!=nil{return err}
 			kept, err := keepArchived(ctx, tx, g, generation, at, archives)
 			if err != nil {
 				return err
+			}
+			if grant.commercial {
+				if err:=shareGuideGeneration(ctx,tx,grant.owner,g.ID,generation);err!=nil{return err}
+				if err:=grant.authorizePublication(ctx,tx);err!=nil{return err}
 			}
 			tag, err := tx.Exec(ctx, `UPDATE live_guides SET generation = $2, checked_at = $3, fetched_at = $3, error = '', channels = $4,
 				programmes = $5, failures = 0, next_try_at = NULL WHERE id = $1`, g.ID, generation, at, channels, programmes+kept)
@@ -320,13 +327,21 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			}
 			return nil
 		})
+		if errors.Is(err, errGuidePublicationRevoked) {
+			// A stale generation must not become visible, even after a
+			// revoke followed by a renewal. Remove only noncurrent staging.
+			for _, table:=range []string{"live_guide_programmes","live_guide_channels"}{
+				if _,err:=s.db.Exec(ctx,"DELETE FROM "+table+" WHERE guide_id=$1 AND generation=$2 AND NOT EXISTS (SELECT 1 FROM live_guides WHERE id=$1 AND generation=$2)",g.ID,generation);err!=nil{return nil,err}
+			}
+			return nil,nil
+		}
 		if err != nil {
 			return nil, err
 		}
 		s.analyzeGuides(ctx)
-		// The programmes an archive kept are copied without their folded
-		// titles, and those stored before Polyfin kept them may remain:
-		// they are folded now, as a download writes, not at each check.
+		// Archived programmes with legacy, missing folded titles stay
+		// in native storage until folded. Shared snapshots always have
+		// folded titles and are never mutated by this maintenance job.
 		return nil, s.foldGuideTitles(ctx)
 	})
 	return err
@@ -617,7 +632,7 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 			p.categories, coalesce(p.season, 0), coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown
 			FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::int[]) AS c (channel_id, guide_id, xmltv_id, rank)
 			JOIN live_guides g ON g.id = c.guide_id
-			JOIN live_guide_programmes p ON p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = c.xmltv_id
+			JOIN vivoapk_live_guide_programmes p ON p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = c.xmltv_id
 			WHERE p.ends_at > $5 AND p.starts_at < $6 ORDER BY p.starts_at, c.rank`, []any{channelIDs, guideIDs, xmltvIDs, ranks, from, to}
 		if filtered {
 			query, args = searchedProgrammes, append([]any{pgx.QueryExecModeDescribeExec}, append(args, containsPattern(named))...)

@@ -330,7 +330,7 @@ const channelQuery = `SELECT l.id, l.item_id, coalesce(l.name, l.provider_name),
 	` + channelJoins + `
 	LEFT JOIN live_guide_maps m ON m.addon_id = l.addon_id AND m.catalog_type = 'tv' AND m.catalog_id = '` + catalogID + `' AND m.channel_id = l.item_id
 	LEFT JOIN live_guides g ON g.id = m.guide_id
-	LEFT JOIN live_guide_channels gc ON gc.guide_id = m.guide_id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
+	LEFT JOIN vivoapk_live_guide_channels gc ON gc.guide_id = m.guide_id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
 	WHERE l.addon_id = $1`
 
 func (s *Service) channels(ctx context.Context, source accounts.ID, filter string, args []any, offset, limit int) (int, []Channel, error) {
@@ -371,7 +371,7 @@ func (s *Service) channels(ctx context.Context, source accounts.ID, filter strin
 	}
 	rows, err = s.db.Query(ctx, `SELECT s.channel_id, s.key, s.label, s.enabled, s.custom_url,
 		coalesce(s.custom_url, e.url, ''), coalesce(s.health_url, ''), s.ok_at, s.failure, s.failed_at, s.failures, e.protection FROM iptv_streams s
-		LEFT JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
+		LEFT JOIN vivoapk_iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
 		WHERE s.addon_id = $1 AND s.channel_id = ANY($2) ORDER BY s.channel_id, `+streamOrder, source, keys)
 	if err != nil {
 		return 0, nil, err

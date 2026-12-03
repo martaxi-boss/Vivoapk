@@ -68,7 +68,7 @@ func containsPattern(text string) string {
 const searchedProgrammes = `WITH found AS MATERIALIZED (
 		SELECT p.guide_id, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
 			p.icon, p.is_new, p.previously_shown
-		FROM live_guide_programmes p JOIN live_guides g ON g.id = p.guide_id AND g.generation = p.generation
+		FROM vivoapk_live_guide_programmes p JOIN live_guides g ON g.id = p.guide_id AND g.generation = p.generation
 		WHERE p.guide_id = ANY($2::uuid[]) AND p.search LIKE $7 AND p.ends_at > $5 AND p.starts_at < $6)
 	SELECT c.channel_id, p.guide_id, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
 		p.categories, coalesce(p.season, 0), coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown

@@ -102,7 +102,7 @@ func (s *Service) programTable(ctx context.Context, state string) (*programTable
 func (s *Service) indexPrograms(ctx context.Context, state string) (*programTable, error) {
 	began := time.Now()
 	rows, err := s.db.Query(ctx, `SELECT c.data->'meta'->>'id', m.guide_id, m.xmltv_id,
-		coalesce((SELECT array_agg((extract(epoch FROM p.starts_at) * 1000000)::bigint) FROM live_guide_programmes p
+		coalesce((SELECT array_agg((extract(epoch FROM p.starts_at) * 1000000)::bigint) FROM vivoapk_live_guide_programmes p
 			WHERE p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = m.xmltv_id), '{}')
 		FROM live_guide_maps m JOIN items c ON c.id = m.channel_id AND c.kind = 'channel'
 		JOIN live_guides g ON g.id = m.guide_id

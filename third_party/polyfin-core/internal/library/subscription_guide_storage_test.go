@@ -1,0 +1,233 @@
+package library
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/secrets"
+	"github.com/moodiness/polyfin/internal/stremio/reachtest"
+)
+
+type commercialGuideEnv struct {
+	env
+	iptv *iptv.Service
+	network *reachtest.Network
+	now time.Time
+}
+
+func newCommercialGuideEnv(t *testing.T)commercialGuideEnv{
+	t.Helper()
+	e:=newEnv(t)
+	box,err:=secrets.New(bytes.Repeat([]byte{6},secrets.KeySize))
+	if err!=nil{t.Fatal(err)}
+	network:=reachtest.New(e.service.client)
+	e.addons=addons.New(e.service.db,e.service.client,addons.Sealing(box))
+	e.service.addons=e.addons
+	sources:=iptv.New(e.service.db,e.addons,e.service.client,e.service.logger,e.users.Settings)
+	e.service.UseIPTV(sources)
+	sources.OnChange(e.service.LineupChanged)
+	e.setting(func(s *accounts.Settings){s.PersonalAddons=true})
+	now:=time.Now().UTC().Truncate(time.Minute)
+	e.service.now=func()time.Time{return now}
+	return commercialGuideEnv{env:e,iptv:sources,network:network,now:now}
+}
+
+func (e commercialGuideEnv) subscriber(name string)accounts.User{
+	e.t.Helper()
+	ctx:=e.t.Context()
+	u,_,err:=e.users.ProviderUser(ctx,accounts.ProviderIdentity{Issuer:accounts.MegaOTTIssuer,Subject:name,Name:name,ExactSubjectOnly:true},true)
+	if err!=nil{e.t.Fatal(err)}
+	u,err=e.users.UpdateUser(ctx,u.ID,accounts.UserChanges{EndsAt:new(time.Now().Add(time.Hour)),MaxPlaybacks:new(2),PersonalAddons:new(true),
+		UseSharedAddons:new(false),LiveTv:new(true),RemoteAccess:new(true)},nil)
+	if err!=nil{e.t.Fatal(err)}
+	return u
+}
+
+type guideVariant struct{
+	body atomic.Pointer[string]
+	downloads atomic.Int32
+	key addons.LibraryKey
+	id accounts.ID
+}
+
+func(e commercialGuideEnv)addVariant(u accounts.User,body string,beforeGuide func())*guideVariant{
+	t:=e.t
+	t.Helper()
+	f:=new(guideVariant)
+	f.body.Store(&body)
+	server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.URL.Query().Get("username")!="user"||r.URL.Query().Get("password")!="secret"{http.NotFound(w,r);return}
+		if r.URL.Path=="/xmltv.php"{
+			f.downloads.Add(1)
+			if beforeGuide!=nil{beforeGuide()}
+			w.Header().Set("Content-Type","application/xml")
+			_,_=fmt.Fprint(w,*f.body.Load())
+			return
+		}
+		if r.URL.Path!="/player_api.php"{http.NotFound(w,r);return}
+		var v any
+		switch r.URL.Query().Get("action"){
+		case "":v=map[string]any{"user_info":map[string]any{"auth":1,"max_connections":"2","allowed_output_formats":[]string{"ts"}}}
+		case "get_live_categories":v=[]map[string]any{{"category_id":"1","category_name":"Fixture TV"}}
+		case "get_live_streams":v=[]map[string]any{{"stream_id":1,"name":"Fixture One","epg_channel_id":"one","category_id":"1","num":1}}
+		default:http.NotFound(w,r);return
+		}
+		_=json.NewEncoder(w).Encode(v)
+	}))
+	t.Cleanup(server.Close)
+	account:=iptv.Account{Kind:addons.KindXtream,Server:e.network.Public(t,server.URL),Username:"user",Password:"secret"}
+	scope:=addons.Personal(u.ID)
+	a,err:=e.iptv.Add(t.Context(),scope,iptv.NewSource{Name:"Fixture EPG",Account:account,Guide:iptv.ProviderGuide(account),
+		InitiallyDisabled:true,StableSubscription:true,Options:&iptv.OptionsPatch{LiveTv:new(true),Movies:new(false),Series:new(false)}},true)
+	if err!=nil||a.Enabled{t.Fatal("stage commercial guide",err)}
+	a,err=e.addons.SetEnabled(t.Context(),scope,a.ID,true)
+	if err!=nil{t.Fatal(err)}
+	for _,c:=range a.Manifest.Catalogs{
+		if c.Type=="tv"{f.key=addons.LibraryKey{AddonID:a.ID,CatalogType:c.Type,CatalogID:c.ID}}
+	}
+	if f.key.AddonID!=a.ID{t.Fatal("native TV catalog missing")}
+	f.id=e.guideOf(scope,f.key).ID
+	if f.id==(accounts.ID{}){t.Fatal("native guide missing")}
+	return f
+}
+
+func(e commercialGuideEnv)refresh(u accounts.User,f *guideVariant){
+	e.t.Helper()
+	if err:=e.service.RefreshGuide(e.t.Context(),addons.Personal(u.ID),f.key);err!=nil{e.t.Fatal(err)}
+}
+
+func(e commercialGuideEnv)assertGuide(u accounts.User,f *guideVariant,title string){
+	t:=e.t
+	t.Helper()
+	scope:=addons.Personal(u.ID)
+	total,channels,err:=e.service.GuideChannels(t.Context(),scope,f.key,"",nil,0,10)
+	if err!=nil||total!=1||len(channels)!=1||channels[0].Guide!=f.id||channels[0].Now==nil||channels[0].Now.Title!=title{
+		t.Fatalf("logical guide channels total=%d expected current title=%s err=%v",total,title,err)
+	}
+	ctx:=accounts.WithSubscriptionSource(t.Context(),u.ID,f.key.AddonID)
+	items,err:=e.service.Programs(ctx,u,e.now,e.now.Add(time.Second))
+	if err!=nil||len(items)!=1||items[0].Name!=title{t.Fatal("native scoped EPG programme missing",programTitles(items),err)}
+	if item,err:=e.service.Item(ctx,u,items[0].ID);err!=nil||item.Name!=title{t.Fatal("native programme lookup missing",err)}
+}
+
+func(e commercialGuideEnv)assertStorage(owner accounts.ID,sets,refs,programmes,logical int){
+	t:=e.t
+	t.Helper()
+	var a,b,c,d,staging int
+	err:=e.service.db.QueryRow(t.Context(),`SELECT
+		(SELECT count(*) FROM vivoapk_aux_sets WHERE owner_id=$1 AND kind='epg'),
+		(SELECT count(*) FROM vivoapk_guide_refs WHERE owner_id=$1),
+		(SELECT count(*) FROM vivoapk_guide_programme_rows p JOIN vivoapk_aux_sets s ON s.id=p.guide_id WHERE s.owner_id=$1),
+		(SELECT count(*) FROM vivoapk_live_guide_programmes p JOIN live_guides g ON g.id=p.guide_id
+			JOIN addons a ON a.id=g.addon_id WHERE a.owner_id=$1 AND p.generation=g.generation),
+		(SELECT count(*) FROM live_guide_programmes p JOIN live_guides g ON g.id=p.guide_id JOIN addons a ON a.id=g.addon_id WHERE a.owner_id=$1)`,
+		owner).Scan(&a,&b,&c,&d,&staging)
+	if err!=nil||a!=sets||b!=refs||c!=programmes||d!=logical||staging!=0{
+		t.Fatalf("EPG sets=%d refs=%d physical=%d logical=%d staging=%d expected %d/%d/%d/%d/0 err=%v",a,b,c,d,staging,sets,refs,programmes,logical,err)
+	}
+	var channelRows int
+	if err:=e.service.db.QueryRow(t.Context(),"SELECT count(*) FROM vivoapk_guide_channel_rows c JOIN vivoapk_aux_sets s ON s.id=c.guide_id WHERE s.owner_id=$1",owner).Scan(&channelRows);err!=nil||channelRows!=sets{
+		t.Fatal("EPG channel snapshot rows mismatch",channelRows,err)
+	}
+}
+
+func(e commercialGuideEnv)remove(u accounts.User,f *guideVariant){
+	e.t.Helper()
+	scope:=addons.Personal(u.ID)
+	if _,err:=e.addons.SetEnabled(e.t.Context(),scope,f.key.AddonID,false);err!=nil{e.t.Fatal(err)}
+	if _,err:=e.addons.Remove(e.t.Context(),scope,f.key.AddonID);err!=nil{e.t.Fatal(err)}
+}
+
+func TestVivoAPKIdenticalGuideStorage(t *testing.T){
+	e:=newCommercialGuideEnv(t)
+	u:=e.subscriber("fixture-epg-owner")
+	// 48 hours of half-hour programmes; real parser, COPY, guide
+	// mappings, native user-scoped programmes and restart-safe SQL.
+	var xml strings.Builder
+	xml.WriteString(`<tv><channel id="one"><display-name>Fixture One</display-name></channel>`)
+	const n=96
+	for i:=range n{
+		start:=e.now.Add(time.Duration(i)*30*time.Minute)
+		xml.WriteString(programme("one",start,start.Add(30*time.Minute),fmt.Sprintf("Fixture P%d",i)))
+	}
+	xml.WriteString("</tv>")
+	body:=xml.String()
+	a:=e.addVariant(u,body,nil)
+	b:=e.addVariant(u,body,nil)
+	e.refresh(u,a)
+	e.assertStorage(u.ID,1,1,n,n)
+	e.refresh(u,b)
+	e.assertStorage(u.ID,1,2,n,2*n)
+	if a.downloads.Load()!=1||b.downloads.Load()!=1{t.Fatal("each origin must fetch its own authorized guide")}
+	e.assertGuide(u,a,"Fixture P0")
+	e.assertGuide(u,b,"Fixture P0")
+	changed:=strings.Replace(body,"Fixture P0","Changed P0",1)
+	b.body.Store(&changed)
+	e.refresh(u,b)
+	e.assertStorage(u.ID,2,2,2*n,2*n)
+	e.assertGuide(u,a,"Fixture P0")
+	e.assertGuide(u,b,"Changed P0")
+	empty:="<tv/>"
+	b.body.Store(&empty)
+	e.refresh(u,b)
+	e.assertStorage(u.ID,2,2,2*n,2*n)
+	e.assertGuide(u,b,"Changed P0")
+	b.body.Store(&body)
+	e.refresh(u,b)
+	e.assertStorage(u.ID,1,2,n,2*n)
+	other:=e.subscriber("fixture-epg-other")
+	c:=e.addVariant(other,body,nil)
+	e.refresh(other,c)
+	e.assertStorage(other.ID,1,1,n,n)
+	e.assertStorage(u.ID,1,2,n,2*n)
+	e.remove(u,a)
+	e.assertStorage(u.ID,1,1,n,n)
+	e.assertGuide(u,b,"Fixture P0")
+	e.remove(u,b)
+	e.assertStorage(u.ID,0,0,0,0)
+	e.assertStorage(other.ID,1,1,n,n)
+	e.remove(other,c)
+	e.assertStorage(other.ID,0,0,0,0)
+	t.Log("IDENTICAL_EPG_SAME_OWNER=PASS; NATIVE_PROGRAMME_ACCESS=PASS; EPG_DIVERGENCE_EMPTY_AND_COLLECTION=PASS; EPG_CROSS_OWNER_ISOLATION=PASS")
+}
+
+func TestVivoAPKGuideRevocationDuringDownload(t *testing.T){
+	e:=newCommercialGuideEnv(t)
+	u:=e.subscriber("fixture-epg-revoke")
+	ctx:=t.Context()
+	body:=`<tv><channel id="one"><display-name>Fixture One</display-name></channel>`+
+		programme("one",e.now,e.now.Add(time.Hour),"Old authorization")+"</tv>"
+	var once sync.Once
+	result:=make(chan error,1)
+	a:=e.addVariant(u,body,func(){
+		once.Do(func(){
+			err:=e.users.EndProviderSubscription(ctx,u.ID,accounts.MegaOTTIssuer,"fixture-epg-revoke",time.Now().Add(-time.Second))
+			if err==nil{_,err=e.users.UpdateUser(ctx,u.ID,accounts.UserChanges{EndsAt:new(time.Now().Add(time.Hour))},nil)}
+			result<-err
+		})
+	})
+	e.refresh(u,a)
+	select{case err:=<-result:if err!=nil{t.Fatal(err)};default:t.Fatal("revocation hook not reached")}
+	g:=e.guideOf(addons.Personal(u.ID),a.key)
+	if g.Generation!=0||g.FetchedAt!=nil{t.Fatal("revoked guide generation published")}
+	e.assertStorage(u.ID,0,0,0,0)
+	var staging int
+	if err:=e.service.db.QueryRow(ctx,"SELECT count(*) FROM live_guide_channels WHERE guide_id=$1",a.id).Scan(&staging);err!=nil||staging!=0{t.Fatal("revoked guide left staging channels",err)}
+	e.refresh(u,a)
+	e.assertStorage(u.ID,1,1,1,1)
+	e.assertGuide(u,a,"Old authorization")
+	e.remove(u,a)
+	e.assertStorage(u.ID,0,0,0,0)
+	t.Log("EPG_REVOCATION_AND_RENEWAL=PASS")
+}
