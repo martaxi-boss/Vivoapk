@@ -1,14 +1,14 @@
 # Correção integrada das lacunas — 03/12/2026
 
-Estado: **CI consolidada aprovada; arranque do novo pacote e lacunas residuais ainda em validação. NO-GO VPS.**
+Estado: **CI consolidada e arranque isolado do pacote exato aprovados; lacunas residuais ainda por validar/corrigir. NO-GO VPS.**
 
 ## Evidência consolidada — 03/12/2026
 
 - Código candidato `278fc691d1327593f705bd824c5651c4c832ba87`, [CI #47174062949](https://github.com/martaxi-boss/Vivoapk/actions/runs/47174062949): native, postgres16 e package concluídos com success. Todos os passos de integração com role restrita, regressões originais e FFmpeg pinado passaram. A correção em reach_test.go recuperou a compilação dos quatro testes originais sem os eliminar.
-- [Artefacto #15760244012](https://github.com/martaxi-boss/Vivoapk/actions/runs/47174062949/artifacts/15760244012), ZIP 22382585 bytes, digest reportado pela CI `d507830401167631080fd4e8948828338f2496bfac75342083d1b66b78922160`. Manifesto do binário, SOURCE_COMMIT, UPSTREAM_COMMIT, LICENSE e ACCEPTANCE verificados no empacotamento; versão 0.101.1-vivoapk.278fc691. Verificação independente do ZIP e SHA256 do executável pelo smoke ainda pendentes.
+- [Artefacto #15760244012](https://github.com/martaxi-boss/Vivoapk/actions/runs/47174062949/artifacts/15760244012), ZIP 22382585 bytes, digest reportado pela CI `d507830401167631080fd4e8948828338f2496bfac75342083d1b66b78922160`. Manifesto do binário, SOURCE_COMMIT, UPSTREAM_COMMIT, LICENSE e ACCEPTANCE verificados no empacotamento; versão 0.101.1-vivoapk.278fc691. Verificação independente do ZIP, de todos os manifestos e do executável concluída: ELF amd64, 62722208 bytes, SHA256 `e50e6c3475519c4961d12c969d3a67656d6f34b7a32b79e9dcf91a5c6ac41040`.
 - Teste de fonte privada diferida: 163466 filmes, 65713 séries e 7611 entradas TV, 13,311719785 s, base PostgreSQL 131783703 bytes, RSS máximo 410640 KiB. Dados e origem sintéticos no runner; não representam medição VPS ou tempos reais Mega OTT.
 - Testes explícitos aprovados: ciclo de vida, variantes, rotação e reabertura, backoff/restart, sessão nativa, fontes por dispositivo, revogação de pedido, HLS selado, publicação diferida, catálogo privado, quota lógica entre origens, assinatura de imagem, Retry-After de autenticação, schema isolado e guarda de backup.
-- [Smoke #47185616310](https://github.com/martaxi-boss/Vivoapk/actions/runs/47185616310) iniciado com o pacote exato acima e Web/FFmpeg pinados, egress externo bloqueado ao processo, role restrita e dois arranques no runner descartável. Sem VPS, credenciais reais ou alteração ao código do pacote.
+- [Smoke #47185616310](https://github.com/martaxi-boss/Vivoapk/actions/runs/47185616310) concluído success; job 144536628979. Pacote exato e Web/FFmpeg pinados, egress externo bloqueado, role restrita, dois arranques, identidade persistente, sentinelas antigas preservadas, encerramento limpo e DISPOSABLE_STATE_REMOVED=PASS. Auxiliares one-shot preservados no commit `548d466c248950cf3ed14159340fa8140b5eb77b`. Sem VPS, credenciais reais ou alteração ao código do pacote.
 
 ## Revisão residual pós-CI
 
@@ -44,4 +44,4 @@ Não se alteram os testes anteriores para os fazer passar. A suite consolidada m
 - Reserva lógica nativa comum a uma versão não é ainda prova de que um fornecedor conte sondagens, ranges e segmentos como uma única ligação física. Testar concorrência, mudança de DNS, Stop e libertação com o fornecedor autorizado.
 - Tags de imagens sem cabeçalhos são capacidades temporárias e revogáveis associadas ao dispositivo; aceitação real nas cinco plataformas e testes completos de isolamento/revogação continuam obrigatórios.
 - Confirmar transição de estados de catálogo em primeiro login e rotação sem truncamento, latência de pesquisa na escala real e preservação de dados pessoais após retirada/renovação; nenhuma alteração global a PostgreSQL ou índices opcionais sem autorização.
-- Não se executou Mega OTT real, apps oficiais reais, VPS nem recuperação de produção. Obter SHA256 e evidências do novo artefacto exato, smoke isolado e comparação com Polyfin antes de decidir o próximo gate. Não reutilizar o pacote histórico. Aprovação explícita para qualquer preparação da VPS.
+- Não se executou Mega OTT real, apps oficiais reais, VPS nem recuperação de produção. SHA256 e smoke isolado obtidos; concluir revisão residual e comparação com Polyfin antes de decidir o próximo gate. Não reutilizar o pacote histórico. Aprovação explícita para qualquer preparação da VPS.
