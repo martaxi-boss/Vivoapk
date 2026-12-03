@@ -1,4 +1,11 @@
-# BOOTSTRAP — VivoAPK (contrato vigente, 03/12/2026)
+# BOOTSTRAP — VivoAPK (contrato arquitetural definitivo, 03/12/2026)
+
+## Substituição do núcleo (candidato, NÃO instalado)
+- O projeto passa a incorporar diretamente o núcleo original Polyfin v0.100.1 no GitHub VivoAPK. Snapshot exato: commit aeb05829b88c1d067d85ad327d40d17e5b7af4ad, árvore 608ae8773c39591ee49df00aaccaeb5b5fc80071, sem submódulos e com licença MIT. A branch de correção não está autorizada para instalação.
+- A API Jellyfin, reprodução, importação, dados, sessões, imagens, guia, cache e manutenção devem ser os originais. A adaptação própria limita-se à autenticação/subscrição/DNS Mega OTT, segurança e configuração. Nenhum segundo servidor, APK ou leitor.
+- O adaptador candidato internal/megaott conserva a consulta subscription_read, a validação do cliente e DNS exato e prepara uma iptv.Account nativa. A política candidata usa os campos originais de cache, atualização e relay. Ainda não estão ligados à autenticação/gestão de fontes do servidor; migração e revogação real por certificar. Ver [estado da substituição](docs/NUCLEO_POLYFIN.md).
+- Não instalar nem eliminar o executável atual, importadores e estado persistente antes da substituição comprovada com testes reais. Não copiar segredos para o Git nem reintroduzir user_read.
+
 
 ## Incidente real de apresentação e reprodução — 03/12/2026 (correção candidata, NÃO instalada)
 
