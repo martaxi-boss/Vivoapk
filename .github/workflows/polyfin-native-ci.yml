@@ -129,6 +129,8 @@ jobs:
           check ./internal/iptv TestVivoAPKPrivateCatalogue
           check ./internal/iptv TestVivoAPKRevocationDuringCatalogueCOPY
           check ./internal/playback TestSubscriptionQuotaAcrossOrigins
+          check ./internal/playback TestSubscriptionPhysicalConnections
+          check ./internal/iptv TestSubscriptionPhysicalLimitNativePostgres
           check ./internal/jellyfin TestSubscriptionArtworkTag
           check ./internal/jellyfin TestSubscriptionArtworkHTTP
           check ./internal/megaott TestVivoAPKAuthRetry

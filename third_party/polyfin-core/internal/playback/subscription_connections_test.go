@@ -1,0 +1,115 @@
+package playback
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/source"
+)
+
+type physicalHTTPFixture struct{ client *http.Client }
+func (f physicalHTTPFixture) Open(ctx context.Context,method,target string,header http.Header,confined bool)(*http.Response,error){
+	if !confined{return nil,errors.New("commercial origin not confined")}
+	r,err:=http.NewRequestWithContext(ctx,method,target,nil)
+	if err!=nil{return nil,err}
+	r.Header=header.Clone()
+	return f.client.Do(r)
+}
+
+// Count actual in-flight HTTP handlers across two distinct origin servers.
+// Keep the first response open after its headers, try independent opens
+// of the same version, a cache Range and the Smart TV origin. No request
+// may reach either server until its physical place is available.
+func TestSubscriptionPhysicalConnections(t *testing.T){
+	var active,peak,calls atomic.Int32
+	firstRelease:=make(chan struct{})
+	started:=make(chan struct{},8)
+	handler:=http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		n:=active.Add(1)
+		defer active.Add(-1)
+		for p:=peak.Load();n>p&&!peak.CompareAndSwap(p,n);p=peak.Load(){}
+		calls.Add(1)
+		started<-struct{}{}
+		w.Header().Set("Content-Type","video/mp2t")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		if strings.Contains(r.URL.Path,"hold"){
+			select{case <-firstRelease:case <-r.Context().Done():return}
+		}
+		_,_=io.WriteString(w,"media")
+	})
+	normal:=httptest.NewServer(handler)
+	defer normal.Close()
+	smart:=httptest.NewServer(handler)
+	defer smart.Close()
+	s:=&Service{opener:physicalHTTPFixture{normal.Client()}}
+	id:=func(n byte)accounts.ID{v:=accounts.ID{n};v[6]=0x80;v[8]=0x80;return v}
+	normalID,smartID,sub,other:=id(1),id(2),id(3),id(4)
+	var revoked atomic.Bool
+	s.LiveSources(func(_ context.Context,sourceID accounts.ID)(iptv.Limit,error){
+		if revoked.Load()||sourceID==id(9){return iptv.Limit{},iptv.ErrLoginRefused}
+		group:=sub
+		if sourceID==other{group=other}
+		return iptv.Limit{Connections:1,Subscription:group},nil
+	},nil)
+	v:=library.Version{ID:id(5),URL:normal.URL+"/hold",Origin:library.Origin{Addon:normalID,Type:"movie",ID:iptv.IDPrefix+"fixture"}}
+	tv:=v
+	tv.ID=id(6);tv.Origin.Addon=smartID;tv.URL=smart.URL+"/segment.ts"
+	ctx,cancel:=context.WithTimeout(t.Context(),10*time.Second)
+	defer cancel()
+	resp,err:=s.openVersion(ctx,v,http.MethodGet,v.URL,nil,false)
+	if err!=nil{t.Fatal(err)}
+	defer resp.Body.Close()
+	<-started
+	location:=s.mediaLocation(v,0)
+	if location.Opener==nil||!location.Serial{t.Fatal("native cache did not get serial commercial opener")}
+	for _,open:=range []func(context.Context)(*http.Response,error){
+		func(ctx context.Context)(*http.Response,error){return s.openVersion(ctx,v,http.MethodGet,normal.URL+"/same",nil,true)},
+		func(ctx context.Context)(*http.Response,error){return location.Opener.Open(ctx,http.MethodGet,normal.URL+"/range",http.Header{"Range":{"bytes=0-9"}},true)},
+		func(ctx context.Context)(*http.Response,error){return s.openVersion(ctx,tv,http.MethodGet,tv.URL,nil,true)},
+	}{
+		short,stop:=context.WithTimeout(ctx,80*time.Millisecond)
+		got,err:=open(short)
+		stop()
+		if got!=nil{got.Body.Close();t.Fatal("another body opened while quota occupied")}
+		if !errors.Is(err,context.DeadlineExceeded){t.Fatalf("expected cancelled wait, got %v",err)}
+	}
+	if calls.Load()!=1||peak.Load()!=1{t.Fatal("quota was exceeded at upstream HTTP servers")}
+	// Independent subscriptions are admitted even while this one is full.
+	independent:=tv;independent.Origin.Addon=other
+	r,err:=s.openVersion(ctx,independent,http.MethodGet,tv.URL,nil,true)
+	if err!=nil{t.Fatal(err)}
+	_,err=io.ReadAll(r.Body);_ = r.Body.Close()
+	if err!=nil{t.Fatal(err)}
+	<-started
+	// Release by EOF, without relying on caller's deferred Close.
+	close(firstRelease)
+	if _,err=io.ReadAll(resp.Body);err!=nil{t.Fatal(err)}
+	peak.Store(0)
+	r,err=s.openVersion(ctx,tv,http.MethodGet,tv.URL,nil,true)
+	if err!=nil{t.Fatal("EOF did not release physical place",err)}
+	_,err=io.ReadAll(r.Body);_ = r.Body.Close()
+	if err!=nil{t.Fatal(err)}
+	<-started
+	// Revocation or deletion refuses the physical opener before any request.
+	revoked.Store(true)
+	if r,err:=location.Opener.Open(ctx,http.MethodGet,normal.URL+"/range",nil,true);err==nil{r.Body.Close();t.Fatal("revoked source reopened")}
+	revoked.Store(false)
+	deleted:=tv;deleted.Origin.Addon=id(9)
+	if r,err:=s.openVersion(ctx,deleted,http.MethodGet,tv.URL,nil,true);err==nil{r.Body.Close();t.Fatal("deleted source reopened")}
+	s.physical.mu.Lock()
+	left:=len(s.physical.groups)
+	s.physical.mu.Unlock()
+	if left!=0{t.Fatal("physical admission retained idle groups")}
+	t.Log("PHYSICAL_MEDIA_HTTP_QUOTA=PASS")
+}

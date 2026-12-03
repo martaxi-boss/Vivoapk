@@ -462,7 +462,7 @@ func (l *loopback) liveReading(target string, analysis media.Analysis) media.Rea
 // Redirectable reports whether a player may be sent to a version's source
 // itself: the source needs no headers and is on a public address.
 func (s *Service) Redirectable(ctx context.Context, version library.Version) bool {
-	return len(version.Headers) == 0 && s.public(ctx, version.URL)
+	return !commercialSource(version) && len(version.Headers) == 0 && s.public(ctx, version.URL)
 }
 
 // ServeLive relays a live stream, or a file of it, to a player: target is
@@ -528,9 +528,13 @@ func (s *Service) serveLive(w http.ResponseWriter, r *http.Request, version libr
 			header.Set(name, value)
 		}
 	}
-	response, err := s.opener.Open(r.Context(), http.MethodGet, target, header, version.Confined)
+	response, err := s.openVersion(r.Context(), version, http.MethodGet, target, header, version.Confined)
 	if err != nil {
-		http.Error(w, "source unavailable", http.StatusBadGateway)
+		status := http.StatusBadGateway
+		if errors.Is(err, source.ErrConnectionQuota) {
+			status = http.StatusServiceUnavailable
+		}
+		http.Error(w, "source unavailable", status)
 		return err
 	}
 	received := s.countReceived(version.ID, response.Body)

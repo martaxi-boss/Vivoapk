@@ -67,6 +67,9 @@ const (
 // ErrUnavailable reports a source that did not answer with its content.
 var ErrUnavailable = errors.New("source unavailable")
 
+// ErrConnectionQuota is temporary local admission pressure, not a bad file.
+var ErrConnectionQuota = fmt.Errorf("%w: subscription media connection quota is in use", ErrUnavailable)
+
 // ErrSlowDown reports a source that asked to slow down (429, or 503), past
 // the tries made, or, read once, was overloaded (502, 504 too). It tells
 // the host's state, not the file's. It is an ErrUnavailable.
@@ -222,6 +225,9 @@ type Location struct {
 	// another protocol (see FileOpener), as a folder on an S3 bucket, an
 	// SFTP server or an rclone remote is read.
 	Opener Opener
+	// Serial keeps a commercial file on a single request at a time and
+	// closes idle reads rather than retaining a provider slot.
+	Serial bool
 	// Playing, when set, is called as a playback starts reading the source
 	// (see Source.Urge), and what it returns as that playback stops: a
 	// torrent's swarm is joined only meanwhile. Such a source failing while
@@ -1297,7 +1303,9 @@ func (s *Source) coolingLocked() bool {
 		return false
 	}
 	wait := cooldown
-	if errors.Is(s.failure, ErrSlowDown) {
+	if errors.Is(s.failure, ErrConnectionQuota) {
+		wait = 250 * time.Millisecond
+	} else if errors.Is(s.failure, ErrSlowDown) {
 		wait = slowCooldown
 	}
 	if time.Since(s.failedAt) < wait {

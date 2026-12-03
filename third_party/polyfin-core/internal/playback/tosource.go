@@ -42,6 +42,9 @@ import (
 // not relay already asks here, for the user the request plays for, and
 // relays when the answer is no.
 func (s *Service) SendsToSource(ctx context.Context, user accounts.User, version library.Version) bool {
+	if commercialSource(version) {
+		return false
+	}
 	if version.Origin.Addon == (accounts.ID{}) {
 		return true
 	}
@@ -111,7 +114,7 @@ func (s *Service) firstBytes(ctx context.Context, version library.Version) ([]by
 		for name, value := range version.RequestHeaders() {
 			header.Set(name, value)
 		}
-		return s.opener.Open(ctx, http.MethodGet, version.URL, header, version.Confined)
+		return s.openVersion(ctx, version, http.MethodGet, version.URL, header, version.Confined)
 	}
 	response, err := open(version)
 	if err == nil && expired(response.StatusCode) && s.renew != nil {

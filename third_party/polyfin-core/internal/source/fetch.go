@@ -161,7 +161,7 @@ func (s *Source) kick() {
 // opening at a time, none while one lingers, and none while the host's
 // slots are all held. The source's lock is held.
 func (s *Source) spawn() {
-	if s.failure != nil || s.size < 0 || s.rangeless || s.ctx.Err() != nil {
+	if s.origin.Serial || s.failure != nil || s.size < 0 || s.rangeless || s.ctx.Err() != nil {
 		return
 	}
 	host := s.host()
@@ -602,7 +602,7 @@ func (s *Source) needed(block int64) bool {
 // connection lingering gives its slot up to a connection waiting for one.
 func (s *Source) idle(c *conn) bool {
 	s.mu.Lock()
-	if c.dropped || !c.connected || len(s.conns) > 1 || !s.readsAhead() {
+	if s.origin.Serial || c.dropped || !c.connected || len(s.conns) > 1 || !s.readsAhead() {
 		s.removeConn(c)
 		s.mu.Unlock()
 		return false
@@ -1004,7 +1004,7 @@ func (s *Source) connect(c *conn, block int64, skip int) error {
 			switch {
 			case c.slot.ctx.Err() != nil:
 				return fmt.Errorf("%w: %v", ErrUnavailable, c.slot.ctx.Err())
-			case !alone || errors.Is(err, ErrNoAnswer) || errors.As(err, new(*finalError)) || attempt >= attempts:
+			case !alone || errors.Is(err, ErrNoAnswer) || errors.Is(err, ErrConnectionQuota) || errors.As(err, new(*finalError)) || attempt >= attempts:
 				return fmt.Errorf("%w: %w", ErrUnavailable, withoutURL(err))
 			}
 			_ = pause(c.slot.ctx, backoff(attempt, ""))

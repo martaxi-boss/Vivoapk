@@ -77,6 +77,10 @@ func (s *Service) relay(w http.ResponseWriter, r *http.Request, version library.
 		}
 	}
 	if err != nil {
+		if errors.Is(err, source.ErrConnectionQuota) {
+			http.Error(w, "the provider's connections are all in use", http.StatusServiceUnavailable)
+			return err
+		}
 		if errors.Is(err, source.ErrNoAnswer) {
 			err = fmt.Errorf("%w: %w", ErrSourceUnavailable, err)
 			// As before a redirect (see check), a play's first request
@@ -212,7 +216,7 @@ func (s *Service) openForPlayer(r *http.Request, version library.Version) (*http
 func (s *Service) openInTime(ctx context.Context, method string, version library.Version, header http.Header) (*http.Response, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	timer := time.AfterFunc(s.sources.HeaderTimeout(), cancel)
-	response, err := s.opener.Open(ctx, method, version.URL, header, version.Confined)
+	response, err := s.openVersion(ctx, version, method, version.URL, header, version.Confined)
 	if !timer.Stop() {
 		if err == nil {
 			response.Body.Close()

@@ -236,18 +236,26 @@ func (s *Service) ForgetStreamHealth(ctx context.Context, scope addons.Scope, so
 // Xtream server said at the last download, 0 for no limit or when it did
 // not say; a tuner's tuner count. An unknown source has no limit.
 func (s *Service) Connections(ctx context.Context, source accounts.ID) (Limit, error) {
-	var limit *int
+	var limit, siblingLimit *int
+	var expires *time.Time
 	var kind, issuer string
 	var owner *accounts.ID
 	var entitled int
 	var active bool
 	err := s.db.QueryRow(ctx, `SELECT i.max_connections, a.kind, a.owner_id,
 		coalesce(u.provider_issuer, ''), coalesce(u.max_playbacks, 0),
-		a.enabled AND coalesce(NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at > clock_timestamp()), true)
+		a.enabled AND coalesce(NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at > clock_timestamp()), true),
+		u.ends_at, CASE WHEN u.provider_issuer=$2 THEN
+			(SELECT min(i2.max_connections) FROM iptv_sources i2 JOIN addons a2 ON a2.id=i2.addon_id
+			WHERE a2.owner_id=a.owner_id AND a2.enabled AND a2.kind='xtream' AND i2.max_connections>0)
+		END
 		FROM iptv_sources i JOIN addons a ON a.id = i.addon_id
-		LEFT JOIN users u ON u.id = a.owner_id WHERE i.addon_id = $1`, source).
-		Scan(&limit, &kind, &owner, &issuer, &entitled, &active)
+		LEFT JOIN users u ON u.id = a.owner_id WHERE i.addon_id = $1`, source, accounts.MegaOTTIssuer).
+		Scan(&limit, &kind, &owner, &issuer, &entitled, &active, &expires, &siblingLimit)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if addons.SubscriptionSourceID(source) {
+			return Limit{}, ErrLoginRefused
+		}
 		return Limit{}, nil
 	}
 	if err != nil {
@@ -262,7 +270,13 @@ func (s *Service) Connections(ctx context.Context, source accounts.ID) (Limit, e
 		if limit != nil && *limit > 0 {
 			entitled = min(entitled, *limit)
 		}
-		return Limit{Connections: entitled, Subscription: *owner}, nil
+		if siblingLimit != nil && *siblingLimit > 0 {
+			entitled = min(entitled, *siblingLimit)
+		}
+		return Limit{Connections: entitled, Subscription: *owner, ExpiresAt: expires}, nil
+	}
+	if addons.SubscriptionSourceID(source) {
+		return Limit{}, ErrLoginRefused
 	}
 	if limit == nil {
 		return Limit{}, nil

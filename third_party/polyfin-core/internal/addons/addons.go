@@ -1106,6 +1106,13 @@ func (s *Store) Create(ctx context.Context, scope Scope, kind, address string, b
 	return s.create(ctx, scope, kind, address, nil, build, setup)
 }
 
+// SubscriptionSourceID reports an identifier from the reserved commercial
+// UUID namespace. Ordinary native addons are generated as UUID version 4.
+// A missing commercial source must never fall back to an unlimited source.
+func SubscriptionSourceID(id accounts.ID) bool {
+	return id[6]>>4 == 8 && id[8]&0xc0 == 0x80
+}
+
 // CreateSubscription recreates the native namespace of the exact same
 // verified commercial account after its catalogue was retired. The ID
 // is an opaque keyed digest, scoped to the immutable native owner and

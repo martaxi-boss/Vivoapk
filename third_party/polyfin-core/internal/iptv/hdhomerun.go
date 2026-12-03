@@ -220,6 +220,8 @@ type Limit struct {
 	// Subscription groups the assigned normal and smart-TV origins.
 	// Zero preserves the native per-source quota for ordinary IPTV.
 	Subscription accounts.ID
+	// ExpiresAt bounds detached media requests as well as native app leases.
+	ExpiresAt *time.Time
 }
 
 // TunerState is what the admin app shows of a tuner: its device and model,

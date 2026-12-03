@@ -81,6 +81,7 @@ type Renewer func(ctx context.Context, version library.Version) (library.Version
 type Service struct {
 	db       *pgxpool.Pool
 	opener   source.Opener
+	physical subscriptionConnections
 	prober   media.Prober
 	settings func() accounts.Settings
 	sources  *source.Cache
@@ -330,10 +331,10 @@ func (s *Service) location(version library.Version, analyzed int64) (source.Loca
 	if s.renew != nil {
 		renew = func(ctx context.Context) (source.Location, error) {
 			fresh, err := s.renew(ctx, version)
-			return locationOf(fresh, analyzed), err
+			return s.mediaLocation(fresh, analyzed), err
 		}
 	}
-	return locationOf(version, analyzed), renew
+	return s.mediaLocation(version, analyzed), renew
 }
 
 // storedLookup bounds finding where a local file is read from (see
@@ -1418,6 +1419,9 @@ func (s *Service) ErrorFile(version library.Version) (source.ErrorFile, bool) {
 // it again. A torrent that never started (torrent.StartError) is the
 // version's failure.
 func passing(version library.Version, err error) bool {
+	if errors.Is(err, source.ErrConnectionQuota) || errors.Is(err, ErrSlotsInUse) {
+		return true
+	}
 	if torrent.RouteFailure(err) || errors.Is(err, torrent.ErrAtCap) {
 		return true
 	}
@@ -1526,7 +1530,7 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, version library.
 // headers, holds no connection, is no torrent, is on a public address,
 // and the request is not a browser opening the address as a page.
 func (s *Service) Redirects(r *http.Request, version library.Version) bool {
-	return !s.ReadsInput(version) && !navigation(r) && !version.HoldsConnection && version.Torrent == nil && len(version.Headers) == 0 &&
+	return !commercialSource(version) && !s.ReadsInput(version) && !navigation(r) && !version.HoldsConnection && version.Torrent == nil && len(version.Headers) == 0 &&
 		s.public(r.Context(), version.URL)
 }
 
@@ -1623,7 +1627,7 @@ func (s *Service) firstByte(ctx context.Context, version library.Version) (int, 
 	for name, value := range version.RequestHeaders() {
 		header.Set(name, value)
 	}
-	response, err := s.opener.Open(ctx, http.MethodGet, version.URL, header, version.Confined)
+	response, err := s.openVersion(ctx, version, http.MethodGet, version.URL, header, version.Confined)
 	if err != nil {
 		return 0, err
 	}

@@ -926,7 +926,7 @@ func (s *Service) sniff(ctx context.Context, version library.Version, times live
 	asked := time.Now()
 	answerCtx, cancelAnswer := context.WithCancel(ctx)
 	answered := time.AfterFunc(times.answer, cancelAnswer)
-	response, err := s.opener.Open(answerCtx, http.MethodGet, version.URL, header, version.Confined)
+	response, err := s.openVersion(answerCtx, version, http.MethodGet, version.URL, header, version.Confined)
 	if !answered.Stop() {
 		if err == nil {
 			response.Body.Close()
@@ -938,6 +938,9 @@ func (s *Service) sniff(ctx context.Context, version library.Version, times live
 		cancelAnswer()
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
+		}
+		if errors.Is(err, source.ErrConnectionQuota) {
+			return nil, nil, err
 		}
 		return nil, nil, fmt.Errorf("%w: %v", ErrLiveTimeout, err)
 	}
