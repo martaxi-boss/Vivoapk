@@ -52,7 +52,10 @@ func(b *Bridge) artTag(s *session,id,kind string)string{return s.id+stableID(b.k
 func(b *Bridge) setArt(s *session,v map[string]any,id,primary,backdrop string){
  tags:=map[string]string{}
  if sqlArtwork(b.sourceFor(s),s.account,primary)!=""{tags["Primary"]=b.artTag(s,id,"primary")}
- if len(tags)>0{v["ImageTags"]=tags}
+ if len(tags)>0{
+  v["ImageTags"]=tags
+  if kind,ok:=v["Type"].(string);ok&&(kind=="Movie"||kind=="Series"||kind=="Season"){v["PrimaryImageAspectRatio"]=float64(2)/3}
+ }
  if sqlArtwork(b.sourceFor(s),s.account,backdrop)!=""{v["BackdropImageTags"]=[]string{b.artTag(s,id,"backdrop")}}
 }
 func(b *Bridge) artworkSession(r *http.Request,id,kind string)(*session,error){
@@ -102,6 +105,7 @@ func(b *Bridge) artwork(w http.ResponseWriter,r *http.Request,id,kind string){
   prior:=client.CheckRedirect
   client.CheckRedirect=func(req *http.Request,via []*http.Request)error{
    if sqlArtwork(p,s.account,req.URL.String())==""{return http.ErrUseLastResponse}
+   if prior==nil{return http.ErrUseLastResponse}
    return prior(req,via)
   }
  }
