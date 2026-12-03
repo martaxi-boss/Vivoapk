@@ -3,6 +3,8 @@ package iptv
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sort"
 	"testing"
 	"time"
 
@@ -149,4 +151,56 @@ func TestVivoAPKRevocationDuringCatalogueCOPY(t *testing.T) {
 			if _,_,err:=e.users.DeviceByToken(ctx,token,"");err==nil { t.Fatal("old token revived") }
 		})
 	}
+}
+
+ // Concurrent searches use the original counted catalogue queries, with
+ // broad and selective terms. A fixed number of workers limits fixture
+ // pressure; latency is measured, not declared to be a production SLO.
+func assertConcurrentPrivateSearch(t *testing.T, e env, source accounts.ID) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	type query struct { typ, catalog, term string; total int; ids []string }
+	queries := []query{
+		{typ:typeMovie,catalog:"movies",term:"0"},
+		{typ:typeSeries,catalog:"series",term:"Show"},
+		{typ:typeMovie,catalog:"movies",term:"Unique Movie Needle"},
+		{typ:typeSeries,catalog:"series",term:"Unique Series Needle"},
+	}
+	for n := range queries {
+		q:= &queries[n]
+		page,total,err:=e.service.CatalogWindow(ctx,source,q.typ,q.catalog,"",q.term,0,20)
+		if err!=nil||total<=0||len(page)==0 {t.Fatalf("concurrent search baseline %s: %d / %v",q.typ,total,err)}
+		q.total=total
+		for _, m:=range page {q.ids=append(q.ids,m.ID)}
+	}
+	type result struct { elapsed time.Duration; err error }
+	const workers,rounds=4,3
+	done:=make(chan result,workers*rounds)
+	start:=make(chan struct{})
+	for worker:=range workers {
+		go func(){
+			<-start
+			for r:=range rounds {
+				q:=queries[(worker+r)%len(queries)]
+				begin:=time.Now()
+				page,total,err:=e.service.CatalogWindow(ctx,source,q.typ,q.catalog,"",q.term,0,20)
+				ids:=make([]string,0,len(page))
+				for _,m:=range page {ids=append(ids,m.ID)}
+				if err==nil&&(total!=q.total||!slices.Equal(ids,q.ids)){err=fmt.Errorf("native concurrent query changed its count or page")}
+				done<-result{time.Since(begin),err}
+			}
+		}()
+	}
+	close(start)
+	var durations []time.Duration
+	var firstErr error
+	for range workers*rounds {
+		res:=<-done
+		if res.err!=nil&&firstErr==nil{firstErr=res.err}
+		durations=append(durations,res.elapsed)
+	}
+	if firstErr!=nil{t.Fatal(firstErr)}
+	sort.Slice(durations,func(i,j int)bool{return durations[i]<durations[j]})
+	t.Logf("SEARCH_CONCURRENT_NO_PG_TRGM workers=%d requests=%d broad_movie=%d broad_series=%d median=%s max=%s",workers,len(durations),queries[0].total,queries[1].total,durations[len(durations)/2],durations[len(durations)-1])
 }

@@ -229,6 +229,9 @@ type NewSource struct {
 	// DeferredImport registers an empty, private, authorized Xtream source.
 	// The original persistent refresh scheduler fills it; never fakes entries.
 	DeferredImport bool
+	// StableSubscription is internal to verified commercial provisioning;
+	// it is never accepted from a client or a public source configuration.
+	StableSubscription bool `json:"-"`
 	Name    string
 	Account Account
 	Guide   string
@@ -350,6 +353,9 @@ type Source struct {
 func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource, confined bool) (addons.Addon, error) {
 	if source.InitiallyDisabled && (scope.Owner==nil||source.Account.Kind!=addons.KindXtream){return addons.Addon{},ErrInvalidAddress}
 	if source.DeferredImport && (!source.InitiallyDisabled||!confined||scope.Owner==nil||source.Account.Kind!=addons.KindXtream){return addons.Addon{},ErrInvalidAddress}
+	if source.StableSubscription && (!source.InitiallyDisabled || !confined || scope.Owner == nil || source.Account.Kind != addons.KindXtream) {
+		return addons.Addon{}, ErrInvalidAddress
+	}
 	tuner := source.Account.Kind == addons.KindHDHomeRun
 	name, err := validName(source.Name)
 	if err != nil && !(tuner && strings.TrimSpace(source.Name) == "") {
@@ -402,7 +408,13 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 	}
 	usedBy := addons.UsedBy{Groups: []accounts.ID{}, Users: []accounts.ID{}}
 	at := s.now()
-	addon, err := s.addons.Create(ctx, scope, source.Account.Kind, address,
+	create := s.addons.Create
+	if source.StableSubscription {
+		create = func(ctx context.Context, scope addons.Scope, _ string, address string, build func(accounts.ID) stremio.Manifest, setup func(pgx.Tx, addons.Addon) error) (addons.Addon, error) {
+			return s.addons.CreateSubscription(ctx, scope, address, build, setup)
+		}
+	}
+	addon, err := create(ctx, scope, source.Account.Kind, address,
 		func(id accounts.ID) stremio.Manifest { return manifest(id, source.Account.Kind, name, options, nil) },
 		func(tx pgx.Tx, addon addons.Addon) error {
 			if _, err := tx.Exec(ctx, "INSERT INTO iptv_sources (addon_id, "+optionColumns+", user_agent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",

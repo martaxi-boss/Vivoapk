@@ -149,6 +149,7 @@ jobs:
           grep -F 'SCALE_CATALOG movies=163466 series=65713 live_entries=7611' "$RUNNER_TEMP/native-scale.log"
           grep -F 'SEARCH_NO_PG_TRGM type=movie total=1' "$RUNNER_TEMP/native-scale.log"
           grep -F 'SEARCH_NO_PG_TRGM type=series total=1' "$RUNNER_TEMP/native-scale.log"
+          grep -F 'SEARCH_CONCURRENT_NO_PG_TRGM workers=4 requests=12' "$RUNNER_TEMP/native-scale.log"
           cat "$RUNNER_TEMP/native-scale-resources.txt"
           # This measures synthetic importer+fixture peak RSS on a runner.
           # It does not certify the VPS cgroup, provider or real apps.

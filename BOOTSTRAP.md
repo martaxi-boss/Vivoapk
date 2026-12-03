@@ -1,5 +1,12 @@
 # BOOTSTRAP — VivoAPK (contrato vigente, 03/12/2026)
 
+## Intervenção complementar — candidata, CI pendente
+
+- A limpeza nativa remove os itens e as fontes, mas user_data e playback_history usam os identificadores nativos sem FK para items. Na renovação de uma fonte removida o UUID aleatório tornava os dados anteriores invisíveis. A criação privada verificada passa a derivar um UUID opaco da chave nativa, proprietário e endereço Xtream exato, sem tabela adicional nem catálogo retido. O identificador não é aceite do cliente; o percurso exige conta comercial e fonte confinada/initialmente desativada. Uma origem ou credenciais diferentes mantêm outro namespace: não transferir histórico entre DNS ou assumir que IDs do fornecedor coincidem.
+- O teste HTTP comercial usa cifragem, remove as duas fontes com CleanRemoved, verifica catálogo retirado e reabre a mesma conta e origens. Deve demonstrar favoritos de filme/série/TV e contagem/posição do filme, IDs iguais, token antigo recusado e nenhuma transferência para o outro DNS.
+- O teste de escala acrescenta quatro leitores concorrentes (12 pesquisas) com termos amplos e seletivos, sem pg_trgm no PostgreSQL descartável; compara páginas/contagens e mede latência. Não implica alteração global do PostgreSQL ou uma garantia de desempenho real.
+- A quota de ligações físicas continua dependente da medição dos percursos de reprodução com o fornecedor autorizado; a reserva lógica por versão/entitlement não equivale a uma contagem de sockets HTTP. Não declarar aceitação real nem promover o artefacto anterior. **NO-GO VPS**, dois tokens/cofres e serviço existente preservados. 
+
 ## Evidência vigente — candidato residual validado no GitHub (03/12/2026)
 
 - Código `526799332033c550b81c1f2361e7abdcfd678ffb`, [CI #47187007975](https://github.com/martaxi-boss/Vivoapk/actions/runs/47187007975) success em native, postgres16 e package, incluindo os novos testes e a suite original.

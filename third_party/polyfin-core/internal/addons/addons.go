@@ -1103,11 +1103,51 @@ func (s *Store) SetGroupUse(ctx context.Context, id, group accounts.ID, uses boo
 // they are the source's reason to be.
 func (s *Store) Create(ctx context.Context, scope Scope, kind, address string, build func(accounts.ID) stremio.Manifest,
 	setup func(pgx.Tx, Addon) error) (Addon, error) {
+	return s.create(ctx, scope, kind, address, nil, build, setup)
+}
+
+// CreateSubscription recreates the native namespace of the exact same
+// verified commercial account after its catalogue was retired. The ID
+// is an opaque keyed digest, scoped to the immutable native owner and
+// exact account address; no extra table, catalogue or credential copy.
+// Changed addresses (including changed credentials) deliberately receive
+// different IDs: stream identifiers cannot be assumed equivalent.
+func (s *Store) CreateSubscription(ctx context.Context, scope Scope, address string, build func(accounts.ID) stremio.Manifest,
+	setup func(pgx.Tx, Addon) error) (Addon, error) {
+	if scope.Owner == nil || !s.box.Enabled() || address == "" {
+		return Addon{}, ErrInvalidUsedBy
+	}
+	digest := s.box.Fingerprint("vivoapk.subscription.source.v1\x00" + scope.Owner.String() + "\x00" + address)
+	id, err := accounts.ParseID(digest[:32])
+	if err != nil {
+		return Addon{}, err
+	}
+	// RFC 9562 custom UUID version and variant.
+	id[6] = (id[6] & 0x0f) | 0x80
+	id[8] = (id[8] & 0x3f) | 0x80
+	return s.create(ctx, scope, KindXtream, address, &id, build, setup)
+}
+
+func (s *Store) create(ctx context.Context, scope Scope, kind, address string, stable *accounts.ID, build func(accounts.ID) stremio.Manifest,
+	setup func(pgx.Tx, Addon) error) (Addon, error) {
 	defer s.changed()
 	var addon Addon
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := lockScope(ctx, tx, scope); err != nil {
 			return err
+		}
+		if stable != nil {
+			// Expired accounts may be renewed only after the provider's
+			// verified login, but local or shared accounts may never use
+			// this path. No upsert: an occupied ID is an error.
+			var commercial bool
+			if err := tx.QueryRow(ctx, "SELECT provider_only AND provider_issuer=$2 AND NOT is_administrator AND NOT is_disabled FROM users WHERE id=$1 FOR SHARE",
+				scope.Owner, accounts.MegaOTTIssuer).Scan(&commercial); err != nil {
+				return err
+			}
+			if !commercial {
+				return ErrInvalidUsedBy
+			}
 		}
 		// A local folder is on the server itself; any other source tells
 		// where it is with its list (see SetNetwork).
@@ -1117,9 +1157,9 @@ func (s *Store) Create(ctx context.Context, scope Scope, kind, address string, b
 		}
 		var id accounts.ID
 		stored, fingerprint := s.storedAddress(kind, address)
-		err := tx.QueryRow(ctx, `INSERT INTO addons (owner_id, kind, manifest_url, address_key, manifest, position, network)
-			VALUES ($1, $2, $3, $4, '{}', (SELECT coalesce(max(position), 0) + 1 FROM addons WHERE owner_id IS NOT DISTINCT FROM $1), $5)
-			RETURNING id`, scope.Owner, kind, stored, fingerprint, network.stored()).Scan(&id)
+		err := tx.QueryRow(ctx, `INSERT INTO addons (owner_id, kind, manifest_url, address_key, manifest, position, network, id)
+			VALUES ($1, $2, $3, $4, '{}', (SELECT coalesce(max(position), 0) + 1 FROM addons WHERE owner_id IS NOT DISTINCT FROM $1), $5, coalesce($6::uuid, gen_random_uuid()))
+			RETURNING id`, scope.Owner, kind, stored, fingerprint, network.stored(), stable).Scan(&id)
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			return ErrExists

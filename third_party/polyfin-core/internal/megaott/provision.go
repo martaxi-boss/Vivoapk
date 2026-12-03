@@ -138,7 +138,7 @@ func(p *Provisioner) provision(ctx context.Context,g Grant)(accounts.User,error)
  if selected.ID==(accounts.ID{}){
   if !rotating&&len(owned)>=2{return accounts.User{},ErrSourceChange}
   selected,e=p.sources.Add(ctx,scope,iptv.NewSource{
-    InitiallyDisabled:true,DeferredImport:!rotating,Name:"Mega OTT",Account:a,Guide:iptv.ProviderGuide(a),
+    InitiallyDisabled:true,DeferredImport:!rotating,StableSubscription:true,Name:"Mega OTT",Account:a,Guide:iptv.ProviderGuide(a),
     Options:&iptv.OptionsPatch{LiveTv:new(true),Movies:new(true),Series:new(true),
       Categories:new(iptv.CategoriesOriginal),Channels:new(iptv.ChannelsOriginal),
       VODLibraries:new(iptv.LibrariesByType)},

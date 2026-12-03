@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/secrets"
 	"github.com/moodiness/polyfin/internal/stremio/reachtest"
 )
 
@@ -24,7 +26,9 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	var user accounts.User
 	var normal, smart addons.Addon
 	var network *reachtest.Network
-	s := newProbingServer(t,10,"ffprobe-not-installed",func(o *Options,_ *pgxpool.Pool){
+	box,err:=secrets.New(bytes.Repeat([]byte{9},secrets.KeySize))
+	if err!=nil{t.Fatal(err)}
+	s := newServerSealingAddons(t,10,"ffprobe-not-installed","ffmpeg-not-installed",nil,box,true,func(o *Options,_ *pgxpool.Pool){
 		network=reachtest.New(o.Stremio)
 		o.SubscriptionUser=func(u accounts.User)bool{return u.ProviderOnly && u.ProviderIssuer==accounts.MegaOTTIssuer && !u.Refused(time.Now())}
 		o.SubscriptionLogin=func(_ context.Context,name,password string,d accounts.DeviceInfo,_ string)(accounts.User,error){
@@ -39,7 +43,6 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	settings:=s.store.Settings()
 	settings.PersonalAddons=true
 	if _,err:=s.store.UpdateSettings(ctx,settings);err!=nil{t.Fatal(err)}
-	var err error
 	user,_,err=s.store.ProviderUser(ctx,accounts.ProviderIdentity{Issuer:accounts.MegaOTTIssuer,Subject:"fixture-art-sub",Name:"fixture-art",ExactSubjectOnly:true},true)
 	if err!=nil{t.Fatal(err)}
 	user,err=s.store.UpdateUser(ctx,user.ID,accounts.UserChanges{PersonalAddons:new(true),UseSharedAddons:new(false),IsHidden:new(true),RemoteAccess:new(true),LiveTv:new(true),MaxPlaybacks:new(1),EndsAt:new(time.Now().Add(time.Hour))},nil)
@@ -53,6 +56,7 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	}))
 	t.Cleanup(art.Close)
 	artBase:=network.Public(t,art.URL)
+	registration:=map[string]iptv.NewSource{}
 	add:=func(name string)addons.Addon{
 		t.Helper()
 		provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
@@ -74,8 +78,12 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(v)
 		}))
 		t.Cleanup(provider.Close)
-		a,err:=s.iptv.Add(ctx,addons.Personal(user.ID),iptv.NewSource{Name:name,Account:iptv.Account{Kind:addons.KindXtream,Server:network.Public(t,provider.URL),Username:"user",Password:"secret"},Options:&iptv.OptionsPatch{LiveTv:new(true),Movies:new(true),Series:new(true)}},true)
-		if err!=nil{t.Fatal("confined synthetic artwork source",err)}
+		spec:=iptv.NewSource{Name:name,Account:iptv.Account{Kind:addons.KindXtream,Server:network.Public(t,provider.URL),Username:"user",Password:"secret"},Options:&iptv.OptionsPatch{LiveTv:new(true),Movies:new(true),Series:new(true)},InitiallyDisabled:true,StableSubscription:true}
+		registration[name]=spec
+		a,err:=s.iptv.Add(ctx,addons.Personal(user.ID),spec,true)
+		if err!=nil||a.Enabled{t.Fatal("confined staged artwork source",err)}
+		a,err=s.addons.SetEnabled(ctx,addons.Personal(user.ID),a.ID,true)
+		if err!=nil{t.Fatal(err)}
 		return a
 	}
 	normal,smart=add("Normal"),add("Smart")
@@ -137,8 +145,52 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 		fetch(signed,"","",http.StatusOK)
 		fetch(old[i],"","",http.StatusNotFound)
 	}
+	// Mark the film, series and channel through the original Jellyfin HTTP
+	// API; set the film's history/resume using its native user data route.
+	for _,item:=range fresh{
+		if status,_:=s.call(http.MethodPost,"/UserFavoriteItems/"+item.Id,app("phone",phoneToken),nil);status!=http.StatusOK{t.Fatal("favorite rejected",status)}
+	}
+	if status,_:=s.call(http.MethodPost,"/UserItems/"+fresh[0].Id+"/UserData",app("phone",phoneToken),map[string]any{"PlayCount":3,"PlaybackPositionTicks":int64(1200000000)});status!=http.StatusOK{t.Fatal("personal playback data rejected",status)}
 	if err:=s.store.EndProviderSubscription(ctx,user.ID,accounts.MegaOTTIssuer,"fixture-art-sub",time.Now().Add(-time.Second));err!=nil{t.Fatal(err)}
 	for _, list:=range [][]BaseItemDto{fresh,tv}{
 		for _, item:=range list{_,signed:=paths(item);fetch(signed,"","",http.StatusNotFound)}
 	}
+	// Exactly the production native removal path, including leftover cleanup.
+	s.addons.SetCleanup(s.library.CleanRemoved)
+	scope:=addons.Personal(user.ID)
+	oldNormal,oldSmart:=normal.ID,smart.ID
+	for _, id:=range []accounts.ID{oldNormal,oldSmart}{
+		if _,err:=s.addons.SetEnabled(ctx,scope,id,false);err!=nil{t.Fatal(err)}
+		if _,err:=s.addons.Remove(ctx,scope,id);err!=nil{t.Fatal(err)}
+		var rows int
+		if err:=s.pool.QueryRow(ctx,"SELECT count(*) FROM iptv_titles WHERE addon_id=$1",id).Scan(&rows);err!=nil||rows!=0{t.Fatal("retired catalogue remains",err)}
+	}
+	user,err=s.store.UpdateUser(ctx,user.ID,accounts.UserChanges{EndsAt:new(time.Now().Add(time.Hour))},nil)
+	if err!=nil{t.Fatal(err)}
+	renew:=func(name string,expected accounts.ID)addons.Addon{
+		t.Helper()
+		a,err:=s.iptv.Add(ctx,scope,registration[name],true)
+		if err!=nil||a.ID!=expected||a.Enabled{t.Fatal("same verified source lost native identity",err)}
+		a,err=s.addons.SetEnabled(ctx,scope,a.ID,true)
+		if err!=nil{t.Fatal(err)}
+		return a
+	}
+	normal,smart=renew("Normal",oldNormal),renew("Smart",oldSmart)
+	renewedToken:=s.signIn("fixture-art","phone")
+	renewed:=items(renewedToken)
+	for n,item:=range renewed{
+		if item.Id!=fresh[n].Id{t.Fatal("native item identity changed on exact-source renewal")}
+		var data UserItemDataDto
+		if code:=s.get(t,"/UserItems/"+item.Id+"/UserData",renewedToken,&data);code!=http.StatusOK||!data.IsFavorite{t.Fatalf("native favorite lost: status=%d",code)}
+		if n==0&&(data.PlayCount!=3||data.PlaybackPositionTicks!=1200000000){t.Fatal("native history/resume lost")}
+		_,oldTag:=paths(fresh[n])
+		fetch(oldTag,"","",http.StatusNotFound)
+	}
+	if code,_:=s.call(http.MethodGet,"/Users/Me",app("phone",phoneToken),nil);code!=http.StatusUnauthorized{t.Fatal("retired token revived")}
+	otherToken:=s.signIn("fixture-art","tv")
+	for _,item:=range items(otherToken){
+		var data UserItemDataDto
+		if code:=s.get(t,"/UserItems/"+item.Id+"/UserData",otherToken,&data);code!=http.StatusOK||data.IsFavorite{t.Fatal("personal state crossed origin")}
+	}
+	t.Log("EXACT_SOURCE_RENEWAL_PERSONAL_DATA=PASS")
 }

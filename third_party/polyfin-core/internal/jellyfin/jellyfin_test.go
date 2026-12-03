@@ -198,6 +198,13 @@ func newServerConverting(t *testing.T, failures int, ffprobe, ffmpeg string, rea
 // secret, as main does.
 func newServerSealing(t *testing.T, failures int, ffprobe, ffmpeg string, reach func(source.Opener) source.Opener, box *secrets.Box,
 	configure ...func(*Options, *pgxpool.Pool)) testServer {
+	return newServerSealingAddons(t, failures, ffprobe, ffmpeg, reach, box, false, configure...)
+}
+
+// Keep the original upstream test helper's storage behaviour. Commercial
+// tests explicitly request native sealing of their fixture source addresses.
+func newServerSealingAddons(t *testing.T, failures int, ffprobe, ffmpeg string, reach func(source.Opener) source.Opener, box *secrets.Box, sealAddons bool,
+	configure ...func(*Options, *pgxpool.Pool)) testServer {
 	t.Helper()
 	pool := migrated.New(t)
 	store, err := accounts.Open(t.Context(), pool)
@@ -217,6 +224,9 @@ func newServerSealing(t *testing.T, failures int, ffprobe, ffmpeg string, reach 
 	logger := slog.New(warned)
 	client := stremio.NewClient("test")
 	addonStore := addons.New(pool, client)
+	if sealAddons {
+		addonStore = addons.New(pool, client, addons.Sealing(box))
+	}
 	secret, err := database.Secret(t.Context(), pool)
 	if err != nil {
 		t.Fatal(err)

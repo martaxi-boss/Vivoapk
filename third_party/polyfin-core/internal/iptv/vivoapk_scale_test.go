@@ -74,7 +74,7 @@ func newPrivateCatalogueFixture(t *testing.T, movieCount, seriesCount, channelCo
 	if err!=nil{t.Fatal(err)}
 	scope:=addons.Personal(user.ID)
 	start:=time.Now()
-	a,err:=e.service.Add(ctx,scope,NewSource{Name:"Fixture scale",Account:Account{Kind:addons.KindXtream,Server:server.URL,Username:"user",Password:"secret"},Options:&OptionsPatch{LiveTv:new(true),Movies:new(true),Series:new(true)},InitiallyDisabled:true,DeferredImport:true},true)
+	a,err:=e.service.Add(ctx,scope,NewSource{Name:"Fixture scale",Account:Account{Kind:addons.KindXtream,Server:server.URL,Username:"user",Password:"secret"},Options:&OptionsPatch{LiveTv:new(true),Movies:new(true),Series:new(true)},InitiallyDisabled:true,DeferredImport:true,StableSubscription:true},true)
 	if err!=nil||a.Enabled{t.Fatal("private deferred registration failed",err)}
 	var fetched *time.Time
 	if err=e.service.db.QueryRow(ctx,"SELECT fetched_at FROM iptv_sources WHERE addon_id=$1",a.ID).Scan(&fetched);err!=nil||fetched!=nil{t.Fatal("catalogue marked complete prematurely",err)}
@@ -119,6 +119,9 @@ func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,group
 	// Run the actual native catalogue query without pg_trgm in this test's
 	// disposable database, not in production or in the migrated template.
 	assertPrivateSearchWithoutTrigram(t, e, a.ID)
+	if movieCount >= 1000 {
+		assertConcurrentPrivateSearch(t, e, a.ID)
+	}
 	if movieCount < 1000 {
 		assertPrivateFixtureCredentials(t, e, a.ID)
 	}
