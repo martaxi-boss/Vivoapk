@@ -1,6 +1,23 @@
 # Correção integrada das lacunas — 03/12/2026
 
-Estado: implementação candidata no GitHub, validação consolidada pendente. **NO-GO VPS.**
+Estado: **CI consolidada aprovada; arranque do novo pacote e lacunas residuais ainda em validação. NO-GO VPS.**
+
+## Evidência consolidada — 03/12/2026
+
+- Código candidato `278fc691d1327593f705bd824c5651c4c832ba87`, [CI #47174062949](https://github.com/martaxi-boss/Vivoapk/actions/runs/47174062949): native, postgres16 e package concluídos com success. Todos os passos de integração com role restrita, regressões originais e FFmpeg pinado passaram. A correção em reach_test.go recuperou a compilação dos quatro testes originais sem os eliminar.
+- [Artefacto #15760244012](https://github.com/martaxi-boss/Vivoapk/actions/runs/47174062949/artifacts/15760244012), ZIP 22382585 bytes, digest reportado pela CI `d507830401167631080fd4e8948828338f2496bfac75342083d1b66b78922160`. Manifesto do binário, SOURCE_COMMIT, UPSTREAM_COMMIT, LICENSE e ACCEPTANCE verificados no empacotamento; versão 0.101.1-vivoapk.278fc691. Verificação independente do ZIP e SHA256 do executável pelo smoke ainda pendentes.
+- Teste de fonte privada diferida: 163466 filmes, 65713 séries e 7611 entradas TV, 13,311719785 s, base PostgreSQL 131783703 bytes, RSS máximo 410640 KiB. Dados e origem sintéticos no runner; não representam medição VPS ou tempos reais Mega OTT.
+- Testes explícitos aprovados: ciclo de vida, variantes, rotação e reabertura, backoff/restart, sessão nativa, fontes por dispositivo, revogação de pedido, HLS selado, publicação diferida, catálogo privado, quota lógica entre origens, assinatura de imagem, Retry-After de autenticação, schema isolado e guarda de backup.
+- [Smoke #47185616310](https://github.com/martaxi-boss/Vivoapk/actions/runs/47185616310) iniciado com o pacote exato acima e Web/FFmpeg pinados, egress externo bloqueado ao processo, role restrita e dois arranques no runner descartável. Sem VPS, credenciais reais ou alteração ao código do pacote.
+
+## Revisão residual pós-CI
+
+- A prova da cifragem lê todos os URLs de `iptv_entries` do catálogo sintético; o fluxo de saúde guarda hash do endereço. A cobertura não constitui inspeção exaustiva de tabelas derivadas e logs com todos os tipos de dados de origem.
+- `TestSubscriptionQuotaAcrossOrigins` prova a reserva lógica partilhada e isolamento entre subscrições, não o número de ligações físicas simultâneas num fornecedor durante Direct Play/HLS/FFmpeg, sobretudo pedidos simultâneos da mesma versão. Não declarar esta prova completa.
+- `TestSubscriptionArtworkTag` prova assinatura, âmbito de item e expiração; a implementação consulta dispositivo/sessão e autorização da fonte e emite cache privado no-store. Falta ensaio HTTP integrado de cartazes/logos antes e após logout/revogação/restart e entre fontes/clientes.
+- A publicação faz revalidação após COPY e bloqueia o proprietário até commit; falta teste dedicado com revogação concorrente durante COPY. O teste de escala termina a subscrição depois da publicação, não durante.
+- O teste de ciclo de vida usa o registo nativo de contas em PostgreSQL, mas fonte simulada; falta provar retirada real de fontes e retenção de favoritos/histórico/renovação no catálogo SQL nativo. Falta medir latência e planos de pesquisa sem pg_trgm com o perfil de role realista.
+- Permanecem pendentes ensaio em dispositivos reais, EPG e reprodução Mega OTT autorizada; não promover o artefacto nem preparar VPS antes de resolver os bloqueios aplicáveis ao GitHub e obter autorização expressa.
 
 ## Contrato preservado
 
