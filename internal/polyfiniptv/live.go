@@ -43,7 +43,14 @@ func storeList(ctx context.Context, tx pgx.Tx, source pgtype.UUID, entries []Ent
 	if _, err := tx.Exec(ctx, "DELETE FROM iptv_entries WHERE addon_id = $1", source); err != nil {
 		return err
 	}
-	keys := map[string]bool{}
+	if err := copyEntryRows(ctx, tx, pgx.Identifier{"iptv_entries"}, source, entries, 0, map[string]bool{}); err != nil { return err }
+	_, err := tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL WHERE addon_id = $1", source, at)
+	return err
+}
+
+// Original Polyfin entry row encoding and COPY, with a target and offset.
+// The key map is shared across batches to preserve upstream duplicate rules.
+func copyEntryRows(ctx context.Context, tx pgx.Tx, target pgx.Identifier, source pgtype.UUID, entries []Entry, offset int, keys map[string]bool) error {
 	rows := make([][]any, 0, len(entries))
 	for _, e := range entries {
 		key := entryKey(e)
@@ -55,16 +62,13 @@ func storeList(ctx context.Context, tx pgx.Tx, source pgtype.UUID, entries []Ent
 		if e.Number > 0 {
 			number = &e.Number
 		}
-		rows = append(rows, []any{source, key, len(rows) + 1, e.Name, number, e.Logo, e.Group, e.GuideID, "", map[string]string{}, kindLive, "", nil, nil,
+		rows = append(rows, []any{source, key, offset + len(rows) + 1, e.Name, number, e.Logo, e.Group, e.GuideID, "", map[string]string{}, kindLive, "", nil, nil,
 			e.Catchup.Type, e.Catchup.Days, "", e.GuideNumber, e.Favorite, nil, e.JellyfinID})
 	}
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_entries"},
+	_, err := tx.CopyFrom(ctx, target,
 		[]string{"addon_id", "key", "position", "name", "number", "logo", "group_title", "guide_id", "url", "headers", "kind", "series_name", "season", "episode",
 			"catchup", "catchup_days", "catchup_source", "guide_number", "favorite", "protection", "jellyfin_id"},
-		pgx.CopyFromRows(rows)); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, "UPDATE iptv_sources SET checked_at = $2, fetched_at = $2, error = '', failures = 0, next_try_at = NULL WHERE addon_id = $1", source, at)
+		pgx.CopyFromRows(rows))
 	return err
 }
 

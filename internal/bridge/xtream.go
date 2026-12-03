@@ -15,6 +15,7 @@ import (
  "strings"
  "time"
  "unicode"
+ "unicode/utf8"
 )
 
 var (
@@ -86,13 +87,13 @@ func (p *Provider) request(ctx context.Context,a account,action string,extra url
 func decodeBounded[T any](res *http.Response,max int64, read func(*json.Decoder)(T,error))(T,error) {
  var zero T
  defer res.Body.Close()
- if res.ContentLength>max{return zero,ErrLimit}
+ if res.ContentLength>max{return zero,catalogCapacity{"response_bytes"}}
  l:=&io.LimitedReader{R:res.Body,N:max+1}
  d:=json.NewDecoder(l)
  v,e:=read(d)
- if e!=nil {if errors.Is(e,ErrLimit)||l.N<=0{return zero,ErrLimit};return zero,ErrOrigin}
+ if e!=nil {if errors.Is(e,ErrLimit){return zero,e};if l.N<=0{return zero,catalogCapacity{"response_bytes"}};return zero,ErrOrigin}
  var extra json.RawMessage
- if e=d.Decode(&extra);e!=io.EOF||l.N<=0 {if l.N<=0{return zero,ErrLimit};return zero,ErrOrigin}
+ if e=d.Decode(&extra);e!=io.EOF||l.N<=0 {if l.N<=0{return zero,catalogCapacity{"response_bytes"}};return zero,ErrOrigin}
  return v,nil
 }
 
@@ -184,7 +185,7 @@ func eachCatalogItem[T any](d *json.Decoder,limit int,allowNull bool,add func(T)
  if allowNull&&t==nil{return nil}
  if t!=json.Delim('['){return ErrOrigin}
  for n:=0;d.More();n++ {
-  if n>=limit{return ErrLimit}
+  if n>=limit{return catalogCapacity{"wire_items"}}
   var v T
   if e=d.Decode(&v);e!=nil{return ErrOrigin}
   if e=add(v);e!=nil{return e}
@@ -222,31 +223,54 @@ func (p *Provider) walkCatalog(ctx context.Context,a account,kind string,addCate
   return 0,eachCatalogItem(d,maxCategories,true,func(v categoryWire)error{
    k:=string(v.ID);if k==""||len(k)>128||strings.ContainsRune(k,0){return nil}
    if _,ok:=names[k];!ok{order=append(order,k)}
-   names[k]=strings.TrimSpace(v.Name);return nil
+   names[k]=catalogLabel(v.Name);return nil
   })
  });if e!=nil{catalogLoadDiagnostic(kind,"categories decode",e);return e}
  if addCategory!=nil{for _,k:=range order{if e=addCategory(k,names[k]);e!=nil{catalogLoadDiagnostic(kind,"categories build",e);return e}}}
  res,e=p.request(ctx,a,li,nil);if e!=nil{catalogLoadDiagnostic(kind,"titles request",e);return e}
  seen:=map[string]struct{}{}
  _,e=decodeBounded(res,byteLimit,func(d *json.Decoder)(int,error){
-  return 0,eachItem(d,limit,func(v titleWire)error{
+  // Polyfin bounds accepted titles, not skipped headings/duplicates.
+  // Wire bytes remain bounded by the original response size.
+  return 0,eachItem(d,int(byteLimit),func(v titleWire)error{
    if ctx.Err()!=nil{return ErrOrigin}
    k:=string(v.StreamID);if kind=="Series"{k=string(v.SeriesID)}
-   name:=strings.TrimSpace(v.Name)
+   name:=catalogLabel(v.Name)
    if k==""||catalogHeading(name)||strings.ContainsRune(k,0)||len(k)>128{return nil}
-   if _,ok:=seen[k];ok{return nil};seen[k]=struct{}{}
+   if _,ok:=seen[k];ok{return nil};if len(seen)>=limit{return catalogCapacity{"accepted_items"}};seen[k]=struct{}{}
    image:=strings.TrimSpace(v.Icon);if image==""{image=strings.TrimSpace(v.Cover)}
    added,_:=strconv.ParseInt(string(v.Added),10,64)
    year,_:=strconv.Atoi(string(v.Year));if year<1800||year>3000{year=0}
    if added<0||added>253402300799{added=0}
    item:=catalogItem{kind:kind,key:k,name:name,category:string(v.Category),number:string(v.Number),image:image,extension:strings.Trim(strings.TrimSpace(v.Extension),"."),epg:strings.TrimSpace(v.EPG),modified:string(v.Modified),added:added,year:year}
-   if len(item.name)>4096||len(item.number)>4096||len(item.image)>4096||len(item.epg)>4096||len(item.modified)>4096||len(item.extension)>128{return ErrLimit}
+   // An unusable optional field must not reject an entire valid list.
+   // Preserve the title/key and bounded metadata, never truncate a URL.
+   item.image=catalogOptional(item.image,4096)
+   item.number=catalogOptional(item.number,4096)
+   item.epg=catalogOptional(item.epg,4096)
+   item.modified=catalogOptional(item.modified,4096)
+   item.extension=catalogOptional(item.extension,128)
    return add(item,names[item.category])
   })
  })
- if e!=nil{catalogLoadDiagnostic(kind,"titles decode/build",e)}
+ if e!=nil{catalogLoadDiagnostic(kind,"titles decode/build",e)}else{log.Printf("catalog %s complete: accepted=%d",kind,len(seen))}
  return e
 }
+
+// Bound display labels at UTF-8 rune boundaries. SQL cannot represent NUL.
+// Keep full identity and every valid title even with malformed optional metadata.
+func catalogLabel(v string)string{
+ v=strings.TrimSpace(strings.ReplaceAll(v,"\x00",""))
+ if len(v)>4096{v=v[:4096];for !utf8.ValidString(v){v=v[:len(v)-1]}}
+ return v
+}
+func catalogOptional(v string,max int)string{
+ if len(v)>max||strings.ContainsRune(v,0){return ""}
+ return v
+}
+type catalogCapacity struct{reason string}
+func(c catalogCapacity) Error()string{return "catalog capacity: "+c.reason}
+func(c catalogCapacity) Unwrap()error{return ErrLimit}
 
 type retryOriginError struct{after time.Duration}
 func(retryOriginError)Error()string{return ErrOrigin.Error()}
@@ -262,7 +286,7 @@ func providerRetryAfter(raw string,now time.Time)time.Duration{
 // net/url errors: only a fixed operation and error class.
 func catalogLoadDiagnostic(kind,stage string,e error){
  reason:="invalid_or_unavailable"
- if errors.Is(e,ErrLimit){reason="capacity"}
+ if errors.Is(e,ErrLimit){reason="capacity";var limit catalogCapacity;if errors.As(e,&limit){reason="capacity_"+limit.reason}}
  if errors.Is(e,ErrDenied){reason="denied"}
  log.Printf("catalog %s %s: %s",kind,stage,reason)
 }

@@ -71,33 +71,12 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source pgtype.UUID, typ string,
 	if _, err := tx.Exec(ctx, "DELETE FROM iptv_titles WHERE addon_id = $1 AND type = $2", source, typ); err != nil {
 		return err
 	}
-	rows := make([][]any, 0, len(titles))
 	seen := map[string]bool{}
+	unique := make([]Title, 0, len(titles))
 	for _, t := range titles {
-		if seen[t.Key] {
-			continue
-		}
-		seen[t.Key] = true
-		var year *int
-		if t.Year > 0 {
-			year = &t.Year
-		}
-		var address *string
-		if t.URL != "" {
-			address = &t.URL
-		}
-		headers := t.Headers
-		if headers == nil {
-			headers = map[string]string{}
-		}
-		rows = append(rows, []any{source, typ, t.Key, len(rows) + 1, t.Name, t.Category, t.Poster, year, t.Rating, t.Added, t.Extension, t.Quality,
-			t.TMDB, t.IMDb, address, headers, t.Listing, t.Version, Fold(t.Name), t.JellyfinID})
+		if !seen[t.Key] { seen[t.Key] = true; unique = append(unique, t) }
 	}
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_titles"}, []string{"addon_id", "type", "key", "position", "name", "category", "poster",
-		"year", "rating", "added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search", "jellyfin_id"},
-		pgx.CopyFromRows(rows)); err != nil {
-		return err
-	}
+	if err := copyTitleRows(ctx, tx, pgx.Identifier{"iptv_titles"}, source, typ, unique, 0); err != nil { return err }
 	if typ == typeSeries {
 		if _, err := tx.Exec(ctx, "DELETE FROM iptv_episodes WHERE addon_id = $1", source); err != nil {
 			return err
@@ -117,6 +96,32 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source pgtype.UUID, typ string,
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM iptv_details d WHERE addon_id = $1 AND type = $2
 		AND NOT EXISTS (SELECT 1 FROM iptv_titles t WHERE t.addon_id = d.addon_id AND t.type = d.type AND t.key = d.key)`, source, typ)
+	return err
+}
+
+// The original Polyfin title row encoder and COPY, with a target and
+// position offset for transactional bounded staging.
+func copyTitleRows(ctx context.Context, tx pgx.Tx, target pgx.Identifier, source pgtype.UUID, typ string, titles []Title, offset int) error {
+	rows := make([][]any, 0, len(titles))
+	for _, t := range titles {
+		var year *int
+		if t.Year > 0 {
+			year = &t.Year
+		}
+		var address *string
+		if t.URL != "" {
+			address = &t.URL
+		}
+		headers := t.Headers
+		if headers == nil {
+			headers = map[string]string{}
+		}
+		rows = append(rows, []any{source, typ, t.Key, offset + len(rows) + 1, t.Name, t.Category, t.Poster, year, t.Rating, t.Added, t.Extension, t.Quality,
+			t.TMDB, t.IMDb, address, headers, t.Listing, t.Version, Fold(t.Name), t.JellyfinID})
+	}
+	_, err := tx.CopyFrom(ctx, target, []string{"addon_id", "type", "key", "position", "name", "category", "poster",
+		"year", "rating", "added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search", "jellyfin_id"},
+		pgx.CopyFromRows(rows))
 	return err
 }
 

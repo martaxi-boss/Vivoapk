@@ -4,6 +4,8 @@ import (
  "context"
  "encoding/hex"
  "errors"
+ "log"
+ "github.com/jackc/pgx/v5/pgconn"
  "net/url"
  "strconv"
  "strings"
@@ -87,35 +89,34 @@ func sqlArtwork(p *Provider,a account,address string)string{
  return address
 }
 
-// The common bounded Xtream decoder feeds the original Polyfin storage
-// types directly. Full provider lists are transient during a refresh.
-func(b *Bridge) downloadSQL(ctx context.Context,s *session)([]polyfiniptv.Title,[]polyfiniptv.Title,[]polyfiniptv.Entry,error){
- movies:=[]polyfiniptv.Title{};series:=[]polyfiniptv.Title{};channels:=[]polyfiniptv.Entry{}
+// The original Xtream decoder feeds PostgreSQL in bounded COPY batches.
+// No total catalogue is charged to the retained-media RAM budget.
+func(b *Bridge) streamSQL(ctx context.Context,s *session,typ string,add func(polyfiniptv.Title,polyfiniptv.Entry)error)error{
+ kind:="";switch typ{case "movie":kind="Movie";case "series":kind="Series";case "live":kind="TvChannel";default:return ErrOrigin}
  p:=b.sourceFor(s)
- var bytesUsed int64
- for _,kind:=range kinds{
-  e:=p.walkCatalog(ctx,s.account,kind,nil,func(x catalogItem,category string)error{
-   if len(category)>4096{return ErrLimit}
+ return p.walkCatalog(ctx,s.account,kind,nil,func(x catalogItem,category string)error{
    id:=sqlUUID(stableID(b.key,"item",s.itemScope(),kind,x.key))
    image:=sqlArtwork(p,s.account,x.image)
-   bytesUsed+=int64(384+len(x.key)+len(x.name)+len(category)+len(image)+len(x.extension)+len(x.epg)+len(x.modified)+len(x.number))
-   // Bound transient parsing and the subsequent original COPY row slices
-   // using the existing shared memory plan, not a second retained store.
-   if bytesUsed>b.budget.limit{return ErrLimit}
    if kind=="TvChannel"{
-    n,_:=strconv.Atoi(strings.SplitN(x.number,".",2)[0]);if n<0{n=0}
+    n,_:=strconv.Atoi(strings.SplitN(x.number,".",2)[0]);if n<0||n>2147483647{n=0}
     guideNumber:="";if strings.Contains(x.number,"."){guideNumber=x.number}
-    channels=append(channels,polyfiniptv.Entry{JellyfinID:id,ID:x.key,Name:x.name,Group:category,Logo:image,GuideID:x.epg,Number:n,GuideNumber:guideNumber})
-   }else{
-    t:=polyfiniptv.Title{JellyfinID:id,Key:x.key,Name:x.name,Category:category,Poster:image,Extension:x.extension,Year:x.year,Version:x.modified}
-    if x.added>0{at:=time.Unix(x.added,0).UTC();t.Added=&at}
-    if kind=="Movie"{t.Type="movie";movies=append(movies,t)}else{t.Type="series";series=append(series,t)}
+    return add(polyfiniptv.Title{},polyfiniptv.Entry{JellyfinID:id,ID:x.key,Name:x.name,Group:category,Logo:image,GuideID:x.epg,Number:n,GuideNumber:guideNumber})
    }
-   return nil
-  })
-  if e!=nil{return nil,nil,nil,e}
- }
- return movies,series,channels,nil
+   t:=polyfiniptv.Title{Type:typ,JellyfinID:id,Key:x.key,Name:x.name,Category:category,Poster:image,Extension:x.extension,Year:x.year,Version:x.modified}
+   if x.added>0{at:=time.Unix(x.added,0).UTC();t.Added=&at}
+   return add(t,polyfiniptv.Entry{})
+ })
+}
+
+func catalogSQLDiagnostic(stage string,e error){
+ if e==nil{return}
+ reason:="invalid_or_unavailable"
+ var pg *pgconn.PgError
+ if errors.As(e,&pg){reason="sqlstate_"+pg.Code}
+ if errors.Is(e,ErrLimit){reason="capacity"}
+ if errors.Is(e,ErrDenied){reason="denied"}
+ if errors.Is(e,context.Canceled)||errors.Is(e,context.DeadlineExceeded){reason="canceled_or_timeout"}
+ log.Printf("catalog SQL %s: %s",stage,reason)
 }
 
 // Recheck authorization without refreshing the client's inactivity clock.
@@ -146,22 +147,24 @@ func(b *Bridge) queueSQLRefresh(s *session)<-chan struct{}{
   stop:=context.AfterFunc(s.ctx,cancel);defer stop()
   select{case c.gate<-struct{}{}:defer func(){<-c.gate}();case <-ctx.Done():return}
   source:=sqlUUID(s.scope)
-  state,e:=c.store.RefreshState(ctx,source,b.now());if e!=nil||!state.Due||ctx.Err()!=nil{return}
+  state,e:=c.store.RefreshState(ctx,source,b.now());if e!=nil{catalogSQLDiagnostic("read_state",e);return};if !state.Due||ctx.Err()!=nil{return}
   at:=b.now().UTC().Truncate(time.Microsecond)
-  expiry,e:=b.refreshAuthorization(ctx,s)
+  _,e=b.refreshAuthorization(ctx,s)
   if e==nil{
-   var movies,series []polyfiniptv.Title;var channels []polyfiniptv.Entry
-   movies,series,channels,e=b.downloadSQL(ctx,s)
-   if e==nil{expiry,e=b.refreshAuthorization(ctx,s)}
-   if e==nil&&ctx.Err()==nil{e=c.store.ReplaceAuthorizedSnapshot(ctx,source,at,expiry,movies,series,channels)}
+   var counts polyfiniptv.SnapshotCounts
+   counts,e=c.store.ReplaceAuthorizedStream(ctx,source,at,func(typ string,add func(polyfiniptv.Title,polyfiniptv.Entry)error)error{
+    return b.streamSQL(ctx,s,typ,add)
+   },func(ctx context.Context)(*time.Time,error){return b.refreshAuthorization(ctx,s)})
+   if e==nil{log.Printf("catalog SQL snapshot committed: movies=%d series=%d channels=%d",counts.Movies,counts.Series,counts.Channels)}
   }
+  if e!=nil{catalogSQLDiagnostic("refresh",e)}
   if errors.Is(e,ErrDenied){if ctx.Err()==nil{b.revokeScope(s)};return}
   if e!=nil&&ctx.Err()==nil{
    var retry retryOriginError;after:=time.Duration(0)
    if errors.As(e,&retry){after=retry.after}
    // Preserve the last complete generation, and persist the original
    // Polyfin retry schedule. No provider error text reaches SQL or logs.
-   _=c.store.RecordFailure(ctx,source,at,after)
+   if err:=c.store.RecordFailure(ctx,source,at,after);err!=nil{catalogSQLDiagnostic("record_failure",err)}
   }
  }()
  return done
@@ -171,7 +174,7 @@ func(b *Bridge) ensureSQL(ctx context.Context,s *session,wait bool)error{
  c:=b.sqlCatalog
  ctx,stop:=sqlContext(ctx,s);defer stop()
  if s.ctx.Err()!=nil{return ErrDenied}
- st,e:=c.store.RefreshState(ctx,sqlUUID(s.scope),b.now());if e!=nil{return ErrOrigin}
+ st,e:=c.store.RefreshState(ctx,sqlUUID(s.scope),b.now());if e!=nil{catalogSQLDiagnostic("ensure_state",e);return ErrOrigin}
  if st.Fetched{if st.Due{b.queueSQLRefresh(s)};return nil}
  if !wait{return ErrOrigin}
  var done <-chan struct{}

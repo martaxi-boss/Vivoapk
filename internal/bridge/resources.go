@@ -1,7 +1,7 @@
 // Adaptive retained-data accounting. Polyfin v0.100.1 cmd/polyfin/memlimit.go
 // uses about 1.2 GiB of full cache budgets and scales them with the Go limit.
-// Unlike Polyfin's SQL-backed catalog, VivoAPK must also charge its packed
-// catalog snapshots to this pool. This is a soft retained-data budget, not RSS.
+// Production SQL imports use bounded COPY batches independently of this
+// retained-media budget. Packed catalogue fixtures remain accounted for.
 package bridge
 
 import (
