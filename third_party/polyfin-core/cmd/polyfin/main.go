@@ -53,6 +53,7 @@ import (
 	"github.com/moodiness/polyfin/internal/lyrics"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/mediasegments"
+	"github.com/moodiness/polyfin/internal/megaott"
 	"github.com/moodiness/polyfin/internal/metrics"
 	"github.com/moodiness/polyfin/internal/moonfin"
 	"github.com/moodiness/polyfin/internal/notifications"
@@ -146,7 +147,7 @@ func main() {
 		// variables that hold its credentials out of it, and a start
 		// again gives the new Polyfin all of it.
 		environ := os.Environ()
-		code, again := runServe(ctx, os.Getenv, environ)
+		code, again := runServeConfigured(ctx, os.Getenv, environ, true)
 		stop()
 		if again {
 			err := startAgain(environ)
@@ -176,11 +177,25 @@ func main() {
 // and whether to start again after a restore. Its own database is stopped
 // before it returns: after the restore, and before a start again. environ
 // is the environment this process was started with, in os.Environ's form.
+// runServe retains the original entrypoint for upstream unit tests.
 func runServe(ctx context.Context, getenv func(string) string, environ []string) (code int, again bool) {
+	return runServeConfigured(ctx, getenv, environ, false)
+}
+
+// The compiled executable always requires the commercial adapter.
+func runServeConfigured(ctx context.Context, getenv func(string) string, environ []string, commercial bool) (code int, again bool) {
 	cfg, err := config.Load(getenv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "polyfin:", logs.Redact(err.Error()))
 		return 1, false
+	}
+	var resolver *megaott.Resolver
+	if commercial {
+		resolver, err = loadVivoAPK(cfg, getenv)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "vivoapk:", err)
+			return 1, false
+		}
 	}
 	log := newServerLog(os.Stderr)
 	// The configuration is read: the variables that hold Polyfin's
@@ -206,7 +221,7 @@ func runServe(ctx context.Context, getenv func(string) string, environ []string)
 		cfg.DatabaseURL = db.url()
 	}
 	var restore pendingRestore
-	err = serve(ctx, cfg, environ, &restore, log)
+	err = serve(ctx, cfg, environ, &restore, log, resolver)
 	// A restart from the admin app exits once Polyfin has stopped, as
 	// on a signal, with exitRestart: Docker's restart policies, on-failure
 	// included, systemd's Restart=on-failure and Polyfin Desktop start a
@@ -238,6 +253,7 @@ func forgetCredentials(environ []string) {
 	for _, name := range config.Credentials(environ) {
 		_ = os.Unsetenv(name)
 	}
+	forgetVivoAPKCredentials(environ)
 }
 
 // serverLog is the server's log: its records, at level, which follows the
@@ -263,7 +279,11 @@ func newServerLog(stderr io.Writer) serverLog {
 // every part of Polyfin has stopped, and errRestart tells a restart.
 // environ is the environment this process was started with, which the
 // admin app lists the variables of.
-func serve(ctx context.Context, cfg config.Config, environ []string, restore *pendingRestore, log serverLog) error {
+func serve(ctx context.Context, cfg config.Config, environ []string, restore *pendingRestore, log serverLog, commercial ...*megaott.Resolver) error {
+	var resolver *megaott.Resolver
+	if len(commercial) != 0 {
+		resolver = commercial[0]
+	}
 	started := time.Now()
 	// Everything Polyfin runs in the background ends with ctx, or when it
 	// stops to restore a backup.
@@ -308,6 +328,11 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		return fmt.Errorf("connect to PostgreSQL: %w", err)
 	}
 	defer pool.Close()
+	if resolver != nil {
+		if err := verifyNativeSchema(ctx, pool); err != nil {
+			return err
+		}
+	}
 	if err := database.Migrate(ctx, pool, logger); err != nil {
 		return fmt.Errorf("migrate the database: %w", err)
 	}
@@ -331,10 +356,19 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	if err := store.AdoptEnvironment(ctx, cfg.Environment); err != nil {
 		return fmt.Errorf("copy the environment variables into the settings: %w", err)
 	}
+	if resolver != nil {
+		if _, err := store.UpdateSettings(ctx, megaott.Policy(store.Settings())); err != nil {
+			return errors.New("vivoapk: native settings policy refused")
+		}
+	}
 	store.FollowLogLevel(level, slog.LevelInfo)
 	prepareFolders(store.Settings(), cfg.DataDir, logger)
+	setupRequired := store.SetupRequired
+	if resolver != nil {
+		setupRequired = func(context.Context) (bool, error) { return false, nil }
+	}
 	var setupCode string
-	if required, err := store.SetupRequired(ctx); err != nil {
+	if required, err := setupRequired(ctx); err != nil {
 		return err
 	} else if required {
 		setupCode = admin.NewSetupCode()
@@ -777,7 +811,16 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	registerTasteTask(registry, tastes)
 	// What Moonfin's apps sync, and the administrator's defaults for them.
 	moonfinStore := moonfin.New(pool)
+	var subscriptionLogin func(context.Context, string, string, accounts.DeviceInfo, string) (accounts.User, error)
+	var subscriptionUser func(accounts.User) bool
+	if resolver != nil {
+		provisioner := megaott.NewProvisioner(resolver, store, channels, addonStore)
+		subscriptionLogin = provisioner.Login
+		subscriptionUser = megaott.IsSubscriptionUser
+	}
 	jellyfinAPI := jellyfin.New(jellyfin.Options{
+		SubscriptionLogin: subscriptionLogin,
+		SubscriptionUser:  subscriptionUser,
 		Moonfin:          moonfinStore,
 		PolyfinVersion:   version,
 		ServerID:         serverID,
@@ -1051,7 +1094,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 			ShareAssets:   jellyfin.ShareAssets,
 			DLNA:          sharing.Handler(),
 			Web:           webClient,
-			SetupRequired: store.SetupRequired,
+			SetupRequired: setupRequired,
 			WebThemes: func() server.WebThemes {
 				settings := store.Settings()
 				return server.WebThemes{Theme: settings.WebTheme, CustomCss: settings.CustomCss, CustomJs: settings.CustomJs}
@@ -1079,6 +1122,9 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		}),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+	}
+	if resolver != nil {
+		httpServer.Handler = customerSurface(httpServer.Handler)
 	}
 	// Jellyfin's handler, created above, closes the sockets of the devices
 	// the device sweep signs out. The guides due are fetched at start too.

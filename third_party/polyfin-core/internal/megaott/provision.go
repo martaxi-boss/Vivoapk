@@ -15,6 +15,11 @@ import (
 const subscriptionIssuer = "urn:vivoapk:megaott"
 var ErrSourceChange = errors.New("assigned source change needs safe migration")
 
+// IsSubscriptionUser rejects tokens of local accounts on the customer listener.
+func IsSubscriptionUser(u accounts.User) bool {
+ return u.ID != (accounts.ID{}) && u.ProviderOnly && u.ProviderIssuer == subscriptionIssuer && !u.IsAdministrator && !u.IsDisabled && !u.TwoStep && u.GroupID == nil
+}
+
 type nativeAddons interface {
  Addons(context.Context, addons.Scope) ([]addons.Addon,error)
 }

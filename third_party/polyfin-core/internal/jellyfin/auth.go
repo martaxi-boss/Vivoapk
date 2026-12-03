@@ -161,10 +161,16 @@ func (h *Handler) signedInCaller(r *http.Request) (c caller, ok bool, err error)
 	}
 	device, user, err := h.Accounts.DeviceByToken(r.Context(), credentials.Token, forwarded.Client(r))
 	if errors.Is(err, accounts.ErrNotFound) {
+		if h.SubscriptionUser != nil {
+			return caller{}, false, nil
+		}
 		return h.keyCaller(r, credentials)
 	}
 	if err != nil {
 		return caller{}, false, err
+	}
+	if h.SubscriptionUser != nil && !h.SubscriptionUser(user) {
+		return caller{}, false, nil
 	}
 	return caller{User: user, Device: device, Token: credentials.Token, Client: readCredentials(r, true).Client}, true, nil
 }

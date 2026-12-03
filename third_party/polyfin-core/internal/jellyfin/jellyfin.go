@@ -62,6 +62,9 @@ type Options struct {
 	// returns its native account; original device registration and sign-in
 	// throttling, policy checks and response remain unchanged.
 	SubscriptionLogin func(context.Context, string, string, accounts.DeviceInfo, string) (accounts.User, error)
+	// SubscriptionUser confines existing device tokens to the commercial issuer.
+	// When set, API keys cannot authenticate on the customer listener.
+	SubscriptionUser func(accounts.User) bool
 	QuickConnect *quickconnect.Store
 	// SignIns throttles failed password sign-ins per client address.
 	SignIns *throttle.Failures

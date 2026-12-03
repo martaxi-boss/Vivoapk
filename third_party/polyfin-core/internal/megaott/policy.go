@@ -7,6 +7,20 @@ import "github.com/moodiness/polyfin/internal/accounts"
 // services start; no second cache, refresh scheduler or relay is created.
 func Policy(s accounts.Settings) accounts.Settings {
  s.ServerName = "VivoAPK"
+ s.PublicAddress = "https://serveriptv.duckdns.org"
+ s.LocalAddress = s.PublicAddress
+ s.WebTheme = accounts.WebThemeNone
+ s.CustomCss = ""
+ s.CustomJs = ""
+ s.HTTPSMode = "off"
+ s.HTTPSRedirect = false
+ s.SiloApps = false
+ s.Metrics = false
+ s.TorrentStreams = false
+ s.ProviderIssuer = ""
+ s.ProviderClientID = ""
+ s.ProviderClientSecret = ""
+ s.ProviderCreateAccounts = false
  s.SourceCachePreset = accounts.SourceCacheOff
  s.CacheSizeGB = 2
  s.SourceCacheDays = 0

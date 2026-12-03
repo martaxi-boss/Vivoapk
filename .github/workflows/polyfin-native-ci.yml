@@ -52,6 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           go test -mod=readonly -race -count=1 -timeout=5m ./internal/megaott
+          go test -mod=readonly -race -count=1 -timeout=5m ./cmd/polyfin -run '^TestVivoAPK(RuntimeRefusesUnsafeConfig|ChildEnvironmentAndCustomerRoutes)$'
       - name: Native source, account, library and playback regression suites
         env:
           GOPROXY: 'off'
@@ -105,6 +106,14 @@ jobs:
           grep -F -- '--- PASS: TestNativeProvisionAndPersistentDevice' "$RUNNER_TEMP/megaott-pg16.log"
           go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/jellyfin -run '^TestSubscriptionLoginUsesNativeDeviceSession$' | tee "$RUNNER_TEMP/jellyfin-pg16.log"
           grep -F -- '--- PASS: TestSubscriptionLoginUsesNativeDeviceSession' "$RUNNER_TEMP/jellyfin-pg16.log"
+      - name: Check native schema isolation on restricted PostgreSQL 16
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          go test -mod=readonly -race -v -count=1 -timeout=10m ./cmd/polyfin -run '^TestVivoAPKNativeSchemaIsolation$' | tee "$RUNNER_TEMP/native-schema-pg16.log"
+          grep -F -- '--- PASS: TestVivoAPKNativeSchemaIsolation' "$RUNNER_TEMP/native-schema-pg16.log"
       - name: Match original upstream test database privileges for cleanup
         run: |
           set -euo pipefail
