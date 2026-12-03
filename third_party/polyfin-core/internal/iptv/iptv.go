@@ -224,6 +224,9 @@ type NewSource struct {
 	// InitiallyDisabled stages an authorized personal Xtream catalog in the
 	// original creation transaction. It is not a public API setting.
 	InitiallyDisabled bool
+	// DeferredImport registers an empty, private, authorized Xtream source.
+	// The original persistent refresh scheduler fills it; never fakes entries.
+	DeferredImport bool
 	Name    string
 	Account Account
 	Guide   string
@@ -344,6 +347,7 @@ type Source struct {
 // itself.
 func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource, confined bool) (addons.Addon, error) {
 	if source.InitiallyDisabled && (scope.Owner==nil||source.Account.Kind!=addons.KindXtream){return addons.Addon{},ErrInvalidAddress}
+	if source.DeferredImport && (!source.InitiallyDisabled||!confined||scope.Owner==nil||source.Account.Kind!=addons.KindXtream){return addons.Addon{},ErrInvalidAddress}
 	tuner := source.Account.Kind == addons.KindHDHomeRun
 	name, err := validName(source.Name)
 	if err != nil && !(tuner && strings.TrimSpace(source.Name) == "") {
@@ -375,9 +379,10 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 	}
 	account := accountOf(source.Account.Kind, address)
 	account.UserAgent = agent
-	list, err := s.fetchCached(ctx, account, confined, "", partsOf(options), false)
-	if err != nil {
-		return addons.Addon{}, err
+	var list downloaded
+	if !source.DeferredImport {
+		list, err = s.fetchCached(ctx, account, confined, "", partsOf(options), false)
+		if err != nil { return addons.Addon{},err }
 	}
 	if tuner {
 		if name == "" {
@@ -406,11 +411,9 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 					return err
 				}
 			}
-			if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {
-				return err
-			}
-			if err := s.reconcile(ctx, tx, addon.ID, at); err != nil {
-				return err
+			if !source.DeferredImport {
+				if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {return err}
+				if err := s.reconcile(ctx, tx, addon.ID, at); err != nil {return err}
 			}
 			if source.InitiallyDisabled {
 				if _,err:=tx.Exec(ctx,"UPDATE addons SET enabled=false WHERE id=$1 AND owner_id=$2",addon.ID,scope.Owner);err!=nil{return err}
@@ -425,7 +428,7 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 	}
 	addon.UsedBy, addon.Network = usedBy, list.network
 	if source.InitiallyDisabled{addon.Enabled=false}
-	s.analyzeTitles(ctx)
+	if !source.DeferredImport{s.analyzeTitles(ctx)}
 	s.forget(addon.ID)
 	// Its titles are known: a source that describes them after each
 	// download describes them now.
@@ -622,9 +625,18 @@ func (s *Service) Refresh(ctx context.Context, scope addons.Scope, id accounts.I
 // source that does not tell yet where it is (see addons.Network) is due
 // too, unless its last fetch failed: its list tells it.
 func (s *Service) RefreshDue(ctx context.Context, all bool) error {
+	return s.refreshDue(ctx,all,false)
+}
+
+// RefreshPending uses the existing fetched_at/next_try_at state and the
+// original importer. It survives restart without another job database.
+func(s *Service)RefreshPending(ctx context.Context)error{return s.refreshDue(ctx,false,true)}
+func(s *Service)refreshDue(ctx context.Context,all,pending bool)error{
 	rows, err := s.db.Query(ctx, `SELECT a.id, a.kind, a.manifest_url, a.manifest, a.enabled, a.refreshed_at, coalesce(a.name, ''),
 		`+addons.MemberSQL("a")+`, coalesce(a.network, ''), i.checked_at, i.next_try_at, i.error
-		FROM iptv_sources i JOIN addons a ON a.id = i.addon_id WHERE a.enabled`)
+		FROM iptv_sources i JOIN addons a ON a.id = i.addon_id LEFT JOIN users u ON u.id=a.owner_id
+		WHERE a.enabled AND (u.provider_issuer IS DISTINCT FROM $2 OR (NOT u.is_disabled AND (u.ends_at IS NULL OR u.ends_at>now())))
+		AND (NOT $1 OR (u.provider_issuer=$2 AND i.fetched_at IS NULL))`,pending,accounts.MegaOTTIssuer)
 	if err != nil {
 		return err
 	}

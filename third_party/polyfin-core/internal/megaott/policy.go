@@ -1,6 +1,9 @@
 package megaott
 
-import "github.com/moodiness/polyfin/internal/accounts"
+import (
+ "net/netip"
+ "github.com/moodiness/polyfin/internal/accounts"
+)
 
 // Policy uses the original Polyfin settings. Applying it must take place
 // through accounts.Store.UpdateSettings before the source and playback
@@ -32,6 +35,13 @@ func Policy(s accounts.Settings) accounts.Settings {
  s.SendToSource = accounts.SendToSourceNone
  s.PreferDirectPlay = true
  s.Recording = false
+ s.Backups = false
+ s.Trickplay = false
+ s.ChapterImages = false
+ s.ConvertedDownloads = false
+ s.RemuxDB = false
+ s.KnownProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"),netip.MustParsePrefix("::1/128")}
+ s.KnownProxyNames = nil
  s.UpdateCheck = false
  s.IncludePrereleases = false
  s.LocalDiscovery = false

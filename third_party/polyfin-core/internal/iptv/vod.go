@@ -339,33 +339,30 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string,
 	if _, err := tx.Exec(ctx, "DELETE FROM iptv_titles WHERE addon_id = $1 AND type = $2", source, typ); err != nil {
 		return err
 	}
-	rows := make([][]any, 0, len(titles))
+	// Stream the original row encoder through COPY. Keep the existing
+	// transaction, ordering and duplicate handling, without building a
+	// second in-memory slice containing every SQL row.
 	seen := map[string]bool{}
-	for _, t := range titles {
-		if seen[t.Key] {
-			continue
+	position:=0
+	next:=0
+	rows:=pgx.CopyFromFunc(func()([]any,error){
+		for next<len(titles){
+			t:=&titles[next];next++
+			if seen[t.Key]{continue}
+			seen[t.Key]=true;position++
+			var year *int
+			if t.Year>0{year=&t.Year}
+			var address *string
+			if t.URL!=""{address=&t.URL}
+			headers:=t.Headers
+			if headers==nil{headers=map[string]string{}}
+			return []any{source,typ,t.Key,position,t.Name,t.Category,t.Poster,year,t.Rating,t.Added,t.Extension,t.Quality,
+				t.TMDB,t.IMDb,address,headers,t.Listing,t.Version,Fold(t.Name)},nil
 		}
-		seen[t.Key] = true
-		var year *int
-		if t.Year > 0 {
-			year = &t.Year
-		}
-		var address *string
-		if t.URL != "" {
-			address = &t.URL
-		}
-		headers := t.Headers
-		if headers == nil {
-			headers = map[string]string{}
-		}
-		rows = append(rows, []any{source, typ, t.Key, len(rows) + 1, t.Name, t.Category, t.Poster, year, t.Rating, t.Added, t.Extension, t.Quality,
-			t.TMDB, t.IMDb, address, headers, t.Listing, t.Version, Fold(t.Name)})
-	}
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"iptv_titles"}, []string{"addon_id", "type", "key", "position", "name", "category", "poster",
-		"year", "rating", "added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search"},
-		pgx.CopyFromRows(rows)); err != nil {
-		return err
-	}
+		return nil,nil
+	})
+	if _,err:=tx.CopyFrom(ctx,pgx.Identifier{"iptv_titles"},[]string{"addon_id","type","key","position","name","category","poster",
+		"year","rating","added","extension","quality","tmdb","imdb","url","headers","listing","version","search"},rows);err!=nil{return err}
 	if typ == typeSeries {
 		if _, err := tx.Exec(ctx, "DELETE FROM iptv_episodes WHERE addon_id = $1", source); err != nil {
 			return err

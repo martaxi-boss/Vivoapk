@@ -79,6 +79,8 @@ type DB interface {
 
 // Config is what the service needs.
 type Config struct {
+	// Disabled is an immutable runtime guard for shared database deployments.
+	Disabled bool
 	// Folder gives the folder backups are written to while backups are
 	// on, empty while they are off, read whenever it is used.
 	Folder func() string
@@ -146,7 +148,7 @@ func New(cfg Config) *Service {
 
 // Dir is the folder backups are written to, empty while they are off.
 func (s *Service) Dir() string {
-	if s == nil || s.cfg.Folder == nil {
+	if s == nil || s.cfg.Disabled || s.cfg.Folder == nil {
 		return ""
 	}
 	return s.cfg.Folder()
@@ -267,6 +269,7 @@ var ErrUnreadablePassphrase = errors.New("the backup passphrase cannot be decryp
 // passphrase, pg_dump's output is encrypted with it as it is written, and
 // the name ends with .dump.enc.
 func (s *Service) dump(ctx context.Context, dir string, started time.Time, suffix string) (string, int64, error) {
+	if s.cfg.Disabled { return "",0,ErrOff }
 	if s.cfg.PassphraseUnreadable != nil && s.cfg.PassphraseUnreadable() {
 		return "", 0, ErrUnreadablePassphrase
 	}

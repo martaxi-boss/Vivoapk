@@ -234,6 +234,10 @@ func runServeConfigured(ctx context.Context, getenv func(string) string, environ
 	interrupted := ctx.Err() != nil && errors.Is(err, context.Canceled)
 	// Polyfin stopped to restore a backup: it starts again afterwards,
 	// unless asked to stop meanwhile.
+	if commercial && restore.plan != nil {
+		fmt.Fprintln(os.Stderr,"vivoapk: database restore is disabled for shared PostgreSQL")
+		return 1,false
+	}
 	restart := err == nil && restore.plan != nil && ctx.Err() == nil
 	if restart {
 		restoreBackup(ctx, restore)
@@ -679,7 +683,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	// and so is the passphrase that encrypts the backups: one the key
 	// cannot open fails the backups rather than leave them unencrypted. A
 	// backup sent from the setup page is written to the default folder.
-	backups := backup.New(backup.Config{Folder: func() string { return store.Settings().BackupDir(cfg.DataDir) }, DatabaseURL: cfg.DatabaseURL,
+	backups := backup.New(backup.Config{Disabled: resolver != nil, Folder: func() string { return store.Settings().BackupDir(cfg.DataDir) }, DatabaseURL: cfg.DatabaseURL,
 		DB: pool, Secrets: box, Settings: store.Settings, PassphraseUnreadable: func() bool { return store.SecretUnreadable("backupPassphrase") },
 		SetupFolder: accounts.DefaultBackupFolder(cfg.DataDir), Logger: logger})
 	if backups.Available() {
@@ -818,7 +822,14 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 		registry.Register(tasks.Task{Key:"RevalidateMegaOTTSubscriptions",Category:tasks.CategoryMaintenance,
 			Text:map[string]tasks.Text{"en":{Name:"Revalidate subscriptions",Description:"Revalidate stored authorized subscriptions and revoke expired sessions."}},
 			Triggers:[]tasks.Trigger{tasks.AtStartup(),tasks.Every(15*time.Minute)},Limits:tasks.Limits{Locked:tasks.LockedSettings},Run:provisioner.RevalidateSubscriptions})
-		subscriptionLogin = provisioner.Login
+		registry.Register(tasks.Task{Key:"ImportPendingMegaOTT",Category:tasks.CategoryLibrary,
+			Text:map[string]tasks.Text{"en":{Name:"Prepare authorized IPTV catalogs",Description:"Import pending private catalogs with the original IPTV importer."}},
+			Triggers:[]tasks.Trigger{tasks.AtStartup(),tasks.Every(time.Minute)},Limits:tasks.Limits{Locked:tasks.LockedSettings},Heavy:true,Run:channels.RefreshPending})
+		subscriptionLogin = func(ctx context.Context, name,password string,device accounts.DeviceInfo,agent string)(accounts.User,error){
+			u,err:=provisioner.Login(ctx,name,password,device,agent)
+			if err==nil{_ = registry.Run(tasks.ID("ImportPendingMegaOTT"))}
+			return u,err
+		}
 		subscriptionUser = megaott.IsSubscriptionUser
 	}
 	jellyfinAPI := jellyfin.New(jellyfin.Options{

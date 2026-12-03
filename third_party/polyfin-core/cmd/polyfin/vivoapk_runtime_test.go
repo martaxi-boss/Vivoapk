@@ -87,4 +87,7 @@ func TestVivoAPKNativeSchemaIsolation(t *testing.T) {
 		if err:=old.QueryRow(ctx,"SELECT count(*) FROM pg_tables WHERE schemaname=$1",schema).Scan(&count);err!=nil||count!=1 {t.Fatalf("unexpected legacy tables in %s: %d",schema,count)}
 	}
 	if err:=verifyNativeSchema(ctx,pool);err!=nil {t.Fatal(err)}
+	if err:=database.Migrate(ctx,pool,logger);err!=nil{t.Fatal(err)}
+	var commercial int
+	if err:=pool.QueryRow(ctx,"SELECT count(*) FROM vivoapk_schema_migrations").Scan(&commercial);err!=nil||commercial!=2{t.Fatal("separate commercial migration ledger missing")}
 }

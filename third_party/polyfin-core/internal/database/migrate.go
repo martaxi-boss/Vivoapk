@@ -62,7 +62,8 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error
 	if err != nil {
 		return err
 	}
-	return migrator{logger: logger}.migrate(ctx, pool, migrations)
+	if err := (migrator{logger: logger}).migrate(ctx, pool, migrations); err != nil { return err }
+	return migrateVivoAPK(ctx,pool)
 }
 
 // The pace of Migrate's logs. While another Polyfin holds the migration
@@ -95,6 +96,7 @@ func Fingerprint() (string, error) {
 	for _, m := range migrations {
 		fmt.Fprintf(sum, "%d %s %s\n", m.version, m.name, m.checksum)
 	}
+	fmt.Fprintln(sum,vivoapkSchemaFingerprint())
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 

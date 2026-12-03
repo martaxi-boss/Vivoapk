@@ -65,5 +65,5 @@ func TestResolverGuards(t *testing.T){
 
 func TestNativePolicy(t *testing.T){
  s:=Policy(accounts.Settings{CacheSizeGB:30,SourceCacheDays:7,PreloadWholeFiles:true,PreloadNextEpisodes:true,LiveTvBufferMinutes:30,LiveTvRefreshHours:1,SendToSource:accounts.SendToSourceEveryone,Recording:true})
- if s.SourceCachePreset!=accounts.SourceCacheOff||s.CacheSizeGB!=2||s.SourceCacheDays!=0||s.SourceCacheCreditDays!=0||s.PreloadWholeFiles||s.PreloadNextEpisodes||s.LiveTvBufferMinutes!=0||s.LiveTvRefreshHours!=12||s.SendToSource!=accounts.SendToSourceNone||!s.PreferDirectPlay||s.Recording{t.Fatal("native resource policy mismatch")}
+ if s.SourceCachePreset!=accounts.SourceCacheOff||s.CacheSizeGB!=2||s.SourceCacheDays!=0||s.SourceCacheCreditDays!=0||s.PreloadWholeFiles||s.PreloadNextEpisodes||s.LiveTvBufferMinutes!=0||s.LiveTvRefreshHours!=12||s.SendToSource!=accounts.SendToSourceNone||!s.PreferDirectPlay||s.Recording||s.Backups||s.Trickplay||s.ChapterImages||s.ConvertedDownloads||s.RemuxDB{t.Fatal("native resource policy mismatch")}
 }

@@ -337,6 +337,7 @@ func (s *Service) PrepareUpload(ctx context.Context, name string, body io.Reader
 // SetupFolder, unless they are on. Its restore backs nothing up first:
 // a database without an administrator holds nothing set up yet.
 func (s *Service) PrepareSetupUpload(ctx context.Context, name string, body io.Reader) (Plan, error) {
+	if s.cfg.Disabled {return Plan{},ErrOff}
 	if _, err := exec.LookPath(s.cfg.PgRestore); err != nil {
 		return Plan{}, ErrNoPgRestore
 	}
@@ -544,6 +545,7 @@ func (s *Service) checkNotRestoring() error {
 // the backups downloaded, sent or decrypted to be restored that a stop
 // left behind. Polyfin calls it at startup, before any is prepared.
 func (s *Service) RemoveRestoreLeftovers() {
+	if s.cfg.Disabled {return}
 	dirs := []string{s.Dir()}
 	if s.cfg.SetupFolder != dirs[0] {
 		dirs = append(dirs, s.cfg.SetupFolder)
@@ -675,6 +677,7 @@ func (s *Service) StartSetup(ctx context.Context, id string, anyway bool) error 
 }
 
 func (s *Service) start(ctx context.Context, id string, anyway bool, administrator string, setup bool) error {
+	if s.cfg.Disabled {return ErrOff}
 	s.mu.Lock()
 	plan := s.plan
 	switch {
@@ -745,6 +748,7 @@ func (s *Service) backUpBeforeRestore(ctx context.Context) (string, error) {
 // and is recorded in it. Polyfin must have stopped: nothing else may use
 // the database meanwhile.
 func (s *Service) Restore(ctx context.Context, plan Plan) error {
+	if s.cfg.Disabled {return ErrOff}
 	if plan.temporary {
 		defer os.Remove(plan.path)
 	}
@@ -832,6 +836,7 @@ func (s *Service) recordBeforeRestore(ctx context.Context, db DB, name string) {
 // and loads into it the rows pg_restore writes (see buildSchema and
 // load).
 func (s *Service) restore(ctx context.Context, plan Plan) error {
+	if s.cfg.Disabled {return ErrOff}
 	applied, err := s.appliedIn(ctx, plan.path)
 	if err != nil {
 		return err
