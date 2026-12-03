@@ -84,6 +84,7 @@ func testIndexedVODRemux(t *testing.T,output string){
  var mu sync.Mutex;var ranges []string
  f,a,movieID,episodeID:=vodFixture(t,fp,movie,episode,"mkv",func(r *http.Request){mu.Lock();ranges=append(ranges,r.Header.Get("Range"));mu.Unlock()})
  if e=f.b.ConfigureRemux(ff);e!=nil{t.Fatal(e)}
+ attachSourceCache(t,f.b)
  for _,tc:=range []struct{kind,id,path,audio string;convertAudio bool}{
   {"Movie",movieID,mp4,"aac",false},{"Episode",episodeID,mkv,"aac",true},
   {"EpisodeCopyAC3",episodeID,mkv,"ac3",false},
@@ -137,6 +138,7 @@ func testIndexedVODRemux(t *testing.T,output string){
    if call(f.b,"DELETE",stop,"","",a.AccessToken).Code!=204||call(f.b,"GET",urls[0],"","","").Code!=401{t.Fatal("VOD encoding not revoked")}
    f.b.media.mu.Lock();active:=f.b.media.total;f.b.media.mu.Unlock()
    if active!=0{t.Fatal("source slot leaked")}
+   if u:=f.b.media.sourceCache.Usage();u.Used!=0||u.Open!=0||u.Kept!=0{t.Fatal("source blocks remained after Stop",u)}
    if initURL!=""{
     if call(f.b,"GET",initURL,"","","").Code!=401||g.meta.vod.getInit()!=nil{t.Fatal("init not revoked/released")}
     t.Logf("VOD_FMP4_COPY_CHECK kind=%s video=h264 audio=%s audio_conversion=%t seek=true video_frame_hashes=identical",tc.kind,tc.audio,tc.convertAudio)
