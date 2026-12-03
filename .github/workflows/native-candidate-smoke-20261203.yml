@@ -23,8 +23,8 @@ jobs:
           set -euo pipefail
           test "$GITHUB_ACTIONS" = true
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          work="$RUNNER_TEMP/vivoapk-native-smoke-20261203"
-          test ! -e "$work"
+          work="/tmp/vivoapk-native-smoke-20261203"
+          test ! -e "$work" && test ! -L "$work"
           mkdir -m 755 "$work"
           curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/candidate.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15754165940/zip'
           curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/web.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15556704676/zip'
@@ -72,7 +72,7 @@ jobs:
       - name: Verify the exact package and start, stop and restart the native server
         run: |
           set -euo pipefail
-          sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" /usr/bin/python3 -I -B .github/scripts/native-candidate-smoke-20261203.py "$RUNNER_TEMP/vivoapk-native-smoke-20261203"
+          sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" /usr/bin/python3 -I -B .github/scripts/native-candidate-smoke-20261203.py "/tmp/vivoapk-native-smoke-20261203"
       - name: Remove disposable test state
         if: always()
         run: |
@@ -91,8 +91,9 @@ jobs:
             sudo -u postgres dropuser --if-exists vivoapk_smoke
             sudo userdel vivoapk_smoke
           fi
-          work="$RUNNER_TEMP/vivoapk-native-smoke-20261203"
-          test "$(basename "$work")" = vivoapk-native-smoke-20261203
+          work="/tmp/vivoapk-native-smoke-20261203"
+          test "$work" = /tmp/vivoapk-native-smoke-20261203
+          test ! -L "$work"
           sudo rm -rf -- "$work"
           test ! -e "$work"
           echo "DISPOSABLE_STATE_REMOVED=PASS"
