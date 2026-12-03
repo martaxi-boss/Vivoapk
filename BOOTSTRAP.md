@@ -1,5 +1,10 @@
 # BOOTSTRAP — VivoAPK (contrato arquitetural definitivo, 03/12/2026)
 
+## Gate vigente — auditoria pré-instalação de 03/12/2026
+
+**NÃO PROMOVER o candidato 291f585547bbeb25bf9065fbab37474af760e08a**, apesar de CI #47137594340 verde. O [relatório de auditoria pré-instalação](docs/AUDITORIA_PRE_INSTALACAO_20261203.md) é a referência vigente e prevalece sobre descrições antigas. A base importada é v0.100.1; upstream v0.101.1 contém correções de reprodução e segurança. Foram confirmadas colisões das migrações 0299/0300, backup/restauro não confinado ao schema partilhado, login inicial síncrono e ausência de artefacto de promoção. Fechar os gates documentados antes de instalar. Não recuperar bridge, não fazer merge/promoção e não alterar VPS/cofres nesta auditoria. CI refere-se ao SHA de código auditado; a presente revisão só modifica documentação.
+
+
 ## Substituição do núcleo (candidato, NÃO instalado)
 - O projeto passa a incorporar diretamente o núcleo original Polyfin v0.100.1 no GitHub VivoAPK. Snapshot exato: commit aeb05829b88c1d067d85ad327d40d17e5b7af4ad, árvore 608ae8773c39591ee49df00aaccaeb5b5fc80071, sem submódulos e com licença MIT. A branch de correção não está autorizada para instalação.
 - A API Jellyfin, reprodução, importação, dados, sessões, imagens, guia, cache e manutenção devem ser os originais. A adaptação própria limita-se à autenticação/subscrição/DNS Mega OTT, segurança e configuração. Nenhum segundo servidor, APK ou leitor.

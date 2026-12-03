@@ -1,5 +1,10 @@
 # Native Polyfin core replacement — candidate, NOT deployed
 
+## Gate vigente — auditoria pré-instalação de 03/12/2026
+
+**NÃO PROMOVER o candidato 291f585547bbeb25bf9065fbab37474af760e08a**, apesar de CI #47137594340 verde. O [relatório de auditoria pré-instalação](AUDITORIA_PRE_INSTALACAO_20261203.md) é a referência vigente e prevalece sobre descrições antigas. A base importada é v0.100.1; upstream v0.101.1 contém correções de reprodução e segurança. Foram confirmadas colisões das migrações 0299/0300, backup/restauro não confinado ao schema partilhado, login inicial síncrono e ausência de artefacto de promoção. Fechar os gates documentados antes de instalar. Não recuperar bridge, não fazer merge/promoção e não alterar VPS/cofres nesta auditoria. CI refere-se ao SHA de código auditado; a presente revisão só modifica documentação.
+
+
 - Immutable upstream tag v0.100.1; commit 6ef232102a6a6886d6a643713fddb3be09f8895a; actual root tree 608ae8773c39591ee49df00aaccaeb5b5fc80071.
 - Exact snapshot imported as Git objects in aeb05829b88c1d067d85ad327d40d17e5b7af4ad under third_party/polyfin-core, with MIT and all upstream dependency relationships. No submodule. The original source snapshot is preserved in Git history. Do not fetch the upstream repository at build or deployment.
 - Keep the original module namespace so Go internal imports and local replacements remain intact. The binary built by the candidate CI comes from cmd/polyfin, not cmd/vivoapk or internal/bridge. This is a compilation candidate, not an accepted executable.
