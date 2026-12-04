@@ -426,6 +426,7 @@ func TestVivoAPKCommercialGuideWindowMatchesNative(t *testing.T) {
 		{From: now, To: now.Add(3*time.Hour)},
 		{From: now, To: now.Add(3*time.Hour), Limit: 1},
 		{From: now, To: now.Add(3*time.Hour), Keep: func(p Item) bool { return slices.Contains(p.Genres, "Movie") }},
+		{From: now, To: now.Add(3*time.Hour), RequireCategories:true, Keep: func(p Item) bool { return slices.Contains(p.Genres, "Movie") }},
 	} {
 		keep := q.Keep
 		if keep == nil { keep = func(Item) bool { return true } }

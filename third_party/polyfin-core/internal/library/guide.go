@@ -589,6 +589,24 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 	return mapped, byID, err
 }
 
+// subscriptionGuideHasCategoriesSQL is a conservative existence test on
+// active, authorized native/physical snapshots. The same ownership and
+// generation constraints as vivoapk_live_guide_programmes apply. A
+// classified row outside the requested window merely falls back to the
+// normal native reader; only a proven absence can skip the XMLTV join.
+const subscriptionGuideHasCategoriesSQL = `SELECT EXISTS (
+    SELECT 1 FROM live_guides g
+    JOIN live_guide_programmes p ON p.guide_id=g.id AND p.generation=g.generation
+    WHERE g.id=ANY($1::uuid[]) AND cardinality(p.categories)>0
+) OR EXISTS (
+    SELECT 1 FROM vivoapk_guide_refs r
+    JOIN live_guides g ON g.id=r.guide_id AND g.generation=r.generation
+    JOIN addons a ON a.id=g.addon_id AND a.owner_id=r.owner_id AND a.kind='xtream'
+    JOIN users u ON u.id=r.owner_id AND u.provider_only AND u.provider_issuer=$3 AND NOT u.is_administrator
+    JOIN vivoapk_guide_programme_rows p ON p.guide_id=r.set_id AND p.generation=1
+    WHERE r.guide_id=ANY($1::uuid[]) AND r.owner_id=$2 AND cardinality(p.categories)>0
+)`
+
 // subscriptionGuideWindowSQL restricts the current logical guide snapshots to
 // the requested time window before joining the already authorized channel
 // mappings. The materialization prevents repeated scans of a shared EPG
@@ -628,6 +646,22 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 	mapped, byID, err := s.guideMappings(ctx, v, channels, skip)
 	if err != nil || len(mapped) == 0 {
 		return nil, err
+	}
+	// The official Web Programs screen asks for positive programme categories.
+	// An unclassified commercial XMLTV guide cannot answer those requests.
+	// Check each authorized active snapshot once, before the per-channel
+	// window join. Do not invent categories, skip native EPG/virtual channels,
+	// relax ownership checks or change any of Keep's matching semantics.
+	if _, commercial := accounts.SubscriptionSource(ctx, v.user); commercial && q.RequireCategories {
+		guides := make(map[accounts.ID]bool)
+		for _, m := range mapped {
+			guides[m.guide] = true
+		}
+		var classified bool
+		err := s.db.QueryRow(ctx, subscriptionGuideHasCategoriesSQL, slices.Collect(maps.Keys(guides)), v.user, accounts.MegaOTTIssuer).Scan(&classified)
+		if err != nil || !classified {
+			return nil, err
+		}
 	}
 	// The channels in the order of their numbers ("104.5" after "104"),
 	// which programmes of the same start follow: each one's rank.

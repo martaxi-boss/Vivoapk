@@ -52,7 +52,7 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	// Real native client logo route, using an authorized public fixture.
 	logoBytes := picture(t, 64, 64, 255)
 	logoOrigin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/channel.png" || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "" {
+		if !(r.URL.Path == "/channel.png" || strings.HasPrefix(r.URL.Path, "/channel-") && strings.HasSuffix(r.URL.Path, ".png")) || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "" {
 			http.NotFound(w, r)
 			return
 		}
@@ -60,7 +60,8 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 		_, _ = w.Write(logoBytes)
 	}))
 	t.Cleanup(logoOrigin.Close)
-	logoURL := network.Public(t, logoOrigin.URL) + "/channel.png"
+	logoBase := network.Public(t, logoOrigin.URL)
+	logoURL := logoBase + "/channel.png"
 	now:=time.Now().UTC()
 	at:=func(d time.Duration)string{return now.Add(d).Format("20060102150405 -0700")}
 	var xml strings.Builder
@@ -74,8 +75,10 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	for i:=1;i<=count;i++{
 		name:=fmt.Sprintf("Fixture TV %05d",i)
 		row:=map[string]any{"stream_id":i,"name":name,"category_id":fmt.Sprint((i-1)*groups/count+1),"num":i}
-		if i < 100 {
-			row["stream_icon"] = logoURL
+		// Match the production coverage and independent image identities:
+		// 7610 of 7611 logos, with one XMLTV fallback and one missing.
+		if i != 100 && i != count {
+			row["stream_icon"] = logoBase + fmt.Sprintf("/channel-%05d.png", i)
 		}
 		if i<=mapped{
 			id:=fmt.Sprintf("fixture-%05d",i)
@@ -87,7 +90,13 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 		streams=append(streams,row)
 	}
 	for i:=1;i<=mapped;i++{
-		fmt.Fprintf(&xml,"<programme channel=\"fixture-%05d\" start=\"%s\" stop=\"%s\"><title>Fixture programme %05d</title><category>Sports</category></programme>",i,at(-time.Hour),at(time.Hour),i)
+		// The actual Mega OTT guide has no programme categories.
+		// Keep the current programme plus six future ones per mapped
+		// channel, comparable to the observed 23099 future/current rows.
+		fmt.Fprintf(&xml,"<programme channel=\"fixture-%05d\" start=\"%s\" stop=\"%s\"><title>Fixture programme %05d</title></programme>",i,at(-time.Hour),at(time.Hour),i)
+		for hour:=1;hour<=6;hour++{
+			fmt.Fprintf(&xml,"<programme channel=\"fixture-%05d\" start=\"%s\" stop=\"%s\"><title>Fixture future %05d/%d</title></programme>",i,at(time.Duration(hour)*time.Hour),at(time.Duration(hour+1)*time.Hour),i,hour)
+		}
 	}
 	xml.WriteString("</tv>")
 	provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
@@ -180,7 +189,10 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	if all.TotalRecordCount!=count||len(all.Items)!=count{t.Fatal("EPG blocked or truncated the full channel list")}
 	var guided,unguided int
 	for i,item:=range all.Items{
-		if item.Id!=plain.Items[i].Id{t.Fatal("channel identity changed with EPG")}
+		if item.Id!=plain.Items[i].Id||item.Type!="TvChannel"||plain.Items[i].Type!="TvChannel"{t.Fatal("channel identity/type changed with EPG")}
+		if i<count-1{
+			if !strings.Contains(item.ImageTags["Primary"],artworkSeparator)||item.ImageTags["Primary"]!=plain.Items[i].ImageTags["Primary"]{t.Fatalf("missing authorized logo on exact unpaginated client request at %d",i)}
+		}else if item.ImageTags["Primary"]!=""{t.Fatal("invented logo on unillustrated channel")}
 		if item.CurrentProgram!=nil{guided++}else{unguided++}
 	}
 	// The separate program call proves the full EPG independently of the
@@ -231,6 +243,16 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 		}
 	}
 	fetchLogo(first.Items[0].Id, first.Items[0].ImageTags["Primary"])
+	fetchLogo(all.Items[count-2].Id,all.Items[count-2].ImageTags["Primary"])
+	// Exact request captured twice as HTTP 499 in the real Android logs.
+	// Unclassified programmes must answer with a normal empty result,
+	// not fail or pretend to be a series; channels remain independent.
+	started:=time.Now()
+	classified:=get("/LiveTv/Programs?Limit=12&HasAired=false&EnableTotalRecordCount=false&IsMovie=false&IsSeries=true&IsNews=false&IsKids=false&IsSports=false&Fields=ChannelInfo&EnableImageTypes=Primary")
+	if len(classified.Items)!=0||classified.TotalRecordCount!=0{t.Fatal("unclassified programmes incorrectly matched a positive series filter")}
+	if time.Since(started)>10*time.Second{t.Fatal("empty category request exceeded ten seconds")}
+	t.Log("COMMERCIAL_NATIVE_UNCLASSIFIED_GUIDE_ANDROID=PASS")
+	t.Log("COMMERCIAL_NATIVE_FULL_CHANNEL_ARTWORK=PASS")
 	// Channel 100 has only its XMLTV mapping's icon. Keep Polyfin's
 	// native fallback as well as a direct provider logo.
 	fetchLogo(pageGuide.Items[99].Id,pageGuide.Items[99].ImageTags["Primary"])

@@ -721,6 +721,12 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 		byName := slices.ContainsFunc(q.SortBy, func(s string) bool { return strings.EqualFold(s, "SortName") })
 		descending := slices.ContainsFunc(q.SortOrder, func(s string) bool { return strings.EqualFold(s, "Descending") })
 		guide := library.GuideQuery{From: from, To: to, Keep: func(p library.Item) bool { return q.keeps(p, now) }}
+		// A positive category request cannot match an XMLTV programme with no
+		// categories. Keep the native predicate authoritative for every match.
+		guide.RequireCategories = len(q.Genres) > 0
+		for _, flag := range []*bool{q.IsMovie, q.IsSeries, q.IsNews, q.IsKids, q.IsSports} {
+			guide.RequireCategories = guide.RequireCategories || flag != nil && *flag
+		}
 		// What airs now, as recommended (On Now), is read from the pages
 		// Polyfin keeps, those missing fetched for the next time:
 		// jellyfin-web's home waits for this request before it fills any
