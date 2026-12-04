@@ -589,6 +589,25 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 	return mapped, byID, err
 }
 
+// subscriptionGuideWindowSQL restricts the current logical guide snapshots to
+// the requested time window before joining the already authorized channel
+// mappings. The materialization prevents repeated scans of a shared EPG
+// snapshot for thousands of mappings. The original filter and generation
+// boundaries, ordering, columns and later Go pagination remain unchanged.
+const subscriptionGuideWindowSQL = `WITH mapped AS MATERIALIZED (
+	SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::int[]) AS c (channel_id, guide_id, xmltv_id, rank)
+), guide_window AS MATERIALIZED (
+	SELECT p.guide_id, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
+		p.categories, p.season, p.episode, p.icon, p.is_new, p.previously_shown
+	FROM vivoapk_live_guide_programmes p
+	JOIN live_guides g ON g.id = p.guide_id AND g.generation = p.generation
+	WHERE p.guide_id = ANY($2::uuid[]) AND p.ends_at > $5 AND p.starts_at < $6
+)
+SELECT c.channel_id, p.guide_id, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
+	p.categories, coalesce(p.season, 0), coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown
+FROM mapped c JOIN guide_window p ON p.guide_id = c.guide_id AND p.xmltv_id = c.xmltv_id
+ORDER BY p.starts_at, c.rank`
+
 // guidePrograms lists the programmes the XMLTV guides of the view's live
 // TV catalogs give the channels that overlap [q.From, q.To) and that keep
 // accepts, by start time then channel number, but those of skip, which
@@ -637,6 +656,8 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 			WHERE p.ends_at > $5 AND p.starts_at < $6 ORDER BY p.starts_at, c.rank`, []any{channelIDs, guideIDs, xmltvIDs, ranks, from, to}
 		if filtered {
 			query, args = searchedProgrammes, append([]any{pgx.QueryExecModeDescribeExec}, append(args, containsPattern(named))...)
+		} else if _, commercial := accounts.SubscriptionSource(ctx, v.user); commercial {
+			query = subscriptionGuideWindowSQL
 		}
 		rows, err := s.db.Query(ctx, query, args...)
 		if err != nil {
@@ -665,7 +686,8 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 		return err
 	}
 	if q.Limit <= 0 {
-		return items, read(q.From, q.To)
+		err := read(q.From, q.To)
+		return items, err
 	}
 	// A limited listing reads 6 hours, then a day, then the rest, which
 	// keeps each read's sort small.
