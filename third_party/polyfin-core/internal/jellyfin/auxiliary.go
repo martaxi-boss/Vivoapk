@@ -523,6 +523,20 @@ func (h *Handler) displayPreferences(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
+	// Jellyfin Web 12.4 reads usersettings / emby CustomPrefs
+	// "landing-livetv". Its built-in default is Programs. For an
+	// authorized commercial TV subscription, start at Channels unless
+	// the user already chose a tab. Do not rewrite preferences or alter
+	// noncommercial Polyfin clients, and never override explicit choices.
+	if h.SubscriptionUser != nil && h.SubscriptionUser(user) && user.LiveTv &&
+		id == displayPreferencesID("usersettings") && client == "emby" {
+		if value, ok := state.Custom["landing-livetv"]; !ok || value == nil || *value == "" {
+			if state.Custom == nil {
+				state.Custom = map[string]*string{}
+			}
+			state.Custom["landing-livetv"] = new("channels")
+		}
+	}
 	writeJSON(w, http.StatusOK, state.dto(id, client))
 }
 

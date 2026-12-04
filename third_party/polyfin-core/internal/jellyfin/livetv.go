@@ -135,11 +135,13 @@ func describeLive(dto *BaseItemDto, item library.Item, fields fieldSet, detail b
 		channel := item.Channel
 		dto.ChannelId = new(channel.ID.String())
 		dto.StartDate, dto.EndDate = new(Time(*item.StartDate)), new(Time(*item.EndDate))
-		if detail || fields.has("ChannelInfo") {
+		if detail || fields.has("ChannelInfo") || fields.has("ChannelImage") {
 			dto.ChannelName, dto.ChannelNumber = channel.Name, channel.Number
 		}
-		if detail {
+		if detail || fields.has("ChannelImage") {
 			dto.ChannelPrimaryImageTag = library.ImageTag(channel.Images.Primary)
+		}
+		if detail {
 			dto.Tags = new(nonNil(item.Genres))
 		}
 		// Like Jellyfin's guide programmes, a programme gives the episode it
@@ -797,6 +799,19 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 				h.internalError(w, r, err)
 				return
 			}
+		}
+		// The official 12.4 Programs screen requests ChannelInfo,
+		// not ChannelImage, then renders the channel's Primary logo
+		// using ChannelPrimaryImageTag. EPG data need not contain
+		// its own picture. For commercial lists with images, provide
+		// that native channel field; don't invent a programme image.
+		if h.SubscriptionUser != nil && h.SubscriptionUser(user) && images {
+			if fields.has("ChannelInfo") {
+				fields["channelimage"] = true
+			}
+			// Image grants belong to the device even if the caller
+			// doesn't request the optional user-data object.
+			state.artworkDevice = callerFrom(r.Context()).Device.ID
 		}
 		for _, program := range programs[from2:to2] {
 			dto := h.newItemDto(program, fields, false, state)
