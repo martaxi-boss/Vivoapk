@@ -1,17 +1,49 @@
 # Estado efetivo — VivoAPK — 04/12/2026
 
-**ESTADO VIGENTE — 04/12/2026, 12:59:20 UTC:** instalado e ativo `0587a3fcfad2b11eecb59a10f0a347342b3febdf`. [CI #47332377424](https://github.com/martaxi-boss/Vivoapk/actions/runs/47332377424), [smoke exato #47337868228](https://github.com/martaxi-boss/Vivoapk/actions/runs/47337868228), [entrega #47338860434](https://github.com/martaxi-boss/Vivoapk/actions/runs/47338860434) e [atualização Ferrari/REA #47339280087](https://github.com/martaxi-boss/VPS/actions/runs/47339280087) SUCCESS. Resultado interno lido do artefacto #15842566972: status=updated, phase=complete, pass=true, 9/9 checks, hash do processo ativo `5970f9f32a2c2423498eefe995432fcefa3c3f95f6c66ba8b8017671b0ed32bb`. Pacote exato [release 0587a3f](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-0587a3f), SHA256 ZIP `6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9`, binário 63008928 bytes. Configuração, identidade HTTPS, schema e ledger, serviços partilhados e contagens antes/depois preservados: 1 cliente/1 dispositivo, 163517 filmes, 65748 séries, 7611 canais, 199249 programas. Recuperação do executável imediatamente anterior c08eab1 disponível e hash verificado, recuperação histórica preservada; temporários de entrega removidos. **REAL_CLIENT_ACCEPTANCE=NOT_RUN** para 0587a3f. Aceitação real da Live TV/EPG, reprodução VOD e restantes clientes ainda pendente; não confundir testes técnicos com certificação funcional. Os estados anteriores neste documento são históricos; não reinstalar ou executar pedidos antigos.
+**Estado vigente — 04/12/2026, 13:08 UTC:** `0587a3fcfad2b11eecb59a10f0a347342b3febdf` instalado e ativo; árvore nativa `9bf468a475a8a7e2ca6c0d4fd86d505a01d3db9a`. [CI](https://github.com/martaxi-boss/Vivoapk/actions/runs/47332377424), [smoke exato upgrade/rollback](https://github.com/martaxi-boss/Vivoapk/actions/runs/47337868228), [entrega](https://github.com/martaxi-boss/Vivoapk/actions/runs/47338860434), [atualização VPS](https://github.com/martaxi-boss/VPS/actions/runs/47339280087) e [higiene pós-atualização](https://github.com/martaxi-boss/VPS/actions/runs/47340844349) SUCCESS. Resultado REA interno exit 0/pass=true, 15/15 checks, nenhum staging, 0 mutações. Aceitação real da versão 0587a3f ainda NOT_RUN.
 
-**Estado consolidado — 04/12/2026, 11:16 UTC:** produção c08eab1 ativa e confirmada; aceitação Android parcial (filmes, séries, áudio e legendas funcionais; Replay em reprodução). Canais/Programas bloqueados, paginação ordenada VOD limitada a 50.000, EPG/metadados e restantes clientes pendentes. Correção Live TV 8493d4a CI aprovado, não instalada. [Auditoria consolidada](AUDITORIA_CONSOLIDADA_20261204.md).
+## Evidência e identidade
 
-**Atualização — primeira aceitação Android:** login/importação e reprodução VOD/Replay observados; áudio e legendas testados; Canais e Programas bloqueados, qualidade pendente. [Evidência e diagnóstico](ACEITACAO_ANDROID_20261204.md). As medições de arranque abaixo são históricas.
+| Elemento | Valor |
+| --- | --- |
+| Fonte executável | `0587a3fcfad2b11eecb59a10f0a347342b3febdf` |
+| Árvore nativa | `9bf468a475a8a7e2ca6c0d4fd86d505a01d3db9a` |
+| Binário SHA256 | `5970f9f32a2c2423498eefe995432fcefa3c3f95f6c66ba8b8017671b0ed32bb` |
+| Tamanho binário | 63.008.928 bytes |
+| Pacote SHA256 | `6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9` |
+| Serviço | vivoapk-bridge.service (único executável nativo) |
+| Recuperação anterior | c08eab1, hash verificado |
+| Manifesto | [CANDIDATO.json](CANDIDATO.json) |
 
-**Instalado e ativo na VPS; CI, smoke e validação técnica PASS. Aceitação Android parcial.** [Recibo pós-instalação](POS_INSTALACAO_20261204.md). Fonte `c08eab1a6a01437e3be9d70e17915c0b487157ec`; árvore nativa `c9d51dec6613db67daa7c9e71d981d7a0273dff9`; ramo único `vivoapk/release-candidate-20261204`. [Manifesto com hashes e IDs](CANDIDATO.json) · [BOOTSTRAP](../BOOTSTRAP.md).
+Atualização de 12:59:20 UTC confirmada no artefacto 15842566972, 9/9 checks, identidade, configuração, schema, contagens e recuperação preservados. Verificação independente de higiene às 13:08:45 UTC no artefacto 15844203854, 15/15 checks, sem alterações de runtime. PostgreSQL 16.15, autovacuum on, 8/8 migrações e checksums válidos. Nginx/PostgreSQL ativos; serviços retirados inativos. VPS não contém checkout Git do projeto; alinhamento por binário SHA256, proveniência e árvore nativa exatos.
 
-- [CI #47246825688](https://github.com/martaxi-boss/Vivoapk/actions/runs/47246825688): native/postgres16/package SUCCESS; 33/33 verificações comerciais, regressões e escala.
-- [Smoke #47302101280](https://github.com/martaxi-boss/Vivoapk/actions/runs/47302101280), commit `8a28cfd7f618f305fca6c4883b70130079ab0067`: pacote sem recompilação, hashes exatos, arranque e reinício, oito migrações, Web original, role PostgreSQL restrita, egress bloqueado para o processo, sentinelas antigas intactas, temporários removidos. REAL_CLIENT_ACCEPTANCE=NOT_RUN.
-- ZIP candidato #15800365917, 22.433.566 bytes; executável Linux amd64 62.865.568 bytes. Web original 12.4 #15556704676; FFmpeg/ffprobe 9.1 pinado. Todos os SHA256 constam do manifesto. [Consolidação #47305020732](https://github.com/martaxi-boss/Vivoapk/actions/runs/47305020732) SUCCESS; [artefacto preservado #15825234795](https://github.com/martaxi-boss/Vivoapk/actions/runs/47305020732/artifacts/15825234795), ZIP exterior SHA256 `8b5965c0f14d49c37712f624e299a589166779acc4143983446b9539f237d7cc`, 62.619.633 bytes, não expirado na consulta; expira 04/03/2027 09:16:42 UTC. Contém os ZIP originais candidato/Web byte a byte e o manifesto; conferir SHA256 exterior e os SHA256 internos fixados no manifesto.
-- Teste sintético sem EPG: 163.466 filmes, 65.713 séries, 7.611 canais; dois DNS iguais, 458.358 títulos lógicos/229.179 físicos, 15.222 entradas TV/7.611 metadados; base 159.341.591 bytes; pico RSS do processo 465.164 KiB. EPG separado: 1.278.648 programas físicos/2.557.296 lógicos para dois DNS iguais; divergência mantém 2.557.296 físicos; seis refreshes e staging inicial/final 57.344 bytes. Não somar ensaios como medição integrada.
-- Inspeções VPS #47163199807 e #47163638914 são históricas, só de leitura: bridge ativo, 30.298.656.768 bytes livres, PostgreSQL 16.15, role restrita; schema/config nativa ainda ausentes nessa inspeção. Não afirmar o estado atual sem nova leitura. Nenhuma escrita VPS nesta consolidação.
+## Catálogo e recursos medidos
 
-[Contrato de aceitação e separação de gates](ACEITACAO_20261204.md). O pacote exato está instalado; a aceitação funcional em produção continua pendente. Preservar bridge, recuperação, dois tokens/cofres, Nginx/TLS/DuckDNS, PostgreSQL existente e demais serviços. Histórico da documentação, auditorias e código bridge permanece no Git: [revisão anterior](https://github.com/martaxi-boss/Vivoapk/blob/8a28cfd7f618f305fca6c4883b70130079ab0067/docs/ESTADO_PRODUCAO.md).
+| Indicador | Valor |
+| --- | ---: |
+| Clientes/dispositivos | 1/1 |
+| Filmes | 163517 |
+| Séries | 65748 |
+| Canais/Replay | 7611/309 |
+| Canais mapeados EPG | 3654 |
+| Programas | 199249 |
+| Erros das fontes | 0 |
+| Projeto (inclui recuperação, Web e FFmpeg; exclui SQL) | 463253504 bytes |
+| Binário/diretório conector nativo alocado | 63037440 bytes |
+| Estado nativo | 11149312 bytes |
+| Cache | 40960 bytes |
+| SQL nativo tabelas/índices | 438444032 bytes |
+| Base inteira, inclui legado | 653425687 bytes |
+| Disco livre | 29417058304 bytes |
+| RAM serviço atual/pico após atualização | 32260096/50630656 bytes |
+| Limite RAM | 2147483648 bytes |
+| Reinícios automáticos | 0 |
+| Staging entrega | 0 |
+
+Cache Off/2 GB, retenção/timeshift 0, preloads off, atualização 12 h, gravação/backups off, PreferDirectPlay true. A redução de cache/RAM ocorreu na atualização anterior; esta medição é instantânea, não teste sob carga. Não somar subtotais. Três outros diretórios de raiz foram contabilizados mas ainda não individualizados nesta inspeção; não apagar por suposição.
+
+## Aceitação pendente
+
+Testar na app Jellyfin original: Canais, Programas, transmissão Live TV, troca de canal e Stop, VOD, áudio, legendas, paginação, favoritos e restantes plataformas. Revalidar fluidez, latência, qualidade e recursos sob utilização real. Não inventar EPG ausente ou juntar títulos sem prova. Não reinstalar sem novo defeito demonstrado e autorização.
+
+[Histórico anterior à higienização, imutável](https://github.com/martaxi-boss/Vivoapk/tree/70f51ff304641d0b066dbd77456d49e6c3e68193). Os relatórios anteriores são evidência histórica, não instruções de instalação.

@@ -299,8 +299,29 @@ func inHashedCategory(n string) string {
 
 func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalogType, catalog, genre, search string, skip, limit int,
 	counted bool) ([]stremio.Meta, int, error) {
+	metas := []stremio.Meta{}
+	total, err := s.readCatalogue(ctx, source, catalogType, catalog, genre, search, skip, limit, counted, false, nil, func(_ string, meta stremio.Meta) error {
+		metas = append(metas, meta)
+		return nil
+	})
+	if err != nil { return []stremio.Meta{}, total, err }
+	return metas, total, nil
+}
+
+// VisitCatalogue reads the native catalogue's current authorized source,
+// category, visibility, group and learned-name predicates in one query.
+// A nil selection streams the list; otherwise SQL returns only the
+// selected face keys. The caller must establish the subscription scope.
+func (s *Service) VisitCatalogue(ctx context.Context, source accounts.ID, catalogType, catalog, genre string, selected []string,
+	visit func(string, stremio.Meta) error) error {
+	_, err := s.readCatalogue(ctx, source, catalogType, catalog, genre, "", 0, 0, false, true, selected, visit)
+	return err
+}
+
+func (s *Service) readCatalogue(ctx context.Context, source accounts.ID, catalogType, catalog, genre, search string, skip, limit int,
+	counted, all bool, selected []string, visit func(string, stremio.Meta) error) (int, error) {
 	if catalogType != typeMovie && catalogType != typeSeries {
-		return nil, 0, nil
+		return 0, nil
 	}
 	filter, args := "", []any{source, catalogType}
 	switch catalog {
@@ -312,7 +333,7 @@ func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalog
 	default:
 		hash, ok := strings.CutPrefix(catalog, catalogType+".")
 		if !ok {
-			return nil, 0, nil
+			return 0, nil
 		}
 		args = append(args, hash)
 		filter += " AND " + inHashedCategory(strconv.Itoa(len(args)))
@@ -331,7 +352,12 @@ func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalog
 		filter += " AND " + matches(len(args)-1)
 		rank = matches(len(args))
 	} else if catalog == searchCatalogID(catalogType) {
-		return nil, 0, nil
+		return 0, nil
+	}
+	if selected != nil {
+		if len(selected) == 0 { return 0, nil }
+		args = append(args, selected)
+		filter += " AND t.key = ANY($" + strconv.Itoa(len(args)) + "::text[])"
 	}
 	from := ` FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id WHERE t.addon_id = $1 AND t.type = $2 AND ` + shownTitle + ` AND ` +
 		notGroupedAway + filter
@@ -342,34 +368,36 @@ func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalog
 			countArgs = args[:len(args)-1]
 		}
 		if err := s.db.QueryRow(ctx, "SELECT count(*)"+from, countArgs...).Scan(&total); err != nil {
-			return nil, 0, err
+			return 0, err
 		}
 	}
 	// The page is read first, then its titles' groups and names.
-	page := `SELECT t.*, ` + rank + ` AS search_rank` + from + ` ORDER BY search_rank DESC, t.added DESC NULLS LAST, t.position` +
-		fmt.Sprintf(" LIMIT %d OFFSET %d", max(limit, 0), max(skip, 0))
+	page := `SELECT t.*, ` + rank + ` AS search_rank` + from + ` ORDER BY search_rank DESC, t.added DESC NULLS LAST, t.position` 
+	if !all {
+		page += fmt.Sprintf(" LIMIT %d OFFSET %d", max(limit, 0), max(skip, 0))
+	}
 	rows, err := s.db.Query(ctx, `SELECT `+titleColumns+`, g.leader, `+learnedName+` FROM (`+page+`) t JOIN iptv_sources i ON i.addon_id = t.addon_id`+
 		groupOfFace+learnedNames+` ORDER BY t.search_rank DESC, t.added DESC NULLS LAST, t.position`, args...)
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
-	metas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Meta, error) {
+	defer rows.Close()
+	for rows.Next() {
 		var t storedTitle
 		var leader *string
 		var learned string
-		err := scanTitle(row, &t, &leader, &learned)
+		if err := scanTitle(rows, &t, &leader, &learned); err != nil {
+			return 0, err
+		}
 		s.openTitleArtwork(source, &t.Title)
 		meta := listingMeta(source, t.Title)
 		if leader != nil {
 			meta.ID = titleID(source, t.Type, *leader)
 		}
 		meta.Name = cmp.Or(learned, meta.Name)
-		return meta, err
-	})
-	if metas == nil {
-		metas = []stremio.Meta{}
+		if err := visit(t.Key, meta); err != nil { return 0, err }
 	}
-	return metas, total, err
+	return total, rows.Err()
 }
 
 // title finds a title a source shows, with its source's address and name.

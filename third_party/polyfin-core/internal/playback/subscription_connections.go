@@ -127,6 +127,14 @@ type physicalBody struct {
 	once sync.Once
 	finish func()
 	err error
+
+	// EOF (including a final nonempty read) releases the physical slot,
+	// but remains EOF to all subsequent readers. Buffered sniffing can
+	// consume the first EOF before the native relay copies the bytes.
+	// Keep Close independent of readMu so cancellation can still unblock
+	// an in-flight underlying Read.
+	readMu sync.Mutex
+	readErr error
 }
 
 func (b *physicalBody) Close() error {
@@ -137,10 +145,18 @@ func (b *physicalBody) Close() error {
 	return b.err
 }
 
-func (b *physicalBody) Read(p []byte)(int,error){
-	n,err:=b.ReadCloser.Read(p)
-	if err!=nil{_ = b.Close()}
-	return n,err
+func (b *physicalBody) Read(p []byte) (int, error) {
+	b.readMu.Lock()
+	defer b.readMu.Unlock()
+	if b.readErr != nil {
+		return 0, b.readErr
+	}
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.readErr = err
+		_ = b.Close()
+	}
+	return n, err
 }
 
 func (s *Service) openVersion(ctx context.Context,v library.Version, method,target string,header http.Header,confined bool)(*http.Response,error){

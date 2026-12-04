@@ -1,9 +1,10 @@
-name: VivoAPK - consolidate exact approved candidate without deployment
+name: VivoAPK - canonical production alignment (read only)
 on:
   push:
     branches: ['vivoapk/release-candidate-20261204']
     paths:
       - '.github/workflows/release-consolidation.yml'
+      - '.github/workflows/polyfin-native-ci.yml'
       - 'docs/CANDIDATO.json'
       - 'third_party/polyfin-core/**'
       - 'cmd/**'
@@ -15,85 +16,52 @@ permissions:
   contents: read
   actions: read
 jobs:
-  verify-and-preserve:
+  verify-alignment:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Verify native tree and exclude historical bridge
+      - name: Verify the exact installed source and reject historical bridge
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$GITHUB_REPOSITORY" = "martaxi-boss/Vivoapk"
-          test "$(git rev-parse HEAD:third_party/polyfin-core)" = "c9d51dec6613db67daa7c9e71d981d7a0273dff9"
+          test "$GITHUB_REPOSITORY" = martaxi-boss/Vivoapk
+          source="$(jq -er .source_commit docs/CANDIDATO.json)"
+          native="$(jq -er .native_tree docs/CANDIDATO.json)"
+          [[ "$source" =~ ^[a-f0-9]{40}$ && "$native" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse "HEAD:third_party/polyfin-core")" = "$native"
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$native"
+          git merge-base --is-ancestor "$source" HEAD
           for path in cmd internal go.mod go.sum third_party/websocket third_party/polyfin .github/workflows/bridge-ci.yml; do
             test ! -e "$path"
           done
-          python3 - <<'PY'
-          import json
-          p=json.load(open("docs/CANDIDATO.json", encoding="utf-8"))
-          assert p["source_commit"] == "c08eab1a6a01437e3be9d70e17915c0b487157ec"
-          assert p["native_tree"] == "c9d51dec6613db67daa7c9e71d981d7a0273dff9"
-          assert p["smoke_run"] == 47302101280 and p["ci_run"] == 47246825688
-          assert p["production_authorized"] is False
-          assert p["real_client_acceptance"] == "NOT_RUN"
-          PY
-      - name: Verify approved runs and preserve original archives
+          jq -e '.status == "INSTALLED_ACTIVE" and .runtime.checkout_present == false and .new_installation_authorized == false and .recovery.verified == true' docs/CANDIDATO.json >/dev/null
+          test "$(jq -er .recovery.source_commit docs/CANDIDATO.json)" = "$(jq -er .source_commit docs/archive/c08eab1/CANDIDATO.json)"
+          echo 'EXACT_NATIVE_TREE_ALIGNMENT=PASS'
+      - name: Verify CI, smoke, delivery and published immutable-by-hash package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          out="$RUNNER_TEMP/exact-candidate"
-          mkdir -m 700 "$out"
-          export OUT="$out"
-          for run in 47246825688 47302101280; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion' | grep -Fx success
+          source="$(jq -er .source_commit docs/CANDIDATO.json)"
+          ci="$(jq -er .ci_run docs/CANDIDATO.json)"
+          smoke="$(jq -er .smoke_run docs/CANDIDATO.json)"
+          delivery="$(jq -er .delivery_run docs/CANDIDATO.json)"
+          for run in "$ci" "$smoke" "$delivery"; do
+            [[ "$run" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion | grep -Fx success
           done
-          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$out/candidate.zip" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15800365917/zip"
-          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$out/web.zip" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15556704676/zip"
-          cp docs/CANDIDATO.json "$out/CANDIDATO.json"
-          python3 - <<'PY'
-          import hashlib, json, os, pathlib, zipfile
-          out=pathlib.Path(os.environ["OUT"])
-          p=json.loads((out/"CANDIDATO.json").read_text())
-          sha=lambda b:hashlib.sha256(b).hexdigest()
-          assert sha((out/"candidate.zip").read_bytes()) == p["package"]["sha256"]
-          assert sha((out/"web.zip").read_bytes()) == p["web"]["sha256"]
-          with zipfile.ZipFile(out/"candidate.zip") as z:
-              expected={"vivoapk","SOURCE_COMMIT","UPSTREAM_COMMIT","LICENSE","ACCEPTANCE","SHA256SUMS"}
-              assert set(z.namelist()) == expected and len(z.namelist()) == 6
-              assert z.read("SOURCE_COMMIT").decode().strip() == p["source_commit"]
-              assert z.read("UPSTREAM_COMMIT").decode().strip() == p["upstream"]["commit"]
-              assert z.getinfo("vivoapk").file_size == p["package"]["binary_bytes"]
-              assert sha(z.read("vivoapk")) == p["package"]["binary_sha256"]
-              seen=set()
-              for line in z.read("SHA256SUMS").decode().splitlines():
-                  digest, name = line.split(maxsplit=1)
-                  name=name.lstrip("*")
-                  assert name in expected-{"SHA256SUMS"} and name not in seen
-                  assert sha(z.read(name))==digest
-                  seen.add(name)
-              assert seen==expected-{"SHA256SUMS"}
-          print("EXACT_APPROVED_ARCHIVES=PASS")
-          print("NATIVE_TREE_UNCHANGED=PASS")
-          print("LEGACY_BRIDGE_EXCLUDED=PASS")
-          print("REAL_CLIENT_ACCEPTANCE=NOT_RUN")
-          print("DEPLOYMENT=NOT_AUTHORIZED")
-          PY
-      - name: Retain original byte-identical ZIPs with manifest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: vivoapk-exact-c08eab1-verified
-          path: ${{ runner.temp }}/exact-candidate/
-          if-no-files-found: error
-          retention-days: 90
-          compression-level: 0
-      - name: Remove temporary archives from runner
-        if: always()
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/exact-candidate"
-          test -n "$RUNNER_TEMP" && test "$out" != /
-          rm -rf -- "$out"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ci" --jq .head_sha)" = "$source"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$smoke" --jq .head_sha)" = "$(jq -er .smoke_commit docs/CANDIDATO.json)"
+          tag="$(jq -er .package.release_tag docs/CANDIDATO.json)"
+          digest="$(jq -er .package.sha256 docs/CANDIDATO.json)"
+          bytes="$(jq -er .package.zip_bytes docs/CANDIDATO.json)"
+          [[ "$tag" =~ ^vivoapk-acceptance-[a-f0-9]{7}$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+          test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$source"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .digest')" = "sha256:$digest"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .size')" = "$bytes"
+          echo 'APPROVED_RELEASE_ALIGNMENT=PASS'
+          echo 'NO_REBUILD_NO_DEPLOYMENT=PASS'

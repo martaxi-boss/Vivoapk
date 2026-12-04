@@ -49,6 +49,34 @@ func (h *Handler) filesGrant(accepted playback.Grant, user accounts.User, versio
 	return h.Playback.Signer().Sign(files)
 }
 
+// filesGrantForRequest preserves a commercial play's authenticated grant
+// across reloads of its root HLS playlist. Never reuse a grant for another
+// version, account or device. A token-only client gets a bounded, short-lived
+// reuse of the same scoped child grant rather than a new URI at every reload.
+func (h *Handler) filesGrantForRequest(r *http.Request, accepted playback.Grant, user accounts.User, version library.Version) string {
+	if h.SubscriptionUser == nil || accepted.Device == (accounts.ID{}) || accepted.Key != (accounts.ID{}) {
+		return h.filesGrant(accepted, user, version)
+	}
+	signer := h.Playback.Signer()
+	if !accepted.Signed.IsZero() {
+		for _, name := range []string{grantParameter, "playSessionId"} {
+			token := query(r, name)
+			g, err := signer.Verify(token)
+			if err == nil && g.Version == version.ID && g.User == user.ID && g.Device == accepted.Device &&
+				g.Key == accepted.Key && g.Signed.Equal(accepted.Signed) && g.Version == accepted.Version {
+				// streamAccess already accepted this signed grant. liveFile
+				// always relays and independently rechecks it on every request.
+				return token
+			}
+		}
+		// If no exact accepted token can be recovered, retain the native
+		// child-grant path rather than trusting another request parameter.
+		return h.filesGrant(accepted, user, version)
+	}
+	return signer.StableFileGrant(playback.Grant{Version: version.ID, User: user.ID, Device: accepted.Device,
+		Relay: true, Signed: h.now()})
+}
+
 // granted reads the grant a media request carries as token, and the user
 // it stands for. Every media route that takes a grant asks here, so that
 // all refuse the same ones. A grant stands when Polyfin signed it, within

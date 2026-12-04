@@ -82,6 +82,7 @@ import (
 // (see library.Item.Added). sorted is when the titles were read, which an
 // order by another key keeps.
 type nameOrder struct {
+	commercial *commercialOrder
 	items  []library.Item
 	keys   []string
 	ranks  []int32
@@ -96,8 +97,8 @@ type nameOrder struct {
 func (o nameOrder) keptKeys(keep func(library.Item) bool) []string {
 	keeps := byKind(keep)
 	keys := make([]string, 0, len(o.keys))
-	for i := range o.items {
-		if keeps(o.items[i].Kind) {
+	for i := 0; i < o.length(); i++ {
+		if keeps(o.kindAt(i)) {
 			keys = append(keys, o.keys[i])
 		}
 	}
@@ -142,6 +143,7 @@ func byKind(keep func(library.Item) bool) func(library.Kind) bool {
 // asks for, ascending (see titleSort): the order by name itself, for a
 // sort by name.
 func (o nameOrder) sortedBy(sort titleSort) nameOrder {
+	if o.commercial != nil { return o.compactSortedBy(sort) }
 	items := o.items
 	var compare func(a, b int32) int
 	switch sort.key {
@@ -424,7 +426,8 @@ func (h *Handler) storedListing(w http.ResponseWriter, r *http.Request, user acc
 		limit = library.WholeListing
 	}
 	start = max(start, 0)
-	found, total := order.page(keep, start, limit, sort.descending)
+	found, total, err := h.orderedPage(r.Context(), user, order, keep, start, limit, sort.descending)
+	if err != nil { h.browseError(w,r,err); return true }
 	items, err := h.dtos(r, user, found, fields, keep)
 	if err != nil {
 		h.internalError(w, r, err)
@@ -574,6 +577,14 @@ func (h *Handler) sortByName(ctx context.Context, user accounts.User, parent acc
 	every := func(library.Kind) bool { return true }
 	listing := library.WithTitlesThrough(library.WithKinds(library.WithOpening(ctx), every))
 	read := h.now()
+	if keys, handled, err := h.Library.CommercialOrderKeys(listing,user,parent,genre); err != nil {
+		return nameOrder{},false,err
+	} else if handled {
+		order:=compactNameOrder(parent,genre,keys)
+		order.sorted=read
+		h.nameOrders.Put(key,order)
+		return order,true,nil
+	}
 	page, bound, stored, isLibrary, err := h.Library.NamePool(listing, user, parent, genre)
 	switch {
 	case err != nil:
@@ -673,7 +684,7 @@ func (h *Handler) sortAhead(ctx context.Context) {
 				h.Logger.Debug("A library could not be sorted ahead", "user", user.Name, "library", parent, "error", err)
 				continue
 			}
-			titles += len(order.items)
+			titles += order.length()
 		}
 	}
 	h.Logger.Debug("Libraries sorted ahead", "titles", titles, "took", time.Since(started).Round(time.Millisecond))
@@ -758,7 +769,7 @@ func descendingOrder(r *http.Request) bool {
 // order asked: descending reads it from its end.
 func (o nameOrder) at(position int, descending bool) int {
 	if descending {
-		position = len(o.items) - 1 - position
+		position = o.length() - 1 - position
 	}
 	if o.places != nil {
 		return int(o.places[position])
@@ -775,7 +786,8 @@ func (h *Handler) nameOrderPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	keep := itemTypeFilter(r)
-	found, total := order.page(keep, start, limit, descendingOrder(r))
+	found, total, err := h.orderedPage(r.Context(),user,order,keep,start,limit,descendingOrder(r))
+	if err != nil { h.browseError(w,r,err); return }
 	items, err := h.dtos(r, user, found, requestedFields(r), keep)
 	if err != nil {
 		h.internalError(w, r, err)

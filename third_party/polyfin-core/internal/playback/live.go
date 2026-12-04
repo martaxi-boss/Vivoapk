@@ -692,6 +692,9 @@ func rewritePlaylist(data []byte, base *url.URL, link func(target, name string) 
 			name = segmentName(name)
 		}
 		named := link(address, name)
+		if named == "" {
+			return "", fmt.Errorf("%w: cannot name a playlist address", ErrUnsafePlaylist)
+		}
 		if linked += len(named); linked > maxPlaylistWritten {
 			return "", fmt.Errorf("%w: more than %d bytes once rewritten", ErrUnsafePlaylist, maxPlaylistWritten)
 		}

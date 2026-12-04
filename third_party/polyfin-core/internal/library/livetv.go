@@ -322,6 +322,10 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 	if err != nil {
 		return nil, err
 	}
+	// The commercial guide view joins deduplicated snapshots. Its measured
+	// short-window path must filter the snapshot once, not use a per-channel
+	// span join. Keep the upstream path for ordinary Polyfin sources.
+	_, commercial := accounts.SubscriptionSource(ctx, user.ID)
 	read := ctx
 	if q.Kept {
 		read = withKeptOrLater(ctx)
@@ -437,7 +441,7 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 			return nil, err
 		}
 		var guided []Item
-		if guideQuery.Limit <= 0 && to.Sub(from) <= airingSpan {
+		if !commercial && guideQuery.Limit <= 0 && to.Sub(from) <= airingSpan {
 			guided, err = s.airingGuidePrograms(ctx, v, channels, skip, from, to, keep)
 		} else {
 			guided, err = s.guidePrograms(ctx, v, channels, skip, guideQuery, keep)

@@ -209,6 +209,13 @@ func TestVivoAPKRealScaleEPGPreflight(t *testing.T){
 	if err!=nil{t.Fatal(err)}
 	e.measure("first_origin",func(){e.refreshScale(u,a,original)})
 	e.checkScale(u.ID,1,1,scaleEPGProgrammes,scaleEPGProgrammes)
+	// Exercise the real listing path for all 7,611 channels, not only
+	// the individual-channel administration view.
+	bound := accounts.WithSubscriptionSource(t.Context(), u.ID, a.key.AddonID)
+	started := time.Now()
+	allNow, err := e.service.Programs(bound, u, e.now, e.now.Add(time.Second))
+	if err != nil || len(allNow) != scaleEPGChannels { t.Fatalf("full current guide: %d, %v", len(allNow), err) }
+	t.Logf("EPG_FULL_CURRENT_LIST=PASS channels=%d elapsed=%s", len(allNow), time.Since(started))
 	e.measure("identical_second_origin",func(){e.refreshScale(u,b,original)})
 	e.checkScale(u.ID,1,2,scaleEPGProgrammes,2*scaleEPGProgrammes)
 	t.Logf("EPG_SCALE_EQUAL channels=%d physical=%d logical=%d",scaleEPGChannels,scaleEPGProgrammes,2*scaleEPGProgrammes)

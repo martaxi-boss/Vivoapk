@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -393,4 +394,59 @@ func TestVivoAPKPrivateGuideArtwork(t *testing.T) {
 			t.Fatal("private guide artwork was not sealed",err)
 		}
 	}
+}
+
+
+// Compare the optimized commercial window with the original native query
+// over the same authorized mapping, including overlap, category filtering,
+// no-category programmes, limit, exact boundaries and source isolation.
+func TestVivoAPKCommercialGuideWindowMatchesNative(t *testing.T) {
+	e := newCommercialGuideEnv(t)
+	u := e.subscriber("fixture-window-owner")
+	other := e.subscriber("fixture-window-other")
+	now := e.now
+	movie := strings.Replace(programme("one", now, now.Add(time.Hour), "Movie now"), "</programme>", "<category>Movie</category></programme>", 1)
+	body := `<tv><channel id="one"><display-name>Fixture One</display-name></channel>` +
+		programme("one", now.Add(-20*time.Hour), now.Add(3*time.Hour), "Long programme") +
+		programme("one", now.Add(-time.Hour), now, "Ends now") + movie +
+		programme("one", now.Add(time.Hour), now.Add(2*time.Hour), "Next hour") + "</tv>"
+	a := e.addVariant(u, body, nil)
+	b := e.addVariant(other, strings.Replace(body, "Movie now", "Other owner's movie", 1), nil)
+	e.refresh(u, a)
+	e.refresh(other, b)
+	ctx := accounts.WithSubscriptionSource(t.Context(), u.ID, a.key.AddonID)
+	v, err := e.service.view(ctx, u)
+	if err != nil { t.Fatal(err) }
+	all, _ := e.service.channels(ctx, v)
+	if len(all) != 1 { t.Fatalf("authorized channel count: %d", len(all)) }
+	channels := map[string]Item{all[0].StremioID: all[0]}
+	for _, q := range []GuideQuery{
+		{From: now, To: now.Add(time.Second)},
+		{From: now.Add(-time.Second), To: now},
+		{From: now, To: now.Add(3*time.Hour)},
+		{From: now, To: now.Add(3*time.Hour), Limit: 1},
+		{From: now, To: now.Add(3*time.Hour), Keep: func(p Item) bool { return slices.Contains(p.Genres, "Movie") }},
+	} {
+		keep := q.Keep
+		if keep == nil { keep = func(Item) bool { return true } }
+		// The unbound context selects the original SQL only; the view and
+		// channel mapping are the very same authorized fixture.
+		want, err := e.service.guidePrograms(t.Context(), v, channels, nil, q, keep)
+		if err != nil { t.Fatal(err) }
+		got, err := e.service.guidePrograms(ctx, v, channels, nil, q, keep)
+		if err != nil { t.Fatal(err) }
+		if len(want)==0 || !slices.Equal(programKeys(got), programKeys(want)) {
+			t.Fatalf("commercial window differs: got %v want %v", programKeys(got), programKeys(want))
+		}
+		for i, p := range got {
+			if p.ID != want[i].ID || !slices.Equal(p.Genres, want[i].Genres) || p.Name == "Other owner's movie" {
+				t.Fatal("programme identity, categories or source isolation changed")
+			}
+		}
+		actual, err := e.service.Guide(ctx, u, q)
+		if err != nil || !slices.Equal(programKeys(actual), programKeys(want)) {
+			t.Fatalf("native guide API path differs: %v / %v / %v", programKeys(actual), programKeys(want), err)
+		}
+	}
+	t.Log("COMMERCIAL_EPG_WINDOW_EQUIVALENCE=PASS")
 }

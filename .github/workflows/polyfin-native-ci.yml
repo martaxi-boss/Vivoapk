@@ -1,7 +1,7 @@
 name: VivoAPK - consolidated native candidate validation
 on:
   push:
-    branches: ['vivoapk/polyfin-core-20261203', 'vivoapk/native-preflight-20261203', 'vivoapk/alignment-fixes-20261204']
+    branches: ['vivoapk/polyfin-core-20261203', 'vivoapk/native-preflight-20261203', 'vivoapk/alignment-fixes-20261204', 'vivoapk/live-tv-guide-fix-20261204', 'vivoapk/consolidated-functional-20261204']
     paths:
       - 'third_party/polyfin-core/**'
       - '.github/workflows/polyfin-native-ci.yml'
@@ -148,14 +148,21 @@ jobs:
           check ./internal/megaott TestVivoAPKRetrySurvivesRestart
           check ./internal/jellyfin TestSubscriptionLoginUsesNativeDeviceSession
           check ./internal/jellyfin TestSubscriptionDeviceSourcesNativePostgres
+          check ./internal/jellyfin TestVivoAPKCommercialCompleteOrder
           check ./internal/jellyfin TestSubscriptionRequestRevocation
           check ./internal/playback TestVivoAPKSealedHLSLink
+          check ./internal/playback TestVivoAPKStableHLSPlaylist
+          check ./internal/playback TestVivoAPKStableFileGrant
+          check ./internal/playback TestVivoAPKPhysicalBodyTerminalReads
+          check ./internal/playback TestVivoAPKCommercialHLSRelayContinuity
+          check ./internal/jellyfin TestVivoAPKCommercialLiveHTTP
           check ./internal/iptv TestVivoAPKStagedNativeSource
           check ./internal/iptv TestVivoAPKDeferredNativeCatalog
           check ./internal/iptv TestVivoAPKPrivateCatalogue
           check ./internal/iptv TestVivoAPKIdenticalVODStorage
           check ./internal/iptv TestVivoAPKPersonalProjectionAndReadiness
           check ./internal/library TestVivoAPKIdenticalGuideStorage
+          check ./internal/library TestVivoAPKCommercialGuideWindowMatchesNative
           check ./internal/library TestVivoAPKPrivateGuideArtwork
           check ./internal/library TestVivoAPKGuideRevocationDuringDownload
           check ./internal/library TestVivoAPKTemporaryGuideRollbackAndReplay
@@ -221,6 +228,7 @@ jobs:
           go test -mod=readonly -c -o "$RUNNER_TEMP/epg-scale.test" ./internal/library
           /usr/bin/time -v -o "$RUNNER_TEMP/epg-scale-resources.txt" "$RUNNER_TEMP/epg-scale.test" -test.v -test.run '^TestVivoAPKRealScaleEPGPreflight$' -test.timeout=30m | tee "$RUNNER_TEMP/epg-scale.log"
           grep -F -- '--- PASS: TestVivoAPKRealScaleEPGPreflight' "$RUNNER_TEMP/epg-scale.log"
+          grep -F 'EPG_FULL_CURRENT_LIST=PASS channels=7611' "$RUNNER_TEMP/epg-scale.log"
           grep -F 'EPG_SCALE_EQUAL channels=7611 physical=1278648 logical=2557296' "$RUNNER_TEMP/epg-scale.log"
           grep -F 'EPG_SCALE_DIVERGED channels=7611 physical=2557296 logical=2557296' "$RUNNER_TEMP/epg-scale.log"
           grep -F 'EPG_TEMP_STAGING_CLEAN=PASS' "$RUNNER_TEMP/epg-scale.log"

@@ -1,5 +1,8 @@
-# Arquivo histórico — NÃO EXECUTAR
+# Arquivo e recuperação — NÃO EXECUTAR ORDENS ANTIGAS
 
-A árvore consolidada exclui a antiga implementação bridge da raiz, respetivo módulo Go, dependências históricas e workflow de build bridge. Os commits e ramos históricos, incluindo `main` para recuperação, permanecem intactos. Recuperação disponível em [revisão antes da higienização](https://github.com/martaxi-boss/Vivoapk/tree/8a28cfd7f618f305fca6c4883b70130079ab0067) e [main](https://github.com/martaxi-boss/Vivoapk/tree/main); não apagar nem promover para produção. As auditorias anteriores conservadas neste ramo são evidência histórica, não ordens.
+A referência vigente é `vivoapk/release-candidate-20261204`, fonte `0587a3fcfad2b11eecb59a10f0a347342b3febdf` ([manifesto](CANDIDATO.json)). O código bridge da raiz, módulo Go antigo, dependências e workflow de build bridge permanecem no histórico e no main; não os promover. A árvore ativa contém apenas o núcleo nativo aprovado.
 
-Referência única: `vivoapk/release-candidate-20261204`, fonte `c08eab1a6a01437e3be9d70e17915c0b487157ec`, [manifesto](CANDIDATO.json) e [estado](ESTADO_PRODUCAO.md). Preservar cofres, tokens, licenças, estado e serviço existente. Não criar cópias de catálogos ou instalações antigas.
+- [Manifesto c08eab1 original](archive/c08eab1/CANDIDATO.json) e [recibo de consolidação original](archive/c08eab1/RECIBO_CONSOLIDACAO.json), byte a byte; pacote de recuperação preservado [release c08eab1](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-c08eab1).
+- [Estado anterior do ramo canónico](https://github.com/martaxi-boss/Vivoapk/tree/70f51ff304641d0b066dbd77456d49e6c3e68193): preserva os workflows históricos e a documentação integral. O antigo workflow de consolidação fixava o hash de c08eab1; retirado da operação e substituído por verificação de alinhamento sem deploy.
+- Ramos exact-smoke/delivery são isolados e históricos para reprodução da prova; não constituem canais alternativos de produção.
+- [Main histórico](https://github.com/martaxi-boss/Vivoapk/tree/main), recuperação, licenças, tokens/cofres e catálogos preservados. Não eliminar a recuperação antes de aceitação e decisão do proprietário.
