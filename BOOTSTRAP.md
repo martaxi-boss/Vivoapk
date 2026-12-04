@@ -1,5 +1,11 @@
 # BOOTSTRAP — VivoAPK (contrato vigente, 03/12/2026)
 
+## Smoke exato do candidato EPG temporário — em validação
+
+- Validar exclusivamente o ZIP aprovado pela CI #47225509827: artefacto #15784667237, revisão `844ebc1c1e1b1370b3032c8de61a14deb788d947`, SHA256 519f08fdea91ad1e6732c4be029c7dd4a1d97c66ba3ed2bdfb90dad95ce2c2b9. Verificar manifesto, ELF amd64, versão, Web original e FFmpeg fixados. Não recompilar nem promover o artefacto anterior.
+- Dois arranques/paragens limpos, identidade persistente, seis migrações comerciais, quatro vistas, sentinelas dos schemas antigos e recusa de acesso anónimo. Verificar sob role sem superuser, CREATEDB, CREATEROLE ou BYPASSRLS as opções locais de autovacuum nas duas tabelas EPG e a criação/remoção das tabelas TEMP da importação. Saída externa bloqueada, credenciais exclusivamente fictícias e limpeza da área descartável. Teste de escala já aprovado, não repeti-lo.
+- Após conclusão, registar provas e remover os dois ficheiros one-shot, preservando o histórico. **NO-GO VPS:** o smoke não é aceitação real do fornecedor nem dos clientes oficiais; permanece necessária autorização expressa para qualquer intervenção. Não alterar VPS, tokens/cofres, código nativo ou serviço existente.
+
 ## Resultado vigente — EPG temporário aprovado em escala e CI consolidada
 
 - CI [#47225509827](https://github.com/martaxi-boss/Vivoapk/actions/runs/47225509827), revisão `844ebc1c1e1b1370b3032c8de61a14deb788d947`: native, postgres16, package SUCCESS. Artefacto candidato #15784667237, ZIP 22411644 bytes, SHA256 519f08fdea91ad1e6732c4be029c7dd4a1d97c66ba3ed2bdfb90dad95ce2c2b9. Ainda falta smoke isolado deste ZIP exato; smoke anterior é histórico. TEMPORARY_GUIDE_ROLLBACK_REPLAY_AND_CLEANUP=PASS; COMMERCIAL_EPG_SINGLE_IMPORT_AND_CANCEL=PASS.
