@@ -1,5 +1,7 @@
 # BOOTSTRAP — VivoAPK (contrato vigente, 04/12/2026)
 
+**Reverificação 04/12/2026 — produção e candidato distintos:** último runtime comprovado permanece `c08eab1a6a01437e3be9d70e17915c0b487157ec`; candidato funcional `2d21b37d855bcf1b7c25bb03dfab264c074f6f06`, ramo `vivoapk/consolidated-functional-20261204`, inclui Live TV `8493d4a` e paginação compacta. [CI #47326842312](https://github.com/martaxi-boss/Vivoapk/actions/runs/47326842312): Native SUCCESS, integração comercial PostgreSQL e escala do importador SUCCESS; escala EPG em curso à consulta; pacote e smoke não certificados. Não promover automaticamente nem confundir os ramos. [REA #47327098054](https://github.com/martaxi-boss/VPS/actions/runs/47327098054) SUCCESS, último diagnóstico de cobertura; pedido retirado em [VPS d7a94c8](https://github.com/martaxi-boss/VPS/commit/d7a94c8ed7ce0d43904b3ec9767c5f69f7f05103). Nenhuma nova medição de runtime, instalação, reinício ou eliminação de dados nesta reverificação.
+
 **Estado consolidado — 04/12/2026, 11:16 UTC:** produção c08eab1 ativa e confirmada; aceitação Android parcial (filmes, séries, áudio e legendas funcionais; Replay em reprodução). Canais/Programas bloqueados, paginação ordenada VOD limitada a 50.000, EPG/metadados e restantes clientes pendentes. Correção Live TV 8493d4a CI aprovado, não instalada. [Auditoria consolidada](docs/AUDITORIA_CONSOLIDADA_20261204.md).
 
 ## Estado único — versão instalada, aceitação real pendente
