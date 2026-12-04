@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "project": "VivoAPK",
+  "candidate_branch": "vivoapk/release-candidate-20261204",
+  "source_commit": "c08eab1a6a01437e3be9d70e17915c0b487157ec",
+  "native_tree": "c9d51dec6613db67daa7c9e71d981d7a0273dff9",
+  "upstream": {
+    "version": "v0.101.1",
+    "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+    "unchanged_files": 3573,
+    "modified_files": 70,
+    "added_files": 43,
+    "removed_files": 0
+  },
+  "ci_run": 47246825688,
+  "smoke_commit": "8a28cfd7f618f305fca6c4883b70130079ab0067",
+  "smoke_run": 47302101280,
+  "package": {
+    "artifact_id": 15800365917,
+    "sha256": "d15270330531a9c9c99e6be180ed8dbe37c584630efce64a8334c0ca98a9d5ae",
+    "binary_sha256": "824b03d6dec09edd4a48f976e4b380c49e12e8b251f0c9b043259d5d399ca0be",
+    "binary_bytes": 62865568,
+    "original_expires_at": "2026-12-11T02:20:21Z"
+  },
+  "web": {
+    "version": "12.4",
+    "artifact_id": 15556704676,
+    "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0",
+    "original_expires_at": "2026-12-09T00:48:50Z"
+  },
+  "ffmpeg": {
+    "version": "9.1-7-gb19b76de55",
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz",
+    "sha256": "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+  },
+  "production_authorized": false,
+  "real_client_acceptance": "NOT_RUN",
+  "installation_request": "NONE",
+  "preservation": {
+    "workflow": ".github/workflows/release-consolidation.yml",
+    "requested_retention_days": 90,
+    "artifact_name": "vivoapk-exact-c08eab1-verified",
+    "format": "Original candidate.zip and web.zip nested unchanged; verify inner SHA256, not outer ZIP equivalence"
+  }
+}

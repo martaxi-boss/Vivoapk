@@ -1,0 +1,99 @@
+name: VivoAPK - consolidate exact approved candidate without deployment
+on:
+  push:
+    branches: ['vivoapk/release-candidate-20261204']
+    paths:
+      - '.github/workflows/release-consolidation.yml'
+      - 'docs/CANDIDATO.json'
+      - 'third_party/polyfin-core/**'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/bridge-ci.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-and-preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify native tree and exclude historical bridge
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = "martaxi-boss/Vivoapk"
+          test "$(git rev-parse HEAD:third_party/polyfin-core)" = "c9d51dec6613db67daa7c9e71d981d7a0273dff9"
+          for path in cmd internal go.mod go.sum third_party/websocket third_party/polyfin .github/workflows/bridge-ci.yml; do
+            test ! -e "$path"
+          done
+          python3 - <<'PY'
+          import json
+          p=json.load(open("docs/CANDIDATO.json", encoding="utf-8"))
+          assert p["source_commit"] == "c08eab1a6a01437e3be9d70e17915c0b487157ec"
+          assert p["native_tree"] == "c9d51dec6613db67daa7c9e71d981d7a0273dff9"
+          assert p["smoke_run"] == 47302101280 and p["ci_run"] == 47246825688
+          assert p["production_authorized"] is False
+          assert p["real_client_acceptance"] == "NOT_RUN"
+          PY
+      - name: Verify approved runs and preserve original archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/exact-candidate"
+          mkdir -m 700 "$out"
+          export OUT="$out"
+          for run in 47246825688 47302101280; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion' | grep -Fx success
+          done
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$out/candidate.zip" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15800365917/zip"
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$out/web.zip" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15556704676/zip"
+          cp docs/CANDIDATO.json "$out/CANDIDATO.json"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, zipfile
+          out=pathlib.Path(os.environ["OUT"])
+          p=json.loads((out/"CANDIDATO.json").read_text())
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          assert sha((out/"candidate.zip").read_bytes()) == p["package"]["sha256"]
+          assert sha((out/"web.zip").read_bytes()) == p["web"]["sha256"]
+          with zipfile.ZipFile(out/"candidate.zip") as z:
+              expected={"vivoapk","SOURCE_COMMIT","UPSTREAM_COMMIT","LICENSE","ACCEPTANCE","SHA256SUMS"}
+              assert set(z.namelist()) == expected and len(z.namelist()) == 6
+              assert z.read("SOURCE_COMMIT").decode().strip() == p["source_commit"]
+              assert z.read("UPSTREAM_COMMIT").decode().strip() == p["upstream"]["commit"]
+              assert z.getinfo("vivoapk").file_size == p["package"]["binary_bytes"]
+              assert sha(z.read("vivoapk")) == p["package"]["binary_sha256"]
+              seen=set()
+              for line in z.read("SHA256SUMS").decode().splitlines():
+                  digest, name = line.split(maxsplit=1)
+                  name=name.lstrip("*")
+                  assert name in expected-{"SHA256SUMS"} and name not in seen
+                  assert sha(z.read(name))==digest
+                  seen.add(name)
+              assert seen==expected-{"SHA256SUMS"}
+          print("EXACT_APPROVED_ARCHIVES=PASS")
+          print("NATIVE_TREE_UNCHANGED=PASS")
+          print("LEGACY_BRIDGE_EXCLUDED=PASS")
+          print("REAL_CLIENT_ACCEPTANCE=NOT_RUN")
+          print("DEPLOYMENT=NOT_AUTHORIZED")
+          PY
+      - name: Retain original byte-identical ZIPs with manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: vivoapk-exact-c08eab1-verified
+          path: ${{ runner.temp }}/exact-candidate/
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+      - name: Remove temporary archives from runner
+        if: always()
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/exact-candidate"
+          test -n "$RUNNER_TEMP" && test "$out" != /
+          rm -rf -- "$out"
