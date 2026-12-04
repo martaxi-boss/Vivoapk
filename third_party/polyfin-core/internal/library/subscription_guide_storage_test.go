@@ -357,9 +357,22 @@ func TestVivoAPKPrivateGuideArtwork(t *testing.T) {
 			t.Fatal("guide channel icon not restored",err)
 		}
 		ctx := accounts.WithSubscriptionSource(t.Context(),u.ID,f.key.AddonID)
-		items, err := e.service.Programs(ctx,u,e.now,e.now.Add(time.Second))
-		if err != nil || len(items) != 1 || items[0].Images.Primary != icon {
-			t.Fatal("guide programme icon not restored",err)
+		// Native uses a separate indexed reader for windows <= airingSpan.
+		// Exercise both readers, the identifier lookup and the artwork
+		// relay. No private address is allowed in the persisted snapshot.
+		for _, span := range []time.Duration{time.Second, 2 * time.Hour} {
+			items, err := e.service.Programs(ctx, u, e.now, e.now.Add(span))
+			if err != nil || len(items) != 1 || items[0].Images.Primary != icon {
+				t.Fatalf("guide programme icon not restored for window %s: count=%d err=%v", span, len(items), err)
+			}
+			item, err := e.service.Item(ctx, u, items[0].ID)
+			if err != nil || item.Images.Primary != icon {
+				t.Fatal("guide programme detail icon not restored", err)
+			}
+			image, confined, err := e.service.ProgramArtwork(ctx, items[0].ID, "Primary")
+			if err != nil || image != icon || !confined {
+				t.Fatal("guide programme artwork relay input not restored or confined", err)
+			}
 		}
 	}
 	e.assertStorage(u.ID,1,2,1,2)

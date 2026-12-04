@@ -651,7 +651,7 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 				return nil
 			}
 			starts[start{channel, p.Start.UnixNano()}] = true
-			p.Icon = s.addons.OpenAddress(p.Icon)
+			s.openGuideProgrammeArtwork(&p)
 			program, ok := guideItem(byID[channel], p)
 			if !ok {
 				return nil
@@ -686,6 +686,14 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 		from = to
 	}
 	return items, nil
+}
+
+// openGuideProgrammeArtwork is the single decoding boundary for stored
+// programme rows. Short-window, wide-window and direct lookup paths use
+// it before building native items or returning an artwork relay input.
+// Never put decoded private artwork back into the guide tables.
+func (s *Service) openGuideProgrammeArtwork(p *xmltv.Programme) {
+	p.Icon = s.addons.OpenAddress(p.Icon)
 }
 
 // guideItem describes an XMLTV programme of a channel's guide, with its

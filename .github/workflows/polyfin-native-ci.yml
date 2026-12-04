@@ -127,10 +127,19 @@ jobs:
           GOSUMDB: 'off'
         run: |
           set -euo pipefail
+          failures=()
+          passed=0
           check() {
             local pkg="$1" test="$2"
-            go test -mod=readonly -race -v -count=1 -timeout=12m "$pkg" -run "^$test$" | tee "$RUNNER_TEMP/$test.log"
-            grep -F -- "--- PASS: $test" "$RUNNER_TEMP/$test.log"
+            # Every integration check gets a result in this one run.
+            # A failed/missing test must still fail the complete gate.
+            if go test -mod=readonly -race -v -count=1 -timeout=12m "$pkg" -run "^$test$" | tee "$RUNNER_TEMP/$test.log" &&
+               grep -F -- "--- PASS: $test" "$RUNNER_TEMP/$test.log"; then
+              passed=$((passed + 1))
+            else
+              failures+=("$pkg/$test")
+              printf '::error title=Commercial integration::%s/%s failed\n' "$pkg" "$test"
+            fi
           }
           check ./internal/megaott TestNativeProvisionAndPersistentDevice
           check ./internal/megaott TestSubscriptionLifecycleNativePostgres
@@ -165,6 +174,18 @@ jobs:
           check ./internal/megaott TestVivoAPKAuthRetry
           check ./cmd/polyfin TestVivoAPKNativeSchemaIsolation
           check ./internal/backup TestVivoAPKSharedDatabaseBackupGuard
+          {
+            printf '### Commercial integration checks\n\n'
+            printf 'Passed: %s; failed: %s\n\n' "$passed" "${#failures[@]}"
+            if (( ${#failures[@]} )); then
+              printf -- '- FAIL: %s\n' "${failures[@]}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if (( ${#failures[@]} )); then
+            printf 'Failed integration checks:\n'
+            printf '  %s\n' "${failures[@]}"
+            exit 1
+          fi
       - name: Measure native importer at observed real catalog cardinality
         env:
           GOPROXY: 'off'

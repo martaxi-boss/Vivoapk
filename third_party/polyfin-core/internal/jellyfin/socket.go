@@ -270,10 +270,14 @@ func (h *Handler) socket(w http.ResponseWriter, r *http.Request) {
 	defer check.Stop()
 	var catalogue <-chan time.Time
 	var catalogueTimer *time.Timer
-	if c.User.ProviderIssuer==accounts.MegaOTTIssuer && c.Device.SubscriptionSource!=nil{
-		catalogueTimer=time.NewTimer(0)
+	// A deferred catalogue can be in provider backoff. Do not query
+	// PostgreSQL every two seconds for the entire life of every socket.
+	// Keep the initial notification immediate and cap subsequent polling.
+	catalogueDelay := 2 * time.Second
+	if c.User.ProviderIssuer == accounts.MegaOTTIssuer && c.Device.SubscriptionSource != nil {
+		catalogueTimer = time.NewTimer(0)
 		defer catalogueTimer.Stop()
-		catalogue=catalogueTimer.C
+		catalogue = catalogueTimer.C
 	}
 	for {
 		select {
@@ -290,8 +294,9 @@ func (h *Handler) socket(w http.ResponseWriter, r *http.Request) {
 		case <-catalogue:
 			folders,ready,err:=h.Library.SubscriptionCatalogueFolders(ctx,c.User)
 			if err!=nil{return}
-			if !ready{
-				catalogueTimer.Reset(2*time.Second)
+			if !ready {
+				catalogueTimer.Reset(catalogueDelay)
+				catalogueDelay = min(catalogueDelay*2, 30*time.Second)
 				continue
 			}
 			catalogue=nil

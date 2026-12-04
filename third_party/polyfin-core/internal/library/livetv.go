@@ -657,7 +657,9 @@ func (s *Service) guideProgramme(ctx context.Context, ref programRef) (xmltv.Pro
 	if errors.Is(err, pgx.ErrNoRows) {
 		return xmltv.Programme{}, ErrNotFound
 	}
-	p.Icon = s.addons.OpenAddress(p.Icon)
+	if err == nil {
+		s.openGuideProgrammeArtwork(&p)
+	}
 	return p, err
 }
 

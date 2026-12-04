@@ -150,6 +150,7 @@ func (s *Service) airingGuidePrograms(ctx context.Context, v view, channels map[
 			return nil
 		}
 		starts[start{channel, p.Start.UnixNano()}] = true
+		s.openGuideProgrammeArtwork(&p)
 		program, ok := guideItem(byID[channel], p)
 		if !ok {
 			return nil
