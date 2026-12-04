@@ -68,7 +68,7 @@ func (h *Handler) preloadNext(ctx context.Context) {
 	budget := int64(settings.CacheSizeGB) * 1e9 / 4
 	cutoff := h.now().Add(-preloadRecent)
 	for _, user := range users {
-		if user.IsDisabled {
+		if user.IsDisabled || user.ProviderIssuer==accounts.MegaOTTIssuer {
 			continue
 		}
 		for _, episode := range h.episodesToPreload(ctx, user, cutoff, settings.PreloadEpisodes) {
@@ -134,6 +134,7 @@ func (h *Handler) episodesToPreload(ctx context.Context, user accounts.User, cut
 // with each such answer, as for any background work (see
 // library.Background): the passes meanwhile get its answer again.
 func (h *Handler) preloadEpisode(ctx context.Context, user accounts.User, episode library.Item, whole bool, limits source.Preloading) (int64, error) {
+	if user.ProviderIssuer==accounts.MegaOTTIssuer{return 0,nil}
 	// Through Library.Item, as details, for parental control.
 	item, err := h.Library.Item(ctx, user, episode.ID)
 	if err != nil {

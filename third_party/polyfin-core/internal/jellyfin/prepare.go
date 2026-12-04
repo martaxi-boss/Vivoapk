@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -339,7 +340,7 @@ func (h *Handler) prepareTitle(ctx context.Context, from *http.Request, user acc
 		h.leaveEarly(from, item.ID)
 	}
 	settings := h.Accounts.Settings()
-	if !settings.PrepareAhead || len(versions) == 0 {
+	if user.ProviderIssuer==accounts.MegaOTTIssuer || !settings.PrepareAhead || len(versions) == 0 {
 		return
 	}
 	order := preparedOrder(settings, versions, opened)
@@ -400,7 +401,7 @@ func preparedOrder(settings accounts.Settings, versions []library.Version, opene
 // prepareVersions).
 func (h *Handler) preparable(versions []library.Version) []library.Version {
 	return slices.DeleteFunc(slices.Clone(versions), func(v library.Version) bool {
-		return h.Playback.Failed(v.ID) || h.idleTorrent(v)
+		return addons.SubscriptionSourceID(v.Origin.Addon) || h.Playback.Failed(v.ID) || h.idleTorrent(v)
 	})
 }
 
@@ -455,7 +456,7 @@ func (h *Handler) analyzeInTurn(ctx context.Context, versions []library.Version)
 func (h *Handler) prepareListed(r *http.Request, user accounts.User, item library.Item, opened accounts.ID) {
 	from := earlyFrom(r)
 	h.leaveEarly(from, item.ID)
-	if !h.Accounts.Settings().PrepareAhead {
+	if user.ProviderIssuer==accounts.MegaOTTIssuer || !h.Accounts.Settings().PrepareAhead {
 		return
 	}
 	go func() {
@@ -483,7 +484,7 @@ func nextEpisodeLead(settings accounts.Settings) time.Duration {
 // the version playing; an unknown runtime prepares nothing.
 func (h *Handler) prepareNearTheEnd(user accounts.User, device accounts.ID, item library.Item, runtime, position time.Duration) {
 	settings := h.Accounts.Settings()
-	if item.Kind != library.KindEpisode || runtime <= 0 || runtime-position > nextEpisodeLead(settings) || !settings.PrepareAhead {
+	if user.ProviderIssuer==accounts.MegaOTTIssuer || item.Kind != library.KindEpisode || runtime <= 0 || runtime-position > nextEpisodeLead(settings) || !settings.PrepareAhead {
 		return
 	}
 	h.prepare(preparationKey{user: user.ID, title: item.ID, next: true}, func(ctx context.Context) bool {
@@ -555,7 +556,7 @@ func (h *Handler) idleTorrent(version library.Version) bool {
 // playbacks reading the same hosts (see playback.Background). The bytes
 // of its first segment are left to the play (see warmAhead).
 func (h *Handler) analyzeAhead(ctx context.Context, version library.Version) {
-	if h.Playback.Failed(version.ID) {
+	if addons.SubscriptionSourceID(version.Origin.Addon) || h.Playback.Failed(version.ID) {
 		return
 	}
 	ctx = playback.Background(ctx)
@@ -587,6 +588,7 @@ func (h *Handler) analyzeAhead(ctx context.Context, version library.Version) {
 // to play next, within what the user's first segments may read ahead (see
 // preparations.spend): what the source cache holds costs nothing.
 func (h *Handler) warmAhead(ctx context.Context, user accounts.User, version library.Version, start time.Duration) {
+	if user.ProviderIssuer==accounts.MegaOTTIssuer || addons.SubscriptionSourceID(version.Origin.Addon){return}
 	err := h.Playback.WarmAhead(ctx, version, start, func(missing int64) bool {
 		return h.preparations.spend(user.ID, missing)
 	})

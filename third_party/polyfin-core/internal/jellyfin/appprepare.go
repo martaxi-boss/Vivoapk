@@ -60,7 +60,7 @@ func (h *Handler) prepareAsked(w http.ResponseWriter, r *http.Request) {
 		}
 		from = h.asDevice(r, user, devices[i])
 	}
-	if !h.Accounts.Settings().PrepareAhead {
+	if user.ProviderIssuer==accounts.MegaOTTIssuer || !h.Accounts.Settings().PrepareAhead {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

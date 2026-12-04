@@ -179,6 +179,11 @@ ALTER TABLE vivoapk_guide_channel_rows SET (
     autovacuum_analyze_threshold=1000
 );
 `,
+ `-- Tune only commercial snapshot relations; do not alter PostgreSQL server settings.
+ALTER TABLE vivoapk_title_rows SET (autovacuum_vacuum_scale_factor=0.05,autovacuum_analyze_scale_factor=0.05);
+ALTER TABLE vivoapk_live_rows SET (autovacuum_vacuum_scale_factor=0.05,autovacuum_analyze_scale_factor=0.05);
+ALTER TABLE vivoapk_live_routes SET (autovacuum_vacuum_scale_factor=0.05,autovacuum_analyze_scale_factor=0.05);
+`,
 }
 func vivoapkChecksum(sql string)string{
  sum:=sha256.Sum256([]byte(sql));return hex.EncodeToString(sum[:])

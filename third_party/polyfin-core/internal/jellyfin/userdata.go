@@ -633,7 +633,7 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 	if !audio && event != playbackStopped && (positionKnown || event == playbackStarted) {
 		h.prepareNearTheEnd(user, deviceID, item, runtime, state.Position)
 	}
-	if !audio && event == playbackStarted {
+	if user.ProviderIssuer!=accounts.MegaOTTIssuer && !audio && event == playbackStarted {
 		h.queueImages(ctx, user, deviceID, item, mediaSource)
 		h.findInAudio(ctx, user, item, mediaSource)
 		h.findSpeech(ctx, user, item, mediaSource)
