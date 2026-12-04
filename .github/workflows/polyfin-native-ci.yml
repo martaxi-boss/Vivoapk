@@ -151,6 +151,9 @@ jobs:
           check ./internal/jellyfin TestVivoAPKCommercialCompleteOrder
           check ./internal/jellyfin TestSubscriptionRequestRevocation
           check ./internal/playback TestVivoAPKSealedHLSLink
+          check ./internal/playback TestVivoAPKStableHLSPlaylist
+          check ./internal/playback TestVivoAPKStableFileGrant
+          check ./internal/jellyfin TestVivoAPKCommercialLiveHTTP
           check ./internal/iptv TestVivoAPKStagedNativeSource
           check ./internal/iptv TestVivoAPKDeferredNativeCatalog
           check ./internal/iptv TestVivoAPKPrivateCatalogue

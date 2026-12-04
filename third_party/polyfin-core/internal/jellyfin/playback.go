@@ -1717,7 +1717,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request) {
 	// The files of an HLS playlist relayed are the same play's (see
 	// liveFile), named with a grant signed once one is named.
 	grantToken := sync.OnceValue(func() string {
-		return h.filesGrant(grant, user, version)
+		return h.filesGrantForRequest(r, grant, user, version)
 	})
 	link := func(target, name string) string { return h.liveLink(r, item.ID, grantToken())(target, name) }
 	if err := h.Playback.Serve(w, r, version, playback.Delivery{Relay: relay, ContentType: contentType, Link: link}); err != nil && r.Context().Err() == nil {

@@ -396,12 +396,39 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 	}
 	fields := requestedFields(r)
 	var airing map[accounts.ID]library.Item
-	if current || !currentSet {
+	if (current || !currentSet) && to > from {
 		page := make([]accounts.ID, 0, to-from)
 		for _, channel := range channels[from:to] {
 			page = append(page, channel.ID)
 		}
-		if airing, err = h.airing(r, user, page); err != nil {
+		if h.SubscriptionUser != nil && h.SubscriptionUser(user) {
+			// CurrentProgram is optional enrichment of an already authorized
+			// channel list. A slow commercial EPG must not hold that list
+			// indefinitely. Only our own elapsed deadline can degrade it;
+			// authorization failures, cancellations and other errors do not.
+			guideCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			airing, err = h.airing(r.WithContext(guideCtx), user, page)
+			timedOut := errors.Is(guideCtx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded)
+			cancel()
+			if timedOut && r.Context().Err() == nil {
+				fresh, ok, authErr := h.signedInCaller(r.Clone(r.Context()))
+				if authErr != nil {
+					h.internalError(w, r, authErr)
+					return
+				}
+				if !ok || fresh.User.ID != user.ID || fresh.User.SubscriptionEpoch != user.SubscriptionEpoch ||
+					fresh.Device.ID != callerFrom(r.Context()).Device.ID || !fresh.User.LiveTv ||
+					h.outsideHours(fresh.User) || remoteRefused(r, fresh.User) {
+					processingError(w, http.StatusForbidden)
+					return
+				}
+				h.Logger.Warn("Current programmes exceeded the channel listing deadline; serving authorized channels without enrichment")
+				airing, err = nil, nil
+			}
+		} else {
+			airing, err = h.airing(r, user, page)
+		}
+		if err != nil {
 			h.browseError(w, r, err)
 			return
 		}
@@ -1315,7 +1342,7 @@ func (h *Handler) serveChannel(w http.ResponseWriter, r *http.Request, user acco
 		err = h.Playback.ServeChannel(w, r, version, relay)
 	} else if relay {
 		// The files the playlist names are the same play's.
-		err = h.Playback.ServeLive(w, r, version, "", h.liveLink(r, channel.ID, h.filesGrant(accepted, user, version)))
+		err = h.Playback.ServeLive(w, r, version, "", h.liveLink(r, channel.ID, h.filesGrantForRequest(r, accepted, user, version)))
 	} else {
 		err = h.Playback.Serve(w, r, version, playback.Delivery{})
 	}
@@ -1333,7 +1360,8 @@ func (h *Handler) liveLink(r *http.Request, channel accounts.ID, grant string) f
 		if h.SubscriptionUser!=nil{
 			// A signed base64 URL is not confidential. Keep the native
 			// playlist/file relay and conceal both target and filename.
-			sealed:=h.Playback.Signer().SealLink(grant,target)
+			sealed := h.Playback.Signer().StableLink(grant, target)
+			if sealed == "" { return "" }
 			ext:=strings.ToLower(path.Ext(name))
 			switch ext{case ".m3u8",".ts",".m4s",".mp4",".aac",".vtt",".key",".mp3",".webvtt":default:ext=""}
 			q:=url.Values{grantParameter:{grant},"sealed":{sealed}}

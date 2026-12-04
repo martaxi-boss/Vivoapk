@@ -67,6 +67,8 @@ const grantDomain = "polyfin.playback.grant"
 // Signer signs and checks grants with the server's secret.
 type Signer struct {
 	secret []byte
+	// Stable HLS links retain only bounded, volatile ciphertext and grants.
+	stable *stableHLSLinks
 	// domain is what the MAC of the grants starts with, grantDomain when
 	// empty.
 	domain string
@@ -74,7 +76,7 @@ type Signer struct {
 
 // NewSigner returns a signer using secret, which must stay private.
 func NewSigner(secret []byte) Signer {
-	return Signer{secret: secret}
+	return Signer{secret: secret, stable: newStableHLSLinks()}
 }
 
 // Domain returns a signer of the same secret whose grants are those of
