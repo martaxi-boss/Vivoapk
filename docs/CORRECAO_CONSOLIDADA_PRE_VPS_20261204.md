@@ -1,5 +1,7 @@
 # Correção consolidada pré-VPS — 04/12/2026
 
+**Histórico da versão 9d7bafc (instalada às 18:45 UTC); não instalar novamente.** A regressão real e novo candidato estão em [REGRESSAO_REAL_LIVETV_20261204.md](REGRESSAO_REAL_LIVETV_20261204.md).
+
 Base 4da42920 (CI 47359913346); produção continua be7dbdfe. Referência fixa Polyfin v0.101.1, Jellyfin Web v12.4. Sem intervenção VPS, sem alteração da aplicação oficial, sem dependências de produção ou migração SQL.
 
 ## Alterações e validação por lacuna
