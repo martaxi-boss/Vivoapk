@@ -7,3 +7,5 @@ O VivoAPK integra o núcleo independente Polyfin v0.101.1 e as adaptações come
 Build exclusivamente em `third_party/polyfin-core/cmd/polyfin`. A árvore nativa coincide com a revisão aprovada; o código bridge foi retirado deste ramo e continua no histórico e main para recuperação. Não compilar a raiz. [Arquitetura](docs/ARQUITETURA_VIVOAPK.md) · [Núcleo e proveniência](docs/NUCLEO_POLYFIN.md) · [Arquivo](docs/ARQUIVO.md) · [Contrato de aceitação](docs/ACEITACAO_20261204.md).
 
 A próxima auditoria final é de leitura. Só após autorização expressa será possível preparar a VPS e executar aceitação real. Não criar pedidos de instalação, não alterar serviços, tokens ou cofres.
+
+[Consolidação aprovada e pacote preservado por 90 dias](docs/RECIBO_CONSOLIDACAO.json). As duas aprovações anteriores e a consolidação não substituem a aceitação real.
