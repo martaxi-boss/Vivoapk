@@ -1,0 +1,69 @@
+{
+  "schema": 2,
+  "project": "VivoAPK",
+  "status": "INSTALLED_ACTIVE",
+  "canonical_branch": "vivoapk/release-candidate-20261204",
+  "candidate_branch": "vivoapk/release-candidate-20261204",
+  "source_commit": "0587a3fcfad2b11eecb59a10f0a347342b3febdf",
+  "native_tree": "9bf468a475a8a7e2ca6c0d4fd86d505a01d3db9a",
+  "source_validation_branch": "vivoapk/consolidated-functional-20261204",
+  "upstream": {
+    "version": "v0.101.1",
+    "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+    "license": "MIT"
+  },
+  "ci_run": 47332377424,
+  "smoke_commit": "ea54257b681617f1981358a5fd60e459c7a81fa3",
+  "smoke_run": 47337868228,
+  "delivery_run": 47338860434,
+  "package": {
+    "artifact_id": 15841484344,
+    "sha256": "6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9",
+    "zip_bytes": 22475354,
+    "binary_sha256": "5970f9f32a2c2423498eefe995432fcefa3c3f95f6c66ba8b8017671b0ed32bb",
+    "binary_bytes": 63008928,
+    "original_expires_at": "2026-12-11T12:44:28Z",
+    "release_tag": "vivoapk-acceptance-0587a3f",
+    "asset": "candidate.zip",
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-0587a3f"
+  },
+  "web": {
+    "version": "12.4",
+    "artifact_id": 15556704676,
+    "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0",
+    "original_expires_at": "2026-12-09T00:48:50Z"
+  },
+  "ffmpeg": {
+    "version": "9.1-7-gb19b76de55",
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz",
+    "sha256": "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+  },
+  "runtime": {
+    "service": "vivoapk-bridge.service",
+    "schema": "vivoapk_native",
+    "public_address": "https://serveriptv.duckdns.org",
+    "checkout_present": false,
+    "installed_at": "2026-12-04T12:59:20.431552+00:00",
+    "update_run": 47339280087,
+    "update_artifact": 15842566972,
+    "preflight_run": 47338780785,
+    "hygiene_run": 47340844349,
+    "hygiene_artifact": 15844203854,
+    "hygiene_verified_at": "2026-12-04T13:08:45.980846+00:00",
+    "hygiene_checks_passed": 15,
+    "hygiene_checks_total": 15,
+    "delivery_staging_remaining": 0
+  },
+  "recovery": {
+    "source_commit": "c08eab1a6a01437e3be9d70e17915c0b487157ec",
+    "native_tree": "c9d51dec6613db67daa7c9e71d981d7a0273dff9",
+    "binary_sha256": "824b03d6dec09edd4a48f976e4b380c49e12e8b251f0c9b043259d5d399ca0be",
+    "manifest": "archive/c08eab1/CANDIDATO.json",
+    "preservation_receipt": "archive/c08eab1/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-c08eab1",
+    "verified": true
+  },
+  "real_client_acceptance": "NOT_RUN",
+  "installation_request": "COMPLETED",
+  "new_installation_authorized": false
+}

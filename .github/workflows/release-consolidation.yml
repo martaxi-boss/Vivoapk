@@ -39,7 +39,7 @@ jobs:
             test ! -e "$path"
           done
           jq -e '.status == "INSTALLED_ACTIVE" and .runtime.checkout_present == false and .new_installation_authorized == false and .recovery.verified == true' docs/CANDIDATO.json >/dev/null
-          test "$(jq -er .recovery.source_commit docs/CANDIDATO.json)" = "$(jq -er .source_commit docs/archive/c08eab1/CANDIDATO.json)"
+          test "$(jq -er .recovery.source_commit docs/CANDIDATO.json)" = "$(jq -er .source_commit docs/archive/0587a3f/CANDIDATO.json)"
           echo 'EXACT_NATIVE_TREE_ALIGNMENT=PASS'
       - name: Verify CI, smoke, delivery and published immutable-by-hash package
         env:

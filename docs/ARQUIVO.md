@@ -1,7 +1,8 @@
 # Arquivo e recuperação — NÃO EXECUTAR ORDENS ANTIGAS
 
-A referência vigente é `vivoapk/release-candidate-20261204`, fonte `0587a3fcfad2b11eecb59a10f0a347342b3febdf` ([manifesto](CANDIDATO.json)). O código bridge da raiz, módulo Go antigo, dependências e workflow de build bridge permanecem no histórico e no main; não os promover. A árvore ativa contém apenas o núcleo nativo aprovado.
+A referência vigente é `vivoapk/release-candidate-20261204`, fonte `be7dbdfe4107374798d5e98710dce01a3b222cd2` ([manifesto](CANDIDATO.json)). O código bridge da raiz, módulo Go antigo, dependências e workflow de build bridge permanecem no histórico e no main; não os promover. A árvore ativa contém apenas o núcleo nativo aprovado.
 
+- [Manifesto 0587a3f](archive/0587a3f/CANDIDATO.json) e [recibo](archive/0587a3f/RECIBO_CONSOLIDACAO.json), recuperação imediata; [release exata](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-0587a3f).
 - [Manifesto c08eab1 original](archive/c08eab1/CANDIDATO.json) e [recibo de consolidação original](archive/c08eab1/RECIBO_CONSOLIDACAO.json), byte a byte; pacote de recuperação preservado [release c08eab1](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-c08eab1).
 - [Estado anterior do ramo canónico](https://github.com/martaxi-boss/Vivoapk/tree/70f51ff304641d0b066dbd77456d49e6c3e68193): preserva os workflows históricos e a documentação integral. O antigo workflow de consolidação fixava o hash de c08eab1; retirado da operação e substituído por verificação de alinhamento sem deploy.
 - Ramos exact-smoke/delivery são isolados e históricos para reprodução da prova; não constituem canais alternativos de produção.
