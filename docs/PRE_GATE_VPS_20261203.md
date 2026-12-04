@@ -1,5 +1,7 @@
 # VivoAPK — pacote, arranque e pré-gate VPS (03/12/2026)
 
+> **HISTÓRICO — NÃO EXECUTAR.** Estado e decisões desta revisão foram substituídos pela [auditoria de 04/12/2026](AUDITORIA_ALINHAMENTO_20261204.md), pelo [BOOTSTRAP](../BOOTSTRAP.md) e pelo [estado efetivo](ESTADO_PRODUCAO.md). Evidências anteriores preservadas abaixo; não são instruções vigentes nem autorização VPS.
+
 **Decisão: pacote e arranque validados; pré-gate de infraestrutura realizado em leitura; instalação NÃO AUTORIZADA.** O serviço existente continua ativo. Nenhum ficheiro, serviço, schema, cofre ou configuração de produção foi modificado nesta fase. A próxima operação de escrita requer autorização expressa e mecanismo Ferrari/REA autorizado.
 
 ## Proveniência e validação independente

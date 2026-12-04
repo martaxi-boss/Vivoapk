@@ -1,5 +1,7 @@
 # Auditoria comparativa final — 03/12/2026
 
+> **HISTÓRICO — NÃO EXECUTAR.** Estado e decisões desta revisão foram substituídos pela [auditoria de 04/12/2026](AUDITORIA_ALINHAMENTO_20261204.md), pelo [BOOTSTRAP](../BOOTSTRAP.md) e pelo [estado efetivo](ESTADO_PRODUCAO.md). Evidências anteriores preservadas abaixo; não são instruções vigentes nem autorização VPS.
+
 **NO-GO: não preparar nem instalar na VPS. Corrigir e validar primeiro no GitHub.** Esta auditoria prevalece sobre a aprovação limitada da CI e o pré-gate de infraestrutura anteriores. Não é uma autorização de execução. Nenhuma alteração ao código, VPS, tokens ou serviço ativo nesta auditoria.
 
 ## Base verificada

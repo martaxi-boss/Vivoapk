@@ -1,5 +1,7 @@
 # Resolução por subscrição Mega OTT — revisão da Etapa 4
 
+> **HISTÓRICO — NÃO EXECUTAR.** Estado e decisões desta revisão foram substituídos pela [auditoria de 04/12/2026](AUDITORIA_ALINHAMENTO_20261204.md), pelo [BOOTSTRAP](../BOOTSTRAP.md) e pelo [estado efetivo](ESTADO_PRODUCAO.md). Evidências anteriores preservadas abaixo; não são instruções vigentes nem autorização VPS.
+
 ## Contrato vigente
 
 Referências: [API Mega OTT atual](https://megaott.net/docs/subscriptions#retrieve-a-subscription-by-username), [autenticação](https://megaott.net/docs/authentication), [Polyfin v0.100.1, contas Xtream](https://github.com/moodiness/polyfin/blob/v0.100.1/docs/iptv.md#xtream-codes-accounts), [contrato nativo Jellyfin 12.4](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/UserController.cs), [PINK IPTV histórico, referência apenas de descoberta](https://github.com/martaxi-boss/pink-iptv/blob/32f3638d3e02f01558ef86127d865956f5c52e64/docs/MEGA_OTT_INTEGRATION.md).

@@ -1,5 +1,7 @@
 # Correção integrada das lacunas — 03/12/2026
 
+> **HISTÓRICO — NÃO EXECUTAR.** Estado e decisões desta revisão foram substituídos pela [auditoria de 04/12/2026](AUDITORIA_ALINHAMENTO_20261204.md), pelo [BOOTSTRAP](../BOOTSTRAP.md) e pelo [estado efetivo](ESTADO_PRODUCAO.md). Evidências anteriores preservadas abaixo; não são instruções vigentes nem autorização VPS.
+
 ## Resultado vigente — candidato EPG temporário aprovado no smoke exato
 
 - [Smoke #47232679470](https://github.com/martaxi-boss/Vivoapk/actions/runs/47232679470) SUCCESS, com o ZIP aprovado pela CI #47225509827: artefacto #15784667237, revisão `844ebc1c1e1b1370b3032c8de61a14deb788d947`, SHA256 ZIP 519f08fdea91ad1e6732c4be029c7dd4a1d97c66ba3ed2bdfb90dad95ce2c2b9. Executável ELF amd64: 62804128 bytes, SHA256 147051206da2dec8af933399c80dc8962d6728d2daadda34acdca9c2b4fd0baa. Web original SHA256 0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0 e FFmpeg fixado verificados.
