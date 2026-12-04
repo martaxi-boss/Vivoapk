@@ -1,4 +1,4 @@
-name: VivoAPK - exact candidate startup and restricted EPG storage preflight
+name: VivoAPK - exact candidate upgrade and rollback preflight
 on:
   push:
     branches: ['vivoapk/exact-smoke-20261204']
@@ -26,9 +26,11 @@ jobs:
           work="/tmp/vivoapk-native-smoke-20261204"
           test ! -e "$work" && test ! -L "$work"
           mkdir -m 755 "$work"
-          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/candidate.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15800365917/zip'
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/candidate.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15841484344/zip'
           curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/web.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15556704676/zip'
-          echo "d15270330531a9c9c99e6be180ed8dbe37c584630efce64a8334c0ca98a9d5ae  $work/candidate.zip" | sha256sum -c -
+          echo "6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9  $work/candidate.zip" | sha256sum -c -
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/previous.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15800365917/zip'
+          echo "d15270330531a9c9c99e6be180ed8dbe37c584630efce64a8334c0ca98a9d5ae  $work/previous.zip" | sha256sum -c -
           echo "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0  $work/web.zip" | sha256sum -c -
           curl -fsSL --retry 3 --retry-all-errors -o "$work/ffmpeg.tar.xz" 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
           echo "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  $work/ffmpeg.tar.xz" | sha256sum -c -
@@ -69,7 +71,7 @@ jobs:
           sudo ip6tables -N VIVOAPK_SMOKE
           sudo ip6tables -A VIVOAPK_SMOKE -j REJECT
           sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$uid" -j VIVOAPK_SMOKE
-      - name: Verify the exact package and start, stop and restart the native server
+      - name: Verify exact packages, upgrade, restart and rollback in the disposable database
         run: |
           set -euo pipefail
           sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" /usr/bin/python3 -I -B .github/scripts/native-candidate-smoke-20261204.py "/tmp/vivoapk-native-smoke-20261204"

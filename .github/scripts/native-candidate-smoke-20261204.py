@@ -4,9 +4,12 @@ import base64, hashlib, json, os, pwd, re, secrets, signal, stat, subprocess, sy
 from pathlib import Path
 import urllib.error, urllib.request, zipfile
 
-SOURCE = "c08eab1a6a01437e3be9d70e17915c0b487157ec"
+SOURCE = "0587a3fcfad2b11eecb59a10f0a347342b3febdf"
+PREVIOUS_SOURCE = "c08eab1a6a01437e3be9d70e17915c0b487157ec"
+PREVIOUS_PACKAGE = "d15270330531a9c9c99e6be180ed8dbe37c584630efce64a8334c0ca98a9d5ae"
+PREVIOUS_BINARY = "824b03d6dec09edd4a48f976e4b380c49e12e8b251f0c9b043259d5d399ca0be"
 UPSTREAM = "0d5f5adbf1f13b9355c74187268a9356531df80e"
-PACKAGE = "d15270330531a9c9c99e6be180ed8dbe37c584630efce64a8334c0ca98a9d5ae"
+PACKAGE = "6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9"
 WEB = "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
 BASE = "http://127.0.0.1:18097"
 def require(ok, label):
@@ -61,17 +64,13 @@ def stop(proc):
             proc.wait(timeout=10)
             raise RuntimeError("forced termination required")
     require(proc.returncode == 0, "native process did not stop cleanly")
-def smoke(work):
-    require(os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
-            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "not a hosted runner")
-    require(work.is_dir() and not work.is_symlink() and work.resolve() == work
-            and work.name == "vivoapk-native-smoke-20261204", "unexpected workspace")
-    unzip(work / "candidate.zip", work / "package", PACKAGE, 160_000_000)
-    package = work / "package"
+def verify_package(work, archive, directory, source, package_sha, expected_binary=None, expected_size=None):
+    unzip(work / archive, work / directory, package_sha, 160_000_000)
+    package = work / directory
     require({p.name for p in package.iterdir()} ==
             {"vivoapk", "SOURCE_COMMIT", "UPSTREAM_COMMIT", "LICENSE", "ACCEPTANCE", "SHA256SUMS"},
             "unexpected candidate manifest")
-    require((package / "SOURCE_COMMIT").read_text().strip() == SOURCE
+    require((package / "SOURCE_COMMIT").read_text().strip() == source
             and (package / "UPSTREAM_COMMIT").read_text().strip() == UPSTREAM, "incorrect provenance")
     expected = {"vivoapk", "SOURCE_COMMIT", "UPSTREAM_COMMIT", "LICENSE", "ACCEPTANCE"}
     manifest = {}
@@ -82,13 +81,24 @@ def smoke(work):
         manifest[name] = h
     require(set(manifest) == expected, "incomplete manifest")
     binary = package / "vivoapk"
-    require(manifest["vivoapk"] == "824b03d6dec09edd4a48f976e4b380c49e12e8b251f0c9b043259d5d399ca0be" and binary.stat().st_size == 62865568, "incorrect exact executable")
+    if expected_binary is not None:
+        require(manifest["vivoapk"] == expected_binary and binary.stat().st_size == expected_size,
+                "incorrect previous executable")
     with binary.open("rb") as f:
         elf = f.read(20)
     require(elf[:6] == b"\x7fELF\x02\x01" and int.from_bytes(elf[18:20], "little") == 62, "not ELF linux amd64")
     binary.chmod(0o755)
-    print("PACKAGE_SHA256_VERIFIED=" + PACKAGE, flush=True)
+    print("SOURCE_COMMIT=" + source, "PACKAGE_SHA256_VERIFIED=" + package_sha, flush=True)
     print("BINARY_SHA256=" + manifest["vivoapk"], "BINARY_BYTES=" + str(binary.stat().st_size), flush=True)
+    return binary
+def smoke(work):
+    require(os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "not a hosted runner")
+    require(work.is_dir() and not work.is_symlink() and work.resolve() == work
+            and work.name == "vivoapk-native-smoke-20261204", "unexpected workspace")
+    binary = verify_package(work, "candidate.zip", "package", SOURCE, PACKAGE)
+    previous = verify_package(work, "previous.zip", "previous", PREVIOUS_SOURCE, PREVIOUS_PACKAGE,
+                              PREVIOUS_BINARY, 62865568)
     unzip(work / "web.zip", work / "official", WEB, 500_000_000)
     web = work / "official" / "web"
     require((web / "index.html").is_file(), "official Web missing")
@@ -117,14 +127,17 @@ def smoke(work):
                 ["ip6tables", "-C", "OUTPUT", "-m", "owner", "--uid-owner", str(user.pw_uid), "-j", "VIVOAPK_SMOKE"]):
         run(cmd, timeout=10)
     print("FIXTURE_EGRESS=LOOPBACK_DATABASE_AND_ESTABLISHED_ONLY", flush=True)
-    version = run([str(binary), "version"], env=env, user=user.pw_uid, group=user.pw_gid,
-                  extra_groups=[], capture_output=True, timeout=10).stdout.strip()
-    require(version == "0.101.1-vivoapk.c08eab1a", "wrong executable version")
-    ids = []
-    for attempt in (1, 2):
+    for executable, source in ((previous, PREVIOUS_SOURCE), (binary, SOURCE)):
+        version = run([str(executable), "version"], env=env, user=user.pw_uid, group=user.pw_gid,
+                      extra_groups=[], capture_output=True, timeout=10).stdout.strip()
+        require(version == "0.101.1-vivoapk." + source[:8], "wrong executable version")
+    ids, ledgers = [], []
+    for attempt, (phase, executable) in enumerate((
+        ("BASELINE", previous), ("UPGRADE", binary), ("RESTART", binary), ("ROLLBACK", previous)
+    ), 1):
         log = work / ("startup-" + str(attempt) + ".log")
         with log.open("wb") as stream:
-            proc = subprocess.Popen([str(binary), "serve"], env=env, cwd=data, stdout=stream, stderr=subprocess.STDOUT,
+            proc = subprocess.Popen([str(executable), "serve"], env=env, cwd=data, stdout=stream, stderr=subprocess.STDOUT,
                                     user=user.pw_uid, group=user.pw_gid, extra_groups=[], start_new_session=True)
             try:
                 deadline = time.monotonic() + 150
@@ -158,10 +171,14 @@ def smoke(work):
                 sql("BEGIN; SET LOCAL ROLE vivoapk_smoke; SET LOCAL search_path TO vivoapk_native; CREATE TEMP TABLE vivoapk_epg_stage_channels (LIKE live_guide_channels INCLUDING DEFAULTS INCLUDING CONSTRAINTS) ON COMMIT DROP; CREATE TEMP TABLE vivoapk_epg_stage_programmes (LIKE live_guide_programmes INCLUDING DEFAULTS INCLUDING CONSTRAINTS) ON COMMIT DROP; COMMIT")
                 require(sql("SELECT count(*) FROM pg_class WHERE relpersistence='t' AND relname IN ('vivoapk_epg_stage_channels','vivoapk_epg_stage_programmes')") == "0", "temporary guide staging survived commit")
                 print("RESTRICTED_ROLE_TEMP_AND_EPG_MAINTENANCE_" + str(attempt) + "=PASS", flush=True)
-                print("START_" + str(attempt) + "=PASS", flush=True)
+                ledgers.append(sql("SELECT string_agg(version::text || ':' || checksum, ',' ORDER BY version) FROM vivoapk_native.vivoapk_schema_migrations"))
+                print("START_" + str(attempt) + "_" + phase + "=PASS", flush=True)
             finally:
                 stop(proc)
-    require(ids[0] == ids[1], "server identity changed after restart")
+    require(len(ids) == 4 and len(set(ids)) == 1, "server identity changed during upgrade or rollback")
+    require(len(ledgers) == 4 and len(set(ledgers)) == 1, "schema migration ledger changed during upgrade or rollback")
+    print("NATIVE_UPGRADE_RESTART_ROLLBACK_FIXTURE=PASS", flush=True)
+    print("EXACT_MIGRATION_LEDGER_PRESERVED=PASS", flush=True)
     require(sql("SELECT replace(id::text,'-','') FROM vivoapk_native.server_identity") == ids[0],
             "database identity mismatch")
     print("NATIVE_RESTART_IDENTITY_PERSISTENT=PASS", flush=True)
