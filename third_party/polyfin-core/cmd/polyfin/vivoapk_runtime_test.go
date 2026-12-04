@@ -94,9 +94,7 @@ func TestVivoAPKNativeSchemaIsolation(t *testing.T) {
 	const expectedCommercialVersion = 8
 	var commercial, first, last, malformed int
 	err = pool.QueryRow(ctx, `SELECT count(*), coalesce(min(version),0), coalesce(max(version),0),
-		count(*) FILTER (WHERE checksum !~ '^[0-9a-f]{64}
-}
-)
+		count(*) FILTER (WHERE length(checksum) <> 64 OR translate(checksum, '0123456789abcdef', '') <> '')
 		FROM vivoapk_schema_migrations`).Scan(&commercial,&first,&last,&malformed)
 	if err!=nil || commercial!=expectedCommercialVersion || first!=1 || last!=expectedCommercialVersion || malformed!=0 {
 		t.Fatalf("commercial migration ledger mismatch: count=%d first=%d last=%d malformed=%d err=%v",
