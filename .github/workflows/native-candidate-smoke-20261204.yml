@@ -26,11 +26,11 @@ jobs:
           work="/tmp/vivoapk-native-smoke-20261204"
           test ! -e "$work" && test ! -L "$work"
           mkdir -m 755 "$work"
-          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/candidate.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15849196894/zip'
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/candidate.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15876161142/zip'
           curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/web.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15556704676/zip'
-          echo "53c0baf2be5d1f9a8537876cbbeb8c002533916a60d57fda83c6fd1aebb6fbac  $work/candidate.zip" | sha256sum -c -
-          curl -fsSL --retry 3 --retry-all-errors --proto '=https' --proto-redir '=https' -o "$work/previous.zip" 'https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-0587a3f/candidate.zip'
-          echo "6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9  $work/previous.zip" | sha256sum -c -
+          echo "f778e32bf6c2b84146eef761f126f359996aa10201d4e61bfea3f822416bdbbd  $work/candidate.zip" | sha256sum -c -
+          curl -fsSL --retry 3 --retry-all-errors --proto '=https' --proto-redir '=https' -o "$work/previous.zip" 'https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-be7dbdf/candidate.zip'
+          echo "53c0baf2be5d1f9a8537876cbbeb8c002533916a60d57fda83c6fd1aebb6fbac  $work/previous.zip" | sha256sum -c -
           echo "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0  $work/web.zip" | sha256sum -c -
           curl -fsSL --retry 3 --retry-all-errors -o "$work/ffmpeg.tar.xz" 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
           echo "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  $work/ffmpeg.tar.xz" | sha256sum -c -

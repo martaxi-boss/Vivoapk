@@ -4,12 +4,12 @@ import base64, hashlib, json, os, pwd, re, secrets, signal, stat, subprocess, sy
 from pathlib import Path
 import urllib.error, urllib.request, zipfile
 
-SOURCE = "be7dbdfe4107374798d5e98710dce01a3b222cd2"
-PREVIOUS_SOURCE = "0587a3fcfad2b11eecb59a10f0a347342b3febdf"
-PREVIOUS_PACKAGE = "6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9"
-PREVIOUS_BINARY = "5970f9f32a2c2423498eefe995432fcefa3c3f95f6c66ba8b8017671b0ed32bb"
+SOURCE = "9d7bafcac5dd04b566dbc94bb0f131140de7baf2"
+PREVIOUS_SOURCE = "be7dbdfe4107374798d5e98710dce01a3b222cd2"
+PREVIOUS_PACKAGE = "53c0baf2be5d1f9a8537876cbbeb8c002533916a60d57fda83c6fd1aebb6fbac"
+PREVIOUS_BINARY = "2193b39fbd310b3c4da2095e68a519c6847c2041413acf87fd02318e8528ba85"
 UPSTREAM = "0d5f5adbf1f13b9355c74187268a9356531df80e"
-PACKAGE = "53c0baf2be5d1f9a8537876cbbeb8c002533916a60d57fda83c6fd1aebb6fbac"
+PACKAGE = "f778e32bf6c2b84146eef761f126f359996aa10201d4e61bfea3f822416bdbbd"
 WEB = "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
 BASE = "http://127.0.0.1:18097"
 def require(ok, label):
@@ -98,7 +98,7 @@ def smoke(work):
             and work.name == "vivoapk-native-smoke-20261204", "unexpected workspace")
     binary = verify_package(work, "candidate.zip", "package", SOURCE, PACKAGE)
     previous = verify_package(work, "previous.zip", "previous", PREVIOUS_SOURCE, PREVIOUS_PACKAGE,
-                              PREVIOUS_BINARY, 63008928)
+                              PREVIOUS_BINARY, 63013024)
     unzip(work / "web.zip", work / "official", WEB, 500_000_000)
     web = work / "official" / "web"
     require((web / "index.html").is_file(), "official Web missing")
