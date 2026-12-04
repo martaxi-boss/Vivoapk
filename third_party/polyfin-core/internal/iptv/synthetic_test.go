@@ -109,6 +109,7 @@ type syntheticSeries struct {
 	Last     int
 	Modified int64
 	Poster, Background, Trailer string
+	TMDB string
 }
 
 // episodesIn is how many episodes a season of the series has.
@@ -396,7 +397,7 @@ func (s *syntheticServer) playerAPI(w http.ResponseWriter, action string, query 
 			_ = encoder.Encode(map[string]any{"num": i + 1, "name": show.Name, "series_id": show.ID, "cover": cmp.Or(show.Poster, fmt.Sprintf("https://posters.example/s%d.jpg", show.ID)),
 				"plot": "A show of the provider.", "cast": "Ann Zeb, Bob Orb", "director": "Cy Quil", "genre": "Drama", "releaseDate": "2021-03-04",
 				"last_modified": fmt.Sprint(show.Modified), "rating": "8", "backdrop_path": []string{cmp.Or(show.Background, "https://posters.example/b.jpg")}, "youtube_trailer": show.Trailer,
-				"category_id": fmt.Sprint(100 + show.Group)})
+				"category_id": fmt.Sprint(100 + show.Group), "tmdb": show.TMDB})
 		}
 		_, _ = buffered.WriteString("]")
 	case "get_vod_info":

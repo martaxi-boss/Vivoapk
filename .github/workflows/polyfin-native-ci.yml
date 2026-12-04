@@ -156,6 +156,9 @@ jobs:
           check ./internal/playback TestVivoAPKPhysicalBodyTerminalReads
           check ./internal/playback TestVivoAPKCommercialHLSRelayContinuity
           check ./internal/jellyfin TestVivoAPKCommercialLiveHTTP
+          test -x "$POLYFIN_TEST_FFMPEG"
+          check ./internal/jellyfin TestVivoAPKCommercialLivePlaybackHTTP
+          check ./internal/iptv TestVivoAPKCommercialNativeTitleVersions
           check ./internal/iptv TestVivoAPKStagedNativeSource
           check ./internal/iptv TestVivoAPKDeferredNativeCatalog
           check ./internal/iptv TestVivoAPKPrivateCatalogue

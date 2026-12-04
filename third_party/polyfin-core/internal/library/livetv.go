@@ -73,12 +73,27 @@ func (s *Service) channelPage(ctx context.Context, user accounts.User, reuseGuid
 		return nil, nil, nil, err
 	}
 	channels, records := s.channels(ctx, v)
+	// ChannelPageWithGuide records the page before asking for its current
+	// programmes. The guide must not serialize and fingerprint those same
+	// records again when it reuses this very snapshot.
+	var recordedMu sync.Mutex
+	recorded := map[accounts.ID]bool{}
 	recordPage := func(ctx context.Context, shown []Item) error {
 		ids := make(map[accounts.ID]bool, len(shown))
 		for _, channel := range shown {
 			ids[channel.ID] = true
 		}
-		return s.save(ctx, slices.DeleteFunc(slices.Clone(records), func(r record) bool { return !ids[r.ID] }))
+		if err := s.save(ctx, slices.DeleteFunc(slices.Clone(records), func(r record) bool { return !ids[r.ID] })); err != nil {
+			return err
+		}
+		if reuseGuide {
+			recordedMu.Lock()
+			for id := range ids {
+				recorded[id] = true
+			}
+			recordedMu.Unlock()
+		}
+		return nil
 	}
 	if !reuseGuide {
 		return s.overridden(channels), recordPage, nil, nil
@@ -104,7 +119,23 @@ func (s *Service) channelPage(ctx context.Context, user accounts.User, reuseGuid
 		if fresh.lookups != v.lookups {
 			return s.Guide(ctx, user, q)
 		}
-		return s.guideWithChannels(ctx, user, q, fresh, channels, records)
+		channelRecords := records
+		recordedMu.Lock()
+		allRecorded := true
+		for _, id := range q.Channels {
+			if !recorded[id] {
+				allRecorded = false
+				break
+			}
+		}
+		recordedMu.Unlock()
+		if allRecorded {
+			// Only the already-saved channels in this exact request,
+			// never a cached or differently authorized view. The guide
+			// still records any native programmes it actually returns.
+			channelRecords = nil
+		}
+		return s.guideWithChannels(ctx, user, q, fresh, channels, channelRecords)
 	}
 	// The HTTP favorite filter compacts its result in place. Preserve
 	// the unmodified snapshot and native descriptions for the guide.

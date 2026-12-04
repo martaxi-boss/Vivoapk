@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -65,16 +66,23 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	var xml strings.Builder
 	xml.WriteString("<tv>")
 	streams:=make([]map[string]any,0,count)
+	const groups = 125
+	categories := make([]map[string]any, 0, groups)
+	for i := 1; i <= groups; i++ {
+		categories = append(categories, map[string]any{"category_id":fmt.Sprint(i), "category_name":fmt.Sprintf("Fixture group %03d",i)})
+	}
 	for i:=1;i<=count;i++{
 		name:=fmt.Sprintf("Fixture TV %05d",i)
-		row:=map[string]any{"stream_id":i,"name":name,"category_id":"1","num":i}
-		if i <= 100 {
+		row:=map[string]any{"stream_id":i,"name":name,"category_id":fmt.Sprint((i-1)*groups/count+1),"num":i}
+		if i < 100 {
 			row["stream_icon"] = logoURL
 		}
 		if i<=mapped{
 			id:=fmt.Sprintf("fixture-%05d",i)
 			row["epg_channel_id"]=id
-			fmt.Fprintf(&xml,"<channel id=\"%s\"><display-name>%s</display-name></channel>",id,name)
+			fmt.Fprintf(&xml,"<channel id=\"%s\"><display-name>%s</display-name>",id,name)
+			if i==100 {fmt.Fprintf(&xml,"<icon src=\"%s\"/>",logoURL)}
+			xml.WriteString("</channel>")
 		}
 		streams=append(streams,row)
 	}
@@ -89,7 +97,7 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 		var v any
 		switch r.URL.Query().Get("action"){
 		case "":v=map[string]any{"user_info":map[string]any{"auth":1,"max_connections":"1","allowed_output_formats":[]string{"ts"}}}
-		case "get_live_categories":v=[]map[string]any{{"category_id":"1","category_name":"Fixture TV"}}
+		case "get_live_categories":v=categories
 		case "get_live_streams":v=streams
 		default:http.NotFound(w,r);return
 		}
@@ -150,7 +158,11 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	if _, ok := readPrefs("/DisplayPreferences/another-view?client=emby")["landing-livetv"]; ok {
 		t.Fatal("commercial web default spilled into a library preference")
 	}
-	t.Log("COMMERCIAL_NATIVE_LANDING=PASS")
+	// Native client saves this choice; the stock Web selects its tab
+	// from local storage, not merely from the GET preference response.
+	savePrefs(map[string]string{"landing-livetv":"channels","fixture":"preserved"})
+	checkLanding(preferencePath,"channels")
+	t.Log("COMMERCIAL_NATIVE_LANDING_API=PASS (not a browser navigation test)")
 	get:=func(path string)QueryResult{
 		t.Helper()
 		var result QueryResult
@@ -162,7 +174,9 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	plain:=get("/LiveTv/Channels?AddCurrentProgram=false")
 	if plain.TotalRecordCount!=count||len(plain.Items)!=count{t.Fatal("unpaginated channel list truncated")}
 	for _,item:=range plain.Items{if item.CurrentProgram!=nil{t.Fatal("unexpected CurrentProgram")}}
-	all:=get("/LiveTv/Channels")
+	// Exact stock Web 12.4 channel query shape: no explicit Limit.
+	// Keep every channel, not just the first 100 cards the client displays.
+	all:=get("/LiveTv/Channels?StartIndex=0&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary")
 	if all.TotalRecordCount!=count||len(all.Items)!=count{t.Fatal("EPG blocked or truncated the full channel list")}
 	var guided,unguided int
 	for i,item:=range all.Items{
@@ -173,6 +187,10 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	// optional bounded enrichment on a slow runner.
 	if guided!=mapped && guided!=0{t.Fatalf("partial current-program enrichment %d",guided)}
 	if unguided<count-mapped{t.Fatal("unguided channels disappeared")}
+	var importedGroups int
+	if err:=s.pool.QueryRow(ctx,"SELECT count(*) FROM iptv_categories WHERE addon_id=$1",origin.ID).Scan(&importedGroups);err!=nil||importedGroups!=groups{
+		t.Fatalf("native provider groups: %d / %d (%v)",importedGroups,groups,err)
+	}
 	// Match the actual client's 100-item channel grid, and compare
 	// current programme enrichment with the same authorized plain page.
 	pagePlain := get("/LiveTv/Channels?StartIndex=0&Limit=100&AddCurrentProgram=false")
@@ -207,9 +225,15 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 		if !strings.Contains(tag,artworkSeparator) {t.Fatal("channel logo is not signed for the authorized device")}
 		path:="/Items/"+id+"/Images/Primary?"+url.Values{"tag":{tag},"height":{"40"}}.Encode()
 		status,body:=s.call(http.MethodGet,path,"",nil)
-		if status!=http.StatusOK || !bytes.HasPrefix(body,[]byte{0x89,'P','N','G'}) {t.Fatalf("native signed logo response: %d",status)}
+		if status!=http.StatusOK {t.Fatalf("native signed logo response: %d",status)}
+		if img,err:=png.Decode(bytes.NewReader(body));err!=nil||img.Bounds().Dx()==0||img.Bounds().Dy()==0{
+			t.Fatal("channel logo response was not a decodable image",err)
+		}
 	}
 	fetchLogo(first.Items[0].Id, first.Items[0].ImageTags["Primary"])
+	// Channel 100 has only its XMLTV mapping's icon. Keep Polyfin's
+	// native fallback as well as a direct provider logo.
+	fetchLogo(pageGuide.Items[99].Id,pageGuide.Items[99].ImageTags["Primary"])
 	for _, route := range []string{
 		"/LiveTv/Programs/Recommended?IsAiring=true&Limit=1&Fields=ChannelInfo&EnableImages=true&EnableUserData=false",
 		"/LiveTv/Programs?IsAiring=true&Limit=1&ChannelIds="+first.Items[0].Id+"&Fields=ChannelInfo&EnableImages=true&EnableUserData=false",

@@ -132,3 +132,43 @@ func testPrivateCatalogue(t *testing.T,movieCount,seriesCount,channelCount,group
 		assertRetiredFixture(t, e, a, user, token)
 	}
 }
+
+
+// Prove the original Polyfin grouping on a private commercial source.
+// No heuristics on equal cleaned titles: only verified provider TMDB IDs
+// group versions, and missing IDs leave series and movies separate.
+func TestVivoAPKCommercialNativeTitleVersions(t *testing.T) {
+	e,data,a,user,_,_:=newPrivateCatalogueFixture(t,4,4,2,1)
+	ctx:=t.Context()
+	data.movies[0].Name,data.movies[0].TMDB="EN - Fixture Movie (2021) 4K","434343"
+	data.movies[1].Name,data.movies[1].TMDB="PT - Fixture Movie (2021) FHD","434343"
+	data.movies[2].Name,data.movies[2].TMDB="ES - Fixture Movie (2021) HD",""
+	data.series[0].Name,data.series[0].TMDB="EN - Fixture Series (2021)","535353"
+	data.series[1].Name,data.series[1].TMDB="PT - Fixture Series (2021)","535353"
+	data.series[2].Name,data.series[2].TMDB="ES - Fixture Series (2021)",""
+	if err:=e.service.RefreshPending(ctx);err!=nil{t.Fatal(err)}
+	scope:=addons.Personal(user.ID)
+	if err:=e.service.Update(ctx,scope,a.ID,Changes{Options:&OptionsPatch{TitleVersions:new(true)}},true);err!=nil{t.Fatal(err)}
+	counts,err:=e.service.vodCounts(ctx,a.ID)
+	if err!=nil||counts.Movies!=4||counts.ShownMovies!=3||counts.Series!=4||counts.ShownSeries!=3{
+		t.Fatalf("native version grouping (with unverified identities kept separate): %+v %v",counts,err)
+	}
+	for _,tc:=range []struct{typ string; leader,member,unknown int}{
+		{typeMovie,data.movies[0].ID,data.movies[1].ID,data.movies[2].ID},
+		{typeSeries,data.series[0].ID,data.series[1].ID,data.series[2].ID},
+	}{
+		leader:=titleID(a.ID,tc.typ,fmt.Sprint(tc.leader))
+		member:=titleID(a.ID,tc.typ,fmt.Sprint(tc.member))
+		unknown:=titleID(a.ID,tc.typ,fmt.Sprint(tc.unknown))
+		joined,err:=e.service.Grouped(ctx,a.ID,member)
+		if err!=nil||joined!=leader{t.Fatal("verified variants did not retain the native group",err)}
+		if _,err:=e.service.Meta(ctx,a.ID,unknown);err!=nil{t.Fatal("unverified title was hidden by grouping",err)}
+	}
+	streams,err:=e.service.Streams(ctx,a.ID,titleID(a.ID,typeMovie,fmt.Sprint(data.movies[0].ID)))
+	if err!=nil||len(streams)!=2{t.Fatal("movie languages/qualities were lost",err)}
+	meta,err:=e.service.Meta(ctx,a.ID,titleID(a.ID,typeSeries,fmt.Sprint(data.series[0].ID)))
+	if err!=nil||len(meta.Videos)==0{t.Fatal("grouped series has no native episodes",err)}
+	streams,err=e.service.Streams(ctx,a.ID,meta.Videos[0].ID)
+	if err!=nil||len(streams)!=2{t.Fatal("episode variants were lost",err)}
+	t.Log("COMMERCIAL_NATIVE_TITLE_VERSIONS=PASS")
+}

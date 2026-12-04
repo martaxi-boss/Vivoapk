@@ -602,6 +602,10 @@ const subscriptionGuideWindowSQL = `WITH mapped AS MATERIALIZED (
 	FROM vivoapk_live_guide_programmes p
 	JOIN live_guides g ON g.id = p.guide_id AND g.generation = p.generation
 	WHERE p.guide_id = ANY($2::uuid[]) AND p.ends_at > $5 AND p.starts_at < $6
+	-- A page may need only a few of the channels in a large shared
+	-- snapshot. Filter by the already authorized mapped pairs before
+	-- materializing it, without multiplying rows shared by guide twins.
+	AND EXISTS (SELECT 1 FROM mapped c WHERE c.guide_id = p.guide_id AND c.xmltv_id = p.xmltv_id)
 )
 SELECT c.channel_id, p.guide_id, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
 	p.categories, coalesce(p.season, 0), coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown
