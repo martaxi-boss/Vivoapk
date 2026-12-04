@@ -264,6 +264,13 @@ func (h *Handler) socket(w http.ResponseWriter, r *http.Request) {
 	// and reminded once three quarters of it went by in silence.
 	check := time.NewTicker(socketLost / 5)
 	defer check.Stop()
+	var catalogue <-chan time.Time
+	var catalogueTimer *time.Timer
+	if c.User.ProviderIssuer==accounts.MegaOTTIssuer && c.Device.SubscriptionSource!=nil{
+		catalogueTimer=time.NewTimer(0)
+		defer catalogueTimer.Stop()
+		catalogue=catalogueTimer.C
+	}
 	for {
 		select {
 		case kind, open := <-kinds:
@@ -276,6 +283,21 @@ func (h *Handler) socket(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+		case <-catalogue:
+			folders,ready,err:=h.Library.SubscriptionCatalogueFolders(ctx,c.User)
+			if err!=nil{return}
+			if !ready{
+				catalogueTimer.Reset(2*time.Second)
+				continue
+			}
+			catalogue=nil
+			ids:=make([]string,0,len(folders))
+			for _,id:=range folders{ids=append(ids,id.String())}
+			if !send("LibraryChanged",map[string]any{
+				"FoldersAddedTo":ids,"FoldersRemovedFrom":[]string{},
+				"ItemsAdded":[]string{},"ItemsRemoved":[]string{},"ItemsUpdated":[]string{},
+				"CollectionFolders":ids,"IsEmpty":len(ids)==0,
+			}){return}
 		case <-check.C:
 			switch silent := time.Since(alive); {
 			case silent >= socketLost:
