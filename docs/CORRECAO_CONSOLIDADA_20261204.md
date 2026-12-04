@@ -1,0 +1,9 @@
+# Candidato funcional consolidado — 04/12/2026
+
+Base: 8493d4abf2a658af47e3356de84e14bec1ff2eba, correção de Live TV já aprovada (CI #47320677900). Produção continua c08eab1. Não instalar este candidato antes de CI, smoke e aceitação.
+
+A4: remover o limite de 50.000 da ordenação comercial normal, sem alterar StoredNamePool original nem guardar todo o catálogo como items. Usar o SELECT nativo de catálogo com os mesmos predicados de fonte, tipo, categoria, visibilidade, agrupamento e nomes aprendidos; percorrer linhas e reter apenas projeções de ordenação. Ordenar com NameKey/CompareNames e comparadores nativos; hidratar e guardar somente a página escolhida através de filtro SQL dos face keys, validando novamente fonte, categoria, identidade e títulos ocultos. O cache mantém o orçamento original de 128 MiB e os dois builds concorrentes. A escolha de projeção compacta em vez de uma collation SQL aproximada preserva a normalização Unicode e overrides nativos, sem novo schema, duplicação persistente de catálogo, nem migração. Não é uma alegação de O(1) RAM: os campos leves são proporcionais à lista, e a medição do custo real é obrigatória.
+
+O caminho acelerado cobre bibliotecas comerciais homogéneas, sem limite explícito, sem tradução e sem restrições de classificação. Outros caminhos conservam o comportamento original e podem continuar sujeitos ao limite: não contornar restrições. Teste HTTP de 50.007 títulos, páginas iniciais/finais e registos materializados, mais regressão de comparadores. Não confundir compilação com aceitação real.
+
+A5: sem identidade TMDB/IMDb comprovada não agrupar versões pelo nome. A6: metadados XML e cobertura ainda necessitam de evidência; não inventar dados. A7: streaming no final. Nenhuma alteração a media, autenticação, quotas, DNS, Nginx, Web, FFmpeg ou serviço ativo.

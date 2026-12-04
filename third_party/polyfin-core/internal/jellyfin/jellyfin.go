@@ -380,7 +380,7 @@ func New(options Options) *Handler {
 	// measured at each order, which would encode every title. Each read
 	// keeps one orderIdle again.
 	h.nameOrders = cache.NewLasting[drawKey, nameOrder](100, func() time.Duration { return orderIdle }, func() time.Time { return h.now() }).
-		Sized(nameOrdersBytes, func(o nameOrder) int { return len(o.items) * nameOrderTitleSize }).Sliding()
+		Sized(nameOrdersBytes, func(o nameOrder) int { return o.size() }).Sliding()
 	h.nameBuilds = newNameBuilds()
 	h.requests.ended = time.Now()
 	h.syncPlay = newSyncPlay(h.canPlay, h.writeSyncPlay, h.syncPlayConnected, func() time.Time { return h.now() }, options.Logger)
