@@ -370,7 +370,16 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only the channels of the page asked are recorded, and their state
 	// read, but when only favorites are listed.
-	channels, record, err := h.Library.ChannelPage(r.Context(), user)
+	commercial := h.SubscriptionUser != nil && h.SubscriptionUser(user)
+	var channels []library.Item
+	var record func(context.Context, []library.Item) error
+	var guide func(context.Context, library.GuideQuery) ([]library.Item, error)
+	var err error
+	if commercial && (current || !currentSet) {
+		channels, record, guide, err = h.Library.ChannelPageWithGuide(r.Context(), user)
+	} else {
+		channels, record, err = h.Library.ChannelPage(r.Context(), user)
+	}
 	if err != nil {
 		h.browseError(w, r, err)
 		return
@@ -401,13 +410,13 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 		for _, channel := range channels[from:to] {
 			page = append(page, channel.ID)
 		}
-		if h.SubscriptionUser != nil && h.SubscriptionUser(user) {
+		if commercial {
 			// CurrentProgram is optional enrichment of an already authorized
 			// channel list. A slow commercial EPG must not hold that list
 			// indefinitely. Only our own elapsed deadline can degrade it;
 			// authorization failures, cancellations and other errors do not.
 			guideCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-			airing, err = h.airing(r.WithContext(guideCtx), user, page)
+			airing, err = airingWithGuide(guideCtx, page, guide)
 			timedOut := errors.Is(guideCtx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded)
 			cancel()
 			if timedOut && r.Context().Err() == nil {
@@ -475,8 +484,14 @@ func (h *Handler) addCurrentPrograms(r *http.Request, user accounts.User, dtos [
 // airing maps each of channels to the programme it airs now; nil asks
 // for every channel.
 func (h *Handler) airing(r *http.Request, user accounts.User, channels []accounts.ID) (map[accounts.ID]library.Item, error) {
+	return airingWithGuide(r.Context(), channels, func(ctx context.Context, q library.GuideQuery) ([]library.Item, error) {
+		return h.Library.Guide(ctx, user, q)
+	})
+}
+
+func airingWithGuide(ctx context.Context, channels []accounts.ID, guide func(context.Context, library.GuideQuery) ([]library.Item, error)) (map[accounts.ID]library.Item, error) {
 	now := time.Now()
-	programs, err := h.Library.Guide(r.Context(), user, library.GuideQuery{From: now, To: now.Add(time.Second), Channels: channels})
+	programs, err := guide(ctx, library.GuideQuery{From: now, To: now.Add(time.Second), Channels: channels})
 	airing := map[accounts.ID]library.Item{}
 	for _, program := range programs {
 		if !program.StartDate.After(now) {

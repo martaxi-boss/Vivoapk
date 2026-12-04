@@ -52,18 +52,63 @@ func (s *Service) Channels(ctx context.Context, user accounts.User) ([]Item, err
 // answer shows, which apps find again by their identifiers. A guide
 // lists hundreds of channels a page at a time, out of thousands.
 func (s *Service) ChannelPage(ctx context.Context, user accounts.User) ([]Item, func(context.Context, []Item) error, error) {
+	items, record, _, err := s.channelPage(ctx, user, false)
+	return items, record, err
+}
+
+// ChannelPageWithGuide supplies the normal channel listing and its guide
+// reader for the same commercial request. IPTV lineups are already cached
+// by the native source, but channels still builds every Item, record and
+// guide-icon lookup on each call. Reuse that work for CurrentProgram only,
+// not across requests or when the authorized view has been rebuilt.
+func (s *Service) ChannelPageWithGuide(ctx context.Context, user accounts.User) ([]Item, func(context.Context, []Item) error,
+	func(context.Context, GuideQuery) ([]Item, error), error) {
+	return s.channelPage(ctx, user, true)
+}
+
+func (s *Service) channelPage(ctx context.Context, user accounts.User, reuseGuide bool) ([]Item, func(context.Context, []Item) error,
+	func(context.Context, GuideQuery) ([]Item, error), error) {
 	v, err := s.view(ctx, user)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	channels, records := s.channels(ctx, v)
-	return s.overridden(channels), func(ctx context.Context, shown []Item) error {
+	recordPage := func(ctx context.Context, shown []Item) error {
 		ids := make(map[accounts.ID]bool, len(shown))
 		for _, channel := range shown {
 			ids[channel.ID] = true
 		}
 		return s.save(ctx, slices.DeleteFunc(slices.Clone(records), func(r record) bool { return !ids[r.ID] }))
-	}, nil
+	}
+	if !reuseGuide {
+		return s.overridden(channels), recordPage, nil, nil
+	}
+	selected, commercial := accounts.SubscriptionSource(ctx, user.ID)
+	request, _ := ctx.Value(requestViewsKey{}).(*requestViews)
+	guide := func(ctx context.Context, q GuideQuery) ([]Item, error) {
+		// Respect the native view's lifetime and scope. No reusable global
+		// cache or extra provider access is introduced.
+		current, scoped := accounts.SubscriptionSource(ctx, user.ID)
+		currentRequest, _ := ctx.Value(requestViewsKey{}).(*requestViews)
+		if !commercial || !scoped || selected != current || request == nil || request != currentRequest ||
+			q.Kept || q.Channels == nil || q.OneTwin || q.To.Sub(q.From) > time.Second {
+			return s.Guide(ctx, user, q)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		fresh, err := s.view(ctx, user)
+		if err != nil {
+			return nil, err
+		}
+		if fresh.lookups != v.lookups {
+			return s.Guide(ctx, user, q)
+		}
+		return s.guideWithChannels(ctx, user, q, fresh, channels, records)
+	}
+	// The HTTP favorite filter compacts its result in place. Preserve
+	// the unmodified snapshot and native descriptions for the guide.
+	return slices.Clone(s.overridden(channels)), recordPage, guide, nil
 }
 
 // channels lists the channels of a view, with the records that find them
@@ -322,6 +367,17 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 	if err != nil {
 		return nil, err
 	}
+	read := ctx
+	if q.Kept {
+		read = withKeptOrLater(ctx)
+	}
+	all, channelRecords := s.channels(read, v)
+	return s.guideWithChannels(ctx, user, q, v, all, channelRecords)
+}
+
+// guideWithChannels is the original guide construction over an already
+// authorized channel snapshot. Separate reads still construct their own.
+func (s *Service) guideWithChannels(ctx context.Context, user accounts.User, q GuideQuery, v view, all []Item, channelRecords []record) ([]Item, error) {
 	// The commercial guide view joins deduplicated snapshots. Its measured
 	// short-window path must filter the snapshot once, not use a per-channel
 	// span join. Keep the upstream path for ordinary Polyfin sources.
@@ -330,7 +386,7 @@ func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) (
 	if q.Kept {
 		read = withKeptOrLater(ctx)
 	}
-	all, channelRecords := s.channels(read, v)
+	var err error
 	var wanted map[accounts.ID]bool
 	if q.Channels != nil {
 		wanted = make(map[accounts.ID]bool, len(q.Channels))

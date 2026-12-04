@@ -98,7 +98,7 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 		var result QueryResult
 		start:=time.Now()
 		if code:=s.get(t,path,token,&result);code!=http.StatusOK{t.Fatalf("native HTTP %s: %d",path,code)}
-		t.Logf("LIVE_HTTP elapsed=%s items=%d total=%d",time.Since(start),len(result.Items),result.TotalRecordCount)
+		t.Logf("LIVE_HTTP path=%s elapsed=%s items=%d total=%d",path,time.Since(start),len(result.Items),result.TotalRecordCount)
 		return result
 	}
 	plain:=get("/LiveTv/Channels?AddCurrentProgram=false")
@@ -115,6 +115,21 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	// optional bounded enrichment on a slow runner.
 	if guided!=mapped && guided!=0{t.Fatalf("partial current-program enrichment %d",guided)}
 	if unguided<count-mapped{t.Fatal("unguided channels disappeared")}
+	// Match the actual client's 100-item channel grid, and compare
+	// current programme enrichment with the same authorized plain page.
+	pagePlain := get("/LiveTv/Channels?StartIndex=0&Limit=100&AddCurrentProgram=false")
+	pageGuide := get("/LiveTv/Channels?StartIndex=0&Limit=100")
+	if len(pagePlain.Items)!=100 || len(pageGuide.Items)!=100 || pagePlain.TotalRecordCount!=count || pageGuide.TotalRecordCount!=count {
+		t.Fatal("native 100-channel page truncated")
+	}
+	for i, item := range pageGuide.Items {
+		if item.Id!=pagePlain.Items[i].Id || item.Id!=plain.Items[i].Id || pagePlain.Items[i].CurrentProgram!=nil || item.CurrentProgram==nil {
+			t.Fatalf("100-channel page identity or current programme changed at %d",i)
+		}
+		if all.Items[i].CurrentProgram!=nil && item.CurrentProgram.Id!=all.Items[i].CurrentProgram.Id {
+			t.Fatalf("current programme identifier changed at %d",i)
+		}
+	}
 	first:=get("/LiveTv/Channels?StartIndex=0&Limit=1")
 	if len(first.Items)!=1||first.Items[0].CurrentProgram==nil||first.TotalRecordCount!=count{t.Fatal("first guided channel missing")}
 	last:=get(fmt.Sprintf("/LiveTv/Channels?StartIndex=%d&Limit=1",count-1))
