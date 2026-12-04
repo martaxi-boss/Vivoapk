@@ -166,9 +166,30 @@ func TestVivoAPKCommercialNativeTitleVersions(t *testing.T) {
 	}
 	streams,err:=e.service.Streams(ctx,a.ID,titleID(a.ID,typeMovie,fmt.Sprint(data.movies[0].ID)))
 	if err!=nil||len(streams)!=2{t.Fatal("movie languages/qualities were lost",err)}
-	meta,err:=e.service.Meta(ctx,a.ID,titleID(a.ID,typeSeries,fmt.Sprint(data.series[0].ID)))
-	if err!=nil||len(meta.Videos)==0{t.Fatal("grouped series has no native episodes",err)}
-	streams,err=e.service.Streams(ctx,a.ID,meta.Videos[0].ID)
-	if err!=nil||len(streams)!=2{t.Fatal("episode variants were lost",err)}
+	// The native library's describedSeries opens the title via Opening(ctx).
+	// A plain catalogue read must not eagerly fetch every series' details.
+	seriesID := titleID(a.ID, typeSeries, fmt.Sprint(data.series[0].ID))
+	listed, err := e.service.Meta(ctx, a.ID, seriesID)
+	if err != nil || len(listed.Videos) != 0 {
+		t.Fatalf("unopened group unexpectedly loaded episodes: %d (%v)", len(listed.Videos), err)
+	}
+	meta, err := e.service.Meta(Opening(ctx), a.ID, seriesID)
+	if err != nil || len(meta.Videos) == 0 {
+		t.Fatal("opened grouped series has no native episodes", err)
+	}
+	streams, err = e.service.Streams(ctx, a.ID, meta.Videos[0].ID)
+	if err != nil || len(streams) != 2 {
+		t.Fatal("episode variants were lost", err)
+	}
+	// Reopening from the sealed detail store must retain the episode IDs.
+	cached, err := e.service.Meta(ctx, a.ID, seriesID)
+	if err != nil || len(cached.Videos) != len(meta.Videos) {
+		t.Fatalf("cached grouped episodes changed: %d / %d (%v)", len(cached.Videos), len(meta.Videos), err)
+	}
+	for i, video := range meta.Videos {
+		if cached.Videos[i].ID != video.ID {
+			t.Fatalf("cached episode ID changed at %d", i)
+		}
+	}
 	t.Log("COMMERCIAL_NATIVE_TITLE_VERSIONS=PASS")
 }

@@ -11,3 +11,7 @@ Base 4da42920 (CI 47359913346); produção continua be7dbdfe. Referência fixa P
 6. Gate: CI único existente Native/Postgres16/Package, testes anteriores mantidos. Só após aprovação verificar pacote exato e atualização/reinício/rollback; não promover automaticamente. Aceitação real dos clientes, EPG da origem, variantes sem ID e apresentação da app permanecem dependentes da fonte/dispositivo.
 
 Não modificar Jellyfin, Polyfin original fora das adaptações necessárias, credenciais, catálogo real ou recuperação. Este documento descreve alterações propostas no código; evidência de execução pendente.
+
+## Seguimento do CI #47391817420
+
+Native SUCCESS. PostgreSQL16 falhou exclusivamente em TestVivoAPKCommercialNativeTitleVersions (grouped series has no native episodes); Package não executado. Os testes CommercialLiveHTTP (7611 canais, 3654 programas atuais), logos, HLS contínuo (12 reloads, 24 segmentos) e CommercialLivePlaybackHTTP (2 canais, 6 segmentos H264/AAC descodificados, pico 1 ligação) passaram. O teste de séries chamava Meta(ctx) sem Opening(ctx), enquanto library.describedSeries e o groupMeta original usam a abertura explícita para obter detalhes Xtream. Corrigir apenas o teste: verificar leitura sem episódios antes de abrir, abertura explícita, variantes e identidade dos episódios conservados após a leitura da cache. Manter a exigência de duas versões do episódio e as restantes regressões. Não ativar TitleVersions em produção. Nova execução integral obrigatória; não alegar PASS antes do resultado. Nenhuma escrita na VPS.
