@@ -239,10 +239,21 @@ func TestVivoAPKGuideRevocationDuringDownload(t *testing.T){
 	e.assertStorage(u.ID,0,0,0,0)
 	var staging int
 	if err:=e.service.db.QueryRow(ctx,"SELECT count(*) FROM live_guide_channels WHERE guide_id=$1",a.id).Scan(&staging);err!=nil||staging!=0{t.Fatal("revoked guide left staging channels",err)}
-	e.refresh(u,a)
+	// Renewal must issue a new authorization epoch. Prove that the
+	// previous snapshot of the account cannot read even a newly
+	// published guide, while its fresh authorized identity can.
+	fresh, err := e.users.User(ctx, u.ID)
+	if err != nil || fresh.SubscriptionEpoch <= u.SubscriptionEpoch {
+		t.Fatal("subscription renewal did not advance authorization", err)
+	}
+	e.refresh(fresh,a)
 	e.assertStorage(u.ID,1,1,1,1)
-	e.assertGuide(u,a,"Old authorization")
-	e.remove(u,a)
+	staleCtx := accounts.WithSubscriptionSource(ctx,u.ID,a.key.AddonID)
+	if items, err := e.service.Programs(staleCtx,u,e.now,e.now.Add(time.Second)); !errors.Is(err,iptv.ErrLoginRefused) || len(items)!=0 {
+		t.Fatal("stale authorization read renewed guide", err)
+	}
+	e.assertGuide(fresh,a,"Old authorization")
+	e.remove(fresh,a)
 	e.assertStorage(u.ID,0,0,0,0)
 	t.Log("EPG_REVOCATION_AND_RENEWAL=PASS")
 }

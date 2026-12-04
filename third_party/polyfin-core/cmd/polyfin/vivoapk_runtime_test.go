@@ -88,6 +88,26 @@ func TestVivoAPKNativeSchemaIsolation(t *testing.T) {
 	}
 	if err:=verifyNativeSchema(ctx,pool);err!=nil {t.Fatal(err)}
 	if err:=database.Migrate(ctx,pool,logger);err!=nil{t.Fatal(err)}
-	var commercial int
-	if err:=pool.QueryRow(ctx,"SELECT count(*) FROM vivoapk_schema_migrations").Scan(&commercial);err!=nil||commercial!=6{t.Fatal("separate commercial migration ledger missing")}
+	// Six original migrations plus the two append-only migrations for
+	// commercial snapshot maintenance and native personal-state projection.
+	// Keep an exact expected version, not a lower bound or a skipped check.
+	const expectedCommercialVersion = 8
+	var commercial, first, last, malformed int
+	err = pool.QueryRow(ctx, `SELECT count(*), coalesce(min(version),0), coalesce(max(version),0),
+		count(*) FILTER (WHERE checksum !~ '^[0-9a-f]{64}
+}
+)
+		FROM vivoapk_schema_migrations`).Scan(&commercial,&first,&last,&malformed)
+	if err!=nil || commercial!=expectedCommercialVersion || first!=1 || last!=expectedCommercialVersion || malformed!=0 {
+		t.Fatalf("commercial migration ledger mismatch: count=%d first=%d last=%d malformed=%d err=%v",
+			commercial,first,last,malformed,err)
+	}
+	// Migrate's second invocation above also validates every stored checksum.
+	for _, relation := range []string{"vivoapk_personal_aliases","vivoapk_user_data"} {
+		var exists bool
+		if err:=pool.QueryRow(ctx,`SELECT EXISTS (SELECT 1 FROM pg_views
+			WHERE schemaname=current_schema() AND viewname=$1)`,relation).Scan(&exists);err!=nil||!exists {
+			t.Fatalf("commercial migration view %s missing: %v",relation,err)
+		}
+	}
 }
