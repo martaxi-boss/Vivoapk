@@ -151,3 +151,28 @@ func TestSubscriptionPhysicalConnections(t *testing.T){
 	if left!=0{t.Fatal("physical admission retained idle groups")}
 	t.Log("PHYSICAL_MEDIA_HTTP_QUOTA=PASS")
 }
+
+func TestSubscriptionStaleEpoch(t *testing.T) {
+	owner:=accounts.ID{1}
+	origin:=accounts.ID{2}
+	origin[6]=0x80
+	origin[8]=0x80
+	s:=&Service{}
+	s.LiveSources(func(context.Context,accounts.ID)(iptv.Limit,error){
+		return iptv.Limit{Connections:1,Subscription:owner,Epoch:2},nil
+	},nil)
+	old:=int64(1)
+	v:=library.Version{Origin:library.Origin{Addon:origin},SubscriptionEpoch:&old}
+	if _,release,err:=s.physicalSlot(t.Context(),v);!errors.Is(err,iptv.ErrLoginRefused){
+		if release!=nil{release()}
+		t.Fatalf("stale version: %v",err)
+	}
+	v.SubscriptionEpoch=nil
+	if _,release,err:=s.physicalSlot(accounts.WithSubscriptionMediaEpoch(t.Context(),owner,1),v);!errors.Is(err,iptv.ErrLoginRefused){
+		if release!=nil{release()}
+		t.Fatalf("stale request: %v",err)
+	}
+	_,release,err:=s.physicalSlot(accounts.WithSubscriptionMediaEpoch(t.Context(),owner,2),v)
+	if err!=nil{t.Fatal(err)}
+	release()
+}

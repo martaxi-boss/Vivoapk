@@ -75,6 +75,12 @@ func (s *Service) physicalSlot(ctx context.Context, v library.Version) (iptv.Lim
 		if bound.Connections<=0 || (bound.ExpiresAt!=nil && !time.Now().Before(*bound.ExpiresAt)) {
 			return iptv.Limit{}, nil, iptv.ErrLoginRefused
 		}
+		if v.SubscriptionEpoch!=nil && *v.SubscriptionEpoch!=bound.Epoch {
+			return iptv.Limit{},nil,iptv.ErrLoginRefused
+		}
+		if epoch,ok:=accounts.SubscriptionMediaEpoch(ctx,bound.Subscription);ok && epoch!=bound.Epoch {
+			return iptv.Limit{},nil,iptv.ErrLoginRefused
+		}
 		q:= &s.physical
 		q.mu.Lock()
 		if err:=wait.Err();err!=nil{

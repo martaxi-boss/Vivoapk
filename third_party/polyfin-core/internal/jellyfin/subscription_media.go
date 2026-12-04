@@ -94,9 +94,11 @@ func(h *Handler)attachSubscriptionSource(r *http.Request,user accounts.User,devi
  if h.SubscriptionUser==nil{return true}
  if device.UserID!=user.ID||device.SubscriptionSource==nil||*device.SubscriptionSource==(accounts.ID{}){return false}
  if selected,ok:=accounts.SubscriptionSource(r.Context(),user.ID);ok{
-  return selected==*device.SubscriptionSource
+  if selected!=*device.SubscriptionSource{return false}
+  if epoch,ok:=accounts.SubscriptionMediaEpoch(r.Context(),user.ID);ok{return epoch==user.SubscriptionEpoch}
  }
  ctx:=accounts.WithSubscriptionSource(r.Context(),user.ID,*device.SubscriptionSource)
+ ctx=accounts.WithSubscriptionMediaEpoch(ctx,user.ID,user.SubscriptionEpoch)
  *r=*r.WithContext(library.PerRequest(ctx))
  return true
 }

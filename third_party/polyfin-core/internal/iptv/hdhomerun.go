@@ -222,6 +222,7 @@ type Limit struct {
 	Subscription accounts.ID
 	// ExpiresAt bounds detached media requests as well as native app leases.
 	ExpiresAt *time.Time
+	Epoch int64
 }
 
 // TunerState is what the admin app shows of a tuner: its device and model,

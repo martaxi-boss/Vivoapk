@@ -83,6 +83,8 @@ type Version struct {
 	// connections while it plays, as a channel's stream does: a replay
 	// programme's, from an IPTV provider's archive.
 	HoldsConnection bool
+	// SubscriptionEpoch is request-local authorization, not catalogue identity.
+	SubscriptionEpoch *int64
 	// Subtitles are the version's own subtitle files, which it offers
 	// after its title's: those beside a local file, and those the addon
 	// lists with the stream (see VersionSubtitle).
@@ -340,7 +342,7 @@ func (s *Service) target(ctx context.Context, user accounts.User, id accounts.ID
 // addons, in addon order, each file once, waiting for every addon.
 func (s *Service) Versions(ctx context.Context, user accounts.User, id accounts.ID) ([]Version, error) {
 	versions, _, err := s.versionsOf(ctx, user, id, waitAll)
-	return versions, err
+	return authorizedVersions(user, versions), err
 }
 
 // CachedVersions lists an item's versions only if every addon's streams for
@@ -349,7 +351,7 @@ func (s *Service) Versions(ctx context.Context, user accounts.User, id accounts.
 // title they show.
 func (s *Service) CachedVersions(ctx context.Context, user accounts.User, id accounts.ID) ([]Version, bool) {
 	versions, complete, err := s.versionsOf(ctx, user, id, knownOnly)
-	return versions, err == nil && complete
+	return authorizedVersions(user, versions), err == nil && complete
 }
 
 // VersionsToPlay lists the versions of a movie or an episode for a play:
@@ -364,7 +366,27 @@ func (s *Service) CachedVersions(ctx context.Context, user accounts.User, id acc
 // left out; when none of the versions plays, the caller waits for the new
 // answers with Versions, which joins the requests under way.
 func (s *Service) VersionsToPlay(ctx context.Context, user accounts.User, id accounts.ID) (versions []Version, complete bool, err error) {
-	return s.versionsOf(ctx, user, id, staleNow)
+	versions, complete, err = s.versionsOf(ctx, user, id, staleNow)
+	return authorizedVersions(user, versions), complete, err
+}
+
+func authorizedVersion(user accounts.User, v Version) Version {
+	if user.ProviderIssuer == accounts.MegaOTTIssuer && addons.SubscriptionSourceID(v.Origin.Addon) {
+		epoch := user.SubscriptionEpoch
+		v.SubscriptionEpoch = &epoch
+	}
+	return v
+}
+
+func authorizedVersions(user accounts.User, versions []Version) []Version {
+	if user.ProviderIssuer != accounts.MegaOTTIssuer {
+		return versions
+	}
+	versions = slices.Clone(versions)
+	for i := range versions {
+		versions[i] = authorizedVersion(user, versions[i])
+	}
+	return versions
 }
 
 // defaultPlayGrace is how long a play that has a version to play waits for
@@ -729,7 +751,7 @@ func (s *Service) Version(ctx context.Context, user accounts.User, item, id acco
 					return Version{}, err
 				}
 			}
-			return mine, nil
+			return authorizedVersion(user, mine), nil
 		}
 	}
 	versions, err := s.Versions(ctx, user, item)
