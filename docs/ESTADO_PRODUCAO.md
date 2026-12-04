@@ -1,8 +1,10 @@
 # Estado efetivo — VivoAPK — 04/12/2026
 
-**Atualização — primeira aceitação Android:** login e importação real observados; página Programas vazia, reprodução pendente. [Evidência e diagnóstico](ACEITACAO_ANDROID_20261204.md). As medições de arranque abaixo são históricas.
+**Estado consolidado — 04/12/2026, 11:16 UTC:** produção c08eab1 ativa e confirmada; aceitação Android parcial (filmes, séries, áudio e legendas funcionais; Replay em reprodução). Canais/Programas bloqueados, paginação ordenada VOD limitada a 50.000, EPG/metadados e restantes clientes pendentes. Correção Live TV 8493d4a em validação, não instalada. [Auditoria consolidada](AUDITORIA_CONSOLIDADA_20261204.md).
 
-**Instalado e ativo na VPS; CI, smoke e validação técnica PASS. Aceitação real NOT_RUN.** [Recibo pós-instalação](POS_INSTALACAO_20261204.md). Fonte `c08eab1a6a01437e3be9d70e17915c0b487157ec`; árvore nativa `c9d51dec6613db67daa7c9e71d981d7a0273dff9`; ramo único `vivoapk/release-candidate-20261204`. [Manifesto com hashes e IDs](CANDIDATO.json) · [BOOTSTRAP](../BOOTSTRAP.md).
+**Atualização — primeira aceitação Android:** login/importação e reprodução VOD/Replay observados; áudio e legendas testados; Canais e Programas bloqueados, qualidade pendente. [Evidência e diagnóstico](ACEITACAO_ANDROID_20261204.md). As medições de arranque abaixo são históricas.
+
+**Instalado e ativo na VPS; CI, smoke e validação técnica PASS. Aceitação Android parcial.** [Recibo pós-instalação](POS_INSTALACAO_20261204.md). Fonte `c08eab1a6a01437e3be9d70e17915c0b487157ec`; árvore nativa `c9d51dec6613db67daa7c9e71d981d7a0273dff9`; ramo único `vivoapk/release-candidate-20261204`. [Manifesto com hashes e IDs](CANDIDATO.json) · [BOOTSTRAP](../BOOTSTRAP.md).
 
 - [CI #47246825688](https://github.com/martaxi-boss/Vivoapk/actions/runs/47246825688): native/postgres16/package SUCCESS; 33/33 verificações comerciais, regressões e escala.
 - [Smoke #47302101280](https://github.com/martaxi-boss/Vivoapk/actions/runs/47302101280), commit `8a28cfd7f618f305fca6c4883b70130079ab0067`: pacote sem recompilação, hashes exatos, arranque e reinício, oito migrações, Web original, role PostgreSQL restrita, egress bloqueado para o processo, sentinelas antigas intactas, temporários removidos. REAL_CLIENT_ACCEPTANCE=NOT_RUN.

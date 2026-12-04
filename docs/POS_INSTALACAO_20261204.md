@@ -1,8 +1,10 @@
 # VivoAPK — instalação técnica e verificação independente (04/12/2026)
 
-**Atualização — primeira aceitação Android:** login e importação real observados; página Programas vazia, reprodução pendente. [Evidência e diagnóstico](ACEITACAO_ANDROID_20261204.md). As medições de arranque abaixo são históricas.
+**Estado consolidado — 04/12/2026, 11:16 UTC:** produção c08eab1 ativa e confirmada; aceitação Android parcial (filmes, séries, áudio e legendas funcionais; Replay em reprodução). Canais/Programas bloqueados, paginação ordenada VOD limitada a 50.000, EPG/metadados e restantes clientes pendentes. Correção Live TV 8493d4a em validação, não instalada. [Auditoria consolidada](AUDITORIA_CONSOLIDADA_20261204.md).
 
-Estado: **INSTALADO E ATIVO, validação técnica PASS; aceitação real dos clientes NOT_RUN.**
+**Atualização — primeira aceitação Android:** login/importação e reprodução VOD/Replay observados; áudio e legendas testados; Canais e Programas bloqueados, qualidade pendente. [Evidência e diagnóstico](ACEITACAO_ANDROID_20261204.md). As medições de arranque abaixo são históricas.
+
+Estado: **INSTALADO E ATIVO, validação técnica PASS; aceitação Android parcial.**
 
 A instalação foi autorizada e executada pelo proprietário via ConnectBot depois de a ordem integral de instalação não ter sido aceite pela ferramenta ChatGPT. Não atribuir a instalação ao Ferrari. Evidência do proprietário: schema dedicado criado/COMMIT, configuração privada e estado nativo criados, pacote SHA256 aprovado instalado, recuperação preparada, troca controlada e validação técnica às 10:10 UTC. Verificação independente posterior exclusivamente de leitura: [Ferrari/REA #47313607029](https://github.com/martaxi-boss/VPS/actions/runs/47313607029) SUCCESS, [artefacto #15829344534](https://github.com/martaxi-boss/VPS/actions/runs/47313607029/artifacts/15829344534), 10:12 UTC, exit 0, pass=true, 13/13 checks, mutations=0 (escopo declarado). Quality gate Ferrari not_certified; não equivale a certificação funcional.
 

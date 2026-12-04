@@ -1,6 +1,8 @@
 # Gate único de entrega — VivoAPK
 
-**Atualização — primeira aceitação Android:** login e importação real observados; página Programas vazia, reprodução pendente. [Evidência e diagnóstico](ACEITACAO_ANDROID_20261204.md). As medições de arranque abaixo são históricas.
+**Estado consolidado — 04/12/2026, 11:16 UTC:** produção c08eab1 ativa e confirmada; aceitação Android parcial (filmes, séries, áudio e legendas funcionais; Replay em reprodução). Canais/Programas bloqueados, paginação ordenada VOD limitada a 50.000, EPG/metadados e restantes clientes pendentes. Correção Live TV 8493d4a em validação, não instalada. [Auditoria consolidada](AUDITORIA_CONSOLIDADA_20261204.md).
+
+**Atualização — primeira aceitação Android:** login/importação e reprodução VOD/Replay observados; áudio e legendas testados; Canais e Programas bloqueados, qualidade pendente. [Evidência e diagnóstico](ACEITACAO_ANDROID_20261204.md). As medições de arranque abaixo são históricas.
 
 **Atualização 04/12/2026:** pré-instalação e instalação técnica concluídas. [Recibo pós-instalação](POS_INSTALACAO_20261204.md) confirma 13/13 checks. As duas secções de preparação abaixo são históricas para esta versão, não ordens a repetir. Executar somente os testes reais autorizados ainda pendentes.
 
