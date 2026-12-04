@@ -115,7 +115,7 @@ func (s *Service) save(ctx context.Context, records []record) error {
 	}
 	hashes := make([]uint64, len(data))
 	for i := range data {
-		hashes[i] = savedHash(data[i])
+		hashes[i] = savedHash(recordArtworkFingerprint(keys[i],data[i]))
 	}
 	generation, versions := s.saved.lookUp(s.addons.Changes(), ids, hashes)
 	kept, err := s.stillStored(ctx, ids, versions)
@@ -148,7 +148,7 @@ func (s *Service) save(ctx context.Context, records []record) error {
 	// them, are known by their fingerprints.
 	fingerprints = make([]int64, len(data))
 	for i := range data {
-		fingerprints[i] = fingerprint(data[i])
+		fingerprints[i] = fingerprint(recordArtworkFingerprint(keys[i],data[i]))
 	}
 	known, err := s.fingerprinted(ctx, ids, fingerprints)
 	if err != nil {
@@ -459,6 +459,7 @@ func (s *Service) saveNew(ctx context.Context, records []record) error {
 	if err != nil {
 		return err
 	}
+	if err:=s.sealRecordColumns(keys,data);err!=nil{return err}
 	_, err = s.db.Exec(ctx, `INSERT INTO items (id, key, kind, data)
 		SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[], $4::jsonb[]) ON CONFLICT DO NOTHING`, ids, keys, kinds, data)
 	return err
@@ -493,6 +494,8 @@ func (s *Service) upsert(ctx context.Context, records []*record, merged string) 
 // version (xmin) of each item it inserted or merged, as it left it, and
 // the keys of the records it left out.
 func (s *Service) upsertColumns(ctx context.Context, ids []accounts.ID, keys, kinds, data []string, merged string) (map[accounts.ID]uint32, []string, error) {
+	data=slices.Clone(data)
+	if err:=s.sealRecordColumns(keys,data);err!=nil{return nil,nil,err}
 	rows, err := s.db.Query(ctx, `INSERT INTO items (id, key, kind, data)
 		SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[], $4::jsonb[]) ON CONFLICT DO NOTHING RETURNING id, xmin`, ids, keys, kinds, data)
 	if err != nil {
@@ -691,6 +694,7 @@ func (s *Service) load(ctx context.Context, id accounts.ID) (record, error) {
 		return record{}, err
 	}
 	r.ID = id
+	s.openRecordArtwork(&r)
 	return r, nil
 }
 
@@ -729,6 +733,7 @@ func (s *Service) loadRows(ctx context.Context, query string, args ...any) ([]re
 			return nil, err
 		}
 		r.ID = id
+		s.openRecordArtwork(&r)
 		records = append(records, r)
 	}
 	return records, rows.Err()
