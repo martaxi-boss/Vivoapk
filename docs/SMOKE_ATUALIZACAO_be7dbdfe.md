@@ -1,0 +1,5 @@
+# Validação pré-instalação — canais, 04/12/2026
+
+Fonte exata be7dbdfe4107374798d5e98710dce01a3b222cd2, CI #47344528416 Native/PostgreSQL16/Package SUCCESS. Artefacto 15849196894, ZIP SHA256 53c0baf2be5d1f9a8537876cbbeb8c002533916a60d57fda83c6fd1aebb6fbac, 22478025 bytes. Testes: página 100 canais com EPG 1.561477143 s; sem EPG 1.495202384 s; página de 1 com EPG 1.525221483 s versus 3.02008606 s na versão anterior (runs distintos, mesma fixture, não garantia em produção). Sem alterações de migrações.
+
+Reutilizar exclusivamente o ensaio isolado aprovado anterior: verificar ZIP e checksums internos, arrancar a versão instalada 0587a3fcfad2b11eecb59a10f0a347342b3febdf a partir da release exata, atualização, reinício e recuperação no mesmo schema descartável; preservar ledger, identidade e sentinelas; remover temporários. Sem acesso à VPS, sem recompilação, sem contas reais. A versão instalada permanece 0587a3f até validação e promoção controlada. REAL_CLIENT_ACCEPTANCE=NOT_RUN.
