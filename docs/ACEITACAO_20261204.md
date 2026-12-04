@@ -1,5 +1,7 @@
 # Gate único de entrega — VivoAPK
 
+**Atualização — primeira aceitação Android:** login e importação real observados; página Programas vazia, reprodução pendente. [Evidência e diagnóstico](ACEITACAO_ANDROID_20261204.md). As medições de arranque abaixo são históricas.
+
 **Atualização 04/12/2026:** pré-instalação e instalação técnica concluídas. [Recibo pós-instalação](POS_INSTALACAO_20261204.md) confirma 13/13 checks. As duas secções de preparação abaixo são históricas para esta versão, não ordens a repetir. Executar somente os testes reais autorizados ainda pendentes.
 
 ## Antes de qualquer escrita VPS (auditoria de leitura solicitada pelo proprietário)

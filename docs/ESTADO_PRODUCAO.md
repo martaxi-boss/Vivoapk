@@ -1,5 +1,7 @@
 # Estado efetivo — VivoAPK — 04/12/2026
 
+**Atualização — primeira aceitação Android:** login e importação real observados; página Programas vazia, reprodução pendente. [Evidência e diagnóstico](ACEITACAO_ANDROID_20261204.md). As medições de arranque abaixo são históricas.
+
 **Instalado e ativo na VPS; CI, smoke e validação técnica PASS. Aceitação real NOT_RUN.** [Recibo pós-instalação](POS_INSTALACAO_20261204.md). Fonte `c08eab1a6a01437e3be9d70e17915c0b487157ec`; árvore nativa `c9d51dec6613db67daa7c9e71d981d7a0273dff9`; ramo único `vivoapk/release-candidate-20261204`. [Manifesto com hashes e IDs](CANDIDATO.json) · [BOOTSTRAP](../BOOTSTRAP.md).
 
 - [CI #47246825688](https://github.com/martaxi-boss/Vivoapk/actions/runs/47246825688): native/postgres16/package SUCCESS; 33/33 verificações comerciais, regressões e escala.
