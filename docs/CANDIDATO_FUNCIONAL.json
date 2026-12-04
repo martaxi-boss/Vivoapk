@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "VivoAPK",
-  "status": "CI_AND_EXACT_SMOKE_PASSED_NOT_INSTALLED",
+  "status": "CI_SMOKE_AND_PRESERVATION_PASSED_NOT_INSTALLED",
   "source_commit": "9d7bafcac5dd04b566dbc94bb0f131140de7baf2",
   "native_tree": "5c7ed8d574074afdcedf88113e61c52d9855c363",
   "validation_branch": "vivoapk/consolidated-functional-20261204",
@@ -18,7 +18,12 @@
     "zip_bytes": 22480775,
     "binary_sha256": "8a2f6413abb894b1f0e7c30f965c0dc579aafac1b177996d5e207cfb824d8e29",
     "binary_bytes": 63021216,
-    "expires_at": "2026-12-11T18:27:56Z"
+    "expires_at": "2026-12-11T18:27:56Z",
+    "release_tag": "vivoapk-acceptance-9d7bafc",
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-9d7bafc",
+    "asset_url": "https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-9d7bafc/candidate.zip",
+    "release_sha256": "f778e32bf6c2b84146eef761f126f359996aa10201d4e61bfea3f822416bdbbd",
+    "release_hash_verified": true
   },
   "web": {
     "version": "12.4",
@@ -34,5 +39,7 @@
   },
   "production_authorized": false,
   "real_client_acceptance": "NOT_RUN",
-  "installation_request": "NONE"
+  "installation_request": "NONE",
+  "delivery_run": 47399780266,
+  "delivery_commit": "fead767e717aec91bab7d99aec5d7d571439063e"
 }
