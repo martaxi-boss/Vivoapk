@@ -1,7 +1,7 @@
 name: VivoAPK - deliver exact approved binary for authorized acceptance
 on:
   push:
-    branches: ['vivoapk/delivery-c08eab1-20261204']
+    branches: ['vivoapk/delivery-0587a3f-20261204']
     paths: ['.github/workflows/native-exact-delivery-20261204.yml']
 permissions:
   contents: write
@@ -19,38 +19,43 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REPOSITORY" = "$GH_REPO"
-          for run in 47246825688 47302101280 47305020732; do
+          for run in 47332377424 47337868228; do
             gh api "repos/$GH_REPO/actions/runs/$run" --jq .conclusion | grep -Fx success
           done
           work="$RUNNER_TEMP/vivoapk-delivery"
           mkdir -m 700 "$work"
-          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/preserved.zip" "https://api.github.com/repos/$GH_REPO/actions/artifacts/15825234795/zip"
-          echo "8b5965c0f14d49c37712f624e299a589166779acc4143983446b9539f237d7cc  $work/preserved.zip" | sha256sum -c -
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/candidate.zip" "https://api.github.com/repos/$GH_REPO/actions/artifacts/15841484344/zip"
+          echo "6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9  $work/candidate.zip" | sha256sum -c -
           python3 - "$work" <<'PY'
           import hashlib, pathlib, sys, zipfile
-          root=pathlib.Path(sys.argv[1])
-          with zipfile.ZipFile(root/"preserved.zip") as z:
-              assert set(z.namelist()) == {"candidate.zip","web.zip","CANDIDATO.json"}
-              (root/"candidate.zip").write_bytes(z.read("candidate.zip"))
-          p=root/"candidate.zip"
-          assert hashlib.sha256(p.read_bytes()).hexdigest()=="d15270330531a9c9c99e6be180ed8dbe37c584630efce64a8334c0ca98a9d5ae"
+          p=pathlib.Path(sys.argv[1])/"candidate.zip"
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=="6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9"
           with zipfile.ZipFile(p) as z:
-              assert set(z.namelist())=={"vivoapk","SOURCE_COMMIT","UPSTREAM_COMMIT","LICENSE","ACCEPTANCE","SHA256SUMS"}
-              assert z.read("SOURCE_COMMIT").decode().strip()=="c08eab1a6a01437e3be9d70e17915c0b487157ec"
-              assert hashlib.sha256(z.read("vivoapk")).hexdigest()=="824b03d6dec09edd4a48f976e4b380c49e12e8b251f0c9b043259d5d399ca0be"
+              assert len(z.namelist())==6 and set(z.namelist())=={"vivoapk","SOURCE_COMMIT","UPSTREAM_COMMIT","LICENSE","ACCEPTANCE","SHA256SUMS"}
+              assert z.read("SOURCE_COMMIT").decode().strip()=="0587a3fcfad2b11eecb59a10f0a347342b3febdf"
+              assert z.read("UPSTREAM_COMMIT").decode().strip()=="0d5f5adbf1f13b9355c74187268a9356531df80e"
+              assert len(z.read("vivoapk"))==63008928
+              assert hashlib.sha256(z.read("vivoapk")).hexdigest()=="5970f9f32a2c2423498eefe995432fcefa3c3f95f6c66ba8b8017671b0ed32bb"
+              checks={}
+              for line in z.read("SHA256SUMS").decode().splitlines():
+                  sha,name=line.split("  ",1)
+                  assert name not in checks and name in {"vivoapk","SOURCE_COMMIT","UPSTREAM_COMMIT","LICENSE","ACCEPTANCE"}
+                  assert hashlib.sha256(z.read(name)).hexdigest()==sha
+                  checks[name]=sha
+              assert len(checks)==5
           print("EXACT_BINARY_DELIVERY=PASS")
           PY
       - name: Deliver exact immutable-by-hash package through existing release mechanism
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/vivoapk-delivery"
-          tag="vivoapk-acceptance-c08eab1"
+          tag="vivoapk-acceptance-0587a3f"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Existing release: refuse to overwrite"
             exit 1
           fi
-          gh release create "$tag" "$work/candidate.zip" --target c08eab1a6a01437e3be9d70e17915c0b487157ec --prerelease --latest=false --title "VivoAPK exact c08eab1 acceptance candidate" --notes "Exact approved CI artifact 15800365917, preserved in 15825234795. SHA256 d15270330531a9c9c99e6be180ed8dbe37c584630efce64a8334c0ca98a9d5ae. For controlled acceptance only; no real client certification. No credentials or runtime configuration."
-          gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .digest' | grep -Fx "sha256:d15270330531a9c9c99e6be180ed8dbe37c584630efce64a8334c0ca98a9d5ae"
+          gh release create "$tag" "$work/candidate.zip" --target 0587a3fcfad2b11eecb59a10f0a347342b3febdf --prerelease --latest=false --title "VivoAPK exact 0587a3f acceptance candidate" --notes "Exact approved CI artifact 15841484344; smoke 47337868228 passed upgrade/restart/rollback in an isolated runner. SHA256 6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9. For controlled acceptance only; no real client certification. No credentials or runtime configuration."
+          gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .digest' | grep -Fx "sha256:6816275affb92ed296366006e89d1706cdedeca747a6a182579123dde86411d9"
           echo "RELEASE_ASSET_HASH=PASS"
       - name: Remove disposable delivery files
         if: always()
