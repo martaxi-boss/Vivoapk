@@ -358,6 +358,10 @@ func (s *Service) channels(ctx context.Context, source accounts.ID, filter strin
 		if manual != nil {
 			c.Mapping = &Mapping{Guide: guide, GuideChannel: xmltvID, GuideChannelName: mappedName, Manual: *manual}
 		}
+		if addons.SubscriptionSourceID(source) {
+			c.Logo = s.addons.OpenAddress(c.Logo)
+			c.ProviderLogo = s.addons.OpenAddress(c.ProviderLogo)
+		}
 		return c, nil
 	})
 	if err != nil || len(channels) == 0 {

@@ -836,9 +836,9 @@ func (s *Service) storedAccount(ctx context.Context, addon addons.Addon) (Accoun
 
 // storeDownload stores the parts a download brought: its list's entries,
 // an Xtream account's movies and series.
-func storeDownload(ctx context.Context, tx pgx.Tx, source accounts.ID, list downloaded, at time.Time) error {
+func storeDownload(ctx context.Context, tx pgx.Tx, source accounts.ID, list downloaded, at time.Time, seal artworkSealer) error {
 	if list.got.live {
-		if err := storeList(ctx, tx, source, list.entries, at); err != nil {
+		if err := storeList(ctx, tx, source, list.entries, at, seal); err != nil {
 			return err
 		}
 	}
@@ -864,12 +864,12 @@ func storeDownload(ctx context.Context, tx pgx.Tx, source accounts.ID, list down
 		return err
 	}
 	if list.got.movies {
-		if err := storeTitles(ctx, tx, source, typeMovie, list.movies, nil); err != nil {
+		if err := storeTitles(ctx, tx, source, typeMovie, list.movies, nil, seal); err != nil {
 			return err
 		}
 	}
 	if list.got.series {
-		if err := storeTitles(ctx, tx, source, typeSeries, list.series, nil); err != nil {
+		if err := storeTitles(ctx, tx, source, typeSeries, list.series, nil, seal); err != nil {
 			return err
 		}
 	}
@@ -877,7 +877,10 @@ func storeDownload(ctx context.Context, tx pgx.Tx, source accounts.ID, list down
 }
 
 // storeList replaces a source's stored list with a list fetched at at.
-func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Entry, at time.Time) error {
+func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Entry, at time.Time, seal artworkSealer) error {
+	if addons.SubscriptionSourceID(source) && len(entries) > 0 && seal == nil {
+		return errDetailArtworkUnsealed
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM iptv_entries WHERE addon_id = $1", source); err != nil {
 		return err
 	}
@@ -902,7 +905,16 @@ func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Ent
 		if kind == KindEpisode {
 			season, episode = &e.Season, &e.Episode
 		}
-		rows = append(rows, []any{source, key, len(rows) + 1, e.Name, number, e.Logo, e.Group, e.GuideID, e.URL, headers, kind, e.Series, season, episode,
+		// Fingerprint the original entries, not randomized ciphertext.
+		// Only the rows written by COPY contain sealed artwork.
+		logo := e.Logo
+		if seal != nil {
+			var err error
+			if logo, err = seal(logo); err != nil {
+				return err
+			}
+		}
+		rows = append(rows, []any{source, key, len(rows) + 1, e.Name, number, logo, e.Group, e.GuideID, e.URL, headers, kind, e.Series, season, episode,
 			e.Catchup.Type, e.Catchup.Days, e.Catchup.Source, e.GuideNumber, e.Favorite, e.Protection})
 	}
 	shared, err := storeCommercialLive(ctx, tx, source, entries, rows)
@@ -1043,11 +1055,14 @@ const channelColumns = `l.id, coalesce(l.name, l.provider_name), coalesce(l.logo
 const channelJoins = `FROM iptv_lineup l JOIN iptv_sources i ON i.addon_id = l.addon_id
 	JOIN iptv_categories c ON c.id = coalesce(l.moved_to, l.category_id)`
 
-func scanMeta(source accounts.ID, row pgx.Row) (stremio.Meta, error) {
+func (s *Service) scanMeta(source accounts.ID, row pgx.Row) (stremio.Meta, error) {
 	var id, name, logo, description, category, guide, guideNumber, group string
 	var number int
 	if err := row.Scan(&id, &name, &logo, &description, &category, &number, &guide, &guideNumber, &group); err != nil {
 		return stremio.Meta{}, err
+	}
+	if addons.SubscriptionSourceID(source) {
+		logo = s.addons.OpenAddress(logo)
 	}
 	meta := stremio.Meta{ID: prefix(source) + id, Type: "tv", Name: name, Logo: logo, Description: description, ChannelNumber: number, GuideID: guide,
 		GuideNumber: guideNumber, ChannelGroup: group}
@@ -1077,7 +1092,7 @@ func (s *Service) Channels(ctx context.Context, source accounts.ID) ([]stremio.M
 		if err != nil {
 			return nil, err
 		}
-		metas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Meta, error) { return scanMeta(source, row) })
+		metas, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Meta, error) { return s.scanMeta(source, row) })
 		if err != nil {
 			return nil, err
 		}
@@ -1105,7 +1120,7 @@ func (s *Service) MappingChannels(ctx context.Context, source accounts.ID) ([]st
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Meta, error) { return scanMeta(source, row) })
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (stremio.Meta, error) { return s.scanMeta(source, row) })
 }
 
 // Logo finds the logo a line-up channel shows, by its item identifier,
@@ -1124,7 +1139,7 @@ func (s *Service) Logo(ctx context.Context, item accounts.ID) (string, bool, err
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, stremio.ErrNotFound
 	}
-	return logo, confined, err
+	return s.addons.OpenAddress(logo), confined, err
 }
 
 // ChannelSource finds the source whose line-up has a channel, by its item
@@ -1153,7 +1168,7 @@ func (s *Service) Meta(ctx context.Context, source accounts.ID, id string) (stre
 	if series, ok := strings.CutPrefix(key, "series:"); ok {
 		return s.titleMeta(ctx, source, typeSeries, series)
 	}
-	meta, err := scanMeta(source, s.db.QueryRow(ctx, "SELECT "+channelColumns+" "+channelJoins+" WHERE l.addon_id = $1 AND l.id = $2 AND i.live_tv AND "+shownSQL,
+	meta, err := s.scanMeta(source, s.db.QueryRow(ctx, "SELECT "+channelColumns+" "+channelJoins+" WHERE l.addon_id = $1 AND l.id = $2 AND i.live_tv AND "+shownSQL,
 		source, key))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return stremio.Meta{}, stremio.ErrNotFound

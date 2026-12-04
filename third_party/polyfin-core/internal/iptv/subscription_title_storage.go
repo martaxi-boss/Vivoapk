@@ -36,7 +36,7 @@ func titleDestinationFor(ctx context.Context, tx pgx.Tx, source accounts.ID, typ
 	// Include every list field and list order. Even a changed provider
 	// ID or poster prevents sharing. The prefix fixes the digest format.
 	h:=sha256.New()
-	_,_=h.Write([]byte("vivoapk.native-vod-list.v1\x00"))
+	_,_=h.Write([]byte("vivoapk.native-vod-list.v2\x00"))
 	encoder:=json.NewEncoder(h)
 	for i:=range titles{
 		if err:=ctx.Err();err!=nil{return titleDestination{},err}

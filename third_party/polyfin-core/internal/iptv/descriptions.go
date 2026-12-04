@@ -174,6 +174,7 @@ func (s *Service) readDescription(ctx context.Context, source accounts.ID, typ, 
 	if d.commercial {
 		s.openDetailArtwork(d.details)
 	}
+	s.openTitleArtwork(source, &t.Title)
 	d.title = t.Title
 	if typ == typeSeries && d.kind != addons.KindXtream {
 		if d.videos, err = s.m3uEpisodes(ctx, source, key); err != nil {

@@ -134,6 +134,7 @@ func (s *Service) PendingTitles(ctx context.Context, source accounts.ID, after *
 		var leader *string
 		var p PendingTitle
 		err := scanTitle(row, &t, &leader, &p.Listed.TMDB, &p.Listed.IMDb)
+		s.openTitleArtwork(source, &t.Title)
 		p.Meta = listingMeta(source, t.Title)
 		if leader != nil {
 			p.Meta.ID = titleID(source, t.Type, *leader)

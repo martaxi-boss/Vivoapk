@@ -358,6 +358,7 @@ func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalog
 		var leader *string
 		var learned string
 		err := scanTitle(row, &t, &leader, &learned)
+		s.openTitleArtwork(source, &t.Title)
 		meta := listingMeta(source, t.Title)
 		if leader != nil {
 			meta.ID = titleID(source, t.Type, *leader)
@@ -384,6 +385,7 @@ func (s *Service) title(ctx context.Context, source accounts.ID, typ, key string
 		return storedTitle{}, stremio.ErrNotFound
 	}
 	t.manifestAddress = s.addons.OpenAddress(t.manifestAddress)
+	s.openTitleArtwork(source, &t.Title)
 	return t, err
 }
 

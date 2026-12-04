@@ -9,10 +9,35 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/secrets"
 )
 
-var errDetailArtworkUnsealed = errors.New("commercial detail artwork could not be sealed")
+var errDetailArtworkUnsealed = errors.New("commercial artwork could not be sealed")
+
+type artworkSealer func(string) (string, error)
+
+// Reuse the native key; do not silently write a private address in clear
+// if the key is unavailable.
+func (s *Service) sealPrivateArtwork(value string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+	encoded := s.addons.SealGuide(value)
+	if encoded == value || !secrets.Sealed(encoded) {
+		return "", errDetailArtworkUnsealed
+	}
+	return encoded, nil
+}
+
+func (s *Service) openTitleArtwork(source accounts.ID, t *Title) {
+	if !addons.SubscriptionSourceID(source) {
+		return
+	}
+	t.Poster = s.addons.OpenAddress(t.Poster)
+	t.Listing.Background = s.addons.OpenAddress(t.Listing.Background)
+	t.Listing.Trailer = s.addons.OpenAddress(t.Listing.Trailer)
+}
 
 // Seal URL-bearing detail fields using the existing native key. The stored
 // copy keeps the original JSON structure, episode identifiers and numbers.
@@ -25,29 +50,19 @@ func (s *Service) sealDetailArtwork(d *details) (*details, error) {
 	stored := *d
 	stored.Seasons = maps.Clone(d.Seasons)
 	stored.Episodes = slices.Clone(d.Episodes)
-	seal := func(value string) (string, error) {
-		if value == "" {
-			return "", nil
-		}
-		encoded := s.addons.SealGuide(value)
-		if encoded == value || !secrets.Sealed(encoded) {
-			return "", errDetailArtworkUnsealed
-		}
-		return encoded, nil
-	}
 	var err error
 	for _, value := range []*string{&stored.Poster, &stored.Background, &stored.Trailer} {
-		if *value, err = seal(*value); err != nil {
+		if *value, err = s.sealPrivateArtwork(*value); err != nil {
 			return nil, err
 		}
 	}
 	for season, value := range stored.Seasons {
-		if stored.Seasons[season], err = seal(value); err != nil {
+		if stored.Seasons[season], err = s.sealPrivateArtwork(value); err != nil {
 			return nil, err
 		}
 	}
 	for i := range stored.Episodes {
-		if stored.Episodes[i].Thumbnail, err = seal(stored.Episodes[i].Thumbnail); err != nil {
+		if stored.Episodes[i].Thumbnail, err = s.sealPrivateArtwork(stored.Episodes[i].Thumbnail); err != nil {
 			return nil, err
 		}
 	}

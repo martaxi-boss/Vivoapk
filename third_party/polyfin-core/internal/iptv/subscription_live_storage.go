@@ -25,7 +25,7 @@ func storeCommercialLive(ctx context.Context, tx pgx.Tx, source accounts.ID, ent
 	}
 	if len(entries)==0 {return fallback()}
 	h:=sha256.New()
-	_,_=h.Write([]byte("vivoapk.native-live-list.v1\x00"))
+	_,_=h.Write([]byte("vivoapk.native-live-list.v2\x00"))
 	encoder:=json.NewEncoder(h)
 	for i:=range entries{
 		if err:=ctx.Err();err!=nil{return false,err}

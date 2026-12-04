@@ -45,7 +45,11 @@ func (s *Service) stored(ctx context.Context, tx pgx.Tx, source accounts.ID, lis
 			list.entries[i].URL = s.addons.SealGuide(list.entries[i].URL)
 		}
 	}
-	return storeDownload(ctx, tx, source, list, at)
+	var seal artworkSealer
+	if addons.SubscriptionSourceID(source) {
+		seal = s.sealPrivateArtwork
+	}
+	return storeDownload(ctx, tx, source, list, at, seal)
 }
 
 // reach tells how the stored source id is reached: member, whether it is

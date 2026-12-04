@@ -335,7 +335,10 @@ func m3uSeries(entries []vodEntry) ([]Title, []episodeEntry) {
 
 // storeTitles replaces a source's titles of a type, and an M3U source's
 // episodes with its series; the details of titles gone are forgotten.
-func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string, titles []Title, episodes []episodeEntry) error {
+func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string, titles []Title, episodes []episodeEntry, seal artworkSealer) error {
+	if addons.SubscriptionSourceID(source) && len(titles) > 0 && seal == nil {
+		return errDetailArtworkUnsealed
+	}
 	destination, err := titleDestinationFor(ctx, tx, source, typ, titles, episodes)
 	if err != nil {
 		return err
@@ -365,8 +368,17 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string,
 			if t.URL!=""{address=&t.URL}
 			headers:=t.Headers
 			if headers==nil{headers=map[string]string{}}
-			return []any{destination.id,typ,t.Key,position,t.Name,t.Category,t.Poster,year,t.Rating,t.Added,t.Extension,t.Quality,
-				t.TMDB,t.IMDb,address,headers,t.Listing,t.Version,Fold(t.Name)},nil
+			poster, listing := t.Poster, t.Listing
+			if seal != nil {
+				var err error
+				for _, value := range []*string{&poster, &listing.Background, &listing.Trailer} {
+					if *value, err = seal(*value); err != nil {
+						return nil, err
+					}
+				}
+			}
+			return []any{destination.id,typ,t.Key,position,t.Name,t.Category,poster,year,t.Rating,t.Added,t.Extension,t.Quality,
+				t.TMDB,t.IMDb,address,headers,listing,t.Version,Fold(t.Name)},nil
 		}
 		return nil,nil
 	})
@@ -411,7 +423,7 @@ func reconcileVOD(ctx context.Context, tx pgx.Tx, source accounts.ID, kind strin
 	}{{o.Movies, typeMovie, KindMovie}, {o.Series, typeSeries, KindEpisode}} {
 		switch {
 		case !part.on:
-			if err := storeTitles(ctx, tx, source, part.typ, nil, nil); err != nil {
+			if err := storeTitles(ctx, tx, source, part.typ, nil, nil, nil); err != nil {
 				return err
 			}
 		case kind != addons.KindXtream:
@@ -426,7 +438,7 @@ func reconcileVOD(ctx context.Context, tx pgx.Tx, source accounts.ID, kind strin
 			} else {
 				titles, episodes = m3uSeries(entries)
 			}
-			if err := storeTitles(ctx, tx, source, part.typ, titles, episodes); err != nil {
+			if err := storeTitles(ctx, tx, source, part.typ, titles, episodes, nil); err != nil {
 				return err
 			}
 		}

@@ -3,6 +3,7 @@ package iptv
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -93,6 +94,7 @@ type syntheticMovie struct {
 	Extension string
 	Added     int64
 	TMDB      string
+	Poster    string
 }
 
 // syntheticSeries is a series of the provider, with seasons of episodes
@@ -106,6 +108,7 @@ type syntheticSeries struct {
 	Episodes int
 	Last     int
 	Modified int64
+	Poster, Background, Trailer string
 }
 
 // episodesIn is how many episodes a season of the series has.
@@ -380,7 +383,7 @@ func (s *syntheticServer) playerAPI(w http.ResponseWriter, action string, query 
 				_, _ = buffered.WriteString(",")
 			}
 			_ = encoder.Encode(map[string]any{"num": i + 1, "name": m.Name, "stream_type": "movie", "stream_id": m.ID,
-				"stream_icon": fmt.Sprintf("https://posters.example/m%d.jpg", m.ID), "rating": "7.2", "added": fmt.Sprint(m.Added),
+				"stream_icon": cmp.Or(m.Poster, fmt.Sprintf("https://posters.example/m%d.jpg", m.ID)), "rating": "7.2", "added": fmt.Sprint(m.Added),
 				"category_id": fmt.Sprint(100 + m.Group), "container_extension": m.Extension, "tmdb": m.TMDB})
 		}
 		_, _ = buffered.WriteString("]")
@@ -390,9 +393,9 @@ func (s *syntheticServer) playerAPI(w http.ResponseWriter, action string, query 
 			if i > 0 {
 				_, _ = buffered.WriteString(",")
 			}
-			_ = encoder.Encode(map[string]any{"num": i + 1, "name": show.Name, "series_id": show.ID, "cover": fmt.Sprintf("https://posters.example/s%d.jpg", show.ID),
+			_ = encoder.Encode(map[string]any{"num": i + 1, "name": show.Name, "series_id": show.ID, "cover": cmp.Or(show.Poster, fmt.Sprintf("https://posters.example/s%d.jpg", show.ID)),
 				"plot": "A show of the provider.", "cast": "Ann Zeb, Bob Orb", "director": "Cy Quil", "genre": "Drama", "releaseDate": "2021-03-04",
-				"last_modified": fmt.Sprint(show.Modified), "rating": "8", "backdrop_path": []string{"https://posters.example/b.jpg"},
+				"last_modified": fmt.Sprint(show.Modified), "rating": "8", "backdrop_path": []string{cmp.Or(show.Background, "https://posters.example/b.jpg")}, "youtube_trailer": show.Trailer,
 				"category_id": fmt.Sprint(100 + show.Group)})
 		}
 		_, _ = buffered.WriteString("]")
