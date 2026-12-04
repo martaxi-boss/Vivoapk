@@ -565,11 +565,23 @@ func (s *Service) details(ctx context.Context, source accounts.ID, t storedTitle
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
+	if t.commercial {
+		s.openDetailArtwork(kept)
+	}
 	fresh := kept != nil && version == t.Version && s.now().Sub(at) < detailLifetime(t.commercial)
 	if fresh || !fetch || t.kind != addons.KindXtream {
 		return kept, nil
 	}
-	result, err, _ := s.flight.Do("details "+source.String()+" "+t.Type+" "+t.Key, func() (any, error) {
+	flightKey := "details "+source.String()+" "+t.Type+" "+t.Key
+	var epoch int64
+	if t.commercial {
+		epoch, err = s.commercialDetailEpoch(ctx, source)
+		if err != nil {
+			return nil, err
+		}
+		flightKey += " "+strconv.FormatInt(epoch, 10)
+	}
+	result, err, _ := s.flight.Do(flightKey, func() (any, error) {
 		account := accountOf(t.kind, t.manifestAddress)
 		account.UserAgent = t.userAgent
 		action := "get_vod_info&vod_id=" + url.QueryEscape(t.Key)
@@ -589,9 +601,17 @@ func (s *Service) details(ctx context.Context, source accounts.ID, t storedTitle
 		if err != nil {
 			return nil, err
 		}
-		_, err = unsynced.Exec(ctx, s.db, `INSERT INTO iptv_details (addon_id, type, key, version, fetched_at, details) VALUES ($1, $2, $3, $4, $5, $6)
+		if t.commercial {
+			stored, sealErr := s.sealDetailArtwork(fetched)
+			if sealErr != nil {
+				return nil, sealErr
+			}
+			err = s.publishCommercialDetails(ctx, source, t, epoch, stored)
+		} else {
+			_, err = unsynced.Exec(ctx, s.db, `INSERT INTO iptv_details (addon_id, type, key, version, fetched_at, details) VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (addon_id, type, key) DO UPDATE SET version = excluded.version, fetched_at = excluded.fetched_at, details = excluded.details`,
-			source, t.Type, t.Key, t.Version, s.now(), fetched)
+				source, t.Type, t.Key, t.Version, s.now(), fetched)
+		}
 		if err == nil {
 			s.descriptions.forget(source, t.Type, t.Key)
 		}
@@ -600,6 +620,9 @@ func (s *Service) details(ctx context.Context, source accounts.ID, t storedTitle
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if errors.Is(err, errPublicationRevoked) || errors.Is(err, errDetailArtworkUnsealed) {
+			return nil, err
 		}
 		var pgErr interface{ SQLState() string }
 		if errors.As(err, &pgErr) {
