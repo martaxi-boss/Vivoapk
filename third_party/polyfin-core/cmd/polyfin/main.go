@@ -548,6 +548,9 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	segments.UseTimings(filepath.Join(cfg.DataDir, "gpu-timings.json"))
 	segments.SelectHardware(settings.HardwareAcceleration, settings.VAAPIDevice)
 	lib := library.New(pool, addonStore, addonClient, logger, store.Settings)
+	if resolver != nil {
+		lib.UseChannelsOnly()
+	}
 	// The reads no request waits for any more, such as a genre page's
 	// catalogs, end as Polyfin stops.
 	lib.EndWith(ctx)
@@ -740,7 +743,9 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	breaks = commercials.New(commercials.Options{DB: pool, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, Recordings: recorder,
 		Settings: store.Settings, Logger: logger})
 	defer breaks.Close()
-	registerRecordingTasks(registry, recorder, breaks)
+	if resolver == nil {
+		registerRecordingTasks(registry, recorder, breaks)
+	}
 	// The destinations' passwords and keys are sealed as the other secrets,
 	// and so is the passphrase that encrypts the backups: one the key
 	// cannot open fails the backups rather than leave them unencrypted. A
@@ -897,6 +902,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	jellyfinAPI := jellyfin.New(jellyfin.Options{
 		SubscriptionLogin: subscriptionLogin,
 		SubscriptionUser:  subscriptionUser,
+		ChannelsOnly: resolver != nil,
 		Moonfin:          moonfinStore,
 		PolyfinVersion:   version,
 		ServerID:         serverID,
@@ -1213,15 +1219,19 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 	registry.Start(stremio.InBackground(ctx))
 	// Recordings in progress when ctx ends are finished, as partial, when
 	// Polyfin starts again.
-	go recorder.Run(ctx)
-	go recorder.RunConversions(ctx)
+	if resolver == nil {
+		go recorder.Run(ctx)
+		go recorder.RunConversions(ctx)
+	}
 	// What was left to send to tracking services is sent again.
 	go tracking.Run(ctx)
 	// The app connections due are imported, then as often as the settings
 	// say.
 	go fromApps.Run(ctx)
 	go notifier.Run(ctx)
-	go programmeReminders.Run(ctx)
+	if resolver == nil {
+		go programmeReminders.Run(ctx)
+	}
 	go suggestions.Run(ctx)
 	go updateCheck.Run(ctx)
 	go playbacks.Run(ctx)

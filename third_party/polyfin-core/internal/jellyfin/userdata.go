@@ -45,11 +45,13 @@ func (h *Handler) userDataRoutes(rt *router) {
 	}
 	signedIn(http.MethodGet, "/UserItems/Resume", h.resume)
 	signedIn(http.MethodGet, "/Users/{userId}/Items/Resume", h.resume)
-	signedIn(http.MethodGet, "/Shows/NextUp", h.nextUp)
+	signedIn(http.MethodGet, "/Shows/NextUp", h.channelsOnlyNextUp)
 	signedIn(http.MethodGet, "/Shows/Upcoming", h.upcoming)
 	h.hiddenTitleRoutes(signedIn)
-	h.nextUpRemovalRoutes(signedIn)
-	h.watchlistRoutes(signedIn)
+	if !h.ChannelsOnly {
+		h.nextUpRemovalRoutes(signedIn)
+		h.watchlistRoutes(signedIn)
+	}
 }
 
 // userState is what a user did with the items of one response, what is

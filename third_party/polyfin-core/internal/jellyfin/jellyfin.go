@@ -65,6 +65,10 @@ type Options struct {
 	// SubscriptionUser confines existing device tokens to the commercial issuer.
 	// When set, API keys cannot authenticate on the customer listener.
 	SubscriptionUser func(accounts.User) bool
+	// ChannelsOnly disables optional guide, replay, playlists and DVR features
+	// on the commercial customer surface; the original Polyfin APIs remain
+	// available to other deployments and the native playback path is unchanged.
+	ChannelsOnly bool
 	QuickConnect *quickconnect.Store
 	// SignIns throttles failed password sign-ins per client address.
 	SignIns *throttle.Failures
@@ -473,7 +477,9 @@ func New(options Options) *Handler {
 	h.localizationRoutes(rt)
 	signedIn(http.MethodGet, "/MediaSegments/{itemId}", h.mediaSegments)
 	signedIn(http.MethodGet, "/Polyfin/MediaSegments/{itemId}", h.segmentOrigins)
-	h.playlistRoutes(rt)
+	if !h.ChannelsOnly {
+		h.playlistRoutes(rt)
+	}
 	h.syncPlayRoutes(rt)
 	h.collectionRoutes(rt)
 	h.administrationRoutes(rt)

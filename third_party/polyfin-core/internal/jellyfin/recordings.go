@@ -73,7 +73,7 @@ func liveTvManagement(next http.HandlerFunc) http.HandlerFunc {
 
 // recordable reports whether the server records.
 func (h *Handler) recordable() bool {
-	return h.Recordings.Available()
+	return !h.ChannelsOnly && h.Recordings.Available()
 }
 
 // BaseTimerInfo is what Jellyfin's timers and series timers share, in its

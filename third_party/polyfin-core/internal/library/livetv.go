@@ -234,6 +234,9 @@ func channelImages(meta stremio.Meta) Images {
 // channel's icon, as in Jellyfin (ListingsManager.cs, AddMetadata, lines
 // 303-305), which tuners' channels need, their line-up giving no logo.
 func (s *Service) guideIcons(ctx context.Context, src source, metas []stremio.Meta) (map[accounts.ID]string, error) {
+	if s.channelsOnly {
+		return nil, nil
+	}
 	var bare []accounts.ID
 	for _, meta := range metas {
 		if meta.ID != "" && meta.Poster == "" && meta.Logo == "" {
@@ -260,6 +263,9 @@ func (s *Service) guideIcons(ctx context.Context, src source, metas []stremio.Me
 // guideIcon finds the icon of the guide channel a channel is mapped to, ""
 // for none (see guideIcons): that of its first catalog's mapping.
 func (s *Service) guideIcon(ctx context.Context, channel accounts.ID) (string, error) {
+	if s.channelsOnly {
+		return "", nil
+	}
 	var icon string
 	err := s.db.QueryRow(ctx, `SELECT gc.icon FROM live_guide_maps m JOIN live_guides g ON g.id = m.guide_id
 		JOIN vivoapk_live_guide_channels gc ON gc.guide_id = g.id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
@@ -398,6 +404,9 @@ type GuideQuery struct {
 // A listing waits for the addons to give the pages of the catalogs and
 // days Polyfin does not keep yet, unless q.Kept.
 func (s *Service) Guide(ctx context.Context, user accounts.User, q GuideQuery) ([]Item, error) {
+	if s.channelsOnly {
+		return nil, nil
+	}
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return nil, err

@@ -523,6 +523,11 @@ func (h *Handler) displayPreferences(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
+	if h.ChannelsOnly && id == displayPreferencesID("usersettings") && client == "emby" {
+		state = channelsOnlyDisplayState(state)
+		writeJSON(w, http.StatusOK, state.dto(id, client))
+		return
+	}
 	// Jellyfin Web 12.4 reads usersettings / emby CustomPrefs
 	// "landing-livetv". Its built-in default is Programs. For an
 	// authorized commercial TV subscription, start at Channels unless
@@ -570,6 +575,9 @@ func (h *Handler) updateDisplayPreferences(w http.ResponseWriter, r *http.Reques
 	if status != 0 {
 		processingError(w, status)
 		return
+	}
+	if h.ChannelsOnly && id == displayPreferencesID("usersettings") && client == "emby" {
+		state = channelsOnlyDisplayState(state)
 	}
 	value, _ := json.Marshal(state)
 	err = h.Preferences.Put(r.Context(), user.ID, id, client, value)

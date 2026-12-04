@@ -91,7 +91,14 @@ func (s *Service) SpoolGuidesIn(dir string) error {
 // guides again. The past programmes kept are deleted then (see
 // SweepPrograms). The task scheduler runs it every
 // GuideCheck, and an administrator runs it with all.
+// UseChannelsOnly disables guide downloads and programme construction. Call
+// before starting the service; channel import and playback are unaffected.
+func (s *Service) UseChannelsOnly() { s.channelsOnly = true }
+
 func (s *Service) RefreshGuides(ctx context.Context, all bool) error {
+	if s.channelsOnly {
+		return nil
+	}
 	catalogs, err := s.addons.LiveCatalogs(ctx, true)
 	if err != nil {
 		return err

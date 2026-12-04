@@ -219,6 +219,8 @@ type Service struct {
 	// guideDir is where XMLTV guides in ZIP archives are spooled while they
 	// are read (see SpoolGuidesIn); empty, they are not read.
 	guideDir string
+	// Set before the service starts, for a live-channel-only deployment.
+	channelsOnly bool
 	// guides is what the refreshes of the guides remember between runs
 	// (see guideState).
 	guides guideState

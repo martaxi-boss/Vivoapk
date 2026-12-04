@@ -1,7 +1,7 @@
 name: VivoAPK - consolidated native candidate validation
 on:
   push:
-    branches: ['vivoapk/polyfin-core-20261203', 'vivoapk/native-preflight-20261203', 'vivoapk/alignment-fixes-20261204', 'vivoapk/live-tv-guide-fix-20261204', 'vivoapk/consolidated-functional-20261204']
+    branches: ['vivoapk/polyfin-core-20261203', 'vivoapk/native-preflight-20261203', 'vivoapk/alignment-fixes-20261204', 'vivoapk/live-tv-guide-fix-20261204', 'vivoapk/consolidated-functional-20261204', 'vivoapk/channels-only-20261204']
     paths:
       - 'third_party/polyfin-core/**'
       - '.github/workflows/polyfin-native-ci.yml'
@@ -155,6 +155,8 @@ jobs:
           check ./internal/playback TestVivoAPKStableFileGrant
           check ./internal/playback TestVivoAPKPhysicalBodyTerminalReads
           check ./internal/playback TestVivoAPKCommercialHLSRelayContinuity
+          check ./internal/jellyfin TestChannelsOnlyDisplayState
+          check ./internal/library TestChannelsOnlyNoGuideDependency
           check ./internal/jellyfin TestVivoAPKCommercialLiveHTTP
           check ./internal/iptv TestVivoAPKStagedNativeSource
           check ./internal/iptv TestVivoAPKDeferredNativeCatalog

@@ -450,10 +450,10 @@ func (h *Handler) serverOrderedViews(r *http.Request, user accounts.User) ([]Bas
 	if err == nil {
 		items, err = h.addLiveTvView(r, user, items)
 	}
-	if err == nil {
+	if err == nil && !h.ChannelsOnly {
 		items, err = h.addReplayView(r, user, items)
 	}
-	if err == nil {
+	if err == nil && !h.ChannelsOnly {
 		items, err = h.addPlaylistsView(r, user, items)
 	}
 	if err == nil {

@@ -55,7 +55,9 @@ func (h *Handler) liveTvRoutes(rt *router) {
 	// The DVR: timers, series timers and recordings.
 	h.recordingRoutes(rt, signedIn)
 	// Polyfin's programme reminders.
-	h.reminderRoutes(rt, signedIn)
+	if !h.ChannelsOnly {
+		h.reminderRoutes(rt, signedIn)
+	}
 	// Players fetch these without credentials: see liveFile and
 	// liveSegment. They may carry a token in the query string (see
 	// tokensInQuery).
@@ -310,7 +312,7 @@ func (h *Handler) channelListing(w http.ResponseWriter, r *http.Request, user ac
 func (h *Handler) searchLiveTv(r *http.Request, user accounts.User, term string, keep func(library.Item) bool, categories programQuery,
 	limit int) ([]library.Item, error) {
 	channels := keep(library.Item{Kind: library.KindChannel})
-	programs := keep(library.Item{Kind: library.KindProgram}) && asksPrograms(r, categories)
+	programs := !h.ChannelsOnly && keep(library.Item{Kind: library.KindProgram}) && asksPrograms(r, categories)
 	if !channels && !programs || limit == 0 {
 		return nil, nil
 	}
@@ -366,6 +368,11 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 	start, limit := b.paging(r, -1)
 	favorite, favoriteSet := b.bool(r, "isFavorite")
 	current, currentSet := b.bool(r, "addCurrentProgram")
+	if h.ChannelsOnly {
+		// Use the original channel page without any EPG enrichment, even
+		// when an older Jellyfin client explicitly requests CurrentProgram.
+		current, currentSet = false, true
+	}
 	user, ok := h.viewer(w, r, b, unknownListingUser)
 	if !ok {
 		return
@@ -461,6 +468,9 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 // addCurrentPrograms adds to the DTOs of channels the programme each airs
 // now, as Jellyfin describes every channel.
 func (h *Handler) addCurrentPrograms(r *http.Request, user accounts.User, dtos []BaseItemDto, fields fieldSet) {
+	if h.ChannelsOnly {
+		return
+	}
 	if !slices.ContainsFunc(dtos, func(dto BaseItemDto) bool { return dto.Type == "TvChannel" }) {
 		return
 	}
@@ -486,6 +496,9 @@ func (h *Handler) addCurrentPrograms(r *http.Request, user accounts.User, dtos [
 // airing maps each of channels to the programme it airs now; nil asks
 // for every channel.
 func (h *Handler) airing(r *http.Request, user accounts.User, channels []accounts.ID) (map[accounts.ID]library.Item, error) {
+	if h.ChannelsOnly {
+		return nil, nil
+	}
 	return airingWithGuide(r.Context(), channels, func(ctx context.Context, q library.GuideQuery) ([]library.Item, error) {
 		return h.Library.Guide(ctx, user, q)
 	})
@@ -685,6 +698,10 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 		}
 		user, ok := h.targetUser(w, r, id, set, unknownListingUser)
 		if !ok {
+			return
+		}
+		if h.ChannelsOnly {
+			writeJSON(w, http.StatusOK, QueryResult{Items: []BaseItemDto{}, StartIndex: max(0, valueOrZero(q.StartIndex))})
 			return
 		}
 		now := time.Now()
@@ -936,6 +953,10 @@ func (q programQuery) keeps(p library.Item, now time.Time) bool {
 
 // program describes a programme of the user's guides.
 func (h *Handler) program(w http.ResponseWriter, r *http.Request) {
+	if h.ChannelsOnly {
+		notFoundProblem(w)
+		return
+	}
 	b := bindErrors{}
 	id := b.pathID(r, "programId")
 	user, ok := h.viewer(w, r, b, notFoundProblem)
