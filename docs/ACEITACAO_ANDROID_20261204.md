@@ -1,6 +1,6 @@
 # VivoAPK — primeira aceitação Android e diagnóstico EPG, 04/12/2026
 
-**Estado consolidado — 04/12/2026, 11:16 UTC:** produção c08eab1 ativa e confirmada; aceitação Android parcial (filmes, séries, áudio e legendas funcionais; Replay em reprodução). Canais/Programas bloqueados, paginação ordenada VOD limitada a 50.000, EPG/metadados e restantes clientes pendentes. Correção Live TV 8493d4a em validação, não instalada. [Auditoria consolidada](AUDITORIA_CONSOLIDADA_20261204.md).
+**Estado consolidado — 04/12/2026, 11:16 UTC:** produção c08eab1 ativa e confirmada; aceitação Android parcial (filmes, séries, áudio e legendas funcionais; Replay em reprodução). Canais/Programas bloqueados, paginação ordenada VOD limitada a 50.000, EPG/metadados e restantes clientes pendentes. Correção Live TV 8493d4a CI aprovado, não instalada. [Auditoria consolidada](AUDITORIA_CONSOLIDADA_20261204.md).
 
 **Login e importação reais observados; aceitação funcional integral pendente.** Capturas do proprietário: às 10:21 interface sem bibliotecas VOD; às 10:26 bibliotecas Movies/Shows, cartazes, Continue Watching e On Now visíveis; às 10:28 a página Programas permanece vazia. As capturas não medem duração exata de importação ou provam reprodução.
 

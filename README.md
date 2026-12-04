@@ -1,6 +1,6 @@
 # VivoAPK — Mega OTT/Xtream autorizado ↔ Jellyfin original
 
-**Estado consolidado — 04/12/2026, 11:16 UTC:** produção c08eab1 ativa e confirmada; aceitação Android parcial (filmes, séries, áudio e legendas funcionais; Replay em reprodução). Canais/Programas bloqueados, paginação ordenada VOD limitada a 50.000, EPG/metadados e restantes clientes pendentes. Correção Live TV 8493d4a em validação, não instalada. [Auditoria consolidada](docs/AUDITORIA_CONSOLIDADA_20261204.md).
+**Estado consolidado — 04/12/2026, 11:16 UTC:** produção c08eab1 ativa e confirmada; aceitação Android parcial (filmes, séries, áudio e legendas funcionais; Replay em reprodução). Canais/Programas bloqueados, paginação ordenada VOD limitada a 50.000, EPG/metadados e restantes clientes pendentes. Correção Live TV 8493d4a CI aprovado, não instalada. [Auditoria consolidada](docs/AUDITORIA_CONSOLIDADA_20261204.md).
 
 **Versão única instalada e ativa; CI, smoke e validação técnica aprovados. Aceitação real pendente.** Fonte `c08eab1a6a01437e3be9d70e17915c0b487157ec`; [manifesto](docs/CANDIDATO.json), [contrato BOOTSTRAP](BOOTSTRAP.md) e [estado de produção](docs/ESTADO_PRODUCAO.md). Não utilizar o código antigo do main nem outro artefacto. [CI](https://github.com/martaxi-boss/Vivoapk/actions/runs/47246825688) · [Smoke exato](https://github.com/martaxi-boss/Vivoapk/actions/runs/47302101280).
 
