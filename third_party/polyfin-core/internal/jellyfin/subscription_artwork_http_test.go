@@ -147,7 +147,23 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	}
 	// Mark the film, series and channel through the original Jellyfin HTTP
 	// API; set the film's history/resume using its native user data route.
-	for _,item:=range fresh{
+	phoneSocket, _, err := s.openSocket(t, phoneToken)
+	if err != nil { t.Fatal(err) }
+	tvSocket, _, err := s.openSocket(t, tvToken)
+	if err != nil { t.Fatal(err) }
+	for _, socket := range []*appSocket{phoneSocket,tvSocket} {
+		if got:=socket.next(t);got.MessageType!="ForceKeepAlive"{t.Fatal("native keepalive missing",got.MessageType)}
+		if got:=socket.next(t);got.MessageType!="LibraryChanged"{t.Fatal("native catalogue notification missing",got.MessageType)}
+	}
+	if status,_:=s.call(http.MethodPost,"/UserFavoriteItems/"+fresh[0].Id,app("phone",phoneToken),nil);status!=http.StatusOK{t.Fatal("favorite rejected",status)}
+	change:=phoneSocket.changed(t)
+	if len(change.UserDataList)!=1 || change.UserDataList[0].ItemId!=fresh[0].Id || !change.UserDataList[0].IsFavorite {
+		t.Fatal("source-bound personal notification incorrect")
+	}
+	tvSocket.quiet(t)
+	_ = phoneSocket.conn.CloseNow()
+	_ = tvSocket.conn.CloseNow()
+	for _,item:=range fresh[1:]{
 		if status,_:=s.call(http.MethodPost,"/UserFavoriteItems/"+item.Id,app("phone",phoneToken),nil);status!=http.StatusOK{t.Fatal("favorite rejected",status)}
 	}
 	if status,_:=s.call(http.MethodPost,"/UserItems/"+fresh[0].Id+"/UserData",app("phone",phoneToken),map[string]any{"PlayCount":3,"PlaybackPositionTicks":int64(1200000000)});status!=http.StatusOK{t.Fatal("personal playback data rejected",status)}

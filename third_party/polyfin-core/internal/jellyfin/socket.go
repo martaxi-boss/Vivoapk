@@ -63,6 +63,7 @@ type sockets struct {
 	// webSockets).
 	open    map[accounts.ID]map[*websocket.Conn]bool
 	devices map[accounts.ID][]*websocket.Conn
+	deviceOf map[*websocket.Conn]accounts.ID
 	pending map[accounts.ID]*changedData
 }
 
@@ -70,6 +71,7 @@ func newSockets() *sockets {
 	return &sockets{
 		open:    map[accounts.ID]map[*websocket.Conn]bool{},
 		devices: map[accounts.ID][]*websocket.Conn{},
+		deviceOf: map[*websocket.Conn]accounts.ID{},
 		pending: map[accounts.ID]*changedData{},
 	}
 }
@@ -83,6 +85,7 @@ func (s *sockets) add(user, device accounts.ID, conn *websocket.Conn, web bool) 
 	}
 	s.open[user][conn] = web
 	s.devices[device] = append(s.devices[device], conn)
+	s.deviceOf[conn] = device
 }
 
 // remove forgets a socket, and reports whether its device holds no other.
@@ -90,6 +93,7 @@ func (s *sockets) remove(user, device accounts.ID, conn *websocket.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.open[user], conn)
+	delete(s.deviceOf, conn)
 	if len(s.open[user]) == 0 {
 		delete(s.open, user)
 	}
@@ -345,8 +349,10 @@ func (h *Handler) pushUserData(user accounts.ID) {
 	changed := s.pending[user]
 	delete(s.pending, user)
 	conns := make([]*websocket.Conn, 0, len(s.open[user]))
+	devices := make(map[*websocket.Conn]accounts.ID)
 	for conn := range s.open[user] {
 		conns = append(conns, conn)
+		devices[conn] = s.deviceOf[conn]
 	}
 	s.mu.Unlock()
 	if changed == nil || len(conns) == 0 {
@@ -354,6 +360,10 @@ func (h *Handler) pushUserData(user accounts.ID) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), socketWrite)
 	defer cancel()
+	if changed.user.ProviderIssuer == accounts.MegaOTTIssuer {
+		h.pushSubscriptionUserData(ctx, user, changed.order, devices)
+		return
+	}
 	items := make([]library.Item, 0, len(changed.order))
 	for _, id := range changed.order {
 		item := changed.items[id]
@@ -378,5 +388,52 @@ func (h *Handler) pushUserData(user accounts.ID) {
 	payload := socketPayload("UserDataChanged", change)
 	for _, conn := range conns {
 		_ = conn.Write(ctx, websocket.MessageText, payload)
+	}
+}
+
+
+// Recheck the real native device before pushing personal state. An
+// account-wide notification with an origin-specific item ID is not a
+// valid notification for a device bound to another catalogue.
+func (h *Handler) pushSubscriptionUserData(ctx context.Context, userID accounts.ID, changed []accounts.ID, devices map[*websocket.Conn]accounts.ID) {
+	user, err := h.Accounts.User(ctx, userID)
+	if err != nil || h.SubscriptionUser == nil || !h.SubscriptionUser(user) {
+		return
+	}
+	payloads := make(map[accounts.ID][]byte)
+	for conn, id := range devices {
+		signed, err := h.Accounts.SignedIn(ctx, id)
+		if err != nil || !signed {
+			continue
+		}
+		device, err := h.Accounts.Device(ctx, id)
+		if err != nil || device.UserID != userID || device.SubscriptionSource == nil {
+			continue
+		}
+		source := *device.SubscriptionSource
+		payload, known := payloads[source]
+		if !known {
+			scoped := accounts.WithSubscriptionSource(ctx, userID, source)
+			scoped = accounts.WithSubscriptionMediaEpoch(scoped, userID, user.SubscriptionEpoch)
+			items, err := h.Library.SubscriptionChangedItems(library.PerRequest(scoped), user, changed)
+			if err != nil || len(items) == 0 {
+				payloads[source] = nil
+				continue
+			}
+			state, err := h.userState(scoped, user, items)
+			if err != nil {
+				payloads[source] = nil
+				continue
+			}
+			change := userDataChange{UserId: userID.String(), UserDataList: make([]UserItemData, 0, len(items))}
+			for _, item := range items {
+				change.UserDataList = append(change.UserDataList, state.of(item))
+			}
+			payload = socketPayload("UserDataChanged", change)
+			payloads[source] = payload
+		}
+		if len(payload) > 0 {
+			_ = conn.Write(ctx, websocket.MessageText, payload)
+		}
 	}
 }

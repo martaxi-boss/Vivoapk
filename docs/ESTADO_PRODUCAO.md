@@ -2,7 +2,7 @@
 
 **NO-GO VPS.** Ramo de trabalho `vivoapk/alignment-fixes-20261204`. As alterações de código são posteriores à auditoria e ainda não têm CI/smoke aprovados. O ramo de trabalho não está instalado. O quadro de lacunas e estado corrente está exclusivamente no [BOOTSTRAP](../BOOTSTRAP.md), para evitar duplicar ou contradizer a situação operacional.
 
-Código de trabalho até `d3f32e274f4db2ad76f2c176a606b3ad1cc0795c`: correções de alinhamento L1–L6, incluindo regressões de projeção pessoal entre registos conhecidos, prontidão inicial, epoch de media, cifra do EPG e registos derivados, manutenção local de snapshots. CI consolidada configurada para este ramo, sem deploy. O estado atual, limites e pendências de prova permanecem no BOOTSTRAP. Não substituir as evidências históricas por alegações de aprovação do novo candidato.
+Código de trabalho até `d3f32e274f4db2ad76f2c176a606b3ad1cc0795c`: correções de alinhamento L1–L6, incluindo regressões de projeção pessoal entre registos conhecidos, prontidão inicial, epoch de media, cifra do EPG e registos derivados, manutenção local de snapshots. CI consolidada configurada para este ramo, sem deploy; ausência de execução registada verificada no GitHub para 7bedaa4c22c78abd33a1026c50051b5066e37fa5. Higienização subsequente dos avisos de estado pessoal por fonte. O estado atual, limites e pendências de prova permanecem no BOOTSTRAP. Não substituir as evidências históricas por alegações de aprovação do novo candidato.
 
 ## Referência histórica — última revisão que passou
 

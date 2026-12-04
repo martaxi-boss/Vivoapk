@@ -2794,6 +2794,45 @@ func (s *Service) ItemsOf(ctx context.Context, user accounts.User, ids []account
 	return s.overridden(items), err
 }
 
+// SubscriptionChangedItems projects a notification onto the verified
+// source's already known native records. It never lets an alias become
+// a playback route, nor manufactures an ID for an unproven counterpart.
+func (s *Service) SubscriptionChangedItems(ctx context.Context, user accounts.User, changed []accounts.ID) ([]Item, error) {
+	source, ok := accounts.SubscriptionSource(ctx, user.ID)
+	if !ok || s.iptv == nil || len(changed) == 0 {
+		return nil, nil
+	}
+	ready, _, err := s.iptv.SubscriptionCatalogueReady(ctx, user, source)
+	if err != nil || !ready {
+		return nil, err
+	}
+	rows, err := s.db.Query(ctx, `SELECT i.id FROM items i WHERE
+		split_part(i.key,'|',2) LIKE $3
+		AND (i.id=ANY($2) OR EXISTS (
+			SELECT 1 FROM vivoapk_personal_aliases a
+			WHERE a.user_id=$1 AND a.original_item_id=ANY($2)
+			AND (a.item_id=i.id OR a.series_id=i.id OR a.season_id=i.id)
+		)) ORDER BY array_position($2::uuid[],i.id) NULLS LAST,i.id`,
+		user.ID, changed, iptv.IDPrefix+source.String()+":%")
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]accounts.ID, 0, len(changed))
+	for rows.Next() {
+		var id accounts.ID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return s.ItemsOf(ctx, user, ids, nil)
+}
+
 // itemsOf is ItemsOf in v, without administrators' edits.
 func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds []Kind) ([]Item, error) {
 	// The items show the user's language as far as it is kept, as
