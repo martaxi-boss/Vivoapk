@@ -177,7 +177,7 @@ func (s *Service) guideIcons(ctx context.Context, src source, metas []stremio.Me
 	icons := map[accounts.ID]string{}
 	var channel accounts.ID
 	var icon string
-	_, err = pgx.ForEachRow(rows, []any{&channel, &icon}, func() error { icons[channel] = icon; return nil })
+	_, err = pgx.ForEachRow(rows, []any{&channel, &icon}, func() error { icons[channel] = s.addons.OpenAddress(icon); return nil })
 	return icons, err
 }
 
@@ -191,7 +191,7 @@ func (s *Service) guideIcon(ctx context.Context, channel accounts.ID) (string, e
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
-	return icon, err
+	return s.addons.OpenAddress(icon), err
 }
 
 // channel describes a channel listed before, from what Polyfin remembers
@@ -657,6 +657,7 @@ func (s *Service) guideProgramme(ctx context.Context, ref programRef) (xmltv.Pro
 	if errors.Is(err, pgx.ErrNoRows) {
 		return xmltv.Programme{}, ErrNotFound
 	}
+	p.Icon = s.addons.OpenAddress(p.Icon)
 	return p, err
 }
 

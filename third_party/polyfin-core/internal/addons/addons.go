@@ -614,6 +614,22 @@ const storeAddress = "manifest_url = CASE WHEN address_key = $6 THEN manifest_ur
 // address: sealed when the store has a key (see Sealing).
 func (s *Store) SealGuide(address string) string { return s.box.Seal(address) }
 
+// GuideArtworkPrefix distinguishes encrypted artwork with an owner-scoped
+// equality digest. The digest is used only for comparing native snapshots,
+// not for access control. The original AES-GCM box still seals the URL.
+const GuideArtworkPrefix = "vivoapk-art:v1:"
+
+func (s *Store) SealGuideArtwork(owner accounts.ID, address string) (string, error) {
+	if address == "" {
+		return "", nil
+	}
+	if !s.box.Enabled() || owner == (accounts.ID{}) {
+		return "", errors.New("commercial guide artwork requires the native key")
+	}
+	digest := s.box.Fingerprint("vivoapk.guide-artwork.v1\x00"+owner.String()+"\x00"+address)
+	return GuideArtworkPrefix + digest + ":" + s.box.Seal(address), nil
+}
+
 // OpenAddress opens an address of an addon, an IPTV source or a guide as
 // the database stores it (see Sealing), for those who read it there: empty
 // when the key cannot decrypt it, which counts as not set.
@@ -622,6 +638,13 @@ func (s *Store) OpenAddress(stored string) string { return OpenAddress(s.box, st
 // OpenAddress opens stored with box, empty when box cannot (see
 // Store.OpenAddress).
 func OpenAddress(box *secrets.Box, stored string) string {
+	if wrapped, ok := strings.CutPrefix(stored, GuideArtworkPrefix); ok {
+		digest, sealed, ok := strings.Cut(wrapped, ":")
+		if !ok || len(digest) != 64 || !secrets.Sealed(sealed) {
+			return ""
+		}
+		stored = sealed
+	}
 	address, err := box.Open(stored)
 	if err != nil {
 		return ""

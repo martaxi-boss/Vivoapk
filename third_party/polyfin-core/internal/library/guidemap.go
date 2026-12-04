@@ -346,6 +346,7 @@ func (s *Service) GuideChannels(ctx context.Context, scope addons.Scope, key add
 		if err := row.Scan(&c.Guide, &c.GuidePosition, &c.ID, &c.Names, &c.Icon, &title, &start, &end, &total); err != nil {
 			return GuideChannel{}, err
 		}
+		c.Icon = s.addons.OpenAddress(c.Icon)
 		if title != nil {
 			c.Now = &GuideProgramme{Title: *title, Start: *start, End: *end}
 		}

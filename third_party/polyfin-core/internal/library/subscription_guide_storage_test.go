@@ -338,3 +338,35 @@ func TestVivoAPKCommercialGuideImportSlot(t *testing.T){
 	e.assertStorage(u.ID,0,0,0,0)
 	t.Log("COMMERCIAL_EPG_SINGLE_IMPORT_AND_CANCEL=PASS")
 }
+
+
+func TestVivoAPKPrivateGuideArtwork(t *testing.T) {
+	e := newCommercialGuideEnv(t)
+	u := e.subscriber("fixture-epg-artwork")
+	const marker = "fixture-guide-private"
+	channel := "https://images.example/user/"+marker+"/channel.png"
+	icon := "https://images.example/episode.png?password="+marker
+	body := `<tv><channel id="one"><display-name>Fixture One</display-name><icon src="`+channel+`"/></channel>`+
+		strings.Replace(programme("one",e.now.Add(-time.Minute),e.now.Add(time.Hour),"Fixture Artwork"),"</programme>",`<icon src="`+icon+`"/></programme>`,1)+"</tv>"
+	a := e.addVariant(u,body,nil)
+	b := e.addVariant(u,body,nil)
+	for _, f := range []*guideVariant{a,b} {
+		e.refresh(u,f)
+		total, channels, err := e.service.GuideChannels(t.Context(),addons.Personal(u.ID),f.key,"",nil,0,10)
+		if err != nil || total != 1 || len(channels) != 1 || channels[0].Icon != channel {
+			t.Fatal("guide channel icon not restored",err)
+		}
+		ctx := accounts.WithSubscriptionSource(t.Context(),u.ID,f.key.AddonID)
+		items, err := e.service.Programs(ctx,u,e.now,e.now.Add(time.Second))
+		if err != nil || len(items) != 1 || items[0].Images.Primary != icon {
+			t.Fatal("guide programme icon not restored",err)
+		}
+	}
+	e.assertStorage(u.ID,1,2,1,2)
+	for _, table := range []string{"vivoapk_guide_channel_rows","vivoapk_guide_programme_rows"} {
+		var n int
+		if err := e.service.db.QueryRow(t.Context(),"SELECT count(*) FROM "+table+" r JOIN vivoapk_aux_sets s ON s.id=r.guide_id WHERE s.owner_id=$1 AND (NOT starts_with(r.icon,$2) OR strpos(r.icon,$3)>0)",u.ID,addons.GuideArtworkPrefix,marker).Scan(&n); err != nil || n!=0 {
+			t.Fatal("private guide artwork was not sealed",err)
+		}
+	}
+}

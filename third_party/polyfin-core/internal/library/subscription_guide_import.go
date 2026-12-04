@@ -85,6 +85,11 @@ func(s *Service) fetchCommercialGuide(ctx context.Context,c addons.LiveCatalog,g
 		if err:=grant.lockGuide(ctx,tx,c,g);err!=nil{return err}
 		kept,err:=keepArchivedInto(ctx,tx,g,generation,at,archives,temporaryGuideStage)
 		if err!=nil{return err}
+		if kept > 0 {
+			if err := s.sealRetainedGuideArtwork(ctx, tx, grant.owner, g.ID, generation, temporaryGuideStage.programmes); err != nil {
+				return err
+			}
+		}
 		if err:=shareGuideGeneration(ctx,tx,grant.owner,g.ID,generation,temporaryGuideStage);err!=nil{return err}
 		if err:=grant.authorizePublication(ctx,tx);err!=nil{return err}
 		tag,err:=tx.Exec(ctx,`UPDATE live_guides SET generation=$2,checked_at=$3,fetched_at=$3,error='',channels=$4,

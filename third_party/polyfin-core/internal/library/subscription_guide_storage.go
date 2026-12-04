@@ -69,12 +69,14 @@ func (grant guideGrant)authorizePublication(ctx context.Context,tx pgx.Tx)error{
 // instead of building a second EPG in memory. PostgreSQL's SHA256 is native.
 func guideFingerprint(ctx context.Context,tx pgx.Tx,guide accounts.ID,generation int,stage guideStage)(string,error){
 	h:=sha256.New()
-	_,_=h.Write([]byte("vivoapk.native-epg.v1\x00"))
+	_,_=h.Write([]byte("vivoapk.native-epg.v2\x00"))
 	for i,table:=range []pgx.Identifier{stage.channels,stage.programmes}{
 		label:=[]string{"live_guide_channels","live_guide_programmes"}[i]
 		_,_=h.Write([]byte(label+"\x00"))
-		rows,err:=tx.Query(ctx,"SELECT sha256(convert_to((to_jsonb(r)-'guide_id'-'generation')::text,'UTF8')) AS row_hash FROM "+table.Sanitize()+
-			" r WHERE guide_id=$1 AND generation=$2 ORDER BY row_hash",guide,generation)
+		// Replace randomized ciphertext with its owner-scoped equality
+		// digest only for the comparison. Never hash the ciphertext itself.
+		rows,err:=tx.Query(ctx,"SELECT sha256(convert_to(jsonb_set(to_jsonb(r)-'guide_id'-'generation', '{icon}', to_jsonb(CASE WHEN starts_with(r.icon,$3) THEN split_part(r.icon,':',3) ELSE r.icon END))::text,'UTF8')) AS row_hash FROM "+table.Sanitize()+
+			" r WHERE guide_id=$1 AND generation=$2 ORDER BY row_hash",guide,generation,addons.GuideArtworkPrefix)
 		if err!=nil{return "",err}
 		for rows.Next(){
 			var digest []byte
@@ -135,4 +137,33 @@ func shareGuideGeneration(ctx context.Context,tx pgx.Tx,owner,guide accounts.ID,
 	// The caller publishes the new generation in the same transaction.
 	// PostgreSQL drops the temporary input relations at commit/rollback.
 	return nil
+}
+
+
+// Only retained legacy Replay rows can still carry an old plain icon.
+// Protect them in the transaction-local relation before fingerprinting
+// or publishing. Keep batches bounded, and do not touch other guides.
+func (s *Service) sealRetainedGuideArtwork(ctx context.Context, tx pgx.Tx, owner, guide accounts.ID, generation int, table pgx.Identifier) error {
+	for {
+		rows, err := tx.Query(ctx, "SELECT DISTINCT icon FROM "+table.Sanitize()+" WHERE guide_id=$1 AND generation=$2 AND icon<>'' AND NOT starts_with(icon,$3) LIMIT 256", guide, generation, addons.GuideArtworkPrefix)
+		if err != nil {
+			return err
+		}
+		plain, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		if len(plain) == 0 {
+			return nil
+		}
+		sealed := make([]string,len(plain))
+		for i, value := range plain {
+			if sealed[i], err = s.addons.SealGuideArtwork(owner,value); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE "+table.Sanitize()+" p SET icon=v.sealed FROM unnest($3::text[],$4::text[]) v(plain,sealed) WHERE p.guide_id=$1 AND p.generation=$2 AND p.icon=v.plain", guide,generation,plain,sealed); err != nil {
+			return err
+		}
+	}
 }

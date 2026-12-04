@@ -129,6 +129,7 @@ jobs:
           check ./internal/iptv TestVivoAPKPrivateCatalogue
           check ./internal/iptv TestVivoAPKIdenticalVODStorage
           check ./internal/library TestVivoAPKIdenticalGuideStorage
+          check ./internal/library TestVivoAPKPrivateGuideArtwork
           check ./internal/library TestVivoAPKGuideRevocationDuringDownload
           check ./internal/library TestVivoAPKTemporaryGuideRollbackAndReplay
           check ./internal/library TestVivoAPKCommercialGuideImportSlot

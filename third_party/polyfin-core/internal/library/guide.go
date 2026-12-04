@@ -383,7 +383,17 @@ func (s *Service) downloadGuideInto(ctx context.Context,c addons.LiveCatalog,g a
 				for _, name := range names {
 					search += "\n" + name
 				}
-				channels = append(channels, []any{g.ID, generation, channel.ID, names, channel.Icon, iptv.Fold(search)})
+				icon := channel.Icon
+				if addons.SubscriptionSourceID(c.Addon.ID) {
+					if c.Scope.Owner == nil {
+						return errGuidePublicationRevoked
+					}
+					var err error
+					if icon, err = s.addons.SealGuideArtwork(*c.Scope.Owner, icon); err != nil {
+						return err
+					}
+				}
+				channels = append(channels, []any{g.ID, generation, channel.ID, names, icon, iptv.Fold(search)})
 				return nil
 			},
 			func(p xmltv.Programme) error {
@@ -399,9 +409,19 @@ func (s *Service) downloadGuideInto(ctx context.Context,c addons.LiveCatalog,g a
 					}
 					programmeChannels[p.Channel] = true
 				}
+				icon := p.Icon
+				if addons.SubscriptionSourceID(c.Addon.ID) {
+					if c.Scope.Owner == nil {
+						return errGuidePublicationRevoked
+					}
+					var err error
+					if icon, err = s.addons.SealGuideArtwork(*c.Scope.Owner, icon); err != nil {
+						return err
+					}
+				}
 				select {
 				case rows <- []any{g.ID, generation, p.Channel, p.Start, p.Stop, p.Title, p.SubTitle, p.Description, nonNilStrings(p.Categories),
-					positive(p.Season), positive(p.Episode), p.Icon, p.New, p.PreviouslyShown, iptv.Fold(p.Title)}:
+					positive(p.Season), positive(p.Episode), icon, p.New, p.PreviouslyShown, iptv.Fold(p.Title)}:
 					return nil
 				case <-ctx.Done():
 					return ctx.Err()
@@ -631,6 +651,7 @@ func (s *Service) guidePrograms(ctx context.Context, v view, channels map[string
 				return nil
 			}
 			starts[start{channel, p.Start.UnixNano()}] = true
+			p.Icon = s.addons.OpenAddress(p.Icon)
 			program, ok := guideItem(byID[channel], p)
 			if !ok {
 				return nil
