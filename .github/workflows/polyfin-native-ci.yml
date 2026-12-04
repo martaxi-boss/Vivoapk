@@ -133,6 +133,10 @@ jobs:
           check ./internal/library TestVivoAPKTemporaryGuideRollbackAndReplay
           check ./internal/library TestVivoAPKCommercialGuideImportSlot
           check ./internal/iptv TestVivoAPKRevocationDuringCatalogueCOPY
+          check ./internal/iptv TestVivoAPKLoginLockOrder
+          check ./internal/iptv TestVivoAPKSubscriptionDetailsTTL
+          check ./internal/iptv TestVivoAPKPrivateDetailArtwork
+          check ./internal/iptv TestVivoAPKPrivateCatalogueArtwork
           check ./internal/playback TestSubscriptionQuotaAcrossOrigins
           check ./internal/playback TestSubscriptionPhysicalConnections
           check ./internal/iptv TestSubscriptionPhysicalLimitNativePostgres

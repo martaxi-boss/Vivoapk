@@ -1,6 +1,12 @@
 # Estado efetivo — VivoAPK — 04/12/2026
 
-**NO-GO VPS.** Fonte candidata validada: `844ebc1c1e1b1370b3032c8de61a14deb788d947`, árvore nativa `41a3dfb5d8bf7c1b3f3a8f5acd199c50bc119ee3`, branch `vivoapk/native-preflight-20261203`. CI [#47225509827](https://github.com/martaxi-boss/Vivoapk/actions/runs/47225509827) e smoke [#47232679470](https://github.com/martaxi-boss/Vivoapk/actions/runs/47232679470) SUCCESS. [Auditoria e lacunas](AUDITORIA_ALINHAMENTO_20261204.md). Documentação higienizada; não alterado o código validado.
+**NO-GO VPS.** Ramo de trabalho `vivoapk/alignment-fixes-20261204`. As alterações de código são posteriores à auditoria e ainda não têm CI/smoke aprovados. O ramo de trabalho não está instalado. O quadro de lacunas e estado corrente está exclusivamente no [BOOTSTRAP](../BOOTSTRAP.md), para evitar duplicar ou contradizer a situação operacional.
+
+Código de trabalho até `c51b1e12e32143f21f3ab872c3b1f292ab47fb82`: ordem dos locks no login, TTL comercial de 12 h, publicação de detalhes ligada à autorização e cifra dos endereços de imagens/trailers no catálogo e detalhes VOD e dos logótipos TV. Quatro regressões preparadas, sem execução. Não criar bases, serviços ou caches adicionais. EPG, persistências derivadas, identidade pessoal, prontidão inicial, media/quota e capacidade mantêm validações pendentes.
+
+## Referência histórica — última revisão que passou
+
+Fonte validada: `844ebc1c1e1b1370b3032c8de61a14deb788d947`, árvore nativa `41a3dfb5d8bf7c1b3f3a8f5acd199c50bc119ee3`, branch `vivoapk/native-preflight-20261203`. CI [#47225509827](https://github.com/martaxi-boss/Vivoapk/actions/runs/47225509827) e smoke [#47232679470](https://github.com/martaxi-boss/Vivoapk/actions/runs/47232679470) SUCCESS. [Auditoria e lacunas de origem](AUDITORIA_ALINHAMENTO_20261204.md). A revisão histórica continua preservada e não deve ser promovida.
 
 ## Pacote exato
 
