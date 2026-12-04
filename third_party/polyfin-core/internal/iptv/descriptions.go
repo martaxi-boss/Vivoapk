@@ -94,6 +94,7 @@ type description struct {
 	version        string
 	title          Title
 	kind           string
+	commercial     bool
 	details        *details
 	detailsVersion string
 	detailsAt      *time.Time
@@ -112,7 +113,7 @@ func (d *description) meta(source accounts.ID) stremio.Meta {
 // its details, as details does: an Xtream account's title whose details
 // are not known, are of another version of the title, or are old.
 func (d *description) fetchDue(now time.Time) bool {
-	fresh := d.details != nil && d.detailsVersion == d.title.Version && d.detailsAt != nil && now.Sub(*d.detailsAt) < detailTTL
+	fresh := d.details != nil && d.detailsVersion == d.title.Version && d.detailsAt != nil && now.Sub(*d.detailsAt) < detailLifetime(d.commercial)
 	return !fresh && d.kind == addons.KindXtream
 }
 
@@ -158,11 +159,12 @@ func (s *Service) readDescription(ctx context.Context, source accounts.ID, typ, 
 	var t storedTitle
 	d := &description{}
 	err := scanTitle(s.db.QueryRow(ctx, `SELECT `+titleColumns+`, a.kind, i.xmin::text || ' ' || coalesce(i.fetched_at::text, ''), x.details,
-		coalesce(x.version, ''), x.fetched_at, `+learnedName+`
+		coalesce(x.version, ''), x.fetched_at, `+learnedName+`,
+		EXISTS (SELECT 1 FROM users u WHERE u.id = a.owner_id AND u.provider_issuer = $4)
 		FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id JOIN addons a ON a.id = t.addon_id
 		LEFT JOIN iptv_details x ON x.addon_id = t.addon_id AND x.type = t.type AND x.key = t.key`+groupOfFace+learnedNames+`
-		WHERE t.addon_id = $1 AND t.type = $2 AND t.key = $3 AND `+shownTitle, source, typ, key), &t, &d.kind, &d.version, &d.details,
-		&d.detailsVersion, &d.detailsAt, &d.learned)
+		WHERE t.addon_id = $1 AND t.type = $2 AND t.key = $3 AND `+shownTitle, source, typ, key, accounts.MegaOTTIssuer), &t, &d.kind, &d.version, &d.details,
+		&d.detailsVersion, &d.detailsAt, &d.learned, &d.commercial)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, stremio.ErrNotFound
 	}

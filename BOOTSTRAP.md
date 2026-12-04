@@ -2,6 +2,8 @@
 
 ## Estado único — auditoria de alinhamento
 
+> **Ramo de trabalho parcial, não promover.** Este ramo prepara a correção da ordem source → owner no login comercial, o TTL de detalhes Mega OTT de 12 h (SQL e cache de descrição) e a supressão de erros de transporte potencialmente sensíveis nesse percurso. Foram acrescentadas duas regressões SQL; ainda não executadas. O candidato e provas abaixo são históricos para este ramo. L1, cobertura integral de L2/L3, prontidão de primeiro login L4, L5–L7 continuam pendentes. Não iniciar implantação, não promover nem repetir a validação integral até fechar as correções de código.
+
 **NO-GO VPS.** Código candidato `844ebc1c1e1b1370b3032c8de61a14deb788d947`, núcleo Polyfin v0.101.1 integrado, CI [#47225509827](https://github.com/martaxi-boss/Vivoapk/actions/runs/47225509827) e smoke [#47232679470](https://github.com/martaxi-boss/Vivoapk/actions/runs/47232679470) aprovados. Executável 62804128 bytes. A aprovação é sintética/isolada, não aceitação comercial. [Auditoria atual](docs/AUDITORIA_ALINHAMENTO_20261204.md) e [estado efetivo](docs/ESTADO_PRODUCAO.md) prevalecem sobre relatórios anteriores.
 - Comparação integral: 3581/3643 ficheiros upstream idênticos, 62 modificados, 37 novos, zero removidos; sem substituição do Jellyfin Web original ou alteração às apps.
 - Regra comercial: uma conta/subscrição, mesmos dados de login em todos os dispositivos, DNS normal/Smart TV selecionado pelo dispositivo, limite agregado de ligações conforme fornecedor. Deduplicação física VOD/TV/EPG igual da mesma conta validada; IDs/estado pessoal continuam por fonte. Não confundir partilha de espaço com catálogo lógico único.

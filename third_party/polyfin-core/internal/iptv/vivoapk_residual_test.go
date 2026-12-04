@@ -207,3 +207,105 @@ func assertConcurrentPrivateSearch(t *testing.T, e env, source accounts.ID) {
 	sort.Slice(durations,func(i,j int)bool{return durations[i]<durations[j]})
 	t.Logf("SEARCH_CONCURRENT_NO_PG_TRGM workers=%d requests=%d broad_movie=%d broad_series=%d median=%s max=%s",workers,len(durations),queries[0].total,queries[1].total,durations[len(durations)/2],durations[len(durations)-1])
 }
+
+// A sign-in waiting on the same source as a publisher cannot own the
+// account lock. The transaction emulates the source -> user lock order
+// used by refresh after COPY, without changing production hooks.
+func TestVivoAPKLoginLockOrder(t *testing.T) {
+	e, _, a, user, _, _ := newPrivateCatalogueFixture(t, 12, 4, 50, 5)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tx, err := e.service.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	var locked accounts.ID
+	if err := tx.QueryRow(ctx, "SELECT id FROM addons WHERE id=$1 FOR UPDATE", a.ID).Scan(&locked); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := e.users.SignInBoundProviderDevice(ctx, user, accounts.DeviceInfo{DeviceID: "lock-order-device", Client: "Jellyfin"})
+		done <- err
+	}()
+	for {
+		var waiting bool
+		err := e.service.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE datname=current_database() AND pid<>pg_backend_pid() AND wait_event_type='Lock'
+			AND strpos(query, 'SELECT id FROM addons WHERE id=$1 AND owner_id=$2 AND kind=')=1)`).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatal("login exited before source barrier", err)
+		case <-ctx.Done():
+			t.Fatal("login did not reach source barrier")
+		case <-time.After(10*time.Millisecond):
+		}
+	}
+	// In the old lock order login held FOR UPDATE on this row.
+	if err := tx.QueryRow(ctx, "SELECT id FROM users WHERE id=$1 FOR SHARE NOWAIT", user.ID).Scan(&locked); err != nil {
+		t.Fatal("waiting login owns the account lock", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal("login after publication", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("login did not resume")
+	}
+}
+
+// A commercial series' cached description and persisted details become
+// due at twelve hours even when the provider's listing version is fixed.
+func TestVivoAPKSubscriptionDetailsTTL(t *testing.T) {
+	e, data, a, _, _, _ := newPrivateCatalogueFixture(t, 12, 4, 50, 5)
+	ctx := t.Context()
+	if err := e.service.RefreshPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	key := fmt.Sprint(data.series[0].ID)
+	id := titleID(a.ID, typeSeries, key)
+	open := func() {
+		t.Helper()
+		meta, err := e.service.Meta(Opening(ctx), a.ID, id)
+		if err != nil || len(meta.Videos) == 0 {
+			t.Fatal("commercial series details unavailable", err)
+		}
+	}
+	fetched := func() (time.Time, string) {
+		t.Helper()
+		var at time.Time
+		var version string
+		if err := e.service.db.QueryRow(ctx, "SELECT fetched_at, version FROM iptv_details WHERE addon_id=$1 AND type=$2 AND key=$3", a.ID, typeSeries, key).Scan(&at, &version); err != nil {
+			t.Fatal(err)
+		}
+		return at, version
+	}
+	open()
+	first, version := fetched()
+	e.later(12*time.Hour-time.Minute)
+	open()
+	before, beforeVersion := fetched()
+	if !before.Equal(first) || beforeVersion != version {
+		t.Fatal("commercial details fetched before TTL")
+	}
+	e.later(time.Minute)
+	open()
+	after, afterVersion := fetched()
+	if !after.Equal(first.Add(12*time.Hour)) || afterVersion != version {
+		t.Fatal("commercial details not refreshed at TTL with unchanged version")
+	}
+	if detailLifetime(false) != 7*24*time.Hour {
+		t.Fatal("upstream detail TTL changed")
+	}
+}

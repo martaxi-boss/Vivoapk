@@ -26,11 +26,20 @@ const (
 	vodPage = 100
 	// detailTTL is how long details are kept before they are asked again,
 	// and maxDetailSize bounds a details answer.
-	detailTTL     = 7 * 24 * time.Hour
-	maxDetailSize = 16 << 20
+	detailTTL             = 7 * 24 * time.Hour
+	subscriptionDetailTTL = 12 * time.Hour
+	maxDetailSize         = 16 << 20
 	// otherCategory names the catalog of titles without category.
 	otherCategory = "Other"
 )
+
+// detailLifetime preserves the native TTL outside the Mega OTT contract.
+func detailLifetime(commercial bool) time.Duration {
+	if commercial {
+		return subscriptionDetailTTL
+	}
+	return detailTTL
+}
 
 type openingKey struct{}
 
@@ -190,7 +199,7 @@ type storedTitle struct {
 	// public addresses; userAgent is the one its administrator set;
 	// titleVersions tells it groups its titles (see groups.go).
 	kind, manifestAddress, manifest, userAgent string
-	confined, titleVersions                    bool
+	confined, titleVersions, commercial        bool
 }
 
 // scanTitle reads a title of titleColumns, then extra columns.
@@ -366,10 +375,11 @@ func (s *Service) catalogWindow(ctx context.Context, source accounts.ID, catalog
 func (s *Service) title(ctx context.Context, source accounts.ID, typ, key string) (storedTitle, error) {
 	var t storedTitle
 	err := scanTitle(s.db.QueryRow(ctx, `SELECT `+titleColumns+`, a.kind, a.manifest_url, a.manifest->>'name',
-		`+addons.ConfinedSQL("a")+`, i.user_agent, i.title_versions
+		`+addons.ConfinedSQL("a")+`, i.user_agent, i.title_versions,
+		EXISTS (SELECT 1 FROM users u WHERE u.id = a.owner_id AND u.provider_issuer = $4)
 		FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id JOIN addons a ON a.id = t.addon_id
-		WHERE t.addon_id = $1 AND t.type = $2 AND t.key = $3 AND `+shownTitle, source, typ, key), &t, &t.kind, &t.manifestAddress, &t.manifest, &t.confined,
-		&t.userAgent, &t.titleVersions)
+		WHERE t.addon_id = $1 AND t.type = $2 AND t.key = $3 AND `+shownTitle, source, typ, key, accounts.MegaOTTIssuer), &t, &t.kind, &t.manifestAddress, &t.manifest, &t.confined,
+		&t.userAgent, &t.titleVersions, &t.commercial)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return storedTitle{}, stremio.ErrNotFound
 	}
@@ -555,7 +565,7 @@ func (s *Service) details(ctx context.Context, source accounts.ID, t storedTitle
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	fresh := kept != nil && version == t.Version && s.now().Sub(at) < detailTTL
+	fresh := kept != nil && version == t.Version && s.now().Sub(at) < detailLifetime(t.commercial)
 	if fresh || !fetch || t.kind != addons.KindXtream {
 		return kept, nil
 	}
@@ -595,7 +605,12 @@ func (s *Service) details(ctx context.Context, source accounts.ID, t storedTitle
 		if errors.As(err, &pgErr) {
 			return nil, err
 		}
-		s.logger.Warn("An IPTV title's details could not be fetched", "source", t.manifest, "type", t.Type, "error", err)
+		if t.commercial {
+			// A transport error may contain a provider URL with credentials.
+			s.logger.Warn("An IPTV title's details could not be fetched", "type", t.Type, "reason", failureCode(err))
+		} else {
+			s.logger.Warn("An IPTV title's details could not be fetched", "source", t.manifest, "type", t.Type, "error", err)
+		}
 		return kept, nil
 	}
 	return result.(*details), nil

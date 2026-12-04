@@ -177,14 +177,20 @@ func(s *Store)signInDevice(ctx context.Context,user ID,info DeviceInfo,issuer st
 	var signedOut []SignedOutDevice
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if issuer!=""{
+			// Match commercial catalogue/guide publication: source before
+			// owner. A login waiting for COPY must not hold the user lock.
+			// Recheck the authorization epoch under the owner lock below.
+			if selected!=nil{
+				if epoch==nil{return ErrDisabled}
+				var found ID
+				e:=tx.QueryRow(ctx,"SELECT id FROM addons WHERE id=$1 AND owner_id=$2 AND kind='xtream' AND enabled FOR SHARE",*selected,user).Scan(&found)
+				if e!=nil{return ErrDisabled}
+			}
 			current,e:=scanUser(tx.QueryRow(ctx,"SELECT "+userColumns+" FROM users WHERE id=$1 FOR UPDATE",user))
 			if e!=nil{return e}
 			if current.Refused(s.now())||current.IsAdministrator||!current.ProviderOnly||current.ProviderIssuer!=issuer{return ErrDisabled}
 			if selected!=nil{
-				if epoch==nil||current.SubscriptionEpoch!=*epoch{return ErrDisabled}
-				var found ID
-				e=tx.QueryRow(ctx,"SELECT id FROM addons WHERE id=$1 AND owner_id=$2 AND kind='xtream' AND enabled FOR SHARE",*selected,user).Scan(&found)
-				if e!=nil{return ErrDisabled}
+				if current.SubscriptionEpoch!=*epoch{return ErrDisabled}
 				// Give every commercial re-login a fresh native device ID,
 				// so grants signed before a change of source cannot be reused.
 				signedOut,e=deletedDevices(tx.Query(ctx,"DELETE FROM devices d USING users u WHERE u.id=d.user_id AND d.user_id=$1 AND d.device_id=$2 RETURNING "+signedOutColumns,user,info.DeviceID))
