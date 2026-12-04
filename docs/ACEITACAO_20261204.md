@@ -1,5 +1,7 @@
 # Gate único de entrega — VivoAPK
 
+**Atualização 04/12/2026:** pré-instalação e instalação técnica concluídas. [Recibo pós-instalação](POS_INSTALACAO_20261204.md) confirma 13/13 checks. As duas secções de preparação abaixo são históricas para esta versão, não ordens a repetir. Executar somente os testes reais autorizados ainda pendentes.
+
 ## Antes de qualquer escrita VPS (auditoria de leitura solicitada pelo proprietário)
 
 1. Verificar o [manifesto único](CANDIDATO.json), a árvore nativa e os resultados das duas execuções aprovadas. O workflow de consolidação valida novamente a identidade e preserva os ZIP, sem recompilação, sem acesso à VPS e sem declarar produção. Confirmar o [recibo](RECIBO_CONSOLIDACAO.json), retenção efetiva e hashes internos do artefacto #15825234795. Se expirado ou divergente, parar; não usar automaticamente outro pacote.
