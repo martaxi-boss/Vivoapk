@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -175,4 +176,69 @@ func TestSubscriptionStaleEpoch(t *testing.T) {
 	_,release,err:=s.physicalSlot(accounts.WithSubscriptionMediaEpoch(t.Context(),owner,2),v)
 	if err!=nil{t.Fatal(err)}
 	release()
+}
+
+
+// A real HTTP body rejects reads after Close. Simulate its final read
+// returning data and a terminal error together, exactly the sequence
+// that native relay sniffing (Peek followed by Copy) may encounter.
+type physicalTerminalFixture struct {
+	data string
+	terminal error
+	closed bool
+	reads int
+}
+
+func (f *physicalTerminalFixture) Read(p []byte) (int, error) {
+	f.reads++
+	if f.closed {
+		return 0, errors.New("read on closed response body")
+	}
+	n := copy(p, f.data)
+	f.data = f.data[n:]
+	if len(f.data) == 0 {
+		return n, f.terminal
+	}
+	return n, nil
+}
+
+func (f *physicalTerminalFixture) Close() error {
+	f.closed = true
+	return nil
+}
+
+func TestVivoAPKPhysicalBodyTerminalReads(t *testing.T) {
+	const payload = "complete media segment"
+	for _, terminal := range []error{io.EOF, io.ErrUnexpectedEOF} {
+		t.Run(terminal.Error(), func(t *testing.T) {
+			f := &physicalTerminalFixture{data: payload, terminal: terminal}
+			releases := 0
+			body := &physicalBody{ReadCloser: f, finish: func(){ releases++ }}
+			buffer := bufio.NewReaderSize(body, 64)
+			head, err := buffer.Peek(len(payload)+1)
+			if string(head) != payload || !errors.Is(err, terminal) {
+				t.Fatalf("sniff: %q, %v", head, err)
+			}
+			if !f.closed || releases != 1 {
+				t.Fatal("terminal read did not release physical slot")
+			}
+			got, err := io.ReadAll(buffer)
+			if terminal == io.EOF {
+				if err != nil { t.Fatalf("valid segment ended with error: %v", err) }
+			} else if !errors.Is(err, terminal) {
+				t.Fatalf("truncated stream error was masked: %v", err)
+			}
+			if string(got) != payload { t.Fatalf("payload changed: %q", got) }
+			for i := 0; i < 3; i++ {
+				var p [16]byte
+				if n, err := body.Read(p[:]); n != 0 || !errors.Is(err, terminal) {
+					t.Fatalf("subsequent read: %d %v", n, err)
+				}
+			}
+			if err := body.Close(); err != nil { t.Fatal(err) }
+			if f.reads != 1 || releases != 1 {
+				t.Fatalf("closed origin read again or slot released twice: reads=%d releases=%d", f.reads, releases)
+			}
+		})
+	}
 }

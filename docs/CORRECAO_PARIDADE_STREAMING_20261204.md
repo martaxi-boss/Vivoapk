@@ -11,3 +11,7 @@ Changes:
 
 
 Additional combined gate: production HLS relay over a real local fixture (12 rolling playlist reloads, 24 concurrent-pair segment deliveries, exact bytes and range response, single physical connection, idle switch across source identities, revocation); root grant/URI builder assertions on native authenticated device; EPG deadline/recovery exercised with a disposable SQL lock. These are authored tests, not PASS claims.
+
+## Correction after CI #47330933997
+
+Native SUCCESS; commercial Live HTTP fixture PASS (7611 channels, 3654 current programmes, timeout and recovery). The only failed commercial integration was TestVivoAPKCommercialHLSRelayContinuity: HTTP 200, all 3760 bytes delivered, but "http: read on closed response body". Job 145034075624. Root cause: commercial physicalBody closed and released the underlying response on the first EOF; native buffered Peek consumed that EOF and Copy could read the closed origin again. Preserve the terminal read error for subsequent reads, still close/release exactly once, and keep Close able to interrupt blocked reads. Preserve unexpected EOF rather than converting actual truncation into success. Added TestVivoAPKPhysicalBodyTerminalReads and retained the original failing relay gate unchanged. No change to quotas, native media algorithms, credentials, or runtime. Pending CI confirmation.
