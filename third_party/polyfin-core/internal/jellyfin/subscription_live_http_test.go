@@ -16,6 +16,8 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/secrets"
 	"github.com/moodiness/polyfin/internal/stremio/reachtest"
 )
@@ -129,6 +131,40 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	var posted QueryResult
 	code,body:=s.call(http.MethodPost,"/LiveTv/Programs",app("phone",token),map[string]any{"ChannelIds":[]string{first.Items[0].Id},"IsAiring":true,"Limit":1})
 	if code!=http.StatusOK||json.Unmarshal(body,&posted)!=nil||len(posted.Items)!=1{t.Fatal("channel guide POST missing",code)}
+	// Force only programme storage to wait, without blocking channel
+	// metadata or authentication. The optional guide deadline must not
+	// hide an otherwise authorized channel.
+	tx,err:=s.pool.Begin(ctx)
+	if err!=nil{t.Fatal(err)}
+	defer tx.Rollback(ctx)
+	if _,err=tx.Exec(ctx,"LOCK TABLE vivoapk_guide_programme_rows IN ACCESS EXCLUSIVE MODE");err!=nil{t.Fatal(err)}
+	delayed:=get("/LiveTv/Channels?StartIndex=0&Limit=1")
+	if len(delayed.Items)!=1||delayed.Items[0].Id!=first.Items[0].Id||delayed.Items[0].CurrentProgram!=nil||delayed.TotalRecordCount!=count{
+		t.Fatal("optional EPG timeout prevented authorized channel access")
+	}
+	if err=tx.Rollback(ctx);err!=nil{t.Fatal(err)}
+	if resumed:=get("/LiveTv/Channels?StartIndex=0&Limit=1");len(resumed.Items)!=1||resumed.Items[0].CurrentProgram==nil{
+		t.Fatal("guide enrichment did not recover after the lock")
+	}
+
+	// Exercise the exact commercial root grant and URI builder with an
+	// authenticated native device; the separate relay test serves bytes.
+	device,fresh,err:=s.store.DeviceByToken(ctx,token,"")
+	if err!=nil{t.Fatal(err)}
+	version:=library.Version{ID:accounts.ID{42}}
+	signed:=s.handler.grant(playback.Grant{Version:version.ID,User:fresh.ID,Device:device.ID,Relay:true})
+	accepted,err:=s.handler.Playback.Signer().Verify(signed)
+	if err!=nil{t.Fatal(err)}
+	root:=httptest.NewRequest(http.MethodGet,"https://relay.example/Videos/test/stream.m3u8?"+url.Values{grantParameter:{signed}}.Encode(),nil)
+	if one,two:=s.handler.filesGrantForRequest(root,accepted,fresh,version),s.handler.filesGrantForRequest(root,accepted,fresh,version);one!=signed||two!=signed{
+		t.Fatal("root reload replaced exact accepted signed grant")
+	}
+	channel:=accounts.ID{43}
+	link:=func()string{return s.handler.liveLink(root,channel,s.handler.filesGrantForRequest(root,accepted,fresh,version))("https://private.example/live/user/password/part.ts","part.ts")}
+	if a,b:=link(),link();a!=b||strings.Contains(a,"private.example")||strings.Contains(a,"password"){t.Fatal("root playlist link was unstable or exposed origin")}
+	accessOnly:=playback.Grant{Device:device.ID}
+	if a,b:=s.handler.filesGrantForRequest(root,accessOnly,fresh,version),s.handler.filesGrantForRequest(root,accessOnly,fresh,version);a==""||a!=b{t.Fatal("token-only root grant was unstable")}
+
 	if code,_:=s.call(http.MethodPost,"/Sessions/Logout",app("phone",token),nil);code!=http.StatusNoContent{t.Fatal("logout",code)}
 	if code,_:=s.call(http.MethodGet,"/LiveTv/Channels",app("phone",token),nil);code==http.StatusOK{t.Fatal("revoked client could still list live TV")}
 	t.Logf("COMMERCIAL_LIVE_HTTP=PASS channels=%d EPG=%d optional_current=%d",count,mapped,guided)

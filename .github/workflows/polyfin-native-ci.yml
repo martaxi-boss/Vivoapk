@@ -153,6 +153,7 @@ jobs:
           check ./internal/playback TestVivoAPKSealedHLSLink
           check ./internal/playback TestVivoAPKStableHLSPlaylist
           check ./internal/playback TestVivoAPKStableFileGrant
+          check ./internal/playback TestVivoAPKCommercialHLSRelayContinuity
           check ./internal/jellyfin TestVivoAPKCommercialLiveHTTP
           check ./internal/iptv TestVivoAPKStagedNativeSource
           check ./internal/iptv TestVivoAPKDeferredNativeCatalog

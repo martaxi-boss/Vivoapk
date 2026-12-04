@@ -9,3 +9,5 @@ Changes:
 - CI additions: rolling HLS playlists with overlapping segment/map/key, simultaneous name generation and cross-grant checks; scoped stable child grants; real sealed HTTP fixture 7611 channels/3654 current programmes, no-limit list, no-EPG page, favourites, GET/POST guide and recommendations, logout.
 - Still required: verify CI, package and smoke; full sustained streaming through the exact official apps with authorized sources, quota/channel switching and real quality/resource measurements. No guarantee about the provider/network; no increase of quotas or new services. No edits to runtime, database, credentials, DNS, FFmpeg, or VPS. No deployment until gate.
 
+
+Additional combined gate: production HLS relay over a real local fixture (12 rolling playlist reloads, 24 concurrent-pair segment deliveries, exact bytes and range response, single physical connection, idle switch across source identities, revocation); root grant/URI builder assertions on native authenticated device; EPG deadline/recovery exercised with a disposable SQL lock. These are authored tests, not PASS claims.
