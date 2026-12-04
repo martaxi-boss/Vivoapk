@@ -17,5 +17,18 @@
   "manifest": "CANDIDATO.json",
   "recovery_receipt": "archive/c08eab1/RECIBO_CONSOLIDACAO.json",
   "real_client_acceptance": "NOT_RUN",
-  "new_installation_authorized": false
+  "new_installation_authorized": false,
+  "alignment_run": 47341352929,
+  "alignment_commit": "6f36b22c039cada4124ef30d6eff00e5c60bb53a",
+  "alignment_conclusion": "success",
+  "vps_residual_inventory": {
+    "run": 47341442948,
+    "artifact": 15844956310,
+    "verified_at": "2026-12-04T13:12:31.327291+00:00",
+    "pass": true,
+    "mutations": 0,
+    "delivery_staging_remaining": 0,
+    "additional_directories_preserved": 3,
+    "additional_directories_allocated_bytes": 4538368
+  }
 }

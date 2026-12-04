@@ -2,6 +2,8 @@
 
 **Estado vigente — 04/12/2026, 13:08 UTC:** `0587a3fcfad2b11eecb59a10f0a347342b3febdf` instalado e ativo; árvore nativa `9bf468a475a8a7e2ca6c0d4fd86d505a01d3db9a`. [CI](https://github.com/martaxi-boss/Vivoapk/actions/runs/47332377424), [smoke exato upgrade/rollback](https://github.com/martaxi-boss/Vivoapk/actions/runs/47337868228), [entrega](https://github.com/martaxi-boss/Vivoapk/actions/runs/47338860434), [atualização VPS](https://github.com/martaxi-boss/VPS/actions/runs/47339280087) e [higiene pós-atualização](https://github.com/martaxi-boss/VPS/actions/runs/47340844349) SUCCESS. Resultado REA interno exit 0/pass=true, 15/15 checks, nenhum staging, 0 mutações. Aceitação real da versão 0587a3f ainda NOT_RUN.
 
+**Encerramento da higienização — 04/12/2026, 13:12 UTC:** [alinhamento do ramo canónico #47341352929](https://github.com/martaxi-boss/Vivoapk/actions/runs/47341352929) SUCCESS, árvore exata, release e CI verificados; sem rebuild/deploy. [Inventário residual #47341442948](https://github.com/martaxi-boss/VPS/actions/runs/47341442948), artefacto 15844956310, exit 0/pass=true, 0 mutações: binários atual e anterior exatos, serviço ativo, zero staging e symlinks na raiz. Três diretórios adicionais (4096, 4526080 e 8192 bytes alocados) preservados por não estar demonstrado que são dispensáveis; não são staging de entrega. Total residual contabilizado 4538368 bytes. Nenhuma limpeza destrutiva, novo serviço, alteração à base ou reinício. Aceitação real da versão 0587a3f ainda NOT_RUN.
+
 ## Evidência e identidade
 
 | Elemento | Valor |
@@ -40,7 +42,7 @@ Atualização de 12:59:20 UTC confirmada no artefacto 15842566972, 9/9 checks, i
 | Reinícios automáticos | 0 |
 | Staging entrega | 0 |
 
-Cache Off/2 GB, retenção/timeshift 0, preloads off, atualização 12 h, gravação/backups off, PreferDirectPlay true. A redução de cache/RAM ocorreu na atualização anterior; esta medição é instantânea, não teste sob carga. Não somar subtotais. Três outros diretórios de raiz foram contabilizados mas ainda não individualizados nesta inspeção; não apagar por suposição.
+Cache Off/2 GB, retenção/timeshift 0, preloads off, atualização 12 h, gravação/backups off, PreferDirectPlay true. A redução de cache/RAM ocorreu na atualização anterior; esta medição é instantânea, não teste sob carga. Não somar subtotais. O inventário complementar distinguiu três diretórios adicionais, sem provar que são dispensáveis; preservados.
 
 ## Aceitação pendente
 
