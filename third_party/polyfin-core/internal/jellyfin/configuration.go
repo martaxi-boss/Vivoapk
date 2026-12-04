@@ -82,6 +82,9 @@ func (h *Handler) userDto(ctx context.Context, user accounts.User) (UserDto, err
 		return UserDto{}, err
 	}
 	dto := newUserDto(user, h.ServerID)
+	if h.ChannelsOnly {
+		dto.Policy.EnableLiveTvManagement = false
+	}
 	dto.Configuration = configuration
 	dto.Policy.InvalidLoginAttemptCount = user.InvalidLoginAttempts
 	if limit := h.Accounts.Settings().LoginAttempts; limit > 0 {

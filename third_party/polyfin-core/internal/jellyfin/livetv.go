@@ -701,7 +701,11 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 			return
 		}
 		if h.ChannelsOnly {
-			writeJSON(w, http.StatusOK, QueryResult{Items: []BaseItemDto{}, StartIndex: max(0, valueOrZero(q.StartIndex))})
+			start := 0
+			if q.StartIndex != nil {
+				start = max(0, *q.StartIndex)
+			}
+			writeJSON(w, http.StatusOK, QueryResult{Items: []BaseItemDto{}, StartIndex: start})
 			return
 		}
 		now := time.Now()

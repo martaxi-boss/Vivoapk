@@ -111,6 +111,9 @@ func (s *Service) archives(ctx context.Context, v view) (map[string]int, error) 
 // HasReplay reports whether the user has the Replay view: channels that
 // have an archive.
 func (s *Service) HasReplay(ctx context.Context, user accounts.User) (bool, error) {
+	if s.channelsOnly {
+		return false, nil
+	}
 	v, err := s.view(ctx, user)
 	if err != nil {
 		return false, err
@@ -122,6 +125,9 @@ func (s *Service) HasReplay(ctx context.Context, user accounts.User) (bool, erro
 // replayView describes the Replay view, ErrNotFound for a user without it,
 // with its emblem (see EmblemImage).
 func (s *Service) replayView(ctx context.Context, v view) (Item, error) {
+	if s.channelsOnly {
+		return Item{}, ErrNotFound
+	}
 	archives, err := s.archives(ctx, v)
 	if err != nil {
 		return Item{}, err
@@ -137,6 +143,9 @@ func (s *Service) replayView(ctx context.Context, v view) (Item, error) {
 // replayChannels lists the user's channels that have an archive, in
 // channel order.
 func (s *Service) replayChannels(ctx context.Context, v view) ([]replayChannel, error) {
+	if s.channelsOnly {
+		return nil, nil
+	}
 	archives, err := s.archives(ctx, v)
 	if err != nil || len(archives) == 0 {
 		return nil, err
@@ -205,6 +214,9 @@ func (s *Service) replayChannel(ctx context.Context, v view, stremioID string) (
 
 // replayFolderItem describes a folder of the Replay view recorded as r.
 func (s *Service) replayFolderItem(ctx context.Context, v view, r record) (Item, error) {
+	if s.channelsOnly {
+		return Item{}, ErrNotFound
+	}
 	c, err := s.replayChannel(ctx, v, r.Channel)
 	if err != nil {
 		return Item{}, err
@@ -245,6 +257,9 @@ func (v view) replayable(p Item, days int, now time.Time) bool {
 // replayProgrammes lists a Replay folder's programmes: those of its
 // channel's guide that the archive still keeps, the latest first.
 func (s *Service) replayProgrammes(ctx context.Context, v view, folder record) ([]Item, error) {
+	if s.channelsOnly {
+		return nil, ErrNotFound
+	}
 	c, err := s.replayChannel(ctx, v, folder.Channel)
 	if err != nil {
 		return nil, err
@@ -277,6 +292,9 @@ func (s *Service) replayProgrammes(ctx context.Context, v view, folder record) (
 // replayProgramme describes a programme of Replay recorded as r, while
 // its channel's archive keeps it.
 func (s *Service) replayProgramme(ctx context.Context, v view, r record) (Item, error) {
+	if s.channelsOnly {
+		return Item{}, ErrNotFound
+	}
 	if r.Video == nil {
 		return Item{}, ErrNotFound
 	}

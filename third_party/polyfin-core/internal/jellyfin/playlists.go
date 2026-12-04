@@ -1097,6 +1097,9 @@ func (h *Handler) addPlaylistsView(r *http.Request, user accounts.User, views []
 // by Filters and sorted by SortBy as Jellyfin does (by name unless asked
 // otherwise). It reports whether it answered.
 func (h *Handler) playlistListing(w http.ResponseWriter, r *http.Request, user accounts.User, parent accounts.ID, hasParent bool, start, limit int) bool {
+	if h.ChannelsOnly {
+		return false
+	}
 	if hasParent && parent != playlistsViewID {
 		p, err := h.Playlists.Get(r.Context(), parent)
 		if errors.Is(err, playlists.ErrNotFound) || err == nil && !p.Visible(user.ID) {
@@ -1240,6 +1243,9 @@ func (h *Handler) playlistListing(w http.ResponseWriter, r *http.Request, user a
 // see, in its details or, unless detail is set, as a listing does. It
 // reports whether id named one.
 func (h *Handler) playlistDescription(r *http.Request, user accounts.User, id accounts.ID, fields fieldSet, detail bool) (BaseItemDto, bool, error) {
+	if h.ChannelsOnly {
+		return BaseItemDto{}, false, nil
+	}
 	if id == playlistsViewID {
 		view, err := h.playlistsView(r, user, fields, detail)
 		return view, err == nil, err
@@ -1265,6 +1271,9 @@ func (h *Handler) playlistDescription(r *http.Request, user accounts.User, id ac
 // playlistAncestors answers the folders above a playlist user may see: the
 // Playlists view. It reports whether id named one.
 func (h *Handler) playlistAncestors(w http.ResponseWriter, r *http.Request, user accounts.User, id accounts.ID) bool {
+	if h.ChannelsOnly {
+		return false
+	}
 	p, err := h.Playlists.Get(r.Context(), id)
 	if errors.Is(err, playlists.ErrNotFound) || err == nil && !p.Visible(user.ID) {
 		return false

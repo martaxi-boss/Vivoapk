@@ -312,6 +312,40 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	accessOnly:=playback.Grant{Device:device.ID}
 	if a,b:=s.handler.filesGrantForRequest(root,accessOnly,fresh,version),s.handler.filesGrantForRequest(root,accessOnly,fresh,version);a==""||a!=b{t.Fatal("token-only root grant was unstable")}
 
+	// Production profile: all channels must survive with the guide disabled,
+	// including when the client explicitly requests CurrentProgram.
+	s.handler.ChannelsOnly = true
+	s.library.UseChannelsOnly()
+	savePrefs(map[string]string{"landing-livetv":"programs","homesection4":"livetv","homesection5":"nextup","fixture":"preserved"})
+	checkLanding(preferencePath,"channels")
+	prefs:=readPrefs(preferencePath)
+	for _, key:=range []string{"homesection4","homesection5"} {
+		if prefs[key]==nil || *prefs[key]!="none" {t.Fatal("disabled home section remained enabled",key)}
+	}
+	if prefs["fixture"]==nil || *prefs["fixture"]!="preserved" {t.Fatal("unrelated preference lost")}
+	// Deliberately lock the EPG table. None of the following requests may
+	// depend on it, even with 25k programmes still present in storage.
+	locked,err:=s.pool.Begin(ctx)
+	if err!=nil{t.Fatal(err)}
+	defer locked.Rollback(ctx)
+	if _,err=locked.Exec(ctx,"LOCK TABLE vivoapk_guide_programme_rows IN ACCESS EXCLUSIVE MODE");err!=nil{t.Fatal(err)}
+	channelsOnly:=get("/LiveTv/Channels?StartIndex=0&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary&AddCurrentProgram=true")
+	if channelsOnly.TotalRecordCount!=count || len(channelsOnly.Items)!=count {t.Fatal("channels-only lineup truncated")}
+	for i,item:=range channelsOnly.Items {
+		if item.Id!=plain.Items[i].Id || item.Type!="TvChannel" || item.CurrentProgram!=nil {t.Fatalf("channel %d changed or still requires guide",i)}
+		// 100's logo existed only in XMLTV; do not make a guide request
+		// for it in the channels-only deployment.
+		if i!=99 && i!=count-1 && !strings.Contains(item.ImageTags["Primary"],artworkSeparator) {t.Fatalf("provider logo missing at %d",i)}
+	}
+	for _, path:=range []string{"/LiveTv/Programs?IsAiring=true", "/LiveTv/Programs/Recommended?IsAiring=true", "/Shows/NextUp"} {
+		result:=get(path)
+		if len(result.Items)!=0 || result.TotalRecordCount!=0 {t.Fatal("disabled feature returned items",path)}
+	}
+	if status,_:=s.call(http.MethodGet,"/LiveTv/Programs/"+p.Items[0].Id,app("phone",token),nil);status!=http.StatusNotFound {t.Fatal("cached programme still reachable",status)}
+	if err=locked.Rollback(ctx);err!=nil{t.Fatal(err)}
+	fetchLogo(channelsOnly.Items[0].Id,channelsOnly.Items[0].ImageTags["Primary"])
+	t.Log("COMMERCIAL_NATIVE_CHANNELS_ONLY=PASS (full lineup, EPG table locked, no programmes, home sections disabled)")
+
 	if code,_:=s.call(http.MethodPost,"/Sessions/Logout",app("phone",token),nil);code!=http.StatusNoContent{t.Fatal("logout",code)}
 	if code,_:=s.call(http.MethodGet,"/LiveTv/Channels",app("phone",token),nil);code==http.StatusOK{t.Fatal("revoked client could still list live TV")}
 	t.Logf("COMMERCIAL_LIVE_HTTP=PASS channels=%d EPG=%d optional_current=%d",count,mapped,guided)

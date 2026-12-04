@@ -643,6 +643,9 @@ func programItem(channel Item, video stremio.Video, episodeTitle string) (Item, 
 // program describes a programme listed before, on one of the user's
 // channels.
 func (s *Service) program(ctx context.Context, v view, r record) (Item, error) {
+	if s.channelsOnly {
+		return Item{}, ErrNotFound
+	}
 	if r.Video == nil {
 		return Item{}, ErrNotFound
 	}
@@ -691,6 +694,9 @@ func (s *Service) guideState(ctx context.Context) (string, error) {
 // changed them (see programIndex). An identifier of no programme is
 // ErrNotFound.
 func (s *Service) unsavedProgram(ctx context.Context, v view, id accounts.ID) (Item, error) {
+	if s.channelsOnly {
+		return Item{}, ErrNotFound
+	}
 	ref, ok := s.programRefs.Get(id)
 	if !ok {
 		state, err := s.guideState(ctx)

@@ -3066,6 +3066,9 @@ func (s *Service) item(ctx context.Context, v view, id accounts.ID) (Item, error
 		if channel, ok, err := s.unlistedVirtualChannel(ctx, v, id); ok || err != nil {
 			return channel, err
 		}
+		if s.channelsOnly {
+			return Item{}, ErrNotFound
+		}
 		if program, ok, err := s.findVirtualProgram(ctx, v, id); ok || err != nil {
 			return program, err
 		}

@@ -5,13 +5,6 @@ import (
 	"slices"
 )
 
-func valueOrZero(p *int) int {
-	if p == nil {
-		return 0
-	}
-	return *p
-}
-
 // The home Next Up row is optional. Preserve explicit series-context
 // requests used by clients to navigate episodes, as well as Resume.
 func (h *Handler) channelsOnlyNextUp(w http.ResponseWriter, r *http.Request) {
