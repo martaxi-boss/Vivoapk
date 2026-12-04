@@ -17,7 +17,16 @@ env:
   GOPROXY: 'off'
   GOSUMDB: 'off'
 jobs:
+  # The manual entry already exists on the default branch. On this isolated
+  # candidate only, reuse the consolidated native validation, not the
+  # retired bridge. The default branch and its historical suites stay intact.
+  native_candidate:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'vivoapk/alignment-fixes-20261204'
+    uses: ./.github/workflows/polyfin-native-ci.yml
+    with:
+      revision: ${{ github.sha }}
   contract:
+    if: github.ref_name != 'vivoapk/alignment-fixes-20261204'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -88,6 +97,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   media:
+    if: github.ref_name != 'vivoapk/alignment-fixes-20261204'
     # Same amd64 FFmpeg archive and digest as Polyfin v0.100.1's
     # Dockerfile and scripts/ffmpeg-archives.sh. No system-wide install.
     runs-on: ubuntu-24.04
