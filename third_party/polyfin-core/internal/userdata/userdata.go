@@ -7,6 +7,7 @@ package userdata
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -134,7 +135,19 @@ func scanEntry(row pgx.Row) (Entry, error) {
 	return e, nil
 }
 
+// Only a native subscription-bound request uses the projection; all
+// other callers keep the upstream data and prepared query paths.
+func subscriptionDataQuery(ctx context.Context,user accounts.ID,query string)string{
+	if _,ok:=accounts.SubscriptionSource(ctx,user);ok{
+		return strings.ReplaceAll(query,"FROM user_data","FROM vivoapk_user_data")
+	}
+	return query
+}
+
 func (s *Store) entries(ctx context.Context, query string, args ...any) ([]Entry, error) {
+	if len(args)>0{
+		if user,ok:=args[0].(accounts.ID);ok{query=subscriptionDataQuery(ctx,user,query)}
+	}
 	rows, err := s.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -187,7 +200,7 @@ func (s *Store) EpisodeCounts(ctx context.Context, user accounts.ID, parents []a
 	if len(parents) == 0 {
 		return result, nil
 	}
-	rows, err := s.db.Query(ctx, counted, user, parents)
+	rows, err := s.db.Query(ctx, subscriptionDataQuery(ctx,user,counted), user, parents)
 	if err != nil {
 		return nil, err
 	}
@@ -208,8 +221,8 @@ func (s *Store) SeriesLastPlayed(ctx context.Context, user accounts.ID, series [
 	if len(series) == 0 {
 		return result, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT series_id, max(last_played_at) FROM user_data
-		WHERE user_id = $1 AND series_id = ANY($2) AND played AND last_played_at IS NOT NULL GROUP BY series_id`, user, series)
+	rows, err := s.db.Query(ctx, subscriptionDataQuery(ctx,user,`SELECT series_id, max(last_played_at) FROM user_data
+		WHERE user_id = $1 AND series_id = ANY($2) AND played AND last_played_at IS NOT NULL GROUP BY series_id`), user, series)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +289,7 @@ type Watched struct {
 // the index user_data_series_latest: no episode has a null date here, so
 // NULLS LAST changes nothing but lets the index give the order.
 func (s *Store) WatchedSeries(ctx context.Context, user accounts.ID) ([]Watched, error) {
-	rows, err := s.db.Query(ctx, watchedSeries, user)
+	rows, err := s.db.Query(ctx, subscriptionDataQuery(ctx,user,watchedSeries), user)
 	if err != nil {
 		return nil, err
 	}
@@ -294,11 +307,11 @@ func (s *Store) WatchedSeries(ctx context.Context, user accounts.ID) ([]Watched,
 // the series are read, not their episodes, in the order of the index
 // user_data_series_latest.
 func (s *Store) PlayedSeries(ctx context.Context, user accounts.ID) ([]accounts.ID, error) {
-	rows, err := s.db.Query(ctx, `SELECT series_id FROM (
+	rows, err := s.db.Query(ctx, subscriptionDataQuery(ctx,user,`SELECT series_id FROM (
 			SELECT DISTINCT ON (series_id) series_id, last_played_at, item_id FROM user_data
 			WHERE user_id = $1 AND series_id IS NOT NULL AND played
 			ORDER BY series_id, last_played_at DESC NULLS LAST, item_id) latest
-		ORDER BY last_played_at DESC NULLS LAST, item_id`, user)
+		ORDER BY last_played_at DESC NULLS LAST, item_id`), user)
 	if err != nil {
 		return nil, err
 	}
@@ -339,6 +352,12 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 	}
 	var result []Data
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		_,commercial:=accounts.SubscriptionSource(ctx,user)
+		if commercial{
+			// A user's independent devices serialize state changes, not
+			// catalogue publication or media. No source/user row lock inversion.
+			if _,err:=tx.Exec(ctx,"SELECT pg_advisory_xact_lock(hashtextextended($1::text, 773819))",user.String());err!=nil{return err}
+		}
 		// Rows are created first, so that concurrent changes of a new item
 		// wait for each other below. Neither statement rewrites a row whose
 		// values stay the same: imports and app connections re-apply whole
@@ -359,6 +378,12 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 		current, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Entry, error) { return scanEntry(row) })
 		if err != nil {
 			return err
+		}
+		if commercial{
+			rows,err:=tx.Query(ctx,"SELECT "+columns+" FROM vivoapk_user_data WHERE user_id=$1 AND item_id=ANY($2)",user,ids)
+			if err!=nil{return err}
+			current,err=pgx.CollectRows(rows,func(row pgx.CollectableRow)(Entry,error){return scanEntry(row)})
+			if err!=nil{return err}
 		}
 		byID := make(map[accounts.ID]Data, len(current))
 		for _, e := range current {
@@ -389,7 +414,7 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 				resumeRemoved[i] = pgtype.Timestamptz{Time: *data.ResumeRemoved, Valid: true}
 			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE user_data SET played = c.played, play_count = c.play_count, position_ticks = c.position_ticks,
+		update:=`UPDATE user_data SET played = c.played, play_count = c.play_count, position_ticks = c.position_ticks,
 				runtime_ticks = c.runtime_ticks, favorite = c.favorite, rating = c.rating, last_played_at = c.last_played_at,
 				resume_removed_at = c.resume_removed_at
 			FROM unnest($2::uuid[], $3::bool[], $4::int[], $5::bigint[], $6::bigint[], $7::bool[], $8::float8[], $9::timestamptz[], $10::timestamptz[])
@@ -398,8 +423,14 @@ func (s *Store) ChangeEach(ctx context.Context, user accounts.ID, items []Item, 
 				AND (user_data.played, user_data.play_count, user_data.position_ticks, user_data.runtime_ticks, user_data.favorite,
 					user_data.rating, user_data.last_played_at, user_data.resume_removed_at)
 				IS DISTINCT FROM (c.played, c.play_count, c.position_ticks, c.runtime_ticks, c.favorite,
-					c.rating, c.last_played_at, c.resume_removed_at)`,
-			user, ids, played, counts, positions, runtimes, favorites, ratings, lastPlayed, resumeRemoved)
+					c.rating, c.last_played_at, c.resume_removed_at)`
+		if commercial{
+			update=strings.Replace(update,"SET played =","SET vivoapk_changed_at=clock_timestamp(), played =",1)
+			// A false/zero change can override a projected true/nonzero state,
+			// even when the local raw row already contains false/zero.
+			update=strings.Replace(update,"AND (user_data.played,","AND (true OR (user_data.played,",1)+")"
+		}
+		_,err=tx.Exec(ctx,update,user, ids, played, counts, positions, runtimes, favorites, ratings, lastPlayed, resumeRemoved)
 		return err
 	})
 	return result, err

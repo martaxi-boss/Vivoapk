@@ -184,6 +184,80 @@ ALTER TABLE vivoapk_title_rows SET (autovacuum_vacuum_scale_factor=0.05,autovacu
 ALTER TABLE vivoapk_live_rows SET (autovacuum_vacuum_scale_factor=0.05,autovacuum_analyze_scale_factor=0.05);
 ALTER TABLE vivoapk_live_routes SET (autovacuum_vacuum_scale_factor=0.05,autovacuum_analyze_scale_factor=0.05);
 `,
+ `
+-- The native user_data table remains authoritative. Its current state is
+-- projected only between independently imported, equal, authorized catalogues.
+ALTER TABLE user_data ADD COLUMN vivoapk_changed_at timestamptz;
+CREATE VIEW vivoapk_personal_aliases AS
+SELECT d.user_id,d.item_id AS original_item_id,j.id AS item_id,
+    CASE WHEN d.series_id IS NOT NULL AND series.key IS NOT NULL
+         THEN substr(encode(sha256(convert_to('polyfin:item:'||
+              replace(series.key,'polyfin-iptv:'||replace(a.id::text,'-','')||':',
+                                 'polyfin-iptv:'||replace(b.id::text,'-','')||':'),'UTF8')),'hex'),1,32)::uuid END AS series_id,
+    CASE WHEN d.season_id IS NOT NULL AND season.key IS NOT NULL
+         THEN substr(encode(sha256(convert_to('polyfin:item:'||
+              replace(season.key,'polyfin-iptv:'||replace(a.id::text,'-','')||':',
+                                 'polyfin-iptv:'||replace(b.id::text,'-','')||':'),'UTF8')),'hex'),1,32)::uuid END AS season_id
+FROM user_data d
+JOIN users u ON u.id=d.user_id AND u.provider_only AND u.provider_issuer='urn:vivoapk:megaott'
+    AND NOT u.is_disabled AND NOT u.is_administrator AND u.max_playbacks>0
+    AND (u.ends_at IS NULL OR u.ends_at>clock_timestamp())
+JOIN items i ON i.id=d.item_id
+JOIN addons a ON a.owner_id=u.id AND a.kind='xtream' AND a.enabled
+    AND split_part(i.key,'|',2) LIKE 'polyfin-iptv:'||replace(a.id::text,'-','')||':%'
+JOIN addons b ON b.owner_id=u.id AND b.id<>a.id AND b.kind='xtream' AND b.enabled
+JOIN items j ON j.kind=i.kind AND j.key=replace(i.key,
+    'polyfin-iptv:'||replace(a.id::text,'-','')||':',
+    'polyfin-iptv:'||replace(b.id::text,'-','')||':')
+LEFT JOIN items series ON series.id=d.series_id
+LEFT JOIN items season ON season.id=d.season_id
+WHERE
+    (i.kind='channel' AND EXISTS(
+        SELECT 1 FROM vivoapk_live_refs x JOIN vivoapk_live_refs y
+          ON y.set_id=x.set_id AND y.owner_id=x.owner_id
+        WHERE x.addon_id=a.id AND y.addon_id=b.id AND x.owner_id=u.id))
+ OR (i.kind IN ('movie','series','season','episode') AND EXISTS(
+        SELECT 1 FROM vivoapk_title_refs x JOIN vivoapk_title_refs y
+          ON y.set_id=x.set_id AND y.owner_id=x.owner_id AND y.type=x.type
+        JOIN vivoapk_title_rows t ON t.addon_id=x.set_id AND t.type=x.type
+        WHERE x.addon_id=a.id AND y.addon_id=b.id AND x.owner_id=u.id
+          AND x.type=CASE WHEN i.kind='movie' THEN 'movie' ELSE 'series' END
+          AND t.key=split_part(split_part(i.key,'|',2),':',4)
+          AND (
+            i.kind IN ('movie','series') OR EXISTS(
+                SELECT 1 FROM iptv_details da JOIN iptv_details db
+                  ON db.key=da.key AND db.type=da.type
+                WHERE da.addon_id=a.id AND db.addon_id=b.id AND da.type='series' AND da.key=t.key
+                  AND da.version=t.version AND db.version=t.version
+                  AND da.fetched_at>clock_timestamp()-interval '12 hours'
+                  AND db.fetched_at>clock_timestamp()-interval '12 hours'
+                  AND (da.details-ARRAY['poster','background','trailer','seasons','episodes'])
+                    =(db.details-ARRAY['poster','background','trailer','seasons','episodes'])
+                  AND (SELECT coalesce(jsonb_agg(e-'thumbnail' ORDER BY ord),'[]'::jsonb)
+                       FROM jsonb_array_elements(coalesce(da.details->'episodes','[]'::jsonb)) WITH ORDINALITY ep(e,ord))
+                    =(SELECT coalesce(jsonb_agg(e-'thumbnail' ORDER BY ord),'[]'::jsonb)
+                       FROM jsonb_array_elements(coalesce(db.details->'episodes','[]'::jsonb)) WITH ORDINALITY ep(e,ord))
+                  AND (i.kind='season' OR EXISTS(
+                      SELECT 1 FROM jsonb_array_elements(coalesce(da.details->'episodes','[]'::jsonb)) e
+                      WHERE e->>'key'=split_part(split_part(i.key,'|',2),':',5)))
+            )
+          )));
+CREATE VIEW vivoapk_user_data AS
+SELECT DISTINCT ON (user_id,item_id)
+ user_id,item_id,series_id,season_id,played,play_count,position_ticks,runtime_ticks,
+ favorite,rating,last_played_at,resume_removed_at,vivoapk_changed_at
+FROM (
+ SELECT user_id,item_id,series_id,season_id,played,play_count,position_ticks,runtime_ticks,
+ favorite,rating,last_played_at,resume_removed_at,vivoapk_changed_at,false AS projected
+ FROM user_data
+ UNION ALL
+ SELECT d.user_id,a.item_id,a.series_id,a.season_id,d.played,d.play_count,d.position_ticks,d.runtime_ticks,
+ d.favorite,d.rating,d.last_played_at,d.resume_removed_at,d.vivoapk_changed_at,true
+ FROM user_data d JOIN vivoapk_personal_aliases a
+ ON a.user_id=d.user_id AND a.original_item_id=d.item_id
+) states
+ORDER BY user_id,item_id,vivoapk_changed_at DESC NULLS LAST,last_played_at DESC NULLS LAST,projected;
+`,
 }
 func vivoapkChecksum(sql string)string{
  sum:=sha256.Sum256([]byte(sql));return hex.EncodeToString(sum[:])
