@@ -1,9 +1,10 @@
 name: VivoAPK - consolidated native candidate validation
 on:
   push:
-    branches: ['vivoapk/polyfin-core-20261203', 'vivoapk/native-preflight-20261203']
+    branches: ['vivoapk/polyfin-core-20261203', 'vivoapk/native-preflight-20261203', 'vivoapk/alignment-fixes-20261204']
     paths:
       - 'third_party/polyfin-core/**'
+      - '.github/workflows/polyfin-native-ci.yml'
   workflow_call:
     inputs:
       revision:
@@ -128,6 +129,7 @@ jobs:
           check ./internal/iptv TestVivoAPKDeferredNativeCatalog
           check ./internal/iptv TestVivoAPKPrivateCatalogue
           check ./internal/iptv TestVivoAPKIdenticalVODStorage
+          check ./internal/iptv TestVivoAPKPersonalProjectionAndReadiness
           check ./internal/library TestVivoAPKIdenticalGuideStorage
           check ./internal/library TestVivoAPKPrivateGuideArtwork
           check ./internal/library TestVivoAPKGuideRevocationDuringDownload
@@ -140,6 +142,7 @@ jobs:
           check ./internal/iptv TestVivoAPKPrivateCatalogueArtwork
           check ./internal/playback TestSubscriptionQuotaAcrossOrigins
           check ./internal/playback TestSubscriptionPhysicalConnections
+          check ./internal/playback TestSubscriptionStaleEpoch
           check ./internal/iptv TestSubscriptionPhysicalLimitNativePostgres
           check ./internal/jellyfin TestSubscriptionArtworkTag
           check ./internal/jellyfin TestSubscriptionArtworkHTTP
@@ -202,7 +205,7 @@ jobs:
         run: |
           set -euo pipefail
           test -x "$POLYFIN_TEST_FFMPEG"
-          go test -mod=readonly -race -count=1 -timeout=45m -p 2 ./internal/database ./internal/iptv ./internal/accounts ./internal/library ./internal/jellyfin ./internal/playback ./internal/hls ./internal/source ./internal/media ./internal/forwarded ./internal/xmltv
+          go test -mod=readonly -race -count=1 -timeout=45m -p 2 ./internal/database ./internal/iptv ./internal/accounts ./internal/userdata ./internal/library ./internal/jellyfin ./internal/playback ./internal/hls ./internal/source ./internal/media ./internal/forwarded ./internal/xmltv
           echo "DATABASE_MAJOR_COMPATIBILITY=16"
           echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
           echo "DEPLOYMENT=NOT_AUTHORIZED"

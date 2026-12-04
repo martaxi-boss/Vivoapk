@@ -2,21 +2,21 @@
 
 ## Estado único — correções de alinhamento
 
-**NO-GO VPS.** Ramo de trabalho `vivoapk/alignment-fixes-20261204`; alterações não compiladas nem validadas. Não promover main/bridge nem instalar qualquer artefacto antigo. [Auditoria de origem](docs/AUDITORIA_ALINHAMENTO_20261204.md) · [Estado efetivo e evidências históricas](docs/ESTADO_PRODUCAO.md).
+**NO-GO VPS.** Ramo de trabalho `vivoapk/alignment-fixes-20261204`; candidato de correções ainda sem resultado de CI/smoke aprovado. Não promover main/bridge nem instalar qualquer artefacto antigo. [Auditoria de origem](docs/AUDITORIA_ALINHAMENTO_20261204.md) · [Estado efetivo e evidências históricas](docs/ESTADO_PRODUCAO.md).
 
 | Lacuna | Estado do ramo de trabalho |
 | --- | --- |
-| L1 Identidade pessoal | Pendente: favoritos, retoma e histórico comuns somente com equivalência verificada; IDs e rotas continuam isolados por fonte. |
-| L2 Concorrência SQL | Ordem source → owner no login comercial corrigida no código; teste de bloqueio e revisão de todos os percursos pendentes de validação. |
-| L3 Privacidade | Cifra dos endereços de detalhes VOD, cartazes/fundos/trailers do catálogo e logótipos TV na importação. Fingerprint v2 das listas originais para conservar dedup sem reutilizar snapshots v1. Cifra do EPG antes de COPY, comparação por digest HMAC por proprietário, recuperação dos ícones e tratamento dos ícones legados de Replay na próxima importação. Falta persistências derivadas, higienização de dados legados em repouso e prova integral. |
-| L4 Prontidão/TTL | TTL de detalhes Mega OTT de 12 h no SQL/cache; outros utilizadores conservam o TTL upstream de 7 dias. Publicação de detalhes ligada ao epoch e versão do título. Primeiro login e notificação nativa ainda pendentes. |
-| L5 Media/quota | Ensaio integrado, revogação em trânsito e libertação de recursos pendentes. |
-| L6 Espaço | Medições integradas, índices/WAL e manutenção local pendentes; não alterar configuração global. |
-| L7 Gate real | Bloqueado até correções e CI/smoke exatos; autorização expressa para qualquer escrita na VPS e testes reais. |
+| L1 Identidade pessoal | Projeção de estado nativo por registos conhecidos, catálogos fisicamente iguais e proprietário autorizado; detalhes atuais de episódios comparados independentemente; última alteração explícita prevalece. IDs/rotas separados. Sem prova de contraparte ainda não materializada, avisos entre todos os clientes ou aceitação real. |
+| L2 Concorrência SQL | Ordem source → owner corrigida no login comercial; regressão de bloqueio preparada. |
+| L3 Privacidade | Cifra de detalhes, cartazes, fundos, trailers, logótipos, EPG e arte dos registos derivados. Fingerprints versionados e comparação de EPG por HMAC; prova de leitura/refresh e eventual migração de dados legados ainda necessárias. |
+| L4 Prontidão/TTL | TTL comercial 12 h, epoch/versão na publicação de detalhes, espera limitada e LibraryChanged nativo após a primeira publicação. Outros utilizadores conservam o TTL upstream. |
+| L5 Media/quota | Epoch de autorização ligado ao trabalho de media; bloqueio de abertura obsoleta; pré-carregamento especulativo desativado para clientes comerciais. Validação integrada da quota, revogação e libertação de recursos necessária. |
+| L6 Espaço | Migração incremental de autovacuum local nas tabelas de snapshots VOD/TV/EPG e rotas. Medições integradas, WAL e espaço real ainda não demonstrados. |
+| L7 Gate real | NO-GO. CI consolidada autorizada apenas em runner isolado; smoke do novo artefacto, autorização expressa para escrita na VPS e testes reais continuam obrigatórios. |
 
 - Regra comercial: uma conta/subscrição, mesmos dados de login em todos os dispositivos, DNS normal/Smart TV selecionado pelo dispositivo, limite agregado de ligações conforme fornecedor. Não confundir deduplicação física com identidade lógica.
-- Política: importação VOD/TV a cada 12 h, revalidação comercial a cada 15 min, importação inicial diferida pelo scheduler nativo, EPG TEMP transacional, uma importação comercial de EPG por processo e autovacuum local nas duas tabelas EPG.
-- Cinco novas regressões preparadas no código e incluídas na etapa PostgreSQL de role restrita do workflow consolidado. Nenhuma executada nesta revisão. O ramo não dispara a CI permanente por push; manter uma única validação consolidada após fechar as lacunas de código.
+- Política: importação VOD/TV a cada 12 h, revalidação comercial a cada 15 min, importação inicial diferida pelo scheduler nativo, EPG TEMP transacional, uma importação comercial de EPG por processo e autovacuum local nas tabelas de snapshots VOD/TV/EPG e rotas.
+- Regressões de cifragem, bloqueios, TTL, revogação, equivalência/divergência do estado pessoal e primeira publicação preparadas no código. O ramo de trabalho foi incluído no workflow consolidado exclusivamente para validação isolada; não promover enquanto não houver resultado comprovado. A validação não autoriza deploy.
 - Referência histórica **não promover**: código `844ebc1c1e1b1370b3032c8de61a14deb788d947` no ramo `vivoapk/native-preflight-20261203`, núcleo Polyfin v0.101.1, [CI #47225509827](https://github.com/martaxi-boss/Vivoapk/actions/runs/47225509827) e [smoke #47232679470](https://github.com/martaxi-boss/Vivoapk/actions/runs/47232679470) aprovados exclusivamente em ambiente isolado. 3581/3643 ficheiros upstream idênticos nessa revisão, 62 modificados, 37 novos, zero removidos; não recalculado para o ramo atual. Binário histórico 62804128 bytes. Catálogo sem EPG 147053591 bytes em dois DNS iguais; ensaio separado EPG+TV 613907479 bytes, pico nas seis importações 1863826455 bytes, staging permanente 57344 bytes. Não somar como medição integrada nem garantir capacidade real. Artefacto #15784667237 e SHA em ESTADO_PRODUCAO.
 - VPS, bridge ativo, tokens/cofres e restantes serviços não alterados no ramo de correções. Não apagar evidências de recuperação nem declarar aprovação com base em código ainda não testado.
 
