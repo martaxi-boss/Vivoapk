@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "project": "VivoAPK",
+  "status": "CI_AND_EXACT_SMOKE_PASSED_NOT_INSTALLED",
+  "source_commit": "9d7bafcac5dd04b566dbc94bb0f131140de7baf2",
+  "native_tree": "5c7ed8d574074afdcedf88113e61c52d9855c363",
+  "validation_branch": "vivoapk/consolidated-functional-20261204",
+  "upstream": {
+    "version": "v0.101.1",
+    "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e"
+  },
+  "ci_run": 47393544091,
+  "smoke_run": 47398895628,
+  "smoke_commit": "d4e31eb42ea3b0d243e364d6a5dfe1b07f577f02",
+  "package": {
+    "artifact_id": 15876161142,
+    "sha256": "f778e32bf6c2b84146eef761f126f359996aa10201d4e61bfea3f822416bdbbd",
+    "zip_bytes": 22480775,
+    "binary_sha256": "8a2f6413abb894b1f0e7c30f965c0dc579aafac1b177996d5e207cfb824d8e29",
+    "binary_bytes": 63021216,
+    "expires_at": "2026-12-11T18:27:56Z"
+  },
+  "web": {
+    "version": "12.4",
+    "artifact_id": 15556704676,
+    "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
+  },
+  "rollback": {
+    "source_commit": "be7dbdfe4107374798d5e98710dce01a3b222cd2",
+    "release_tag": "vivoapk-acceptance-be7dbdf",
+    "package_sha256": "53c0baf2be5d1f9a8537876cbbeb8c002533916a60d57fda83c6fd1aebb6fbac",
+    "binary_sha256": "2193b39fbd310b3c4da2095e68a519c6847c2041413acf87fd02318e8528ba85",
+    "verified_in_isolated_runner": true
+  },
+  "production_authorized": false,
+  "real_client_acceptance": "NOT_RUN",
+  "installation_request": "NONE"
+}
