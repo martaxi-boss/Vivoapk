@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "status": "INSTALLED_ACTIVE_ALIGNMENT_VALIDATION_PENDING",
+  "status": "INSTALLED_ACTIVE_ALIGNED_HYGIENE_PASSED",
   "source_commit": "9d7bafcac5dd04b566dbc94bb0f131140de7baf2",
   "native_tree": "5c7ed8d574074afdcedf88113e61c52d9855c363",
   "canonical_branch": "vivoapk/release-candidate-20261204",
@@ -18,5 +18,27 @@
   "manifest": "CANDIDATO.json",
   "recovery_receipt": "archive/be7dbdf/RECIBO_CONSOLIDACAO.json",
   "real_client_acceptance": "NOT_RUN",
-  "new_installation_authorized": false
+  "new_installation_authorized": false,
+  "alignment_run": 47402881408,
+  "alignment_commit": "fbcecf07a8103a8fc70de8254ae78433cb9764f1",
+  "hygiene_run": 47403017066,
+  "hygiene_artifact": 15878318263,
+  "hygiene_verified_at": "2026-12-04T18:56:51.496670+00:00",
+  "hygiene_checks_passed": 18,
+  "hygiene_checks_total": 18,
+  "hygiene_mutations": 0,
+  "delivery_staging_remaining": 0,
+  "resources": {
+    "project_allocated_bytes": 589303808,
+    "native_connector_allocated_bytes": 63049728,
+    "native_state_allocated_bytes": 11149312,
+    "cache_allocated_bytes": 40960,
+    "native_schema_bytes": 438550528,
+    "database_total_bytes": 653540375,
+    "service_memory_bytes": 29478912,
+    "service_peak_bytes": 48640000,
+    "service_memory_limit_bytes": 2147483648,
+    "service_restarts": 0,
+    "free_disk_bytes": 29303373824
+  }
 }

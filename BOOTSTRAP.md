@@ -2,6 +2,8 @@
 
 **Estado vigente — 04/12/2026, 18:45:35 UTC:** `9d7bafcac5dd04b566dbc94bb0f131140de7baf2` instalado e ativo; árvore nativa `5c7ed8d574074afdcedf88113e61c52d9855c363`. [CI](https://github.com/martaxi-boss/Vivoapk/actions/runs/47393544091), [smoke exato](https://github.com/martaxi-boss/Vivoapk/actions/runs/47398895628), [entrega](https://github.com/martaxi-boss/Vivoapk/actions/runs/47399780266) e [atualização VPS](https://github.com/martaxi-boss/VPS/actions/runs/47401033453) SUCCESS. REA [artefacto 15877616152](https://github.com/martaxi-boss/VPS/actions/runs/47401033453/artifacts/15877616152): pass=true, 9/9 verificações, binário ativo SHA256 `8a2f6413abb894b1f0e7c30f965c0dc579aafac1b177996d5e207cfb824d8e29`. Identidade HTTPS, configuração/estado, ledger, recuperação e contagens preservados (1 cliente/1 dispositivo, 163517 filmes, 65748 séries, 7611 canais, 199249 programas); temporários de entrega removidos. Espaço livre após atualização 29303861248 bytes (27,29 GiB). Aceitação real NOT_RUN; sem nova instalação autorizada.
 
+**Fecho técnico — 04/12/2026, 18:56:51 UTC:** [alinhamento canónico](https://github.com/martaxi-boss/Vivoapk/actions/runs/47402881408) SUCCESS (árvore e release exatas, sem rebuild/deploy); [higiene independente](https://github.com/martaxi-boss/VPS/actions/runs/47403017066) SUCCESS, [artefacto 15878318263](https://github.com/martaxi-boss/VPS/actions/runs/47403017066/artifacts/15878318263), pass=true, 18/18 verificações, 0 mutações, 0 staging antes/depois. SHA256 do executável e processo ativos confirmados. Recuperações be7dbdf/0587a3f/c08eab1, HTTPS, PostgreSQL, oito migrações e catálogo preservados. Aceitação real da versão 9d7bafc NOT_RUN; não reinstalar automaticamente.
+
 ## Estado único operacional
 
 - Ramo canónico `vivoapk/release-candidate-20261204`: árvore nativa idêntica à fonte exata instalada. [Manifesto vigente](docs/CANDIDATO.json) · [Estado efetivo](docs/ESTADO_PRODUCAO.md).
@@ -9,7 +11,7 @@
 - be7dbdf é a recuperação imediata, 0587a3f e c08eab1 as anteriores, verificadas. Manifestos e recibos arquivados em docs/archive/be7dbdf, docs/archive/0587a3f e docs/archive/c08eab1. Não reinstalar automaticamente nem alterar tokens, base, serviços partilhados ou recuperação.
 - Correção funcional consolidada: EPG/listagem Live TV, logótipos e preferências nativas, cobertura de 7611 canais e 125 grupos em testes, reprodução HLS sem alteração dos bytes H264/AAC nos ensaios, agrupamento nativo de versões testado (não ativado em produção). A opção Canais no Jellyfin Web é local ao dispositivo; categorias IPTV de fornecedor não estão demonstradas na UI oficial. Não afirmar latência ou aceitação real a partir do CI. [Evidência](docs/CORRECAO_CONSOLIDADA_PRE_VPS_20261204.md).
 - Preservar todas as correções de 0587a3f (guia, paginação comercial, estabilidade HLS/grants, fallback CurrentProgram, EOF e libertação de ligações); limitações documentadas de paginação e cache continuam válidas.
-- Higiene independente anterior: 15/15 checks às 13:08 UTC na versão 0587a3f; não apresentar recursos antigos como medição da versão atual.
+- Higiene independente atual: 18/18 checks, 0 mutações e 0 staging às 18:56 UTC na versão 9d7bafc. [Recibo](docs/RECIBO_CONSOLIDACAO.json). Medições em repouso, não sob carga.
 
 ## Arquitetura e limites da autorização
 
