@@ -349,6 +349,10 @@ type GuideQuery struct {
 	Channels []accounts.ID
 	// Keep keeps the programmes it accepts; nil keeps all.
 	Keep func(Item) bool
+	// RequireCategories is a necessary (not sufficient) condition of Keep.
+	// Only the commercial XMLTV reader uses it to avoid searching a wholly
+	// unclassified guide. Native EPG and virtual channels still use Keep.
+	RequireCategories bool
 	// Limit, when positive, lists the first Limit programmes kept, by
 	// start time then channel number (by channel number with ByChannel),
 	// and reads the guide no further.
