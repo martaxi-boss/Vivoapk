@@ -378,6 +378,24 @@ type IPTV interface {
 	DeadChannels(ctx context.Context, items []accounts.ID) (map[accounts.ID]bool, error)
 }
 
+// subscriptionCatalogueIPTV is the commercial extension of the native
+// IPTV contract. Keep existing native implementations and test doubles
+// independent, but require this extension for a verified subscription.
+type subscriptionCatalogueIPTV interface {
+	WaitSubscriptionCatalogue(ctx context.Context, user accounts.User, source accounts.ID, limit time.Duration) error
+	SubscriptionCatalogueReady(ctx context.Context, user accounts.User, source accounts.ID) (ready, retry bool, err error)
+}
+
+var _ subscriptionCatalogueIPTV = (*iptv.Service)(nil)
+
+func (s *Service) subscriptionCatalogue() (subscriptionCatalogueIPTV, error) {
+	catalogue, ok := s.iptv.(subscriptionCatalogueIPTV)
+	if !ok {
+		return nil, iptv.ErrLoginRefused
+	}
+	return catalogue, nil
+}
+
 // UseIPTV sets what answers for IPTV sources; it is called before the
 // service is used. Without it, IPTV sources list nothing.
 func (s *Service) UseIPTV(iptv IPTV) { s.iptv = iptv }
@@ -775,10 +793,14 @@ func browsesOwnAddons(user accounts.User, settings accounts.Settings) bool {
 }
 
 func (s *Service) buildView(ctx context.Context, user accounts.User) (view, error) {
-	if s.iptv!=nil && user.ProviderIssuer==accounts.MegaOTTIssuer {
-		if selected,ok:=accounts.SubscriptionSource(ctx,user.ID);ok{
-			if err:=s.iptv.WaitSubscriptionCatalogue(ctx,user,selected,3*time.Second);err!=nil{
-				return view{},err
+	if user.ProviderIssuer == accounts.MegaOTTIssuer {
+		if selected, ok := accounts.SubscriptionSource(ctx, user.ID); ok {
+			catalogue, err := s.subscriptionCatalogue()
+			if err != nil {
+				return view{}, err
+			}
+			if err := catalogue.WaitSubscriptionCatalogue(ctx, user, selected, 3*time.Second); err != nil {
+				return view{}, err
 			}
 		}
 	}
@@ -941,16 +963,28 @@ func (v view) library(id accounts.ID) (library, bool) {
 
 // SubscriptionCatalogueFolders returns the actual native roots only when
 // the selected source's catalogue is published and still authorized.
-func(s *Service) SubscriptionCatalogueFolders(ctx context.Context,user accounts.User)([]accounts.ID,bool,error){
-	selected,ok:=accounts.SubscriptionSource(ctx,user.ID)
-	if !ok||s.iptv==nil{return nil,false,nil}
-	ready,_,err:=s.iptv.SubscriptionCatalogueReady(ctx,user,selected)
-	if err!=nil||!ready{return nil,ready,err}
-	v,err:=s.view(PerRequest(ctx),user)
-	if err!=nil{return nil,false,err}
-	ids:=make([]accounts.ID,0,len(v.libraries))
-	for _,l:=range v.libraries{ids=append(ids,l.item.ID)}
-	return ids,true,nil
+func (s *Service) SubscriptionCatalogueFolders(ctx context.Context, user accounts.User) ([]accounts.ID, bool, error) {
+	selected, ok := accounts.SubscriptionSource(ctx, user.ID)
+	if !ok {
+		return nil, false, nil
+	}
+	catalogue, err := s.subscriptionCatalogue()
+	if err != nil {
+		return nil, false, err
+	}
+	ready, _, err := catalogue.SubscriptionCatalogueReady(ctx, user, selected)
+	if err != nil || !ready {
+		return nil, ready, err
+	}
+	v, err := s.view(PerRequest(ctx), user)
+	if err != nil {
+		return nil, false, err
+	}
+	ids := make([]accounts.ID, 0, len(v.libraries))
+	for _, l := range v.libraries {
+		ids = append(ids, l.item.ID)
+	}
+	return ids, true, nil
 }
 
 // Libraries lists a user's libraries in order, with their images (see
@@ -2799,10 +2833,14 @@ func (s *Service) ItemsOf(ctx context.Context, user accounts.User, ids []account
 // a playback route, nor manufactures an ID for an unproven counterpart.
 func (s *Service) SubscriptionChangedItems(ctx context.Context, user accounts.User, changed []accounts.ID) ([]Item, error) {
 	source, ok := accounts.SubscriptionSource(ctx, user.ID)
-	if !ok || s.iptv == nil || len(changed) == 0 {
+	if !ok || len(changed) == 0 {
 		return nil, nil
 	}
-	ready, _, err := s.iptv.SubscriptionCatalogueReady(ctx, user, source)
+	catalogue, err := s.subscriptionCatalogue()
+	if err != nil {
+		return nil, err
+	}
+	ready, _, err := catalogue.SubscriptionCatalogueReady(ctx, user, source)
 	if err != nil || !ready {
 		return nil, err
 	}
