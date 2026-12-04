@@ -2,6 +2,7 @@ package iptv
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/userdata"
 )
 
 type variantOpeners map[string]privateFixtureOpener
@@ -210,5 +212,60 @@ func assertVariantLive(t *testing.T,e env,a addons.Addon,owner accounts.ID){
 	var healthy int
 	if err=e.service.db.QueryRow(ctx,"SELECT count(*) FROM iptv_streams WHERE addon_id=$1 AND ok_at IS NOT NULL",a.ID).Scan(&healthy);err!=nil||healthy==0{
 		t.Fatal("per-origin health did not record",err)
+	}
+}
+
+func TestVivoAPKPersonalProjectionAndReadiness(t *testing.T){
+	e,data,a,user,_,_:=newPrivateCatalogueFixture(t,12,4,50,5)
+	ctx:=t.Context()
+	if ready,_,err:=e.service.SubscriptionCatalogueReady(ctx,user,a.ID);err!=nil||ready{
+		t.Fatal("first catalogue reported ready before import",ready,err)
+	}
+	if err:=e.service.RefreshPending(ctx);err!=nil{t.Fatal(err)}
+	if ready,_,err:=e.service.SubscriptionCatalogueReady(ctx,user,a.ID);err!=nil||!ready{
+		t.Fatal("committed catalogue not ready",ready,err)
+	}
+	stale:=user
+	stale.SubscriptionEpoch++
+	if _,_,err:=e.service.SubscriptionCatalogueReady(ctx,stale,a.ID);err==nil{
+		t.Fatal("old authorization accepted by readiness")
+	}
+	b,f:=matchingVariant(t,e,data,a,user)
+	item:=func(source accounts.ID)accounts.ID{
+		key:="movie|"+titleID(source,typeMovie,fmt.Sprint(data.movies[0].ID))
+		sum:=sha256.Sum256([]byte("polyfin:item:"+key))
+		var id accounts.ID
+		copy(id[:],sum[:16])
+		if _,err:=e.service.db.Exec(ctx,"INSERT INTO items(id,key,kind,data) VALUES($1,$2,'movie','{\"kind\":\"movie\"}')",id,key);err!=nil{t.Fatal(err)}
+		return id
+	}
+	x,y:=item(a.ID),item(b.ID)
+	if x==y{t.Fatal("different media identities collapsed")}
+	store:=userdata.New(e.service.db)
+	ca:=accounts.WithSubscriptionSource(ctx,user.ID,a.ID)
+	cb:=accounts.WithSubscriptionSource(ctx,user.ID,b.ID)
+	if _,err:=store.Change(ca,user.ID,[]userdata.Item{{ID:x}},func(d *userdata.Data){
+		d.Favorite=true
+		d.Position=20*time.Minute
+		d.Runtime=90*time.Minute
+	});err!=nil{t.Fatal(err)}
+	got,err:=store.Get(cb,user.ID,[]accounts.ID{y})
+	if err!=nil||!got[y].Favorite||got[y].Position!=20*time.Minute{t.Fatal("equal origins did not share state",got,err)}
+	if _,err:=store.Change(cb,user.ID,[]userdata.Item{{ID:y}},func(d *userdata.Data){
+		d.Favorite=false
+		d.Position=0
+	});err!=nil{t.Fatal(err)}
+	got,err=store.Get(ca,user.ID,[]accounts.ID{x})
+	if err!=nil||got[x].Favorite||got[x].Position!=0{t.Fatal("explicit clear lost to older peer",got,err)}
+	changed:=*data
+	changed.movies=slices.Clone(data.movies)
+	changed.movies[len(changed.movies)-1].Name="Different authorized catalogue"
+	f.set(&changed)
+	if err:=e.service.Refresh(ctx,addons.Personal(user.ID),b.ID,true);err!=nil{t.Fatal(err)}
+	got,err=store.Get(ca,user.ID,[]accounts.ID{x})
+	if err!=nil||!got[x].Favorite||got[x].Position!=20*time.Minute{t.Fatal("divergent catalogues still project personal state",got,err)}
+	var options []string
+	if err:=e.service.db.QueryRow(ctx,"SELECT reloptions FROM pg_class WHERE oid='vivoapk_title_rows'::regclass").Scan(&options);err!=nil||!slices.Contains(options,"autovacuum_vacuum_scale_factor=0.05"){
+		t.Fatal("snapshot local maintenance missing",options,err)
 	}
 }
