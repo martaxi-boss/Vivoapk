@@ -87,7 +87,13 @@
     },
     "independent_hygiene_current": "NOT_RUN",
     "catalogue_snapshot_at": "2026-12-05T00:37:04.446131+00:00",
-    "installation_hygiene": "PASS_TEMPORARIES_REMOVED_EPG_ZERO"
+    "installation_hygiene": "PASS_TEMPORARIES_REMOVED_EPG_ZERO",
+    "alignment_verified": {
+      "run": 47456255486,
+      "commit": "ca71b1d911a89cefe1e37d307cbcfa2d5f6cf3e7",
+      "native_tree": "b3a115535e82d45bad469938ffeb497735b347dc",
+      "status": "SUCCESS"
+    }
   },
   "recovery": {
     "source_commit": "da1eeaef9f198c47174e872792716e9ad9185604",

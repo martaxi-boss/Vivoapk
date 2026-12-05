@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "status": "INSTALLED_ACTIVE_ALIGNMENT_PENDING",
+  "status": "INSTALLED_ACTIVE_ALIGNMENT_VERIFIED",
   "source_commit": "e0e3826f430cd2d969553190e9547d8809d2864a",
   "native_tree": "b3a115535e82d45bad469938ffeb497735b347dc",
   "canonical_branch": "vivoapk/release-candidate-20261204",
@@ -21,8 +21,8 @@
   "new_installation_authorized": false,
   "independent_hygiene_current": "NOT_RUN",
   "free_disk_bytes_after": 29062361088,
-  "alignment_run": null,
-  "alignment_commit": null,
+  "alignment_run": 47456255486,
+  "alignment_commit": "ca71b1d911a89cefe1e37d307cbcfa2d5f6cf3e7",
   "delivery_staging_remaining": 0,
   "installation_hygiene": "PASS_TEMPORARIES_REMOVED_EPG_ZERO"
 }
