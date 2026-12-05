@@ -1,0 +1,159 @@
+name: VivoAPK - channels paging exact smoke and delivery
+on:
+  push:
+    branches: ['vivoapk/delivery-e0e3826-20261205']
+    paths:
+      - '.github/workflows/channels-paging-smoke-20261205.yml'
+      - '.github/scripts/channels-paging-smoke-20261205.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact approved artifacts and pinned FFmpeg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(gh api repos/martaxi-boss/Vivoapk/actions/runs/47451204573 --jq .conclusion)" = success
+          test "$(gh api repos/martaxi-boss/Vivoapk/actions/runs/47451204573 --jq .head_sha)" = e0e3826f430cd2d969553190e9547d8809d2864a
+          work="/tmp/vivoapk-channels-paging-smoke-20261205"
+          test ! -e "$work" && test ! -L "$work"
+          mkdir -m 755 "$work"
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/candidate.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15904383776/zip'
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/web.zip" 'https://api.github.com/repos/martaxi-boss/Vivoapk/actions/artifacts/15556704676/zip'
+          echo "318c0237099ff8e98af938576057437bfcb06b7ea396380c0c697b02a97c9349  $work/candidate.zip" | sha256sum -c -
+          curl -fsSL --retry 3 --retry-all-errors --proto '=https' --proto-redir '=https' -o "$work/previous.zip" 'https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-da1eeae/candidate.zip'
+          echo "2c00e979307591cfdc9e2a9644b78a88bf08d255091d964df911b5f0e6e2e13a  $work/previous.zip" | sha256sum -c -
+          echo "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0  $work/web.zip" | sha256sum -c -
+          curl -fsSL --retry 3 --retry-all-errors -o "$work/ffmpeg.tar.xz" 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
+          echo "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  $work/ffmpeg.tar.xz" | sha256sum -c -
+          mkdir "$work/ffmpeg"
+          tar -xJf "$work/ffmpeg.tar.xz" -C "$work/ffmpeg" --strip-components=1 --no-same-owner
+          "$work/ffmpeg/bin/ffmpeg" -version > "$work/ffmpeg-version"
+          "$work/ffmpeg/bin/ffprobe" -version > "$work/ffprobe-version"
+          head -n 1 "$work/ffmpeg-version"
+          head -n 1 "$work/ffprobe-version"
+          rm -- "$work/ffmpeg.tar.xz"
+      - name: Provision isolated fixture database and deny external network to server
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo pg_ctlcluster 16 main start || pg_isready -q
+          test "$(sudo -u postgres psql -X -Atc 'SHOW server_version_num')" -ge 160000
+          test "$(sudo -u postgres psql -X -Atc 'SHOW server_version_num')" -lt 170000
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin vivoapk_smoke
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -c "CREATE ROLE vivoapk_smoke LOGIN PASSWORD 'fixture-only' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+          sudo -u postgres createdb -O postgres vivoapk_smoke
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d vivoapk_smoke <<'SQL'
+          REVOKE ALL ON DATABASE vivoapk_smoke FROM PUBLIC;
+          GRANT CONNECT,TEMP ON DATABASE vivoapk_smoke TO vivoapk_smoke;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          CREATE SCHEMA vivoapk_native AUTHORIZATION vivoapk_smoke;
+          CREATE SCHEMA vivoapk_catalog;
+          CREATE TABLE public.smoke_guard(id integer PRIMARY KEY);
+          INSERT INTO public.smoke_guard VALUES(42);
+          CREATE TABLE vivoapk_catalog.smoke_guard(id integer PRIMARY KEY);
+          INSERT INTO vivoapk_catalog.smoke_guard VALUES(43);
+          SQL
+          uid="$(id -u vivoapk_smoke)"
+          sudo iptables -N VIVOAPK_SMOKE
+          sudo iptables -A VIVOAPK_SMOKE -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+          sudo iptables -A VIVOAPK_SMOKE -p tcp -d 127.0.0.1 --dport 5432 -j ACCEPT
+          sudo iptables -A VIVOAPK_SMOKE -j REJECT
+          sudo iptables -I OUTPUT 1 -m owner --uid-owner "$uid" -j VIVOAPK_SMOKE
+          sudo ip6tables -N VIVOAPK_SMOKE
+          sudo ip6tables -A VIVOAPK_SMOKE -j REJECT
+          sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$uid" -j VIVOAPK_SMOKE
+      - name: Verify exact packages, upgrade, restart and rollback in the disposable database
+        run: |
+          set -euo pipefail
+          sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" /usr/bin/python3 -I -B .github/scripts/channels-paging-smoke-20261205.py "/tmp/vivoapk-channels-paging-smoke-20261205"
+      - name: Remove disposable test state
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          if id vivoapk_smoke >/dev/null 2>&1; then
+            uid="$(id -u vivoapk_smoke)"
+            sudo pkill -TERM -u "$uid" || true
+            sudo iptables -D OUTPUT -m owner --uid-owner "$uid" -j VIVOAPK_SMOKE || true
+            sudo ip6tables -D OUTPUT -m owner --uid-owner "$uid" -j VIVOAPK_SMOKE || true
+            sudo iptables -F VIVOAPK_SMOKE || true
+            sudo iptables -X VIVOAPK_SMOKE || true
+            sudo ip6tables -F VIVOAPK_SMOKE || true
+            sudo ip6tables -X VIVOAPK_SMOKE || true
+            sudo -u postgres dropdb --if-exists --force vivoapk_smoke
+            sudo -u postgres dropuser --if-exists vivoapk_smoke
+            sudo userdel vivoapk_smoke
+          fi
+          work="/tmp/vivoapk-channels-paging-smoke-20261205"
+          test "$work" = /tmp/vivoapk-channels-paging-smoke-20261205
+          test ! -L "$work"
+          sudo rm -rf -- "$work"
+          test ! -e "$work"
+          echo "DISPOSABLE_STATE_REMOVED=PASS"
+
+
+  publish-exact:
+    needs: smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: martaxi-boss/Vivoapk
+    steps:
+      - name: Verify the exact successful source and publish without rebuilding
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = "$GH_REPO"
+          test "$(gh api "repos/$GH_REPO/actions/runs/47451204573" --jq .conclusion)" = success
+          test "$(gh api "repos/$GH_REPO/actions/runs/47451204573" --jq .head_sha)" = e0e3826f430cd2d969553190e9547d8809d2864a
+          work="$RUNNER_TEMP/vivoapk-delivery"
+          mkdir -m 700 "$work"
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$work/candidate.zip" "https://api.github.com/repos/$GH_REPO/actions/artifacts/15904383776/zip"
+          echo "318c0237099ff8e98af938576057437bfcb06b7ea396380c0c697b02a97c9349  $work/candidate.zip" | sha256sum -c -
+          python3 - "$work" <<'PY'
+          import hashlib, pathlib, re, sys, zipfile
+          p=pathlib.Path(sys.argv[1])/"candidate.zip"
+          assert p.stat().st_size==22484847
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=="318c0237099ff8e98af938576057437bfcb06b7ea396380c0c697b02a97c9349"
+          with zipfile.ZipFile(p) as z:
+              assert len(z.namelist())==6 and set(z.namelist())=={"vivoapk","SOURCE_COMMIT","UPSTREAM_COMMIT","LICENSE","ACCEPTANCE","SHA256SUMS"}
+              assert z.read("SOURCE_COMMIT").decode().strip()=="e0e3826f430cd2d969553190e9547d8809d2864a"
+              assert z.read("UPSTREAM_COMMIT").decode().strip()=="0d5f5adbf1f13b9355c74187268a9356531df80e"
+              checks={}
+              for line in z.read("SHA256SUMS").decode().splitlines():
+                  sha,name=line.split("  ",1)
+                  assert re.fullmatch("[a-f0-9]{64}",sha) and name not in checks and name in {"vivoapk","SOURCE_COMMIT","UPSTREAM_COMMIT","LICENSE","ACCEPTANCE"}
+                  assert hashlib.sha256(z.read(name)).hexdigest()==sha
+                  checks[name]=sha
+              assert len(checks)==5
+              print("BINARY_SHA256="+checks["vivoapk"], "BINARY_BYTES="+str(z.getinfo("vivoapk").file_size))
+          print("EXACT_BINARY_DELIVERY=PASS")
+          PY
+          tag="vivoapk-acceptance-e0e3826"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Existing release: refuse to overwrite"
+            exit 1
+          fi
+          gh release create "$tag" "$work/candidate.zip" --target e0e3826f430cd2d969553190e9547d8809d2864a --prerelease --latest=false --title "VivoAPK channels paging acceptance candidate" --notes "Exact CI artifact 15904383776, validated upgrade/restart/rollback in an isolated runner. SHA256 318c0237099ff8e98af938576057437bfcb06b7ea396380c0c697b02a97c9349. No production installation or real client acceptance."
+          gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .digest' | grep -Fx "sha256:318c0237099ff8e98af938576057437bfcb06b7ea396380c0c697b02a97c9349"
+          echo "RELEASE_ASSET_HASH=PASS"
+      - name: Remove disposable delivery files
+        if: always()
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          rm -rf -- "$RUNNER_TEMP/vivoapk-delivery"
