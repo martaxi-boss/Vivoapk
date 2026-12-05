@@ -1,0 +1,155 @@
+{
+  "schema": 2,
+  "project": "VivoAPK",
+  "status": "INSTALLED_ACTIVE",
+  "canonical_branch": "vivoapk/release-candidate-20261204",
+  "candidate_branch": "vivoapk/release-candidate-20261204",
+  "source_commit": "da1eeaef9f198c47174e872792716e9ad9185604",
+  "native_tree": "14fa55ff7e1508cdbbbb531c3a9bfed16e0ed302",
+  "source_validation_branch": "vivoapk/channels-only-20261204",
+  "upstream": {
+    "version": "v0.101.1",
+    "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+    "license": "MIT"
+  },
+  "ci_run": 47439071842,
+  "smoke_commit": "b42a34b7d8da8d200318c384150ea16e18ad60ea",
+  "smoke_run": 47449331664,
+  "delivery_run": 47449331664,
+  "package": {
+    "artifact_id": 15898629086,
+    "sha256": "2c00e979307591cfdc9e2a9644b78a88bf08d255091d964df911b5f0e6e2e13a",
+    "zip_bytes": 22482975,
+    "binary_sha256": "6a7329fa888bb77c5ffd5614deea3cca49619b549dceb2176d40f32775fd299a",
+    "binary_bytes": 63025312,
+    "release_tag": "vivoapk-acceptance-da1eeae",
+    "asset": "candidate.zip",
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-da1eeae"
+  },
+  "web": {
+    "version": "12.4",
+    "artifact_id": 15556704676,
+    "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0",
+    "original_expires_at": "2026-12-09T00:48:50Z"
+  },
+  "ffmpeg": {
+    "version": "9.1-7-gb19b76de55",
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz",
+    "sha256": "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+  },
+  "runtime": {
+    "service": "vivoapk-bridge.service",
+    "schema": "vivoapk_native",
+    "public_address": "https://serveriptv.duckdns.org",
+    "checkout_present": false,
+    "installed_at": "2026-12-04T23:48:22.269029+00:00",
+    "update_run": 47449571103,
+    "update_artifact": 15902115939,
+    "update_checks_passed": 9,
+    "update_checks_total": 9,
+    "temporary_delivery_removed": true,
+    "previous_independent_hygiene": {
+      "source_commit": "9d7bafcac5dd04b566dbc94bb0f131140de7baf2",
+      "run": 47403017066,
+      "artifact": 15878318263,
+      "verified_at": "2026-12-04T18:56:51.496670+00:00",
+      "checks_passed": 18,
+      "checks_total": 18
+    },
+    "free_disk_bytes_after": 28930228224,
+    "catalogue_counts_equal": true,
+    "catalogue": {
+      "users": 1,
+      "devices": 1,
+      "movies": 163561,
+      "series": 65779,
+      "channels": 7610,
+      "programmes": 0
+    },
+    "independent_hygiene_current": "PASS",
+    "hygiene_run": 47449965878,
+    "hygiene_receipt": {
+      "run": 47449965878,
+      "artifact": 15902441205,
+      "at": "2026-12-04T23:51:30.417535+00:00",
+      "checks_passed": 13,
+      "checks_total": 13,
+      "logical_programmes_removed": 205966,
+      "guide_refs_removed": 1,
+      "automatic_maps_removed": 3653,
+      "programmes_after": 0,
+      "guide_rows_after": 0,
+      "guide_refs_after": 0,
+      "protected_counts_equal": true,
+      "staging_remaining": 0,
+      "project_allocated_bytes": 715370496,
+      "native_state_allocated_bytes": 11149312,
+      "cache_allocated_bytes": 40960,
+      "free_disk_bytes": 28929892352,
+      "native_schema_allocated_bytes": 689504256,
+      "autovacuum": "on",
+      "restarts": 0,
+      "user_playlists_preserved": 1,
+      "recordings": 0,
+      "timers": 0,
+      "series_timers": 0
+    },
+    "catalogue_snapshot_at": "2026-12-04T23:51:30.417535+00:00",
+    "alignment_verified": {
+      "run": 47450072109,
+      "commit": "15def9d103a00af6d1ee6a46a6d0ef0b48280bbd",
+      "native_tree": "14fa55ff7e1508cdbbbb531c3a9bfed16e0ed302",
+      "status": "SUCCESS"
+    }
+  },
+  "recovery": {
+    "source_commit": "674ccc18f60ba01e42260ad9a71e50f36be6e1da",
+    "native_tree": "67ad88607f1011543a6c032e9449cc0a4395b7b0",
+    "binary_sha256": "eb61978aaa2cb020ec52756c1e14f731c0b17de1432a10db8a9d7f6a96ed5811",
+    "manifest": "archive/674ccc1/CANDIDATO.json",
+    "preservation_receipt": "archive/674ccc1/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-674ccc1",
+    "verified": true,
+    "older_recovery": {
+      "source_commit": "9d7bafcac5dd04b566dbc94bb0f131140de7baf2",
+      "native_tree": "5c7ed8d574074afdcedf88113e61c52d9855c363",
+      "binary_sha256": "8a2f6413abb894b1f0e7c30f965c0dc579aafac1b177996d5e207cfb824d8e29",
+      "manifest": "archive/9d7bafc/CANDIDATO.json",
+      "preservation_receipt": "archive/9d7bafc/RECIBO_CONSOLIDACAO.json",
+      "release_tag": "vivoapk-acceptance-9d7bafc",
+      "verified": true,
+      "older_recovery": {
+        "source_commit": "be7dbdfe4107374798d5e98710dce01a3b222cd2",
+        "native_tree": "0db125bb10e330c6150788344939612316c3e481",
+        "binary_sha256": "2193b39fbd310b3c4da2095e68a519c6847c2041413acf87fd02318e8528ba85",
+        "manifest": "archive/be7dbdf/CANDIDATO.json",
+        "preservation_receipt": "archive/be7dbdf/RECIBO_CONSOLIDACAO.json",
+        "release_tag": "vivoapk-acceptance-be7dbdf",
+        "verified": true,
+        "older_recovery": {
+          "source_commit": "0587a3fcfad2b11eecb59a10f0a347342b3febdf",
+          "native_tree": "9bf468a475a8a7e2ca6c0d4fd86d505a01d3db9a",
+          "binary_sha256": "5970f9f32a2c2423498eefe995432fcefa3c3f95f6c66ba8b8017671b0ed32bb",
+          "manifest": "archive/0587a3f/CANDIDATO.json",
+          "preservation_receipt": "archive/0587a3f/RECIBO_CONSOLIDACAO.json",
+          "release_tag": "vivoapk-acceptance-0587a3f",
+          "verified": true,
+          "older_recovery": {
+            "source_commit": "c08eab1a6a01437e3be9d70e17915c0b487157ec",
+            "native_tree": "c9d51dec6613db67daa7c9e71d981d7a0273dff9",
+            "binary_sha256": "824b03d6dec09edd4a48f976e4b380c49e12e8b251f0c9b043259d5d399ca0be",
+            "manifest": "archive/c08eab1/CANDIDATO.json",
+            "preservation_receipt": "archive/c08eab1/RECIBO_CONSOLIDACAO.json",
+            "release_tag": "vivoapk-acceptance-c08eab1",
+            "verified": true
+          }
+        }
+      }
+    }
+  },
+  "real_client_acceptance": "NOT_RUN",
+  "installation_request": "COMPLETED",
+  "new_installation_authorized": false,
+  "delivery_commit": "b42a34b7d8da8d200318c384150ea16e18ad60ea",
+  "customer_profile": "CHANNELS_ONLY_NO_EPG"
+}
