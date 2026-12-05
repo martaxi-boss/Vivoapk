@@ -3,6 +3,7 @@ package jellyfin
 import (
 	"net/http"
 	"slices"
+	"strings"
 )
 
 // The home Next Up row is optional. Preserve explicit series-context
@@ -46,4 +47,27 @@ func channelsOnlyDisplayState(s displayState) displayState {
 		}
 	}
 	return s
+}
+
+// Jellyfin Web 12.4's modern channel grid requests StartIndex and primary
+// artwork but forgets Limit. The official toolbar normally steps by 100.
+// Do not change native full-lineup calls or any explicit page-size request.
+// Web's custom local page size is not sent by this client; this targeted
+// compatibility default requires its standard page size of 100.
+const channelsOnlyDefaultPageSize = 100
+
+func channelsOnlyWebGrid(r *http.Request, client string) bool {
+	if !webClient(client) && !strings.EqualFold(client, "Jellyfin Android") {
+		return false
+	}
+	if _, set := queryParam(r, "limit"); set {
+		return false
+	}
+	if _, set := queryParam(r, "startIndex"); !set {
+		return false
+	}
+	fields, _ := queryParam(r, "fields")
+	images, _ := queryParam(r, "enableImageTypes")
+	return strings.EqualFold(strings.TrimSpace(fields), "PrimaryImageAspectRatio") &&
+		strings.EqualFold(strings.TrimSpace(images), "Primary")
 }
