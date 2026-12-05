@@ -346,39 +346,28 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	fetchLogo(channelsOnly.Items[0].Id,channelsOnly.Items[0].ImageTags["Primary"])
 	t.Log("COMMERCIAL_NATIVE_CHANNELS_ONLY=PASS (full lineup, EPG table locked, no programmes, home sections disabled)")
 
-	// Actual Web 12.4/Android request captured from production. The
-	// same native catalogue, order, DTO and signed logo are retained.
-	// Use a genuine authenticated client identity, not a forged header.
-	androidHeader:=func(token string)string{return strings.Replace(app("android-grid",token),"Test App","Jellyfin Android",1)}
-	code,body=s.call(http.MethodPost,"/Users/AuthenticateByName",androidHeader(""),map[string]string{"Username":"fixture-live","Pw":"correct horse"})
-	var android AuthenticationResult
-	if code!=http.StatusOK||json.Unmarshal(body,&android)!=nil||android.AccessToken==""{t.Fatal("android grid login",code)}
-	gridGet:=func(path string)QueryResult{
-		t.Helper()
-		status,body:=s.call(http.MethodGet,path,androidHeader(android.AccessToken),nil)
-		var got QueryResult
-		if status!=http.StatusOK||json.Unmarshal(body,&got)!=nil{t.Fatal("android grid request failed",status)}
-		return got
-	}
+	// Exercise the real grid query with the existing authenticated test
+	// device, whose app label is not a recognized Jellyfin client name.
+	// Use the native Items page-size default, not an app-specific policy.
 	checkGrid:=func(start,size int,explicit string){
 		t.Helper()
 		path:=fmt.Sprintf("/LiveTv/Channels?StartIndex=%d&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary%s",start,explicit)
-		got:=gridGet(path)
+		got:=get(path)
 		want:=min(size,max(0,count-start))
 		if got.StartIndex!=start||got.TotalRecordCount!=count||len(got.Items)!=want{t.Fatalf("native grid page start=%d size=%d total=%d expected page=%d",start,len(got.Items),got.TotalRecordCount,want)}
 		for i,item:=range got.Items{
 			if item.Id!=plain.Items[start+i].Id||item.Type!="TvChannel"||item.CurrentProgram!=nil{t.Fatal("grid changed channel identity or required EPG")}
 		}
 	}
-	checkGrid(0,100,"")
-	checkGrid(100,100,"")
-	checkGrid(7500,100,"")
-	checkGrid(7600,100,"")
-	checkGrid(count,100,"")
+	checkGrid(0,defaultPageSize,"")
+	checkGrid(defaultPageSize,defaultPageSize,"")
+	checkGrid(7500,defaultPageSize,"")
+	checkGrid(7600,defaultPageSize,"")
+	checkGrid(count,defaultPageSize,"")
 	checkGrid(25,25,"&Limit=25")
-	if full:=gridGet("/LiveTv/Channels");full.TotalRecordCount!=count||len(full.Items)!=count{t.Fatal("explicit full-lineup API changed")}
-	if code,_:=s.call(http.MethodPost,"/Sessions/Logout",androidHeader(android.AccessToken),nil);code!=http.StatusNoContent{t.Fatal("android grid logout",code)}
-	t.Log("COMMERCIAL_ANDROID_NATIVE_PAGING=PASS (exact real request, first/next/last page, full total, explicit limit and native lineup preserved)")
+	if full:=get("/LiveTv/Channels");full.TotalRecordCount!=count||len(full.Items)!=count{t.Fatal("whole lineup API changed")}
+	if full:=get("/LiveTv/Channels?StartIndex=0&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary&Limit=-1");full.TotalRecordCount!=count||len(full.Items)!=count{t.Fatal("explicit unlimited lineup changed")}
+	t.Log("COMMERCIAL_CHANNEL_GRID_SHARED_PAGING=PASS (native Items default, existing authenticated device, exact query, full total, explicit limit and native lineup preserved)")
 
 
 	if code,_:=s.call(http.MethodPost,"/Sessions/Logout",app("phone",token),nil);code!=http.StatusNoContent{t.Fatal("logout",code)}
