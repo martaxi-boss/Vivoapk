@@ -1,0 +1,656 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/figtree';
+@import '@fontsource-variable/geist-mono';
+
+/*
+ * « Salon » design tokens, under the « Nuit » names. Pages use them through Tailwind classes
+ * (`bg-s1`, `text-ink-2`, `rounded-panel`, `bg-raised`, `text-h1`…) and never raw colors.
+ */
+@theme {
+  /* The room: warm graphite. Its glow and grain are drawn on `body` (see the base layer). */
+  --color-bg: #151419;
+  --color-room: #1c1a21;
+
+  /* Surfaces are fills, never boxed: tiles, rows and panels; hovered rows, fields and the current
+     section; quiet buttons; hovered buttons and a switch that is off. `s1-solid` is `s1` over the
+     room, for what must not let anything through (art tiles). */
+  --color-s1: rgb(255 255 255 / 0.055);
+  --color-s1-solid: #29262f;
+  --color-s2: rgb(255 255 255 / 0.09);
+  --color-s3: rgb(255 255 255 / 0.1);
+  --color-s4: rgb(255 255 255 / 0.16);
+  /* The raised glass: menus, the select's list, dialogs, tooltips and toasts (see `raised`). */
+  --color-raised: rgb(48 45 56 / 0.92);
+
+  /* Salon draws no hairlines. These soft lines remain only where a split must show: a panel's
+     foot, a table's rows. */
+  --color-line: rgb(255 255 255 / 0.06);
+  --color-line-2: rgb(255 255 255 / 0.08);
+  --color-line-3: rgb(255 255 255 / 0.14);
+
+  /* Text, strongest first: 15.5, 8.9 and 6.3 to 1 on the room, at least 5.4 on any tile. */
+  --color-ink: #f4f2f7;
+  --color-ink-2: rgb(244 242 247 / 0.74);
+  --color-ink-3: rgb(244 242 247 / 0.6);
+
+  /* The lit state of a control: what is under the keyboard, the mouse or the remote (see `lit`).
+     Text on it, 15.1 to 1, and its muted text, 7.5 to 1. */
+  --color-focus: #f1eff8;
+  --color-on-focus: #1c1a21;
+  --color-on-focus-2: #4e4a58;
+  /* The edge of a lit row or tile (see `lit-row`): the accent a step brighter, 4.4 to 1 on the
+     room and 3.8 or more on a tile or panel around a row. */
+  --color-lit-edge: #6970ff;
+
+  /* The periwinkle of the logo, white on it (4.6 to 1), hovered and pressed. */
+  --color-accent: #5b63f6;
+  --color-accent-hover: #6970ff;
+  --color-accent-press: #4f57ec;
+  --color-on-accent: #fff;
+  /* Links, the changed-row mark and value; `link-lit` on a lit surface (6.1 to 1). */
+  --color-link: #9ea4ff;
+  --color-link-hover: #c3c6ff;
+  --color-link-lit: #4c3fd9;
+  /* Behind dialogs and the palette. */
+  --color-scrim: rgb(10 9 13 / 0.62);
+
+  /* States: always an icon and a word, over a 14 % tinted bubble (`bg-ok/14`…). The `-lit`
+     variants are for a lit surface, where `lit` swaps them in by itself. */
+  --color-ok: #7fe0b0;
+  --color-warn: #f3c46e;
+  --color-danger: #ff958c;
+  --color-ok-lit: #12663f;
+  --color-warn-lit: #7a5200;
+  --color-danger-lit: #b42d22;
+
+  /* A chart's series (users, play methods), in order: hues apart from the states, so a user never
+     reads as one, each 3 to 1 or more on a tile. A legend always names them. */
+  --color-series-1: #9ea4ff;
+  --color-series-2: #5cc8ee;
+  --color-series-3: #e68fd8;
+  --color-series-4: #4fcdb6;
+  --color-series-5: #c3a3ff;
+
+  /* Figtree, one family, for everything; a monospace only for code, paths, keys and logs. */
+  --font-sans: 'Figtree Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* An 8 px grid, in steps of 4. Sizes are in rem, so they follow the root's density (see
+     `html`): 4 px a step on a phone and in Large, 3.4 in Compact. */
+  --spacing: 0.25rem;
+
+  /*
+   * Type, in design pixels at 16 px to the rem (Compact shows them at 85 %). The « Nuit » names
+   * hold the Salon steps: `h1` a page title (34), `h2` a section or shelf title (24), `h3` a row
+   * label or a setting's name (17.5), `lead` values and ledes (16.5), `body` (16.5), `control`
+   * buttons and fields (16.5), `small` help, captions and secondary text (15.5), `micro` times
+   * and counts (14). Salon adds `display` for greetings (40), `group` for a group of rows (18) and
+   * `area` for the top row's words (17). Phone sizes are set in the base layer.
+   */
+  --text-display: 2.5rem;
+  --text-display--line-height: 1.1;
+  --text-display--letter-spacing: -0.016em;
+  --text-display--font-weight: 650;
+  --text-h1: 2.125rem;
+  --text-h1--line-height: 1.12;
+  --text-h1--letter-spacing: -0.014em;
+  --text-h1--font-weight: 650;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 1.25;
+  --text-h2--letter-spacing: -0.008em;
+  --text-h2--font-weight: 650;
+  --text-group: 1.125rem;
+  --text-group--line-height: 1.3;
+  --text-group--letter-spacing: -0.003em;
+  --text-group--font-weight: 650;
+  --text-area: 1.0625rem;
+  --text-area--line-height: 1.3;
+  --text-area--font-weight: 600;
+  --text-h3: 1.09375rem;
+  --text-h3--line-height: 1.3;
+  --text-h3--letter-spacing: -0.003em;
+  --text-h3--font-weight: 600;
+  --text-lead: 1.03125rem;
+  --text-lead--line-height: 1.45;
+  --text-body: 1.03125rem;
+  --text-body--line-height: 1.45;
+  --text-control: 1.03125rem;
+  --text-control--line-height: 1.3;
+  --text-small: 0.96875rem;
+  --text-small--line-height: 1.42;
+  --text-micro: 0.875rem;
+  --text-micro--line-height: 1.4;
+  /* Off the reading scale: `figure` a tile's big number (32, 28 on a phone), `code` a code to
+     read out or type (22, 20 on a phone: a device code, the member's Quick Connect field). */
+  --text-figure: 2rem;
+  --text-figure--line-height: 1;
+  --text-figure--letter-spacing: -0.02em;
+  --text-figure--font-weight: 650;
+  --text-code: 1.375rem;
+  --text-code--line-height: 1.3;
+
+  /* Radii: containers are softer, controls tighter. Art tiles, panels, rows, buttons, side by
+     side choices, field wells, checkboxes. Then floating bubbles (a tooltip, a toast), small art
+     (a poster thumbnail, a channel logo), chips (a tab, a menu entry, a key, a thin row of a
+     log) and inline controls (a text button inside a sentence, a skeleton line). */
+  --radius-tile: 1.375rem;
+  --radius-panel: 1.125rem;
+  --radius-row: 0.875rem;
+  --radius-control: 0.625rem;
+  --radius-choice: 0.625rem;
+  --radius-field: 0.625rem;
+  --radius-check: 0.3125rem;
+  --radius-bubble: 0.875rem;
+  --radius-art: 0.75rem;
+  --radius-chip: 0.5rem;
+  --radius-inline: 0.375rem;
+
+  /* Spacing beyond the grid: between page blocks. The top row scrolls away with the page, so
+     nothing is offset under it (`topbar` is 0). */
+  --spacing-block: 2.5rem;
+  --spacing-topbar: 0px;
+  /* The page's frame (`max-w-page`), margins included: in px, so a page keeps its width at
+     every density and a denser desktop shows more of it. */
+  --container-page: 1440px;
+  /* The measure of prose: a lede, a Notice, the help over a block, about 75 characters of a lede.
+     In rem, not `ch`, which runs wide under Figtree. */
+  --container-measure: 34rem;
+
+  /* Floating surfaces (with `raised`), and the lift of a lit item, tinted to the room. Nothing
+     else casts a shadow. */
+  --shadow-pop: 0 30px 70px -20px rgb(0 0 0 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --shadow-lift: 0 34px 70px -30px rgb(8 6 12 / 0.85);
+
+  /* The one spring, on transform, background and color only. Entrances fill `backwards`: once
+     done they leave no transform behind, which would make the element the containing block of
+     the fixed ones inside it (a phone's save bar). */
+  --ease-nuit: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --animate-rise: rise 420ms var(--ease-nuit) backwards;
+  --animate-pop: pop 260ms var(--ease-nuit) backwards;
+  --animate-fade: fade 160ms var(--ease-nuit) both;
+  --animate-modal: modal 320ms var(--ease-nuit) backwards;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(0.375rem);
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.97) translateY(-0.375rem);
+    }
+  }
+  @keyframes modal {
+    from {
+      opacity: 0;
+      transform: translateY(0.75rem) scale(0.97);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+/*
+ * The lit state of a control (a button, a choice, a field being typed in): the pale
+ * lavender-white with dark text that marks what is under the keyboard, the mouse or the remote.
+ * Inside it the text and state colors switch to their lit variants, and the surfaces to dark
+ * tints, so what it holds reads on it without a class of its own. Rows and tiles never wear it:
+ * they wear `lit-row`. Never the only cue: keep `aria-current`, `aria-checked`…
+ */
+@utility lit {
+  background-color: var(--color-focus);
+  color: var(--color-on-focus);
+  --color-ink: var(--color-on-focus);
+  --color-ink-2: var(--color-on-focus-2);
+  --color-ink-3: var(--color-on-focus-2);
+  --color-s1: rgb(28 26 33 / 0.07);
+  --color-s2: rgb(28 26 33 / 0.1);
+  --color-s3: rgb(28 26 33 / 0.1);
+  --color-s4: rgb(28 26 33 / 0.16);
+  --color-line: rgb(28 26 33 / 0.1);
+  --color-line-2: rgb(28 26 33 / 0.14);
+  --color-line-3: rgb(28 26 33 / 0.22);
+  --color-accent: var(--color-link-lit);
+  --color-link: var(--color-link-lit);
+  --color-link-hover: var(--color-on-focus);
+  --color-ok: var(--color-ok-lit);
+  --color-warn: var(--color-warn-lit);
+  --color-danger: var(--color-danger-lit);
+}
+
+/*
+ * The lit state on what is already lit (a button in a lit menu option, the eye in a well being
+ * typed in): the dark chip.
+ */
+@utility lit-inverse {
+  background-color: var(--color-on-focus);
+  color: var(--color-focus);
+  --color-ink: var(--color-focus);
+  --color-ink-2: rgb(241 239 248 / 0.8);
+  --color-ink-3: rgb(241 239 248 / 0.8);
+  --color-link: var(--color-focus);
+  --color-danger: #ff958c;
+}
+
+/*
+ * The lit item rises over its soft shadow. `--lift` sets how far (1.012 for a row, 1.05 for a
+ * button); `prefers-reduced-motion` keeps it in place.
+ */
+@utility lift {
+  scale: var(--lift, 1.03);
+  box-shadow: var(--shadow-lift);
+  @media (prefers-reduced-motion: reduce) {
+    scale: none;
+  }
+}
+
+/*
+ * A control's keyboard focus: lit and lifted, in place of an outline ring, and still lit when the
+ * mouse is over it too; on what is already lit, it is the dark chip. Every control of `@/ui` wears
+ * it; hover lights a control one surface step instead (`hover:bg-s2`…).
+ */
+@utility focus-lit {
+  transition-property: scale, background-color, color, box-shadow;
+  transition-duration: 350ms;
+  transition-timing-function: var(--ease-nuit);
+  &:focus-visible,
+  &:focus-visible:hover {
+    outline: none;
+    @apply lit lift;
+  }
+  :where(.lit) &:focus-visible,
+  :where(.lit) &:focus-visible:hover {
+    @apply lit-inverse;
+  }
+}
+
+/*
+ * The lit state of a row or a tile (a setting row, a row of a list, a figure, an art tile): what
+ * is under the keyboard, the mouse or the remote, open or chosen. It stays dark: its fill goes at
+ * most one step up (`--lit-fill`, `s2` by default), its words stay white and their size, and a
+ * 2 px edge of the accent marks it. Nothing inside switches color. Never the only cue: keep
+ * `aria-current`, `aria-expanded`… The current item of a list (the section shown, the source
+ * open) wears `current-row` instead.
+ */
+@utility lit-row {
+  background-color: var(--lit-fill, var(--color-s2));
+  box-shadow: inset 0 0 0 2px var(--color-lit-edge);
+}
+
+/*
+ * The current item of a list (the section shown, the source open in the detail): not lit, as
+ * the edge means only "under the keyboard, the mouse or the remote". It keeps the lit fill
+ * (`--lit-fill`, `s2` by default) and gains a 3 px bar of `lit-edge` on its leading edge, inset
+ * from the rounded corners (3.24 to 3.62:1 on the fills). When it has focus too, it wears both.
+ * Never the only cue: keep `aria-current` and semibold words.
+ */
+@utility current-row {
+  position: relative;
+  background-color: var(--lit-fill, var(--color-s2));
+  &::before {
+    content: '';
+    position: absolute;
+    inset-block: 25%;
+    inset-inline-start: 0;
+    width: 3px;
+    border-start-end-radius: 9999px;
+    border-end-end-radius: 9999px;
+    background-color: var(--color-lit-edge);
+    pointer-events: none;
+  }
+}
+
+/*
+ * The current word of a strip (the section list on a phone): the bar becomes a 16 px underline
+ * under the word, as the top bar's current area. Wear it with `current-row`.
+ */
+@utility current-under {
+  &::before {
+    inset-block: auto 0.25rem;
+    inset-inline: 0;
+    width: 1rem;
+    height: 3px;
+    margin-inline: auto;
+    border-radius: 9999px;
+  }
+}
+
+/*
+ * The words of an inactive control (a disabled setting's name, value and help): its inks at
+ * 60 %, as WCAG allows for one. Inks, not opacity, so that a contrast check still measures
+ * them. A link or a button inside, which still works, keeps the inks of `@theme`; a lit one
+ * (`focus-lit`) still switches to its own.
+ */
+@utility inactive {
+  --color-ink: rgb(244 242 247 / 0.6);
+  --color-ink-2: rgb(244 242 247 / 0.444);
+  --color-ink-3: rgb(244 242 247 / 0.36);
+  & :where(a[href], button:not(:disabled)) {
+    --color-ink: #f4f2f7;
+    --color-ink-2: rgb(244 242 247 / 0.74);
+    --color-ink-3: rgb(244 242 247 / 0.6);
+  }
+}
+
+/* A row's or a tile's keyboard focus: lit as a row, in place of an outline ring. */
+@utility focus-lit-row {
+  transition-property: background-color, color, box-shadow;
+  transition-duration: 350ms;
+  transition-timing-function: var(--ease-nuit);
+  &:focus-visible,
+  &:focus-visible:hover {
+    outline: none;
+    @apply lit-row;
+  }
+}
+
+/*
+ * A field's well: a big soft fill that lights up while you type in it or its list is open (a text
+ * field, a select's button). An invalid one has a red edge. Inside a lit control (`lit`), where
+ * lit on lit would not show, the well being typed in takes a dark ring instead. `--well-radius`
+ * tightens the corners of a compact well.
+ */
+@utility well {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  border-radius: var(--well-radius, var(--radius-field));
+  background-color: var(--color-s2);
+  color: var(--color-ink);
+  transition-property: scale, background-color, color, box-shadow;
+  transition-duration: 300ms;
+  transition-timing-function: var(--ease-nuit);
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--color-s4);
+    }
+  }
+  &:has([aria-invalid]) {
+    box-shadow: inset 0 0 0 2px var(--color-danger);
+  }
+  &:focus-within,
+  &:has([aria-expanded='true']) {
+    --lift: 1.02;
+    @apply lit lift;
+  }
+  &:has([aria-invalid]):focus-within {
+    box-shadow:
+      var(--shadow-lift),
+      inset 0 0 0 2px var(--color-danger);
+  }
+  :where(.lit) &:focus-within {
+    background-color: var(--color-s1);
+    scale: none;
+    box-shadow: inset 0 0 0 2px var(--color-on-focus);
+  }
+  :where(.lit) &:has([aria-invalid]):focus-within {
+    box-shadow: inset 0 0 0 2px var(--color-danger);
+  }
+  /* Dimmed when its own control is disabled; never for a disabled button at its end (a search
+   * field's Search before anything is typed), which dims itself. */
+  &:has(:is(input, textarea, [role='combobox']):disabled) {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  @media (max-width: 760px) {
+    &:focus-within {
+      scale: none;
+    }
+  }
+}
+
+/* The raised glass of what floats over the page: menus, lists, dialogs, tooltips, toasts. */
+@utility raised {
+  background-color: var(--color-raised);
+  backdrop-filter: blur(24px) saturate(1.3);
+  box-shadow: var(--shadow-pop);
+}
+
+/* Figures that are compared: counts, times, IPs, versions. Figtree's tabular figures. */
+@utility figures {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * A name or title that may hold a word too long for its line, as a German compound: the word
+ * breaks with a hyphen where the page's language allows (`<html lang>` follows the chosen
+ * language), and anywhere as a last resort, so it never overflows. Only words of 14 letters or
+ * more are hyphenated, 6 at least on each side, so common words, such as "Einstellungen" or
+ * "Bibliothèques", wrap whole.
+ */
+@utility hyphenate {
+  overflow-wrap: break-word;
+  hyphens: auto;
+  hyphenate-limit-chars: 14 6 6;
+}
+
+/*
+ * Home's entrance: on a container, `stagger` rises each child 6 px with a fade, 50 ms apart (up
+ * to the eighth; later ones start with it). Other pages only fade in (`animate-fade`).
+ */
+@utility stagger {
+  & > * {
+    animation: var(--animate-rise);
+  }
+  & > :nth-child(2) {
+    animation-delay: 50ms;
+  }
+  & > :nth-child(3) {
+    animation-delay: 100ms;
+  }
+  & > :nth-child(4) {
+    animation-delay: 150ms;
+  }
+  & > :nth-child(5) {
+    animation-delay: 200ms;
+  }
+  & > :nth-child(6) {
+    animation-delay: 250ms;
+  }
+  & > :nth-child(7) {
+    animation-delay: 300ms;
+  }
+  & > :nth-child(n + 8) {
+    animation-delay: 350ms;
+  }
+}
+
+/* Hides a scrollbar while keeping the scrolling, for rows of tabs on a phone. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* A thin, quiet scrollbar for a box that scrolls inside the page. */
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-s4) transparent;
+  scrollbar-gutter: stable;
+}
+
+/*
+ * Fades the edges of a sideways row past which it scrolls, as the cue that it scrolls. The row's
+ * `useScrollFade` marks those edges.
+ */
+@utility scroll-fade {
+  &[data-more-start],
+  &[data-more-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 var(--fade-start, 0px),
+      #000 calc(100% - var(--fade-end, 0px)),
+      transparent 100%
+    );
+  }
+  &[data-more-start] {
+    --fade-start: 2.5rem;
+  }
+  &[data-more-end] {
+    --fade-end: 2.5rem;
+  }
+}
+
+@layer base {
+  /* Phone and narrow steps of the type scale, and of the top row's words. */
+  :root {
+    @media (max-width: 87.5rem) {
+      --text-area: 1rem;
+    }
+    @media (max-width: 68.75rem) {
+      --text-area: 0.9375rem;
+    }
+    @media (max-width: 47.5rem) {
+      --text-display: 2rem;
+      --text-h1: 1.75rem;
+      --text-h2: 1.3125rem;
+      --text-group: 1.0625rem;
+      --text-h3: 1rem;
+      --text-lead: 1rem;
+      --text-body: 1rem;
+      --text-small: 0.875rem;
+      --text-micro: 0.8125rem;
+      --text-figure: 1.75rem;
+      --text-code: 1.25rem;
+      --spacing-block: 2rem;
+    }
+  }
+
+  /*
+   * The density: every size is in rem, so this one knob sets them all. Compact and Large are one
+   * layout: the tokens and components hold the dense sizes, and the knob scales it. A phone keeps
+   * 16 px to the rem (fields stay at 16 px or more, so iOS does not zoom on focus); from 48rem up,
+   * Compact is 85 % of that, and Large, a choice of My account, keeps 16 px, the same layout
+   * 18 % bigger (`data-interface-size`, see interfaceSize.ts). The page's frame stays 1440 px.
+   */
+  html {
+    font-size: 100%;
+    @media (width >= 48rem) {
+      font-size: 85%;
+      &[data-interface-size='large'] {
+        font-size: 100%;
+      }
+    }
+    color-scheme: dark;
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    scroll-padding-top: calc(var(--spacing-topbar) + 1.5rem);
+    scrollbar-color: var(--color-s4) transparent;
+  }
+
+  /*
+   * The room: a soft indigo glow top left and a 3.5 % grain over the warm graphite. Both are
+   * fixed layers drawn once behind the page, so scrolling repaints nothing.
+   */
+  body {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    position: relative;
+    isolation: isolate;
+    min-height: 100dvh;
+  }
+  body::before,
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+  body::before {
+    background:
+      radial-gradient(1100px 620px at 8% -12%, rgb(76 63 217 / 0.2), transparent 62%),
+      radial-gradient(900px 700px at 96% 4%, rgb(255 255 255 / 0.035), transparent 60%),
+      linear-gradient(180deg, var(--color-room) 0%, var(--color-bg) 100%);
+  }
+  body::after {
+    opacity: 0.035;
+    /* A file of `public/`, served from the app's own origin: the admin pages' policy allows no
+       `data:` images, so an inlined SVG would never show. */
+    background-image: url('/grain.svg');
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /*
+   * What has no lit state of its own (a link in a sentence) gets a thick pale halo. The controls
+   * of `@/ui` replace it with `focus-lit`, and rows and tiles with `focus-lit-row`.
+   */
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background-color: rgb(91 99 246 / 0.5);
+    color: var(--color-ink);
+  }
+
+  /* Native widgets follow the accent. */
+  input,
+  progress {
+    accent-color: var(--color-accent);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--color-s4);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(255 255 255 / 0.24);
+  }
+
+  /* The monospace is for code, paths, keys and logs only; `Kbd` stays in Figtree. */
+  code,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Native dialogs open as they are drawn: the components size and place them. */
+  dialog {
+    color: inherit;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

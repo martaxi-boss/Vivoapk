@@ -1,0 +1,66 @@
+name: VivoAPK - canonical production alignment (read only)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-consolidation.yml'
+      - 'docs/CANDIDATO.json'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/bridge-ci.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-alignment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact installed source and reject historical bridge
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REPOSITORY" = martaxi-boss/Vivoapk
+          source="$(jq -er .source_commit docs/CANDIDATO.json)"
+          native="$(jq -er .native_tree docs/CANDIDATO.json)"
+          [[ "$source" =~ ^[a-f0-9]{40}$ && "$native" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse "HEAD:third_party/polyfin-core")" = "$native"
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$native"
+          git merge-base --is-ancestor "$source" HEAD
+          for path in cmd internal go.mod go.sum third_party/websocket third_party/polyfin .github/workflows/bridge-ci.yml; do
+            test ! -e "$path"
+          done
+          jq -e '.status == "INSTALLED_ACTIVE" and .runtime.checkout_present == false and .new_installation_authorized == false and .recovery.verified == true' docs/CANDIDATO.json >/dev/null
+          test "$(jq -er .recovery.source_commit docs/CANDIDATO.json)" = "$(jq -er .source_commit docs/archive/da1eeae/CANDIDATO.json)"
+          test "$(jq -er .recovery.binary_sha256 docs/CANDIDATO.json)" = "$(jq -er .package.binary_sha256 docs/archive/da1eeae/CANDIDATO.json)"
+          echo 'EXACT_NATIVE_TREE_ALIGNMENT=PASS'
+      - name: Verify CI, smoke, delivery and published immutable-by-hash package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source="$(jq -er .source_commit docs/CANDIDATO.json)"
+          ci="$(jq -er .ci_run docs/CANDIDATO.json)"
+          smoke="$(jq -er .smoke_run docs/CANDIDATO.json)"
+          delivery="$(jq -er .delivery_run docs/CANDIDATO.json)"
+          for run in "$ci" "$smoke" "$delivery"; do
+            [[ "$run" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion | grep -Fx success
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ci" --jq .head_sha)" = "$source"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$smoke" --jq .head_sha)" = "$(jq -er .smoke_commit docs/CANDIDATO.json)"
+          tag="$(jq -er .package.release_tag docs/CANDIDATO.json)"
+          digest="$(jq -er .package.sha256 docs/CANDIDATO.json)"
+          bytes="$(jq -er .package.zip_bytes docs/CANDIDATO.json)"
+          [[ "$tag" =~ ^vivoapk-acceptance-[a-f0-9]{7}$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+          test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$source"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .digest')" = "sha256:$digest"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .size')" = "$bytes"
+          echo 'APPROVED_RELEASE_ALIGNMENT=PASS'
+          echo 'NO_REBUILD_NO_DEPLOYMENT=PASS'

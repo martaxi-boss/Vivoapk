@@ -1,0 +1,44 @@
+{
+  "SubtitleProfiles": [
+    {
+      "Format": "vtt",
+      "AllowChunkedResponse": true,
+      "Method": "External"
+    },
+    {
+      "Format": "ass",
+      "Method": "External"
+    },
+    {
+      "Format": "ssa",
+      "Method": "External"
+    }
+  ],
+  "TranscodingProfiles": [
+    {
+      "Protocol": "hls",
+      "BreakOnNonKeyFrames": true,
+      "MinSegments": 1,
+      "Container": "aac",
+      "Context": "Streaming",
+      "Type": "Audio",
+      "MaxAudioChannels": "2",
+      "AudioCodec": "aac"
+    },
+    {
+      "Protocol": "hls",
+      "ManifestSubtitles": "vtt",
+      "BreakOnNonKeyFrames": true,
+      "MinSegments": 1,
+      "Container": "ts",
+      "VideoCodec": "hevc,h264,av1",
+      "Context": "Streaming",
+      "Type": "Video",
+      "MaxAudioChannels": "2",
+      "AudioCodec": "aac"
+    }
+  ],
+  "MaxStaticBitrate": 200000000,
+  "MusicStreamingTranscodingBitrate": 192000,
+  "MaxStreamingBitrate": 200000000
+}

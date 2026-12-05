@@ -1,0 +1,3 @@
+# Consolidação pré-instalação — apontador para a decisão vigente
+
+**NO-GO VPS.** Consultar [auditoria de alinhamento 04/12](AUDITORIA_ALINHAMENTO_20261204.md), [estado efetivo](ESTADO_PRODUCAO.md) e [contrato](../BOOTSTRAP.md). CI [#47225509827](https://github.com/martaxi-boss/Vivoapk/actions/runs/47225509827) e smoke [#47232679470](https://github.com/martaxi-boss/Vivoapk/actions/runs/47232679470) SUCCESS para `844ebc1c1e1b1370b3032c8de61a14deb788d947`, não aceitação real. A [consolidação anterior integral](https://github.com/martaxi-boss/Vivoapk/blob/617470d42711b1070350c5e12ff3cc51558e5a71/docs/CONSOLIDACAO_PRE_INSTALACAO.md) é apenas histórica. Não executar instruções antigas, preparar VPS ou promover o bridge.

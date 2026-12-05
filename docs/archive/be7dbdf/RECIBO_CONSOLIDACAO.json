@@ -1,0 +1,22 @@
+{
+  "schema": 2,
+  "status": "INSTALLED_ACTIVE_ALIGNMENT_VALIDATION_PENDING",
+  "source_commit": "be7dbdfe4107374798d5e98710dce01a3b222cd2",
+  "native_tree": "0db125bb10e330c6150788344939612316c3e481",
+  "canonical_branch": "vivoapk/release-candidate-20261204",
+  "package_sha256": "53c0baf2be5d1f9a8537876cbbeb8c002533916a60d57fda83c6fd1aebb6fbac",
+  "binary_sha256": "2193b39fbd310b3c4da2095e68a519c6847c2041413acf87fd02318e8528ba85",
+  "ci_run": 47344528416,
+  "smoke_run": 47350709501,
+  "delivery_run": 47351361002,
+  "vps_update_run": 47351529227,
+  "vps_update_artifact": 15848373901,
+  "update_checks_passed": 9,
+  "update_checks_total": 9,
+  "temporary_delivery_removed": true,
+  "release_tag": "vivoapk-acceptance-be7dbdf",
+  "manifest": "CANDIDATO.json",
+  "recovery_receipt": "archive/0587a3f/RECIBO_CONSOLIDACAO.json",
+  "real_client_acceptance": "NOT_RUN",
+  "new_installation_authorized": false
+}

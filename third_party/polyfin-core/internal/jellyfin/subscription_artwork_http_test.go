@@ -1,0 +1,212 @@
+package jellyfin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/secrets"
+	"github.com/moodiness/polyfin/internal/stremio/reachtest"
+)
+
+// Real HTTP routes, native item listings and native device grants. The
+// confined client maps only documented fixture addresses to local servers.
+func TestSubscriptionArtworkHTTP(t *testing.T) {
+	var user accounts.User
+	var normal, smart addons.Addon
+	var network *reachtest.Network
+	box,err:=secrets.New(bytes.Repeat([]byte{9},secrets.KeySize))
+	if err!=nil{t.Fatal(err)}
+	s := newServerSealingAddons(t,10,"ffprobe-not-installed","ffmpeg-not-installed",nil,box,true,func(o *Options,_ *pgxpool.Pool){
+		network=reachtest.New(o.Stremio)
+		o.SubscriptionUser=func(u accounts.User)bool{return u.ProviderOnly && u.ProviderIssuer==accounts.MegaOTTIssuer && !u.Refused(time.Now())}
+		o.SubscriptionLogin=func(_ context.Context,name,password string,d accounts.DeviceInfo,_ string)(accounts.User,error){
+			if name!="fixture-art"||password!="correct horse"{return accounts.User{},accounts.ErrInvalidCredentials}
+			u:=user
+			u.LoginSource=normal.ID
+			if d.DeviceID=="tv-id"{u.LoginSource=smart.ID}
+			return u,nil
+		}
+	})
+	ctx:=t.Context()
+	settings:=s.store.Settings()
+	settings.PersonalAddons=true
+	if _,err:=s.store.UpdateSettings(ctx,settings);err!=nil{t.Fatal(err)}
+	user,_,err=s.store.ProviderUser(ctx,accounts.ProviderIdentity{Issuer:accounts.MegaOTTIssuer,Subject:"fixture-art-sub",Name:"fixture-art",ExactSubjectOnly:true},true)
+	if err!=nil{t.Fatal(err)}
+	user,err=s.store.UpdateUser(ctx,user.ID,accounts.UserChanges{PersonalAddons:new(true),UseSharedAddons:new(false),IsHidden:new(true),RemoteAccess:new(true),LiveTv:new(true),MaxPlaybacks:new(1),EndsAt:new(time.Now().Add(time.Hour))},nil)
+	if err!=nil{t.Fatal(err)}
+	png:=picture(t,20,30,255)
+	art:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.URL.Path!="/poster.png" && r.URL.Path!="/logo.png"{http.NotFound(w,r);return}
+		if r.Header.Get("Authorization")!="" || r.URL.RawQuery!=""{t.Error("private authorization sent to artwork host")}
+		w.Header().Set("Content-Type","image/png")
+		_,_=w.Write(png)
+	}))
+	t.Cleanup(art.Close)
+	artBase:=network.Public(t,art.URL)
+	registration:=map[string]iptv.NewSource{}
+	add:=func(name string)addons.Addon{
+		t.Helper()
+		provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+			if r.URL.Path!="/player_api.php"||r.URL.Query().Get("username")!="user"||r.URL.Query().Get("password")!="secret"{http.NotFound(w,r);return}
+			var v any
+			switch r.URL.Query().Get("action"){
+			case "":
+				v=map[string]any{"user_info":map[string]any{"auth":1,"max_connections":"1","allowed_output_formats":[]string{"ts"}}}
+			case "get_live_categories","get_vod_categories","get_series_categories":
+				v=[]map[string]any{{"category_id":"1","category_name":"Fixture"}}
+			case "get_live_streams":
+				v=[]map[string]any{{"stream_id":10,"name":name+" Channel","stream_icon":artBase+"/logo.png","category_id":"1","num":1}}
+			case "get_vod_streams":
+				v=[]map[string]any{{"stream_id":11,"name":name+" Movie","stream_icon":artBase+"/poster.png","category_id":"1","container_extension":"mp4"}}
+			case "get_series":
+				v=[]map[string]any{{"series_id":12,"name":name+" Series","cover":artBase+"/poster.png","category_id":"1"}}
+			default: http.NotFound(w,r);return
+			}
+			_ = json.NewEncoder(w).Encode(v)
+		}))
+		t.Cleanup(provider.Close)
+		spec:=iptv.NewSource{Name:name,Account:iptv.Account{Kind:addons.KindXtream,Server:network.Public(t,provider.URL),Username:"user",Password:"secret"},Options:&iptv.OptionsPatch{LiveTv:new(true),Movies:new(true),Series:new(true)},InitiallyDisabled:true,StableSubscription:true}
+		registration[name]=spec
+		a,err:=s.iptv.Add(ctx,addons.Personal(user.ID),spec,true)
+		if err!=nil||a.Enabled{t.Fatal("confined staged artwork source",err)}
+		a,err=s.addons.SetEnabled(ctx,addons.Personal(user.ID),a.ID,true)
+		if err!=nil{t.Fatal(err)}
+		return a
+	}
+	normal,smart=add("Normal"),add("Smart")
+	phoneToken,tvToken:=s.signIn("fixture-art","phone"),s.signIn("fixture-art","tv")
+	items:=func(token string)[]BaseItemDto{
+		t.Helper()
+		var result []BaseItemDto
+		views:=s.viewsByType(t,token)
+		for _, kind:=range []string{"movies","tvshows"}{
+			var page QueryResult
+			if views[kind]==""||s.get(t,"/Items?ParentId="+views[kind]+"&Limit=10",token,&page)!=http.StatusOK||len(page.Items)!=1{
+				t.Fatalf("native %s artwork listing missing",kind)
+			}
+			result=append(result,page.Items[0])
+		}
+		var channels QueryResult
+		if s.get(t,"/LiveTv/Channels",token,&channels)!=http.StatusOK||len(channels.Items)!=1{t.Fatal("native channel logo listing missing")}
+		return append(result,channels.Items[0])
+	}
+	phone,tv:=items(phoneToken),items(tvToken)
+	paths:=func(item BaseItemDto)(string,string){
+		t.Helper()
+		tag:=item.ImageTags["Primary"]
+		if !strings.Contains(tag,artworkSeparator){t.Fatal("native item did not receive a device-scoped tag")}
+		base:="/Items/"+item.Id+"/Images/Primary"
+		return base,base+"?tag="+url.QueryEscape(tag)
+	}
+	fetch:=func(path,token,device string,want int){
+		t.Helper()
+		req,err:=http.NewRequestWithContext(ctx,http.MethodGet,s.url+path,nil)
+		if err!=nil{t.Fatal(err)}
+		if token!=""{req.Header.Set("Authorization",app(device,token))}
+		res,err:=testClient.Do(req)
+		if err!=nil{t.Fatal(err)}
+		defer res.Body.Close()
+		body,err:=io.ReadAll(res.Body)
+		if err!=nil||res.StatusCode!=want{t.Fatalf("artwork response=%d want=%d err=%v",res.StatusCode,want,err)}
+		if want==http.StatusOK && (!strings.Contains(res.Header.Get("Cache-Control"),"no-store")||!strings.Contains(res.Header.Get("Content-Type"),"image/")||len(body)==0){t.Fatal("private artwork response or cache policy invalid")}
+	}
+	var old []string
+	for i,item:=range phone{
+		raw,signed:=paths(item)
+		otherRaw,otherSigned:=paths(tv[i])
+		if item.Id==tv[i].Id{t.Fatal("different sources collapsed item IDs")}
+		fetch(raw,"","",http.StatusNotFound)
+		fetch(raw,phoneToken,"phone",http.StatusOK)
+		fetch(signed,"","",http.StatusOK)
+		fetch(signed,tvToken,"tv",http.StatusNotFound)
+		fetch(otherRaw,phoneToken,"phone",http.StatusNotFound)
+		fetch(otherSigned,"","",http.StatusOK)
+		old=append(old,signed)
+	}
+	if status,_:=s.call(http.MethodPost,"/Sessions/Logout",app("phone",phoneToken),nil);status!=http.StatusNoContent{t.Fatal("native logout",status)}
+	for _, path:=range old{fetch(path,"","",http.StatusNotFound)}
+	phoneToken=s.signIn("fixture-art","phone")
+	fresh:=items(phoneToken)
+	for i,item:=range fresh{
+		_,signed:=paths(item)
+		fetch(signed,"","",http.StatusOK)
+		fetch(old[i],"","",http.StatusNotFound)
+	}
+	// Mark the film, series and channel through the original Jellyfin HTTP
+	// API; set the film's history/resume using its native user data route.
+	phoneSocket, _, err := s.openSocket(t, phoneToken)
+	if err != nil { t.Fatal(err) }
+	tvSocket, _, err := s.openSocket(t, tvToken)
+	if err != nil { t.Fatal(err) }
+	for _, socket := range []*appSocket{phoneSocket,tvSocket} {
+		if got:=socket.next(t);got.MessageType!="ForceKeepAlive"{t.Fatal("native keepalive missing",got.MessageType)}
+		if got:=socket.next(t);got.MessageType!="LibraryChanged"{t.Fatal("native catalogue notification missing",got.MessageType)}
+	}
+	if status,_:=s.call(http.MethodPost,"/UserFavoriteItems/"+fresh[0].Id,app("phone",phoneToken),nil);status!=http.StatusOK{t.Fatal("favorite rejected",status)}
+	change:=phoneSocket.changed(t)
+	if len(change.UserDataList)!=1 || change.UserDataList[0].ItemId!=fresh[0].Id || !change.UserDataList[0].IsFavorite {
+		t.Fatal("source-bound personal notification incorrect")
+	}
+	tvSocket.quiet(t)
+	_ = phoneSocket.conn.CloseNow()
+	_ = tvSocket.conn.CloseNow()
+	for _,item:=range fresh[1:]{
+		if status,_:=s.call(http.MethodPost,"/UserFavoriteItems/"+item.Id,app("phone",phoneToken),nil);status!=http.StatusOK{t.Fatal("favorite rejected",status)}
+	}
+	if status,_:=s.call(http.MethodPost,"/UserItems/"+fresh[0].Id+"/UserData",app("phone",phoneToken),map[string]any{"PlayCount":3,"PlaybackPositionTicks":int64(1200000000)});status!=http.StatusOK{t.Fatal("personal playback data rejected",status)}
+	if err:=s.store.EndProviderSubscription(ctx,user.ID,accounts.MegaOTTIssuer,"fixture-art-sub",time.Now().Add(-time.Second));err!=nil{t.Fatal(err)}
+	for _, list:=range [][]BaseItemDto{fresh,tv}{
+		for _, item:=range list{_,signed:=paths(item);fetch(signed,"","",http.StatusNotFound)}
+	}
+	// Exactly the production native removal path, including leftover cleanup.
+	s.addons.SetCleanup(s.library.CleanRemoved)
+	scope:=addons.Personal(user.ID)
+	oldNormal,oldSmart:=normal.ID,smart.ID
+	for _, id:=range []accounts.ID{oldNormal,oldSmart}{
+		if _,err:=s.addons.SetEnabled(ctx,scope,id,false);err!=nil{t.Fatal(err)}
+		if _,err:=s.addons.Remove(ctx,scope,id);err!=nil{t.Fatal(err)}
+		var rows int
+		if err:=s.pool.QueryRow(ctx,"SELECT count(*) FROM vivoapk_iptv_titles WHERE addon_id=$1",id).Scan(&rows);err!=nil||rows!=0{t.Fatal("retired catalogue remains",err)}
+	}
+	user,err=s.store.UpdateUser(ctx,user.ID,accounts.UserChanges{EndsAt:new(time.Now().Add(time.Hour))},nil)
+	if err!=nil{t.Fatal(err)}
+	renew:=func(name string,expected accounts.ID)addons.Addon{
+		t.Helper()
+		a,err:=s.iptv.Add(ctx,scope,registration[name],true)
+		if err!=nil||a.ID!=expected||a.Enabled{t.Fatal("same verified source lost native identity",err)}
+		a,err=s.addons.SetEnabled(ctx,scope,a.ID,true)
+		if err!=nil{t.Fatal(err)}
+		return a
+	}
+	normal,smart=renew("Normal",oldNormal),renew("Smart",oldSmart)
+	renewedToken:=s.signIn("fixture-art","phone")
+	renewed:=items(renewedToken)
+	for n,item:=range renewed{
+		if item.Id!=fresh[n].Id{t.Fatal("native item identity changed on exact-source renewal")}
+		var data UserItemData
+		if code:=s.get(t,"/UserItems/"+item.Id+"/UserData",renewedToken,&data);code!=http.StatusOK||!data.IsFavorite{t.Fatalf("native favorite lost: status=%d",code)}
+		if n==0&&(data.PlayCount!=3||data.PlaybackPositionTicks!=1200000000){t.Fatal("native history/resume lost")}
+		_,oldTag:=paths(fresh[n])
+		fetch(oldTag,"","",http.StatusNotFound)
+	}
+	if code,_:=s.call(http.MethodGet,"/Users/Me",app("phone",phoneToken),nil);code!=http.StatusUnauthorized{t.Fatal("retired token revived")}
+	otherToken:=s.signIn("fixture-art","tv")
+	for _,item:=range items(otherToken){
+		var data UserItemData
+		if code:=s.get(t,"/UserItems/"+item.Id+"/UserData",otherToken,&data);code!=http.StatusOK||data.IsFavorite{t.Fatal("personal state crossed origin")}
+	}
+	t.Log("EXACT_SOURCE_RENEWAL_PERSONAL_DATA=PASS")
+}

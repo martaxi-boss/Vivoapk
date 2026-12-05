@@ -1,0 +1,1474 @@
+name: CI
+
+on:
+  # Pull requests are opened as drafts, whose runs skip every job: CI runs
+  # once one is marked ready for review, and on each push after.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+    tags: ["v[0-9]*"]
+  # Main in full each night: the macOS jobs, which pull requests skip,
+  # whatever a push to main skipped, and Go's caches kept for the next runs.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A push to a pull request cancels the run of the push before. Each commit
+# of main, each tag, each night and each draft's run has a group of its own:
+# a draft's run, which runs nothing, never cancels the run of its ready head.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && (github.event.pull_request.draft && github.run_id || github.ref) || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+
+jobs:
+  tested:
+    # What the run tests, and the version it builds:
+    # - a pull request that changes only documentation tests nothing, the
+    #   website's workflow building it;
+    # - a push to main whose tree its pull request's last run tested, and
+    #   passed, tests nothing more: the nightly run tests main in full;
+    # - any other run tests everything, the macOS jobs outside pull
+    #   requests only.
+    # Each other job needs this one, so that a draft's run skips them all.
+    name: Decide what this run tests
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      tested: ${{ steps.scope.outputs.tested }}
+      run: ${{ steps.scope.outputs.run }}
+      macos: ${{ steps.scope.outputs.macos }}
+    steps:
+      - name: Derive version from the release tag
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=dev
+          prerelease=false
+          if [ "$EVENT_NAME" = push ] && [ "$REF_TYPE" = tag ]; then
+            # SemVer without build metadata, which a Docker tag cannot carry.
+            number='(0|[1-9][0-9]*)'
+            ident='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+            pattern="^v${number}\.${number}\.${number}(-${ident}(\.${ident})*)?$"
+            if ! [[ "$REF_NAME" =~ $pattern ]]; then
+              echo "::error::Release tags must look like vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-PRERELEASE"
+              exit 1
+            fi
+            version="${REF_NAME#v}"
+            if [ -n "${BASH_REMATCH[4]}" ]; then
+              prerelease=true
+            fi
+          fi
+          echo "Version: ${version} (prerelease: ${prerelease})"
+          {
+            echo "version=${version}"
+            echo "prerelease=${prerelease}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Look for the passing run of a pull request on this tree
+        id: merged
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+          FORCED: ${{ github.event.forced }}
+        run: |
+          # Any doubt, an error of GitHub's API among them, makes a full run.
+          decide_job='Decide what this run tests'
+          check_job='Lint, build, admin app and deployment checks'
+          tested() {
+            if [ "$FORCED" = true ]; then echo "main was pushed with force"; return 1; fi
+            # The pull request merged as this commit: by rebase, this being
+            # its merge commit, or by a push of its head itself to main,
+            # which GitHub marks as an indirect merge. GitHub's
+            # commit-to-pull-request link can lag, or never come for a
+            # rebased commit (#915), so the recently closed pull requests'
+            # merge commits are read too.
+            local head="" try
+            for try in 1 2 3 4 5 6; do
+              head="$(gh api "repos/$REPO/commits/$SHA/pulls" \
+                --jq ".[] | select(.merged_at != null and .base.ref == \"main\" and (.merge_commit_sha == \"$SHA\" or .head.sha == \"$SHA\")) | .head.sha")" || head=""
+              if [ "$(wc -w <<< "$head")" -ne 1 ]; then
+                head="$(gh api "repos/$REPO/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30" \
+                  --jq ".[] | select(.merged_at != null and (.merge_commit_sha == \"$SHA\" or .head.sha == \"$SHA\")) | .head.sha")" || head=""
+              fi
+              if [ "$(wc -w <<< "$head")" -eq 1 ]; then break; fi
+              echo "Try $try: no single pull request merged as $SHA yet"
+              head=""
+              sleep 10
+            done
+            if [ -z "$head" ]; then echo "no pull request was merged as $SHA"; return 1; fi
+            local tree head_tree
+            tree="$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha)" || return 1
+            head_tree="$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)" || return 1
+            if [ "$tree" != "$head_tree" ]; then echo "the tree of $SHA is not the one of its pull request's head, $head"; return 1; fi
+            # A pull request's run tests its head merged into main as main
+            # then was, an ancestor of main before this push: when the head
+            # descends from that commit too, the merge was the head's tree.
+            local status
+            status="$(gh api "repos/$REPO/compare/$BEFORE...$head" --jq .status)" || return 1
+            if [ "$status" != ahead ]; then echo "$head does not descend from main before the push, $BEFORE ($status)"; return 1; fi
+            # The head's last run, a draft's skipped run left aside, passed,
+            # and tested the code.
+            local runs run conclusion jobs decided checked
+            runs="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=30" \
+              --jq '.workflow_runs | sort_by(.created_at) | reverse | .[] | "\(.id) \(.conclusion)"')" || return 1
+            while read -r run conclusion; do
+              [ -n "$run" ] || continue
+              jobs="$(gh api "repos/$REPO/actions/runs/$run/jobs?filter=latest&per_page=100" --jq '.jobs[] | "\(.conclusion)\t\(.name)"')" || return 1
+              decided="$(awk -F '\t' -v name="$decide_job" '$2 == name { print $1 }' <<< "$jobs")"
+              if [ -z "$decided" ] || [ "$decided" = skipped ]; then continue; fi
+              checked="$(awk -F '\t' -v name="$check_job" '$2 == name { print $1 }' <<< "$jobs")"
+              if [ "$conclusion" = success ] && [ "$checked" = success ]; then
+                echo "run $run of $head, whose tree this is, passed"
+                return 0
+              fi
+              echo "the last run of $head, $run, ended with $conclusion, its checks with ${checked:-nothing}"
+              return 1
+            done <<< "$runs"
+            echo "no run of $head tested it"
+            return 1
+          }
+          if reason="$(tested)"; then
+            echo "Tested: $reason"
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Full run: $reason"
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Look for a change outside the documentation
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # GitHub lists 3,000 files at most: a longer list counts as code.
+          files="$(gh api --paginate "repos/$REPO/pulls/$NUMBER/files?per_page=100" --jq '.[].filename')" || files=""
+          docs='^(docs/|[^/]+\.md$|\.github/(ISSUE_TEMPLATE|DISCUSSION_TEMPLATE)/|\.github/pull_request_template\.md$|\.github/workflows/pages\.yml$)'
+          if [ -n "$files" ] && [ "$(wc -l <<< "$files")" -lt 3000 ] && ! grep -qvE "$docs" <<< "$files"; then
+            echo "Only documentation changes"
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Choose the jobs
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TESTED: ${{ steps.merged.outputs.tested == 'true' }}
+          CODE: ${{ steps.changes.outputs.code != 'false' }}
+        run: |
+          run=false
+          macos=false
+          if [ "$TESTED" != true ] && [ "$CODE" = true ]; then
+            run=true
+            if [ "$EVENT_NAME" != pull_request ]; then macos=true; fi
+          fi
+          echo "Tested already: ${TESTED}, tests: ${run}, macOS: ${macos}"
+          {
+            echo "tested=${TESTED}"
+            echo "run=${run}"
+            echo "macos=${macos}"
+          } >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Lint, build, admin app and deployment checks
+    needs: tested
+    if: needs.tested.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: &test-environment
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin
+    services: &test-services
+      postgres:
+        # Docker Hub limits the pulls of shared runners: its images come
+        # from Google's mirror of it, pinned to the same digests.
+        image: mirror.gcr.io/library/postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+        env:
+          POSTGRES_DB: polyfin
+          POSTGRES_USER: polyfin
+          POSTGRES_PASSWORD: polyfin
+        ports: ["5432:5432"]
+        # Its data in memory: the tests copy a template database about
+        # 1,500 times a run, and drop each copy; nothing outlives the job.
+        options: >-
+          --tmpfs /var/lib/postgresql
+          --health-cmd "pg_isready -U polyfin -d polyfin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - &checkout
+        name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - &setup-go
+        name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          # Its cache is saved only when its key is missed, so it grew
+          # stale: the steps below keep Go's caches instead.
+          cache: false
+      - &find-go-caches
+        name: Find Go's caches
+        id: go-env
+        shell: bash
+        run: |
+          {
+            echo "paths<<PATHS"
+            go env GOCACHE GOMODCACHE
+            echo "PATHS"
+          } >> "$GITHUB_OUTPUT"
+      - &restore-go-caches
+        name: Restore Go's caches from main's latest run
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.paths }}
+          # Saved by each run on main under a key of its own, so that the
+          # next runs start from the latest build; else a sibling leg's on
+          # the same system, such as a new leg of a split job.
+          key: &go-cache-key go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ strategy.job-index }}-
+            go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+      - &setup-node
+        name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build admin app, check formatting, vet, and time a large IPTV line-up
+        # The tests under the race detector run meanwhile, in jobs of their
+        # own.
+        run: make web lint bounds
+      - name: Check the admin app's bundle budget
+        # On the build above: the entry's JavaScript under its gzip budget,
+        # and each language in files of its own.
+        run: npm --prefix web run check:bundle
+      - name: Test the browser script
+        # The site adapters on the saved pages, the service against a
+        # stand-in server, the manager's functions, and the script as
+        # served, in Node and in the runner's Chrome, which the image
+        # ships: without it the Chrome tests fail rather than skip.
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: npm --prefix web test
+      - name: Test the torrents' network interface route
+        # A dummy interface with an address, which the tests set down and
+        # up (NET_ADMIN, so as root); the build cache of root's run is its
+        # own, so that the steps after it keep writing theirs.
+        run: |
+          sudo ip link add pf0 type dummy
+          sudo ip addr add 10.99.0.1/24 dev pf0
+          sudo ip link set pf0 up
+          sudo -E env "PATH=$PATH" GOCACHE="$RUNNER_TEMP/root-go-build" POLYFIN_TEST_TORRENT_INTERFACE=pf0 \
+            go test -count=1 -run 'Interface|Missing' ./internal/torrent
+      - name: Build production binary and verify its version
+        env:
+          VERSION: ${{ needs.tested.outputs.version }}
+        run: |
+          make build VERSION="$VERSION"
+          test "$(./bin/polyfin version)" = "$VERSION"
+      - name: Validate Compose files
+        run: make compose-check
+      - name: Lint workflow and Dockerfile
+        # actionlint comes from the Go module proxy, its version checked by
+        # the Go checksum database, rather than from Docker Hub.
+        run: |
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 \
+            .github/workflows/ci.yml .github/workflows/desktop-package.yml .github/workflows/pages.yml \
+            .github/workflows/desktop-manifests.yml .github/workflows/ffmpeg-nvenc13.yml \
+            .github/workflows/silo-follow.yml .github/workflows/upgrade.yml
+          docker run --rm -i \
+            ghcr.io/hadolint/hadolint@sha256:27086352fd5e1907ea2b934eb1023f217c5ae087992eb59fde121dce9c9ff21e \
+            < Dockerfile
+      - name: Look for Go functions nothing reaches, on Linux, Windows and macOS
+        # deadcode -test: functions neither a program nor a test calls. Each
+        # GOOS is analyzed without cgo, as a Linux runner can build no other
+        # way for macOS, so that the result is the same on any machine. An
+        # allowlist entry, "GOOS package.Function" or "all package.Function",
+        # is kept on purpose:
+        # - PingAddrFromAddr stays as in the upstream netstack the torrents'
+        #   network interface copies;
+        # - on macOS, the desktop app's tray needs cgo, so without it
+        #   desktop.Copy, desktop.Language and systemLanguage have no caller.
+        #   The Linux leg analyzes the same tray and the same functions
+        #   (system_unix.go), so they are still checked there.
+        shell: bash
+        env:
+          ALLOWED: |
+            all github.com/moodiness/polyfin/internal/torrent/netstack.PingAddrFromAddr
+            darwin github.com/moodiness/polyfin/internal/desktop.Copy
+            darwin github.com/moodiness/polyfin/internal/desktop.Language
+            darwin github.com/moodiness/polyfin/internal/desktop.systemLanguage
+          # One line a function: package.Function file:line.
+          FORMAT: '{{$p := .Path}}{{range .Funcs}}{{printf "%s.%s %s:%d\n" $p .Name .Position.File .Position.Line}}{{end}}'
+        run: |
+          # Built for the runner's system, then run for each GOOS.
+          GOBIN="$RUNNER_TEMP/tools" go install golang.org/x/tools/cmd/deadcode@v0.52.0
+          found=0
+          for goos in linux windows darwin; do
+            dead=$(CGO_ENABLED=0 GOOS=$goos "$RUNNER_TEMP/tools/deadcode" -test -f "$FORMAT" ./... |
+              awk -v goos="$goos" 'NR == FNR { if ($1 == "all" || $1 == goos) allowed[$2]; next } !($1 in allowed)' \
+                <(printf '%s' "$ALLOWED") -)
+            if [[ -n $dead ]]; then
+              printf 'Unreachable on %s:\n%s\n' "$goos" "$dead"
+              found=1
+            fi
+          done
+          exit "$found"
+      - name: Look for unused Go code and values never read
+        run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 -checks U1000,SA4006,SA4009 ./...
+      - name: Look for tests that do not run in parallel, in the lines a pull request changes
+        # paralleltest and tparallel, run by golangci-lint, whose nolint
+        # comment lets a test stay sequential with its reason
+        # (docs/development.md). Only the lines the pull request changes are
+        # checked, so a new test must run in parallel or say why, while a
+        # change to an older test's body asks nothing of the rest of its
+        # file; a test calling t.Setenv or t.Chdir passes. The libraries
+        # under third_party are modules of their own, which golangci-lint
+        # cannot load from the main module: their tests are left out.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          mapfile -t packages < <(git diff --name-only --diff-filter=d "$BASE" HEAD -- '*_test.go' ':!third_party/**' |
+            xargs -r -n 1 dirname | sort -u | sed 's|^|./|')
+          if [ "${#packages[@]}" -eq 0 ]; then echo "No test file changed"; exit 0; fi
+          go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run \
+            --enable-only paralleltest,tparallel --new-from-rev "$BASE" \
+            --max-issues-per-linter 0 --max-same-issues 0 "${packages[@]}"
+      - name: Look for unused files, exports and dependencies of the admin app
+        # knip.json: an export its own file uses is not reported.
+        working-directory: web
+        run: npx --yes knip@6.44.2 --reporter compact
+      - name: Look for messages of the admin app nothing reads, or a language lacks
+        # The script needs TypeScript 5's compiler API, which the admin
+        # app's TypeScript 7 no longer has.
+        working-directory: web
+        run: npx --yes --package=typescript@5.9.3 -- node scripts/i18n-check.mjs
+      - &save-go-caches
+        name: Keep Go's caches for the next runs
+        # From main's runs only, the nightly one among them: a pull
+        # request's would serve only itself.
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.paths }}
+          key: *go-cache-key
+
+  race:
+    # Every package's tests but internal/jellyfin's, in two shares balanced
+    # by their times on these runners (see the Makefile).
+    name: Go tests under the race detector, part ${{ matrix.part }} of 2
+    needs: tested
+    if: needs.tested.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env: *test-environment
+    services: *test-services
+    steps:
+      - &checkout-with-base
+        name: Check out repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          # A pull request's merge commit and its first parent, the base it
+          # merges into, so that test-times.py finds the tests it adds.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+      - *setup-go
+      - *find-go-caches
+      - *restore-go-caches
+      - &setup-buildx
+        name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # The Dockerfile's Docker Hub images come through Google's mirror
+          # of it, from Docker Hub only when the mirror lacks one.
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - &find-ffmpeg-archives
+        name: Find the FFmpeg archives the Dockerfile takes
+        # Each platform's, which its stage ffmpeg-<platform>-archive
+        # downloads from GitHub's releases: answering 504, the download
+        # failed whole runs. The steps below keep them in GitHub's cache,
+        # keyed by their URLs and the SHA-256 the Dockerfile checks them
+        # against, and the builds take them from there in place of that
+        # stage, the next stage checking them as before.
+        id: ffmpeg-archives
+        run: |
+          scripts/ffmpeg-archives.sh | tee "$RUNNER_TEMP/ffmpeg-archives.txt"
+          echo "key=ffmpeg-linux-$(sha256sum < "$RUNNER_TEMP/ffmpeg-archives.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - &restore-ffmpeg-archives
+        name: Restore the FFmpeg archives
+        id: ffmpeg-archives-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ffmpeg-archives
+          key: ${{ steps.ffmpeg-archives.outputs.key }}
+      - &fetch-ffmpeg-archives
+        name: Fetch the FFmpeg archives
+        if: steps.ffmpeg-archives-cache.outputs.cache-hit != 'true'
+        run: scripts/ffmpeg-archives.sh fetch "$RUNNER_TEMP/ffmpeg-archives"
+      - &keep-ffmpeg-archives
+        name: Keep the FFmpeg archives for the next runs
+        # From any run that missed them, a pull request's too, as the
+        # Tesseract packages.
+        if: steps.ffmpeg-archives-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ffmpeg-archives
+          key: ${{ steps.ffmpeg-archives.outputs.key }}
+      - &install-ffmpeg
+        name: Install the image's FFmpeg for the tests
+        run: |
+          # The Dockerfile's FFmpeg stage: the very build the image ships,
+          # from the archive the steps above keep.
+          docker buildx build --build-context ffmpeg-amd64-archive="$RUNNER_TEMP/ffmpeg-archives/amd64" \
+            --target ffmpeg --output type=local,dest="$RUNNER_TEMP/ffmpeg" .
+          echo "POLYFIN_TEST_FFMPEG=$RUNNER_TEMP/ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
+      - &install-postgresql-client
+        name: Install the image's pg_dump and pg_restore for the backup and restore tests
+        run: |
+          # The Dockerfile's postgresql-client stage: PostgreSQL 18's, which
+          # the image ships, with the libraries only they load, found
+          # through LD_LIBRARY_PATH, which the rest of the job goes without.
+          client="$RUNNER_TEMP/postgresql-client"
+          docker buildx build --target postgresql-client --output type=local,dest="$client" .
+          libraries="$(echo "$client"/usr/lib/*-linux-gnu)"
+          for program in pg_dump pg_restore; do
+            printf '#!/bin/sh\nexport LD_LIBRARY_PATH="%s"\nexec "%s" "$@"\n' "$libraries" "$client/usr/local/bin/$program" > "$client/$program"
+            chmod +x "$client/$program"
+            "$client/$program" --version
+          done
+          echo "POLYFIN_TEST_PG_DUMP=$client/pg_dump" >> "$GITHUB_ENV"
+          echo "POLYFIN_TEST_PG_RESTORE=$client/pg_restore" >> "$GITHUB_ENV"
+      - name: List the Tesseract packages apt would fetch
+        # apt's index comes from the mirror in a second or two, but its
+        # packages have taken 4 to 8 minutes in about one run in six, at 16
+        # to 40 kB/s. The packages this runner lacks, with the checksums the
+        # index gives them, key a cache of them, which the next step fills
+        # apt's archive from.
+        id: tesseract
+        run: |
+          sudo apt-get update -o Acquire::Retries=5 -o APT::Update::Error-Mode=any
+          uris="$RUNNER_TEMP/tesseract.uris"
+          sudo apt-get install --print-uris -qq --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra | tee "$uris"
+          if [ -s "$uris" ]; then
+            prefix="apt-tesseract-$ImageOS-$RUNNER_ARCH-"
+            {
+              echo "prefix=$prefix"
+              echo "key=$prefix$(sha256sum < "$uris" | cut -c1-16)"
+            } >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore the Tesseract packages
+        id: tesseract-cache
+        if: steps.tesseract.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &tesseract-debs ${{ runner.temp }}/tesseract-debs/*.deb
+          key: ${{ steps.tesseract.outputs.key }}
+          # An older set still holds most of them: apt fetches the rest.
+          restore-keys: ${{ steps.tesseract.outputs.prefix }}
+      - name: Install Tesseract with English and French data for the OCR tests
+        id: tesseract-install
+        run: |
+          debs="$RUNNER_TEMP/tesseract-debs"
+          mkdir -p "$debs/partial"
+          # Only the cached packages apt would fetch, with the checksum it
+          # expects, stay; it fetches any other.
+          declare -A wanted=()
+          while read -r _ file _ checksum; do
+            wanted[$file]=1
+            # apt prints one checksum of the index, MD5Sum on Ubuntu 24.04.
+            case "$checksum" in
+              SHA512:*) sum=sha512sum ;;
+              SHA256:*) sum=sha256sum ;;
+              SHA1:*) sum=sha1sum ;;
+              MD5Sum:*) sum=md5sum ;;
+              *) sum="" ;;
+            esac
+            if [ -f "$debs/$file" ] && { [ -z "$sum" ] || [ "$("$sum" < "$debs/$file" | cut -d' ' -f1)" != "${checksum#*:}" ]; }; then
+              echo "Not the package apt expects: $file"
+              rm -f "$debs/$file"
+            fi
+          done < "$RUNNER_TEMP/tesseract.uris"
+          for deb in "$debs"/*.deb; do
+            if [ -f "$deb" ] && [ -z "${wanted[$(basename "$deb")]:-}" ]; then rm -f "$deb"; fi
+          done
+          apt_install() {
+            sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 -o Dir::Cache::Archives="$debs/" \
+              -o APT::Keep-Downloaded-Packages=true "$@"
+          }
+          packages=(tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra)
+          # A cached set that fails to install is fetched again, once what it
+          # left half installed is mended: a stale cache never fails the run.
+          if ! apt_install "${packages[@]}"; then
+            echo "::warning::Tesseract did not install from the cached packages: fetching them again"
+            sudo rm -f "$debs"/*.deb
+            apt_install --fix-broken
+            apt_install "${packages[@]}"
+            # The folder then lacks what was installed before the failure.
+            echo "fell-back=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "POLYFIN_TEST_TESSERACT=/usr/bin/tesseract" >> "$GITHUB_ENV"
+      - name: Keep the Tesseract packages for the next runs
+        # From any run that missed them, a pull request's too: they are
+        # about 9 MB. Main's serve every pull request, a pull request's
+        # its own next runs. Before the tests, so that a failing test does
+        # not lose them.
+        if: >-
+          steps.tesseract.outputs.key != '' && steps.tesseract-cache.outputs.cache-hit != 'true'
+          && steps.tesseract-install.outputs.fell-back != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *tesseract-debs
+          key: ${{ steps.tesseract.outputs.key }}
+      - name: Test
+        env:
+          PART: ${{ matrix.part }}
+          # go test -json through gotestsum, which prints go test's lines
+          # and keeps the events, each test's time among them. From the Go
+          # module proxy, its version checked by the Go checksum database.
+          GOTEST: &gotestsum go run gotest.tools/gotestsum@v1.13.0 --format standard-quiet --jsonfile ${{ runner.temp }}/go-test.json --
+        run: make "test-race-$PART" GOTEST="$GOTEST"
+      - &test-times
+        name: Check each test's time, and list the packages testing serially
+        # In a pull request, a test it adds that takes over 30 s fails the
+        # job, unless .github/slow-tests.txt names it; any other test over
+        # 30 s gets a warning, so that an existing one a busier runner
+        # pushes over the limit fails no pull request. Outside pull
+        # requests nothing fails. The job's summary lists the tests over
+        # 30 s, the slowest ones, and the packages whose tests run one
+        # after the other. After a failing test too, as long as tests ran.
+        if: ${{ !cancelled() }}
+        env:
+          TITLE: ${{ github.job == 'jellyfin' && 'Jellyfin API tests' || 'Go tests' }} under the race detector, part ${{ matrix.part }}
+        run: |
+          if [ ! -s "$RUNNER_TEMP/go-test.json" ]; then echo "No test ran"; exit 0; fi
+          # The merge commit's first parent is the base it merges into.
+          base=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base=(--base HEAD^1); fi
+          python3 scripts/test-times.py --limit 30 --allowlist .github/slow-tests.txt "${base[@]}" --title "$TITLE" \
+            --out "$RUNNER_TEMP/test-times" --summary "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/go-test.json"
+      - &keep-test-times
+        name: Keep the tests' times
+        # go test's events, and the times the step above wrote:
+        # durations.tsv, each test's and subtest's; packages.tsv, each
+        # package's; over-limit.txt, the lines the allowlist lacks.
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-times-${{ github.job }}-${{ matrix.part }}
+          path: |
+            ${{ runner.temp }}/go-test.json
+            ${{ runner.temp }}/test-times
+          if-no-files-found: ignore
+          retention-days: 30
+      - *save-go-caches
+
+  jellyfin:
+    # By far the longest package's tests, in two halves of their own.
+    name: Jellyfin API tests under the race detector, part ${{ matrix.part }} of 2
+    needs: tested
+    if: needs.tested.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env: *test-environment
+    services: *test-services
+    steps:
+      - *checkout-with-base
+      - *setup-go
+      - *find-go-caches
+      - *restore-go-caches
+      - *setup-buildx
+      - *find-ffmpeg-archives
+      - *restore-ffmpeg-archives
+      - *fetch-ffmpeg-archives
+      - *keep-ffmpeg-archives
+      - *install-ffmpeg
+      - *install-postgresql-client
+      - name: Test internal/jellyfin
+        env:
+          PART: ${{ matrix.part }}
+          GOTEST: *gotestsum
+        run: make "test-jellyfin-$PART" GOTEST="$GOTEST"
+      - *test-times
+      - *keep-test-times
+      - *save-go-caches
+
+  thirtytwo:
+    # 32-bit targets, for which no image or desktop package is built, kept
+    # building and safe on the playback path (docs/installation.md): the
+    # server built for 32-bit ARM, every package vetted for 386, the
+    # playback path's tests run as 386 binaries, which the runner runs
+    # natively, without FFmpeg, whose tests skip; and no raw 64-bit atomic
+    # anywhere, as one panics on a 32-bit target when its value is not
+    # 8-byte aligned (#1086).
+    name: 32-bit build and playback tests, and 64-bit atomics
+    needs: tested
+    if: needs.tested.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: *test-environment
+    services: *test-services
+    steps:
+      - *checkout
+      - *setup-go
+      - *find-go-caches
+      - *restore-go-caches
+      - name: Build for 32-bit ARM, and vet every package for 386
+        run: |
+          GOOS=linux GOARCH=arm GOARM=7 go build ./...
+          GOOS=linux GOARCH=386 go vet ./...
+      - name: Test the playback path as 386 binaries
+        env:
+          GOARCH: "386"
+        run: |
+          go test ./internal/container ./internal/source ./internal/media ./internal/hls ./internal/subtitles \
+            ./internal/stremio ./internal/localfiles ./internal/remuxdb ./internal/playback
+      - name: Look for raw 64-bit atomics
+        # forbidigo alone, through its own configuration, which tells why.
+        run: |
+          go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run \
+            --config .github/golangci-atomics.yml --max-issues-per-linter 0 --max-same-issues 0 ./...
+      - *save-go-caches
+
+  windows:
+    # polyfin serve on Windows, as the desktop version runs it: the per-system
+    # code (disk space, folder watching, process control, FFmpeg's outputs)
+    # and local folders with Windows paths, against a PostgreSQL 18 and the
+    # image's FFmpeg built for Windows. The rest of the suite fakes its tools
+    # with shell scripts, which Windows cannot run. In two parts, balanced by
+    # the packages' times on this runner, each about 3.3 minutes of tests:
+    # internal/playback alone, beside the rest of part 1, and
+    # internal/localfiles beside internal/hls in part 2.
+    name: Windows build and system tests, part ${{ matrix.part }} of 2
+    needs: tested
+    if: needs.tested.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            packages: >-
+              ./internal/playback ./internal/torrent/... ./internal/thumbnails ./cmd/polyfin ./internal/process
+              ./internal/diskspace ./internal/accounts ./internal/config ./internal/netfail
+          - part: 2
+            packages: ./internal/localfiles ./internal/hls ./internal/media
+    env:
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin
+      # BtbN's FFmpeg build of the Dockerfile's release for Windows.
+      FFMPEG_WINDOWS_URL: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip
+      FFMPEG_WINDOWS_SHA256: 65b78c3dd8e2885e1ac98f8ff39ae04fde4d88e9373fe30f24b87a4644ff3df4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - *setup-go
+      - *find-go-caches
+      - *restore-go-caches
+      - &choose-postgresql
+        name: Choose PostgreSQL 18's server programs
+        # EnterpriseDB's binaries for Windows and macOS, as postgresql.org
+        # links them, each download checked against its checksum. What the
+        # jobs take from the archive is cached under both. Linux's come
+        # from PostgreSQL's packages.
+        id: postgresql
+        run: |
+          case "$RUNNER_OS" in
+            Windows)
+              # x64, which Windows on Arm emulates.
+              url=https://get.enterprisedb.com/postgresql/postgresql-18.6-2-windows-x64-binaries.zip
+              sha256=41bb1496f60666d3745ae8a855753b877d14fa9e34667f266867635b790fc323
+              ;;
+            macOS)
+              # For Apple silicon and Intel alike.
+              url=https://get.enterprisedb.com/postgresql/postgresql-18.6-2-osx-binaries.zip
+              sha256=21c0432b3cb45ab763aab2b4efe9edfa91f658c3be09cddf272c7b52eb2aa3fc
+              ;;
+            *) exit 0 ;;
+          esac
+          {
+            echo "url=$url"
+            echo "sha256=$sha256"
+          } >> "$GITHUB_OUTPUT"
+      - &restore-postgresql
+        name: Restore PostgreSQL 18's server programs
+        # The archive's bin, lib and share: its 22,000 files, most of them
+        # pgAdmin's, took a minute to unzip on Windows on Arm, its download
+        # 4 s. A change to what is taken from it needs a new key.
+        id: postgresql-cache
+        if: steps.postgresql.outputs.url != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/install/postgresql
+          key: &postgresql-key postgresql-${{ runner.os }}-${{ runner.arch }}-${{ steps.postgresql.outputs.url }}-${{ steps.postgresql.outputs.sha256 }}
+      - &fetch-postgresql
+        name: Fetch PostgreSQL 18's server programs, into an install folder
+        # The install folder as the packages lay it out: postgresql/bin, lib
+        # and share, and the server, built by the desktop job.
+        if: steps.postgresql-cache.outputs.cache-hit != 'true'
+        env:
+          URL: ${{ steps.postgresql.outputs.url }}
+          SHA256: ${{ steps.postgresql.outputs.sha256 }}
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then temp="$(cygpath -u "$RUNNER_TEMP")"; else temp="$RUNNER_TEMP"; fi
+          mkdir -p "$temp/install"
+          if [ "$RUNNER_OS" = Linux ]; then
+            # PostgreSQL's own packages, signed with the key checked here,
+            # without the cluster Debian's packaging would make.
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$temp/pgdg.asc" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            echo "0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76  $temp/pgdg.asc" | sha256sum -c -
+            sudo install -d /usr/share/postgresql-common/pgdg /etc/postgresql-common/createcluster.d
+            sudo cp "$temp/pgdg.asc" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            echo "create_main_cluster = false" | sudo tee /etc/postgresql-common/createcluster.d/polyfin.conf
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg.list
+            sudo apt-get update -o Acquire::Retries=5 -o APT::Update::Error-Mode=any
+            sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 postgresql-18
+            ln -s /usr/lib/postgresql/18 "$temp/install/postgresql"
+            exit 0
+          fi
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$temp/postgresql.zip" "$URL"
+          if [ "$RUNNER_OS" = macOS ]; then sum=(shasum -a 256); else sum=(sha256sum); fi
+          echo "$SHA256  $temp/postgresql.zip" | "${sum[@]}" -c -
+          # The whole archive, then its bin, lib and share: the unzip of Git
+          # for Windows takes a * of a pattern for one folder level only,
+          # which would leave out share's subfolders.
+          unzip -q "$temp/postgresql.zip" -d "$temp/edb"
+          mkdir "$temp/install/postgresql"
+          mv "$temp/edb/pgsql/bin" "$temp/edb/pgsql/lib" "$temp/edb/pgsql/share" "$temp/install/postgresql/"
+          rm -rf "$temp/edb" "$temp/postgresql.zip"
+      - &keep-postgresql
+        name: Keep PostgreSQL 18's server programs for the next runs
+        # From any run that missed them, a pull request's too, as the
+        # Tesseract packages, before the server starts from them.
+        if: steps.postgresql.outputs.url != '' && steps.postgresql-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/install/postgresql
+          key: *postgresql-key
+      - name: Restore the image's FFmpeg for Windows
+        # Kept in GitHub's cache under its URL and SHA-256, as the Linux
+        # jobs keep the Dockerfile's archives (find-ffmpeg-archives).
+        id: ffmpeg-windows-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ffmpeg-archives/win64
+          key: &ffmpeg-windows-key ffmpeg-windows-${{ env.FFMPEG_WINDOWS_URL }}-${{ env.FFMPEG_WINDOWS_SHA256 }}
+      - name: Fetch the image's FFmpeg for Windows
+        if: steps.ffmpeg-windows-cache.outputs.cache-hit != 'true'
+        run: |
+          archives="$(cygpath -u "$RUNNER_TEMP")/ffmpeg-archives/win64"
+          mkdir -p "$archives"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$archives/ffmpeg.zip" "$FFMPEG_WINDOWS_URL"
+          echo "$FFMPEG_WINDOWS_SHA256  $archives/ffmpeg.zip" | sha256sum -c -
+      - name: Keep the image's FFmpeg for Windows for the next runs
+        # From any run that missed it, a pull request's too.
+        if: steps.ffmpeg-windows-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ffmpeg-archives/win64
+          key: *ffmpeg-windows-key
+      - name: Start PostgreSQL 18 and install the image's FFmpeg, for Windows
+        run: |
+          # The archive the steps above keep, checked against its checksum.
+          temp="$(cygpath -u "$RUNNER_TEMP")"
+          echo "$FFMPEG_WINDOWS_SHA256  $temp/ffmpeg-archives/win64/ffmpeg.zip" | sha256sum -c -
+          unzip -q "$temp/ffmpeg-archives/win64/ffmpeg.zip" -d "$temp"
+          mv "$temp/$(basename "$FFMPEG_WINDOWS_URL" .zip)" "$temp/ffmpeg"
+          # pg_ctl drops the runner's administrator rights, which the
+          # server refuses to run with.
+          bin="$temp/install/postgresql/bin"
+          printf polyfin > "$temp/password"
+          "$bin/initdb" -D "$temp/pgdata" -U polyfin --pwfile="$temp/password" -A scram-sha-256 -E UTF8 --locale=C
+          "$bin/pg_ctl" -D "$temp/pgdata" -l "$temp/postgresql.log" -o "-p 5432" -w start
+          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -U polyfin polyfin
+          # Windows paths with slashes, which Go takes as they are.
+          windows="$(cygpath -m "$RUNNER_TEMP")"
+          {
+            echo "POLYFIN_TEST_FFMPEG=$windows/ffmpeg/bin/ffmpeg.exe"
+            echo "POLYFIN_TEST_PG_DUMP=$windows/install/postgresql/bin/pg_dump.exe"
+            echo "POLYFIN_TEST_PG_RESTORE=$windows/install/postgresql/bin/pg_restore.exe"
+          } >> "$GITHUB_ENV"
+          # The tests of the GPU methods look FFmpeg up in PATH.
+          echo "$windows/ffmpeg/bin" >> "$GITHUB_PATH"
+      - name: Build and vet
+        if: matrix.part == 1
+        run: |
+          go build ./...
+          go vet ./...
+      - name: Test the per-system code, local folders and torrents
+        # Torrents run on Polyfin Desktop for Windows: their routes, the
+        # WireGuard tunnel among them, are tested here too, as are the
+        # socket errors by which a connection's failure is told.
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          go test -p 2 "${packages[@]}"
+      - name: Test the admin app's, the migrations' and the Jellyfin API's per-system tests
+        if: matrix.part == 2
+        run: |
+          go test ./internal/admin -run '^(TestStatusTellsTheSystem|TestUnwatchedFolderText|TestHealthTellsWhyTorrentsDoNotPlay|TestWireGuardSettingsAndHealth)$'
+          go test ./internal/database -run '^TestMigrationsEndTheirLinesWithLF$'
+          go test ./internal/jellyfin -run '^TestOverloadedByAResetConnection$'
+      - *save-go-caches
+
+  macos:
+    # polyfin serve on an Apple silicon Mac, as the desktop version runs it:
+    # the whole suite, against a PostgreSQL 18 from Homebrew. The FFmpeg
+    # tests skip, Homebrew's FFmpeg not being the image's. Outside pull
+    # requests only, as every macOS job: macOS runners are few, and a job
+    # that waits 15 minutes for one fails.
+    name: macOS build and tests
+    needs: tested
+    if: needs.tested.outputs.macos == 'true'
+    runs-on: macos-15
+    # internal/jellyfin starts up to 10 minutes in, after the build and the
+    # packages before it, and may take its 18 (see the Test step): the job
+    # still ends on go test's own timeout, which tells the test that hung.
+    timeout-minutes: 35
+    env:
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin
+    steps:
+      - *checkout
+      - *setup-go
+      - *find-go-caches
+      - *restore-go-caches
+      - name: Start PostgreSQL 18
+        run: |
+          brew install postgresql@18
+          bin="$(brew --prefix postgresql@18)/bin"
+          printf polyfin > "$RUNNER_TEMP/password"
+          "$bin/initdb" -D "$RUNNER_TEMP/pgdata" -U polyfin --pwfile="$RUNNER_TEMP/password" -A scram-sha-256 -E UTF8 --locale=C
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgresql.log" -o "-p 5432 -k $RUNNER_TEMP" -w start
+          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -U polyfin polyfin
+          {
+            echo "POLYFIN_TEST_PG_DUMP=$bin/pg_dump"
+            echo "POLYFIN_TEST_PG_RESTORE=$bin/pg_restore"
+          } >> "$GITHUB_ENV"
+      - name: Build and vet
+        run: |
+          go build ./...
+          go vet ./...
+      - name: Test
+        # TestLargeLineupsStayFast is the check job's (make bounds): a
+        # minute of large IPTV line-ups, which runs alone, for nothing a
+        # Linux runner does not check. internal/jellyfin took from 7 minutes
+        # to more than 10 on this runner, go test's default bound, which a
+        # slower run reached with no test failing: it keeps the larger bound
+        # the Makefile gives it (see test-jellyfin-1).
+        run: go test -p 2 -timeout 18m -skip '^TestLargeLineupsStayFast$' ./...
+      - *save-go-caches
+
+  image:
+    name: Build and smoke test the image without publishing
+    needs: tested
+    if: needs.tested.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The PostgreSQL the image starts against, on the runner's port 5432.
+    services: *test-services
+    steps:
+      - *checkout
+      - *setup-buildx
+      - *find-ffmpeg-archives
+      - *restore-ffmpeg-archives
+      - *fetch-ffmpeg-archives
+      - *keep-ffmpeg-archives
+      - name: Build native image, check its version, then build both platforms
+        env:
+          VERSION: ${{ needs.tested.outputs.version }}
+        run: make image-check VERSION="$VERSION" FFMPEG_ARCHIVES="$RUNNER_TEMP/ffmpeg-archives"
+      - name: See the image become healthy against the PostgreSQL service
+        run: make image-health
+      - name: See the image become healthy with its own database, stop cleanly and recover after a kill
+        run: make image-health-embedded
+
+  signing-key:
+    # Before anything is published, as the publish job needs this one:
+    # Polyfin Desktop installs no update whose manifest a key it carries
+    # did not sign (docs/desktop.md). The key is read here, in the job
+    # that signs the manifest and in the desktop-manifests workflow, and
+    # nowhere else: each names the environment that holds it, and this
+    # job runs nothing but the check (docs/development.md).
+    name: Check the release signing key
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: tested
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    environment: release
+    steps:
+      - *checkout
+      - *setup-go
+      - name: Check the release signing key
+        env:
+          POLYFIN_RELEASE_SIGNING_KEY: ${{ secrets.POLYFIN_RELEASE_SIGNING_KEY }}
+        run: go run ./cmd/polyfin-release-sign key
+
+  publish:
+    name: Publish multi-platform image to GHCR
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [tested, check, race, jellyfin, thirtytwo, image, signing-key]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.tags.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - *checkout
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # As in the image job: Docker Hub's images through its mirror.
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - *find-ffmpeg-archives
+      - *restore-ffmpeg-archives
+      - *fetch-ffmpeg-archives
+      - *keep-ffmpeg-archives
+      - name: Log in to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+      - name: Choose image tags
+        id: tags
+        env:
+          VERSION: ${{ needs.tested.outputs.version }}
+          PRERELEASE: ${{ needs.tested.outputs.prerelease }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          {
+            echo "image=${image}"
+            echo "tags<<TAGS"
+            echo "${image}:${VERSION}"
+            echo "${image}:sha-${GITHUB_SHA}"
+            if [ "$PRERELEASE" = false ]; then
+              echo "${image}:latest"
+            fi
+            echo "TAGS"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build and push linux/amd64 and linux/arm64
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: VERSION=${{ needs.tested.outputs.version }}
+          # The FFmpeg archives from the cache, as in the image job: the
+          # same files, checked by the same stage.
+          build-contexts: |
+            ffmpeg-amd64-archive=${{ runner.temp }}/ffmpeg-archives/amd64
+            ffmpeg-arm64-archive=${{ runner.temp }}/ffmpeg-archives/arm64
+          labels: |
+            org.opencontainers.image.title=Polyfin
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.tested.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+          provenance: mode=max
+          sbom: true
+
+  release:
+    name: Create GitHub release
+    needs: [tested, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      # A minor or major release starts its announcement in Discussions.
+      discussions: write
+    steps:
+      - *checkout
+      - name: Fetch the source of the jellyfin-web the image ships
+        # GPL-2.0 section 3: the source goes with every release. The
+        # Dockerfile pins it, beside the image jellyfin-web is taken from.
+        run: docker buildx build --target jellyfin-web-source --output type=local,dest="$RUNNER_TEMP/jellyfin-web-source" .
+      - name: Create release with generated notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.tested.outputs.version }}
+          PRERELEASE: ${{ needs.tested.outputs.prerelease }}
+          IMAGE: ${{ needs.publish.outputs.image }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          flags=(--latest)
+          if [ "$PRERELEASE" = true ]; then
+            flags=(--prerelease --latest=false)
+          elif [[ "$VERSION" == *.0 ]]; then
+            # Announce minor and major releases in Discussions, not patches.
+            flags+=(--discussion-category Announcements)
+          fi
+          gh release create "$TAG" --verify-tag --generate-notes \
+            --title "Polyfin ${VERSION}" \
+            --notes "Image: \`${IMAGE}:${VERSION}\` (linux/amd64, linux/arm64), digest \`${DIGEST}\`. It includes jellyfin-web, unmodified, under the GPL-2.0: its complete source is attached." \
+            "${flags[@]}" "$RUNNER_TEMP"/jellyfin-web-source/*.tar.gz
+
+  desktop:
+    # Polyfin Desktop on each system it is packaged for: its tests against a
+    # PostgreSQL 18 of its own, then the app started on a data folder of its
+    # own, behind a local proxy that refuses every request for outside, and
+    # quit, twice, leaving no process behind. The Macs' are desktop-macos.
+    name: Polyfin Desktop on ${{ matrix.name }}
+    needs: tested
+    if: needs.tested.outputs.run == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-latest
+          # Its tests run against EnterpriseDB's x64 build, under Windows'
+          # emulation; the arm64 package's own build is tested by
+          # desktop-package.
+          - name: Windows on Arm
+            os: windows-11-arm
+            # The runner's notification area refuses icons: there,
+            # Shell_NotifyIconW(NIM_ADD) fails with E_FAIL for arm64 and
+            # emulated x64 programs alike, every 2 s for a minute, though
+            # explorer.exe runs in the session, while it succeeds on
+            # windows-latest (CI run 39293223088). The smoke expects the
+            # app to run without its icon there.
+            no-tray: true
+    defaults: &bash
+      run:
+        shell: bash
+    steps: &desktop-steps
+      - *checkout
+      - name: Find the Go toolchain go.mod asks for, on Windows on Arm
+        # The runner lacks it: setup-go downloaded it in 1 s, then took
+        # about 45 s to unzip its 15,600 files and copy them into the tool
+        # cache. That folder is cached under the version, and found there.
+        id: go-toolchain
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        run: |
+          # As setup-go reads go.mod: its toolchain line, else its go line.
+          version="$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2; exit }' go.mod)"
+          if [ -z "$version" ]; then version="$(awk '$1 == "go" { print $2; exit }' go.mod)"; fi
+          folder="$RUNNER_TOOL_CACHE/go/$version/arm64"
+          {
+            echo "version=$version"
+            echo "paths<<PATHS"
+            echo "$folder"
+            echo "$folder.complete"
+            echo "PATHS"
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore the Go toolchain
+        id: go-toolchain-cache
+        if: steps.go-toolchain.outputs.version != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-toolchain.outputs.paths }}
+          key: &go-toolchain-key go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-toolchain.outputs.version }}
+      - *setup-go
+      - name: Keep the Go toolchain for the next runs
+        # From any run that missed it, a pull request's too.
+        if: steps.go-toolchain.outputs.version != '' && steps.go-toolchain-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-toolchain.outputs.paths }}
+          key: *go-toolchain-key
+      - *find-go-caches
+      - *restore-go-caches
+      - *choose-postgresql
+      - *restore-postgresql
+      - *fetch-postgresql
+      - *keep-postgresql
+      - name: Start a test database
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then temp="$(cygpath -u "$RUNNER_TEMP")"; else temp="$RUNNER_TEMP"; fi
+          bin="$temp/install/postgresql/bin"
+          "$bin/postgres" --version
+          # A database for the test that reads the server's check for new
+          # versions; pg_ctl drops administrator rights on Windows.
+          printf polyfin > "$temp/password"
+          "$bin/initdb" -D "$temp/testdb" -U polyfin --pwfile="$temp/password" -A scram-sha-256 -E UTF8 --locale=C
+          if [ "$RUNNER_OS" = Windows ]; then options="-p 55432"; else options="-p 55432 -k $temp"; fi
+          "$bin/pg_ctl" -D "$temp/testdb" -l "$temp/testdb.log" -o "$options" -w start
+          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -p 55432 -U polyfin polyfin
+          # Paths with slashes on Windows, which Go takes as they are.
+          if [ "$RUNNER_OS" = Windows ]; then go_temp="$(cygpath -m "$RUNNER_TEMP")"; else go_temp="$temp"; fi
+          {
+            echo "DESKTOP_TEMP=$temp"
+            echo "POLYFIN_TEST_POSTGRES_BIN=$go_temp/install/postgresql/bin"
+            echo "POLYFIN_TEST_DATABASE_URL=postgresql://polyfin:polyfin@127.0.0.1:55432/polyfin"
+          } >> "$GITHUB_ENV"
+      - name: Vet and build
+        run: |
+          go vet ./internal/desktop/... ./internal/cluster ./cmd/polyfin-desktop
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; else exe=; fi
+          CGO_ENABLED=0 go build -o "$DESKTOP_TEMP/install/polyfin$exe" ./cmd/polyfin
+          case "$RUNNER_OS" in
+            # The packages' build, without a console, which polyfin-desktop
+            # -quit quits.
+            Windows) go build -ldflags -H=windowsgui -o "$DESKTOP_TEMP/polyfin-desktop.exe" ./cmd/polyfin-desktop ;;
+            *) go build -o "$DESKTOP_TEMP/polyfin-desktop" ./cmd/polyfin-desktop ;;
+          esac
+          # The tray needs no cgo on Linux.
+          if [ "$RUNNER_OS" = Linux ]; then CGO_ENABLED=0 go build -o /dev/null ./cmd/polyfin-desktop; fi
+      - name: Test
+        # The cluster's tests, and those of polyfin serve running its own
+        # database, take the PostgreSQL above too.
+        run: |
+          go test -count=1 ./internal/desktop/... ./internal/cluster ./cmd/polyfin-desktop
+          go test -count=1 -run 'Embedded|ServeRunsItsOwnDatabase' ./cmd/polyfin
+      - name: Stop the test database before the smoke
+        # It runs from the install folder, which the smoke checks is left
+        # with no process.
+        run: '"$DESKTOP_TEMP/install/postgresql/bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" -m fast -w stop'
+      - name: Show whether the session has a notification area
+        # The app's icon needs explorer.exe in its session; the smoke expects
+        # the icon, or the app saying it runs without it, accordingly.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "This session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId), interactive: $([Environment]::UserInteractive)"
+          $explorer = Get-Process explorer -ErrorAction SilentlyContinue
+          if ($explorer) { $explorer | Format-Table Id, SessionId, StartTime } else { "explorer.exe does not run" }
+      - name: Start the app twice, and quit it
+        env:
+          DESKTOP_SMOKE_NO_TRAY: ${{ matrix.no-tray && '1' || '' }}
+          # The smoke's lines as they come, so that the log's times are
+          # theirs.
+          PYTHONUNBUFFERED: "1"
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python scripts/desktop-smoke.py "$(cygpath -w "$DESKTOP_TEMP/polyfin-desktop.exe")" \
+              "$(cygpath -w "$DESKTOP_TEMP/install")" "$(cygpath -w "$DESKTOP_TEMP/smoke")"
+          else
+            python3 scripts/desktop-smoke.py "$DESKTOP_TEMP/polyfin-desktop" "$DESKTOP_TEMP/install" "$DESKTOP_TEMP/smoke"
+          fi
+      - name: Show the app's logs
+        if: failure()
+        run: |
+          for log in "$DESKTOP_TEMP"/smoke/data/log/*.log "$DESKTOP_TEMP/testdb.log"; do
+            if [ -f "$log" ]; then echo "== $log"; tail -n 100 "$log"; fi
+          done
+      - name: Stop the test database, if a failure left it running
+        if: always()
+        run: |
+          bin="$DESKTOP_TEMP/install/postgresql/bin"
+          if [ -d "$DESKTOP_TEMP/testdb" ] && "$bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" status > /dev/null; then
+            "$bin/pg_ctl" -D "$DESKTOP_TEMP/testdb" -m fast -w stop
+          fi
+      - *save-go-caches
+
+  desktop-macos:
+    # The desktop job on the Macs, outside pull requests only (see macos).
+    name: Polyfin Desktop on ${{ matrix.name }}
+    needs: tested
+    if: needs.tested.outputs.macos == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS on Apple silicon
+            os: macos-15
+            # Their notification area takes icons.
+            no-tray: false
+          - name: macOS on Intel
+            os: macos-15-intel
+            no-tray: false
+    defaults: *bash
+    steps: *desktop-steps
+
+  desktop-files:
+    # What every package of Polyfin Desktop takes from the Docker image:
+    # jellyfin-web and the fonts, through the Dockerfile's desktop-files
+    # stage, once, for the Macs, which have no Docker. The web player
+    # script's anchors are checked in that jellyfin-web.
+    name: Polyfin Desktop's files from the image
+    needs: tested
+    if: needs.tested.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *setup-buildx
+      - name: Let Docker's build reach GitHub's cache
+        # buildx's gha cache reads the runtime's token and the cache's
+        # address from the environment, which only an action sees.
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
+              const value = process.env[name]
+              if (!value) continue
+              if (name === 'ACTIONS_RUNTIME_TOKEN') core.setSecret(value)
+              core.exportVariable(name, value)
+            }
+      - name: Take jellyfin-web and the fonts from the image's stages
+        # Their layers from GitHub's cache: 83 MB, which took the build
+        # from 74 s to 7 s in a local test (files.sh takes 18 s on CI).
+        # The image job keeps none: its cache would be 1.7 GB, in a
+        # repository cache already over its 10 GB, for no gain on a pull
+        # request that changes Go code (152 s without it, 154 s with it,
+        # locally), as both Go builds run again.
+        env:
+          POLYFIN_DESKTOP_FILES_CACHE: type=gha,scope=desktop-files
+        run: scripts/packaging/files.sh "$RUNNER_TEMP/files"
+      - name: Keep them for the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-files
+          path: ${{ runner.temp }}/files
+          if-no-files-found: error
+          retention-days: 1
+      - name: Check the web player script's anchors in jellyfin-web
+        # What each part of internal/server/webclient relies on in
+        # jellyfin-web, found in the very files the image and the packages
+        # ship (see docs/development.md): a jellyfin-web that lacks one
+        # fails here, naming the part. About 2 s, with the runner's Node.
+        run: node internal/server/webclient/check-anchors.mjs "$RUNNER_TEMP/files/jellyfin-web"
+
+  desktop-admin-app:
+    # The admin app every package of Polyfin Desktop embeds, built once, as
+    # the check job builds it, for the packages' SKIP_WEB and the sweep job:
+    # npm ci alone takes about 1.5 minutes on Windows on Arm, a few seconds
+    # here.
+    name: Polyfin Desktop's admin app
+    needs: tested
+    if: needs.tested.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *setup-node
+      - name: Build the admin app
+        run: make web
+      - name: Keep it for the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-admin-app
+          path: web/dist
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  sweep:
+    # The admin app on the screenshots' demo server, filled with a real
+    # server's shapes: every route of its router as an administrator, as a
+    # member and signed out, 1440 and 390 pixels wide, in English and
+    # German. It fails on a page that scrolls sideways, an element past its
+    # edge, text out of its box, a console error but the expected 401 and
+    # 404, or a serious or critical axe-core violation but those its
+    # allowlist explains (docs/scripts/screenshots/README.md). Polyfin
+    # embeds the admin app desktop-admin-app built.
+    name: Sweep the admin app on the demo server
+    needs: [tested, desktop-admin-app]
+    if: needs.tested.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The PostgreSQL the demo creates its database on.
+    services: *test-services
+    steps:
+      - *checkout
+      - *setup-go
+      - *find-go-caches
+      - *restore-go-caches
+      - name: Fetch the admin app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-admin-app
+          path: web/dist
+      - name: Build Polyfin with it
+        run: CGO_ENABLED=0 go build -tags production -trimpath -o bin/polyfin ./cmd/polyfin
+      - *setup-buildx
+      - *find-ffmpeg-archives
+      - *restore-ffmpeg-archives
+      - *fetch-ffmpeg-archives
+      - *keep-ffmpeg-archives
+      - name: Install the image's FFmpeg for the demo's video
+        run: |
+          # The Dockerfile's FFmpeg stage, as the tests take it; ffmpeg makes
+          # the demo's video, and Polyfin reads it with ffprobe.
+          docker buildx build --build-context ffmpeg-amd64-archive="$RUNNER_TEMP/ffmpeg-archives/amd64" \
+            --target ffmpeg --output type=local,dest="$RUNNER_TEMP/ffmpeg" .
+          echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: docs/scripts/screenshots/package-lock.json
+      - name: Let Chrome start its sandbox
+        # Ubuntu 24.04 keeps programs from making the user namespaces Chrome
+        # sandboxes its pages in, unless AppArmor lets each one.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Sweep every route of the admin app
+        run: |
+          npm --prefix docs/scripts/screenshots ci
+          node docs/scripts/screenshots/sweep.mjs \
+            --database-url postgresql://polyfin:polyfin@127.0.0.1:5432/postgres \
+            --shots "$RUNNER_TEMP/sweep"
+      - name: Keep the pages of the findings
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sweep-findings
+          path: ${{ runner.temp }}/sweep
+          if-no-files-found: ignore
+          retention-days: 7
+      - *save-go-caches
+
+  desktop-package:
+    # Each package of Polyfin Desktop, built by scripts/packaging as anyone
+    # builds them, then installed and smoked on its system: each package's
+    # test waits for that package only. The Windows x64 installer is made
+    # on Linux, with NSIS, and installed on Windows; the arm64 one on
+    # Windows on Arm, which builds its PostgreSQL from source. The Macs'
+    # are desktop-package-macos.
+    name: Package Polyfin Desktop for ${{ matrix.name }}
+    needs: [tested, desktop-files, desktop-admin-app]
+    if: needs.tested.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            id: windows-x64
+            os: ubuntu-24.04
+            test-os: windows-latest
+            script: windows.sh x64
+          - name: Windows arm64
+            id: windows-arm64
+            os: windows-11-arm
+            test-os: windows-11-arm
+            script: windows.sh arm64
+            # The runner refuses notification icons: see the desktop job.
+            no-tray: true
+          - name: Linux x64
+            id: linux-amd64
+            os: ubuntu-24.04
+            test-os: ubuntu-24.04
+            script: linux.sh amd64
+          - name: Linux arm64
+            id: linux-arm64
+            os: ubuntu-24.04-arm
+            test-os: ubuntu-24.04-arm
+            script: linux.sh arm64
+    uses: ./.github/workflows/desktop-package.yml
+    with: &package
+      id: ${{ matrix.id }}
+      os: ${{ matrix.os }}
+      test-os: ${{ matrix.test-os }}
+      script: ${{ matrix.script }}
+      no-tray: ${{ matrix.no-tray == true }}
+      version: ${{ needs.tested.outputs.version }}
+
+  desktop-package-macos:
+    # The Macs' packages, outside pull requests only (see macos).
+    name: Package Polyfin Desktop for ${{ matrix.name }}
+    needs: [tested, desktop-files, desktop-admin-app]
+    if: needs.tested.outputs.macos == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS on Apple silicon
+            id: macos-arm64
+            os: macos-15
+            test-os: macos-15
+            script: macos.sh arm64
+            no-tray: false
+          - name: macOS on Intel
+            id: macos-x64
+            os: macos-15-intel
+            test-os: macos-15-intel
+            script: macos.sh x64
+            no-tray: false
+    uses: ./.github/workflows/desktop-package.yml
+    with: *package
+
+  desktop-release:
+    # The packages go with the release the release job creates, with their
+    # manifest, signed with the release key: GitHub gives each package its
+    # SHA-256, and the app installs one only when the manifest, signed by a
+    # key it carries and not expired, lists it with the same. The
+    # desktop-manifests workflow renews the manifest every week.
+    name: Attach Polyfin Desktop's packages to the release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [tested, release, desktop-package, desktop-package-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    environment: release
+    steps:
+      - *checkout
+      - *setup-go
+      - name: Fetch the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-package-*
+          merge-multiple: true
+          path: packages
+      - name: Sign their manifest
+        env:
+          POLYFIN_RELEASE_SIGNING_KEY: ${{ secrets.POLYFIN_RELEASE_SIGNING_KEY }}
+          VERSION: ${{ needs.tested.outputs.version }}
+        run: |
+          ls -l packages
+          test "$(find packages -type f | wc -l)" -eq 8
+          manifest="$RUNNER_TEMP/polyfin-${VERSION}.manifest.json"
+          go run ./cmd/polyfin-release-sign manifest -version "$VERSION" -out "$manifest" packages/*
+          go run ./cmd/polyfin-release-sign verify -in "$manifest" packages/*
+          echo "MANIFEST=$manifest" >> "$GITHUB_ENV"
+      - name: Upload them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" packages/* "$MANIFEST"

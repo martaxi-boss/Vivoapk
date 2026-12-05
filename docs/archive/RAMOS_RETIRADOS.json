@@ -1,0 +1,219 @@
+{
+  "repo": "martaxi-boss/Vivoapk",
+  "keep": "main",
+  "installed_source": "e0e3826f430cd2d969553190e9547d8809d2864a",
+  "installed_tree": "b3a115535e82d45bad469938ffeb497735b347dc",
+  "candidate_source": "021711c4c76ff3444f63b8bc489128bba901b736",
+  "candidate_run": 47458673549,
+  "old_main": "538482b51145b7123cf37e9a1af3256fd6859c35",
+  "branches": [
+    {
+      "name": "audit/bootstrap-hygiene-20261123",
+      "sha": "49122ac2ba280bda80fc9cb3bbb0c9a0a431a8d6"
+    },
+    {
+      "name": "audit/ferrari-rea-vivoapk-hygiene-20261123",
+      "sha": "578f0454f8a4ef2e6dbeefb11eb0089afe5dd5d0"
+    },
+    {
+      "name": "experiment/jellyfin-final-multimedia-20261123",
+      "sha": "64af7a31d5fb1f403d578d7082e55e0bcb4e1e9f"
+    },
+    {
+      "name": "experiment/jellyfin-full-live-catalog-20261123",
+      "sha": "0dc395b8e9bf80ae4b69f36a3f56be5d769bd007"
+    },
+    {
+      "name": "experiment/jellyfin-live-category-browse-20261123",
+      "sha": "58693551ef3515edaa012f47eb29b74eda019947"
+    },
+    {
+      "name": "experiment/jellyfin-multitenant-isolation-20261123",
+      "sha": "b3461eb31bd3582b78a75fcc318ac0d477e73032"
+    },
+    {
+      "name": "experiment/jellyfin-native-category-folders-20261123",
+      "sha": "50b565af275e421988d91f02976821288d85e17b"
+    },
+    {
+      "name": "feature/jellyfin-live-multiuser-20261123",
+      "sha": "3cbf2081b0981417237a964ba78a0b9c4bfd4c9f"
+    },
+    {
+      "name": "feature/mega-category-pagination-20261123",
+      "sha": "990ef5af2f0d441916652bd10af8b1d5842b9d9b"
+    },
+    {
+      "name": "feature/p3-private-catalog-20261123",
+      "sha": "74680d0430c73473f6594b29d00985b034c71d0c"
+    },
+    {
+      "name": "feature/vivoapk-backend-safe-upgrade-20261123",
+      "sha": "6f377b48c37dfe5d9a57f02dea888b4ac7e96285"
+    },
+    {
+      "name": "feature/vivoapk-catalog-authorized-details-20261123",
+      "sha": "3f9f8618add20d467ae378dafe7db581a22e404d"
+    },
+    {
+      "name": "fix/rtp1-playback-20261123",
+      "sha": "a2f00bb0eb0bd4ef2d695151238645cc73f110a8"
+    },
+    {
+      "name": "fix/vivoapk-direct-hls-web-meta-20261124",
+      "sha": "ad27571eca90ff1474d523f8567ef0374df28eaf"
+    },
+    {
+      "name": "fix/vivoapk-platform-origin-isolation-20261124",
+      "sha": "8f5b7d291855291651944e59fd5c47bde80b9631"
+    },
+    {
+      "name": "fix/vivoapk-source-error-bitrate-check-20261124",
+      "sha": "54dd9d266429f9b46412f9ad91d2ace11d67c6a0"
+    },
+    {
+      "name": "fix/vivoapk-subscriber-media-cache-isolation-20261124",
+      "sha": "0974f3ed31995cdac3c51989dd1511c83ca3086b"
+    },
+    {
+      "name": "fix/vivoapk-web-hls-direct-source-20261124",
+      "sha": "0e27203a21c6c12d4951cc5f036ace22593c8be4"
+    },
+    {
+      "name": "hotfix/jellyfin-direct-only-20261123",
+      "sha": "7f89d863ae557fb476ab110ac91e1ce39769c5f0"
+    },
+    {
+      "name": "hotfix/jellyfin-hls-direct-20261123",
+      "sha": "cbc926c641463818f755df7a2e9c797ad7228201"
+    },
+    {
+      "name": "hotfix/portugal-geral-pilot-20261123",
+      "sha": "4614f10740d0c38eaace320f62ab52826ed4c4bc"
+    },
+    {
+      "name": "hotfix/preview-only-20261123",
+      "sha": "918b385a4c106b615fa96995fa2293830a5ce60b"
+    },
+    {
+      "name": "phase4/package-3d2e7b4",
+      "sha": "d21198f3653eae3e5f629102119d9847c3815ddb"
+    },
+    {
+      "name": "phase4/package-7b8f8e1",
+      "sha": "9640a2f3825c29078bb37997534770f8f425b4d8"
+    },
+    {
+      "name": "phase4/package-164633f",
+      "sha": "4f89aa97b6d19c3117e15f29de71937e5ef53c73"
+    },
+    {
+      "name": "phase4/package-a0f085a",
+      "sha": "fce97773079047e33633d946d2bde09f09b2d92b"
+    },
+    {
+      "name": "phase4/package-d2c81da",
+      "sha": "5ecb3e1f00edce75e2dde5c0dd9619f6fbba6b73"
+    },
+    {
+      "name": "release/vivoapk-jellyfin-multimedia-20261123",
+      "sha": "7989e4371f8b0e0f5daf152745361851b1d41e03"
+    },
+    {
+      "name": "release/vivoapk-universal-origin-isolation-20261124",
+      "sha": "e97919c38b4c98f4cd24f6ea155f31b28a5e4017"
+    },
+    {
+      "name": "vivoapk/alignment-fixes-20261204",
+      "sha": "c08eab1a6a01437e3be9d70e17915c0b487157ec"
+    },
+    {
+      "name": "vivoapk/authorized-http-media-20261126",
+      "sha": "bb9e84788768dce4bd2dd1b366458ea7f186a1f3"
+    },
+    {
+      "name": "vivoapk/catalog-race-probe-20261125",
+      "sha": "9af32af0ccc8c16f80cb930ee955840e2fa9d585"
+    },
+    {
+      "name": "vivoapk/channels-only-20261204",
+      "sha": "da1eeaef9f198c47174e872792716e9ad9185604"
+    },
+    {
+      "name": "vivoapk/channels-paging-20261204",
+      "sha": "021711c4c76ff3444f63b8bc489128bba901b736"
+    },
+    {
+      "name": "vivoapk/consolidated-functional-20261204",
+      "sha": "92d0a534470cb4efad73a624588412184cc8dcaa"
+    },
+    {
+      "name": "vivoapk/delivery-9d7bafca-20261204",
+      "sha": "fead767e717aec91bab7d99aec5d7d571439063e"
+    },
+    {
+      "name": "vivoapk/delivery-0587a3f-20261204",
+      "sha": "457e07e0616fd8bef6fa57a5657a54607f8ade50"
+    },
+    {
+      "name": "vivoapk/delivery-674ccc18-20261204",
+      "sha": "620370091998ed3df33f68e3c75f1a408f52e6da"
+    },
+    {
+      "name": "vivoapk/delivery-be7dbdfe-20261204",
+      "sha": "d8d627400c75ebc7cffa6202869822f313406309"
+    },
+    {
+      "name": "vivoapk/delivery-c08eab1-20261204",
+      "sha": "6a112877fcf5251489d6a3b5b8749d22f1beefd8"
+    },
+    {
+      "name": "vivoapk/delivery-da1eeaef-20261204",
+      "sha": "b42a34b7d8da8d200318c384150ea16e18ad60ea"
+    },
+    {
+      "name": "vivoapk/delivery-e0e3826-20261205",
+      "sha": "c9ca870658956e2d9091a9701a7d32a7f02f82bd"
+    },
+    {
+      "name": "vivoapk/exact-smoke-20261204",
+      "sha": "fb25817e463c1a846eccbe936e99b5209ee52481"
+    },
+    {
+      "name": "vivoapk/live-continuous-20261125",
+      "sha": "6cad3ad5f965add867e0777662576ef9b1b22aac"
+    },
+    {
+      "name": "vivoapk/live-tv-guide-fix-20261204",
+      "sha": "8493d4abf2a658af47e3356de84e14bec1ff2eba"
+    },
+    {
+      "name": "vivoapk/native-ffmpeg-20261125",
+      "sha": "18a365e588e63b79a338740c5bd96da4c73452df"
+    },
+    {
+      "name": "vivoapk/native-origin-20261125",
+      "sha": "4aab2ca095c6f306248949790588026c30277b61"
+    },
+    {
+      "name": "vivoapk/native-preflight-20261203",
+      "sha": "6a00f5e765096872ffcb556ce399100fad5448cf"
+    },
+    {
+      "name": "vivoapk/polyfin-core-20261203",
+      "sha": "38f32fac35ba6d68bb70c5c6c28514cd55490111"
+    },
+    {
+      "name": "vivoapk/redirect-preflight-20261125",
+      "sha": "650338a76d61b5b29486e0e32ad3e2f8edb9a1a6"
+    },
+    {
+      "name": "vivoapk/release-candidate-20261204",
+      "sha": "482c16047cb6b3d0e96f8bea6e8a374ab20b305b"
+    },
+    {
+      "name": "vivoapk/verify-infinite-only-20261125",
+      "sha": "080c923980127563488bd3c0003f5df4e4581b85"
+    }
+  ]
+}

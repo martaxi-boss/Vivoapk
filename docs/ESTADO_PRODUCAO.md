@@ -1,11 +1,29 @@
-# Estado de produção — referência vigente
+# Estado efetivo — VivoAPK — 05/12/2026
 
-**Estado atual — 04/12/2026, 11:16 UTC:** este ramo continua exclusivamente histórico/recuperação; produção c08eab1 confirmada por REA #47323287134 (10/10). Aceitação Android parcial, filmes/séries/áudio/legendas funcionais, Live TV e paginação ordenada VOD por corrigir. [Auditoria consolidada](https://github.com/martaxi-boss/Vivoapk/blob/d1b3512b47dbf9c2c02d4e981f0d524c528ced3f/docs/AUDITORIA_CONSOLIDADA_20261204.md). [BOOTSTRAP vigente](https://github.com/martaxi-boss/Vivoapk/blob/d1b3512b47dbf9c2c02d4e981f0d524c528ced3f/BOOTSTRAP.md). Correção 8493d4a CI aprovado, não instalada. Não compilar este ramo nem reinstalar.
+**Produção — 05/12/2026:** fonte instalada `e0e3826f430cd2d969553190e9547d8809d2864a`, árvore nativa `b3a115535e82d45bad469938ffeb497735b347dc`, binário SHA256 `67b2c83cb3a7ec6a65eee2cce082741c4c2ac67a1a85d3cff169e37855b9a797`. [Instalação](https://github.com/martaxi-boss/VPS/actions/runs/47455614428) 9/9; [higiene independente](https://github.com/martaxi-boss/VPS/actions/runs/47458764212) 14/14, recibo 15906636392: 1 cliente/1 dispositivo, 163561 filmes, 65779 séries, 7610 canais, 0 EPG, zero staging, 29061316608 bytes livres, 57798656 bytes RAM. A aceitação real do Live TV falhou; não declarar resolução. [Correção pendente](https://github.com/martaxi-boss/Vivoapk/actions/runs/47458673549), fonte `021711c4c76ff3444f63b8bc489128bba901b736`, não instalada. `main` é a única referência operacional; o seu código corresponde à versão ativa. As versões anteriores ficam em releases e histórico, não em ramos ativos. Nova instalação apenas após gate.
 
-**Estado atual:** versão nativa instalada e ativa; [verificação independente #47313607029](https://github.com/martaxi-boss/VPS/actions/runs/47313607029) PASS 13/13. [Recibo pós-instalação](https://github.com/martaxi-boss/Vivoapk/blob/d1b3512b47dbf9c2c02d4e981f0d524c528ced3f/docs/POS_INSTALACAO_20261204.md). Este ramo permanece recuperação; não compilar/reinstalar. Aceitação Android parcial, aceitação integral pendente.
+## Identidade
 
-**ESTE RAMO É RECUPERAÇÃO — NÃO COMPILAR NEM INSTALAR COMO CANDIDATO.** A referência única para o VivoAPK consolidado é o [ramo candidato](https://github.com/martaxi-boss/Vivoapk/tree/vivoapk/release-candidate-20261204), documentação fixada na revisão `d1b3512b47dbf9c2c02d4e981f0d524c528ced3f`. [BOOTSTRAP vigente](https://github.com/martaxi-boss/Vivoapk/blob/d1b3512b47dbf9c2c02d4e981f0d524c528ced3f/BOOTSTRAP.md) · [Manifesto do candidato](https://github.com/martaxi-boss/Vivoapk/blob/d1b3512b47dbf9c2c02d4e981f0d524c528ced3f/docs/CANDIDATO.json) · [Recibo da consolidação](https://github.com/martaxi-boss/Vivoapk/blob/d1b3512b47dbf9c2c02d4e981f0d524c528ced3f/docs/RECIBO_CONSOLIDACAO.json) · [Estado efetivo](https://github.com/martaxi-boss/Vivoapk/blob/d1b3512b47dbf9c2c02d4e981f0d524c528ced3f/docs/ESTADO_PRODUCAO.md).
+- Fonte: `e0e3826f430cd2d969553190e9547d8809d2864a`, árvore `b3a115535e82d45bad469938ffeb497735b347dc`.
+- SHA256 ZIP: `318c0237099ff8e98af938576057437bfcb06b7ea396380c0c697b02a97c9349`; binário `67b2c83cb3a7ec6a65eee2cce082741c4c2ac67a1a85d3cff169e37855b9a797`, 63025312 bytes.
+- Serviço: vivoapk-bridge.service, schema vivoapk_native, HTTPS existente.
+- Recuperação imediata da1eeae verificada. [Manifesto](CANDIDATO.json).
 
-A fonte executável aprovada é `c08eab1a6a01437e3be9d70e17915c0b487157ec`, árvore Polyfin `c9d51dec6613db67daa7c9e71d981d7a0273dff9`, não o código da raiz deste ramo. CI [#47246825688](https://github.com/martaxi-boss/Vivoapk/actions/runs/47246825688), smoke [#47302101280](https://github.com/martaxi-boss/Vivoapk/actions/runs/47302101280) e consolidação [#47305020732](https://github.com/martaxi-boss/Vivoapk/actions/runs/47305020732) aprovados; artefacto preservado #15825234795, expira 04/03/2027 09:16:42 UTC. **Instalação técnica confirmada; aceitação real pendente**, aceitação real não realizada. Não executar pedidos antigos, não reinstalar bridge/PINK, não criar outra instância ou modificar a VPS, tokens/cofres e restantes serviços. A recuperação continua preservada neste ramo e nos commits históricos.
+## Catálogo antes e depois da instalação
 
-[Versão histórica anterior deste documento — não executar](https://github.com/martaxi-boss/Vivoapk/blob/8cac63dd0adaca25ba2ff8fc8ba515551f7d7911/docs/ESTADO_PRODUCAO.md).
+| Indicador | Antes | Depois |
+| --- | ---: | ---: |
+| Clientes | 1 | 1 |
+| Dispositivos | 1 | 1 |
+| Filmes | 163561 | 163561 |
+| Séries | 65779 | 65779 |
+| Canais | 7610 | 7610 |
+| Programas EPG | 0 | 0 |
+
+## Perfil e aceitação
+
+O pedido real do Jellyfin Web/Android sem Limit corresponde a uma listagem integral; o cliente usa paginação local. A versão instalada usa uma condição de cliente que não abrange o cliente Android observado. Aceitação real FAILED_REPORTED. A correção pendente remove a dependência do nome, sem alterar catálogo/EPG. A escolha de Canais como ecrã predefinido depende do dispositivo; separadores fixos não foram alterados no cliente original. [Diagnóstico e correção](archive/pre-main-20261205/ANDROID_LIVE_PAGING_20261204.md).
+
+## Higiene
+
+O recibo de atualização confirma remoção de temporários, zero programas, catálogo idêntico, recuperação, configuração, HTTPS e serviços partilhados preservados. Higiene independente atual 14/14: espaço livre 29061316608 bytes, RAM 57798656 bytes, zero staging, zero EPG, contagens preservadas. [Versão anterior](archive/da1eeae/ESTADO_PRODUCAO.md).
