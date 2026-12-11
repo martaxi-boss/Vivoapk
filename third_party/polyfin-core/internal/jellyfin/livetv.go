@@ -380,11 +380,10 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 	// Only the channels of the page asked are recorded, and their state
 	// read, but when only favorites are listed.
 	commercial := h.SubscriptionUser != nil && h.SubscriptionUser(user)
-	if h.ChannelsOnly && commercial && limit < 0 && channelsOnlyWebGrid(r, callerFrom(r.Context()).Device.Client) {
-		// Jellyfin Web 12.4's Channels query omits Limit although its
-		// toolbar uses native pagination (100 by default). Keep the
-		// full total and apply the same page slicing as other listings.
-		limit = channelsOnlyDefaultPageSize
+	if h.ChannelsOnly && commercial && limit < 0 && channelsOnlyPagedListing(r) {
+		// Use the same native listing default as Items (movies/series).
+		// A grid request is recognized by its query, not by app identity.
+		limit = defaultPageSize
 	}
 	var channels []library.Item
 	var record func(context.Context, []library.Item) error

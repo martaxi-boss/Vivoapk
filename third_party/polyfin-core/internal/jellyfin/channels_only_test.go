@@ -31,26 +31,26 @@ func TestChannelsOnlyDisplayState(t *testing.T) {
 	}
 }
 
-// A compatibility default must never truncate native full-lineup callers.
-func TestChannelsOnlyWebGrid(t *testing.T) {
+// The query alone distinguishes the paged listing from the native lineup.
+func TestChannelsOnlyPagedListing(t *testing.T) {
 	const observed = "/LiveTv/Channels?StartIndex=0&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary"
 	for _, tc := range []struct {
-		client string
-		path   string
-		want   bool
+		path string
+		want bool
 	}{
-		{"Jellyfin Android", observed, true},
-		{"Jellyfin Web", observed, true},
-		{"Jellyfin Web", observed + "&Limit=25", false},
-		{"Jellyfin Android", observed + "&Limit=0", false},
-		{"Jellyfin Android", observed + "&Limit=-1", false},
-		{"Android TV", observed, false},
-		{"Test App", observed, false},
-		{"Jellyfin Web", "/LiveTv/Channels", false},
-		{"Jellyfin Web", "/LiveTv/Channels?StartIndex=0", false},
+		{observed, true},
+		{"/LiveTv/Channels?startindex=100&fields=primaryimageaspectratio&enableimagetypes=primary", true},
+		{observed + "&Limit=25", false},
+		{observed + "&Limit=0", false},
+		{observed + "&Limit=-1", false},
+		{observed + "&AddCurrentProgram=true", false},
+		{observed + "&AddCurrentProgram=false", false},
+		{"/LiveTv/Channels", false},
+		{"/LiveTv/Channels?StartIndex=0", false},
+		{"/LiveTv/Channels?StartIndex=0&Fields=MediaSources&EnableImageTypes=Primary", false},
 	} {
-		if got := channelsOnlyWebGrid(httptest.NewRequest("GET", tc.path, nil), tc.client); got != tc.want {
-			t.Errorf("%s %s: %v, want %v", tc.client, tc.path, got, tc.want)
+		if got := channelsOnlyPagedListing(httptest.NewRequest("GET", tc.path, nil)); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.path, got, tc.want)
 		}
 	}
 }
