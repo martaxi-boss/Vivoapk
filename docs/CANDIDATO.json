@@ -6,7 +6,6 @@
   "candidate_branch": "main",
   "source_commit": "e0e3826f430cd2d969553190e9547d8809d2864a",
   "native_tree": "b3a115535e82d45bad469938ffeb497735b347dc",
-  "source_validation_branch": "vivoapk/channels-paging-20261204",
   "upstream": {
     "version": "v0.101.1",
     "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
@@ -126,6 +125,22 @@
       "old_roots": 0,
       "staging": 0,
       "active_binary_verified": true
+    },
+    "latest_physical_hygiene": {
+      "run": 48864675257,
+      "artifact": 16564907193,
+      "at": "2026-12-11T20:03:27.258390Z",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "archived_inactive_systemd_dirs": 2,
+      "legacy_nginx_entries": 0,
+      "aliases_preflight": 0,
+      "staging_preflight": 0,
+      "active_binary_unchanged": true,
+      "channels": 7647,
+      "programmes": 0,
+      "sql_lock_waits": 0,
+      "actual_channel_requests_in_examined_logs": 0
     }
   },
   "recovery": {
@@ -191,7 +206,6 @@
     "source_commit": "021711c4c76ff3444f63b8bc489128bba901b736",
     "ci_run": 47458673549,
     "status": "NOT_INSTALLED",
-    "validation_branch_at_submission": "vivoapk/channels-paging-20261204",
     "native_tree": "fd39177b034686255fe0b0dc204c896ccdd19478",
     "exact_package": {
       "artifact_id": 15907570564,
@@ -208,6 +222,23 @@
     },
     "canonical_release_source": "937214bbf8b4bf826029364f0f97e749a19a847f",
     "canonical_release_request": "docs/PENDING_RELEASE.json",
-    "canonical_release_status": "REQUESTED_NOT_INSTALLED"
+    "canonical_release_status": "VALIDATION_REQUESTED_NOT_INSTALLED",
+    "canonical_release_run": 48864193282
+  },
+  "github_hygiene": {
+    "at": "2026-12-11",
+    "vivoapk_branch": "main",
+    "historical_vps_requests_removed": 113,
+    "historical_pink_workflows_removed": 11,
+    "historical_pink_scripts_and_tests_removed": 32,
+    "historical_pink_builder_refs_removed": 42,
+    "retained_nonoperational_signing_custody_refs": 2,
+    "branch_hygiene_runs": [
+      48863822090,
+      48864351675,
+      48864847704
+    ],
+    "vps_hygiene_final_commit": "b4f5abb6fc6e9b12ddbb6025d5c8192c22eea54f",
+    "active_source_tree_unchanged": true
   }
 }
