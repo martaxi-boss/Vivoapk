@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/release-consolidation.yml'
       - 'docs/CANDIDATO.json'
+      - 'third_party/polyfin-core/**'
       - 'cmd/**'
       - 'internal/**'
       - 'go.mod'
