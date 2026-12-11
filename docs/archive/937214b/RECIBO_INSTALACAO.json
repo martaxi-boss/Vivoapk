@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "source_commit": "937214bbf8b4bf826029364f0f97e749a19a847f",
+  "native_tree": "fd39177b034686255fe0b0dc204c896ccdd19478",
+  "release_run": 48864193282,
+  "release_receipt_artifact": 16566567851,
+  "install_method": "OWNER_MANUAL_CONNECTBOT",
+  "install_date": "2026-12-11",
+  "evidence": "Owner-supplied ConnectBot terminal screenshot. All expected SHA256 checks and process executable check OK; public discovery succeeded; script ended VIVOAPK DEPLOY SUCCESS. Screenshot not published.",
+  "checks": {
+    "archive_hash": true,
+    "staged_binary_hash": true,
+    "installed_binary_hash": true,
+    "running_binary_hash": true,
+    "previous_binary_hash": true,
+    "health_after_restart": true,
+    "nginx_active": true,
+    "postgresql_active": true,
+    "public_https": true
+  },
+  "catalogue_post_install": "VERIFIED_READONLY",
+  "independent_hygiene": "PASS",
+  "real_client_acceptance": "NOT_RUN",
+  "independent_audit": {
+    "run": 48871084072,
+    "artifact": 16567528429,
+    "at": "2026-12-11T20:39:41.750710+00:00",
+    "checks_passed": 14,
+    "checks_total": 14,
+    "active_binary_verified": true,
+    "rollback_verified": true,
+    "previous_rollback_verified": true,
+    "aliases": 0,
+    "old_roots": 0,
+    "staging": 0,
+    "old_dropins_absent": true,
+    "catalogue": {
+      "users": 1,
+      "devices": 2,
+      "movies": 164109,
+      "series": 65970,
+      "channels": 7647,
+      "programmes": 0,
+      "migrations": 8
+    }
+  }
+}

@@ -233,7 +233,11 @@ func liveTvViewItem() library.Item {
 // liveTvView describes the Live TV view, a view of Jellyfin's own (see
 // viewDto).
 func (h *Handler) liveTvView(r *http.Request, user accounts.User, fields fieldSet, detail bool) (BaseItemDto, error) {
-	view, err := h.viewDto(r, user, liveTvViewItem(), fields, detail)
+	item := liveTvViewItem()
+	if h.ChannelsOnly && h.SubscriptionUser != nil && h.SubscriptionUser(user) {
+		item.Name = "Mega OTT (Live TV)"
+	}
+	view, err := h.viewDto(r, user, item, fields, detail)
 	view.Type = "UserView"
 	view.ChildCount, view.DateLastMediaAdded = new(0), nil
 	return view, err

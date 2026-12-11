@@ -44,6 +44,8 @@ const (
 var (
 	//go:embed webclient.min.js
 	webScriptFS embed.FS
+	//go:embed vivoapk-channels-web.js
+	vivoapkChannelsOnlyScript []byte
 	// webScriptFiles serves the script as Polyfin's own files are served:
 	// in brotli or gzip, each made once, with its ETag. The process makes
 	// its brotli copy once, in brotliTurn.
@@ -115,6 +117,7 @@ type WebThemes struct {
 // theme's texts, hashing each text again only when it changed.
 type webThemes struct {
 	get func() WebThemes
+	channelsOnly bool
 	// cookie is the cookie the script names the theme it shows in (see
 	// webtheme.Cookie).
 	cookie  string
@@ -137,6 +140,7 @@ type pageThemes struct {
 	Cookie string
 	Theme  string
 	Themes map[string]pageTheme
+	ChannelsOnly bool `json:"-"`
 }
 
 type pageTheme struct {
@@ -150,6 +154,9 @@ type pageTheme struct {
 // look.
 func (t *webThemes) page() *pageThemes {
 	if t.get == nil {
+		if t.channelsOnly {
+			return &pageThemes{ChannelsOnly: true}
+		}
 		return nil
 	}
 	current := t.get()
@@ -166,7 +173,7 @@ func (t *webThemes) page() *pageThemes {
 	if custom != (pageTheme{}) {
 		themes[accounts.WebThemeCustom] = custom
 	}
-	return &pageThemes{Cookie: t.cookie, Theme: current.Theme, Themes: themes}
+	return &pageThemes{Cookie: t.cookie, Theme: current.Theme, Themes: themes, ChannelsOnly: t.channelsOnly}
 }
 
 // serveText serves one of the Custom theme's texts, text, as contentType,
@@ -421,7 +428,13 @@ func withWebScripts(page []byte, themes *pageThemes) []byte {
 		data, _ := json.Marshal(themes)
 		themesTag = slices.Concat([]byte(`<script type="application/json" id="`+themesID+`">`), data, []byte(`</script>`))
 	}
-	return slices.Concat(page[:at], themesTag, webScriptTag, page[at:])
+	var channelsTag []byte
+	if themes != nil && themes.ChannelsOnly {
+		// Use the original Polyfin Web extension point. The script is static,
+		// embedded and customer-only; no Jellyfin distribution file is changed.
+		channelsTag = slices.Concat([]byte(`<script id="vivoapkChannelsOnly">`), vivoapkChannelsOnlyScript, []byte(`</script>`))
+	}
+	return slices.Concat(page[:at], themesTag, webScriptTag, channelsTag, page[at:])
 }
 
 func etag(content []byte) string {
