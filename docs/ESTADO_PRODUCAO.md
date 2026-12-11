@@ -11,7 +11,7 @@
 
 ## Catálogo e aceitação
 
-**Estado da navegação Live TV — 11/12/2026:** a captura Android demonstra a abertura indevida de Programas; a reprodução dos canais não foi comprovada. A preparação da correção de apresentação usa o ponto de extensão Web do Polyfin e a rota Canais nativa, sem tocar no player, no catálogo ou nos bundles oficiais. [Gate canónico](https://github.com/martaxi-boss/Vivoapk/actions/runs/48873673742), candidato `ca49164ab256cd2671dcbad5ed7f4b2144091795`, não instalado. O teste de clientes nativos independentes continua pendente.
+**Validação de apresentação Live TV — 11/12/2026:** [gate canónico 6/6 PASS](https://github.com/martaxi-boss/Vivoapk/actions/runs/48873673742); [release validada](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-ca49164), fonte `ca49164ab256cd2671dcbad5ed7f4b2144091795`. O candidato abre a rota nativa Canais (`tab=2`) e apresenta Mega OTT (Live TV) através do ponto de extensão Web do Polyfin. Teste de navegação simulado, arranque, atualização, reinício e recuperação aprovados. Não instalado; aceitação real Web/Android e clientes nativos independentes pendente. Pedido de publicação concluído retirado da árvore ativa; manifesto conserva a release exata. A versão em produção não mudou.
 
 A versão atual elimina a dependência do nome do cliente na paginação dos canais; utiliza o mecanismo de paginação comum existente, preservando pedidos integrais e limites explícitos. CI e teste isolado completos PASS; a captura Android de 11/12 revelou abertura em Programas. Reprodução dos canais não comprovada. Não declarar Live TV resolvido até à aceitação real.
 

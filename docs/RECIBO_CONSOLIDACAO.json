@@ -47,7 +47,17 @@
     "source_commit": "ca49164ab256cd2671dcbad5ed7f4b2144091795",
     "native_tree": "0ad20d562925cc944d2ab4b3573d4bd6743dc254",
     "run": 48873673742,
-    "installed": false
+    "installed": false,
+    "status": "VALIDATED_PUBLISHED_NOT_INSTALLED",
+    "release_tag": "vivoapk-acceptance-ca49164",
+    "receipt_artifact": 16570372914
   },
-  "previous_receipt_history": "https://github.com/martaxi-boss/Vivoapk/blob/1f6470b4d02cc7430542d414009abd028e7b8b84/docs/RECIBO_CONSOLIDACAO.json"
+  "previous_receipt_history": "https://github.com/martaxi-boss/Vivoapk/blob/1f6470b4d02cc7430542d414009abd028e7b8b84/docs/RECIBO_CONSOLIDACAO.json",
+  "hygiene_latest": {
+    "scope": "completed release request retired; installed tree retained; documentation reconciled",
+    "validated_release_run": 48873673742,
+    "operational_branches": 1,
+    "completed_request_removed": true,
+    "failed_workflow_history_retained": true
+  }
 }

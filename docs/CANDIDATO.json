@@ -29,7 +29,13 @@
     "version": "12.4",
     "artifact_id": 15556704676,
     "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0",
-    "original_expires_at": "2026-12-09T00:48:50Z"
+    "original_expires_at": "2026-12-09T00:48:50Z",
+    "durable_release": {
+      "tag": "vivoapk-acceptance-164633f",
+      "asset": "official-web.zip",
+      "url": "https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-164633f/official-web.zip",
+      "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
+    }
   },
   "ffmpeg": {
     "version": "9.1-7-gb19b76de55",
@@ -168,15 +174,47 @@
     ],
     "vps_hygiene_final_commit": "b4f5abb6fc6e9b12ddbb6025d5c8192c22eea54f",
     "active_source_tree_unchanged": true,
-    "scope": "pre-install hygiene 2026-12-11"
+    "scope": "pre-install hygiene 2026-12-11",
+    "latest": {
+      "scope": "completed release request retired; installed tree retained; documentation reconciled",
+      "validated_release_run": 48873673742,
+      "operational_branches": 1,
+      "completed_request_removed": true,
+      "failed_workflow_history_retained": true
+    }
   },
   "ci_head_commit": "f7c8df470e6b7c3fa7aef3c3a2005d2fd0980792",
   "pending_correction": {
     "source_commit": "ca49164ab256cd2671dcbad5ed7f4b2144091795",
     "native_tree": "0ad20d562925cc944d2ab4b3573d4bd6743dc254",
-    "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
+    "status": "VALIDATED_PUBLISHED_NOT_INSTALLED",
     "scope": "Web/Android Web wrapper native Live TV landing and display name; original player, API and catalogue unchanged",
-    "request": "docs/PENDING_RELEASE.json",
-    "native_client_ui": "independent; technical and real acceptance pending"
+    "native_client_ui": "independent; technical and real acceptance pending",
+    "ci_run": 48873673742,
+    "ci_head_commit": "1f6470b4d02cc7430542d414009abd028e7b8b84",
+    "smoke_run": 48873673742,
+    "release_receipt_artifact": 16570372914,
+    "package": {
+      "artifact_id": 16570228278,
+      "sha256": "5c78b5671d456e6bdcdf5ec1565b381e3093543b58e0a5c5da6bd51ba2434ce5",
+      "zip_bytes": 22491210,
+      "binary_sha256": "74f1befa77c439f256469bd3ec17da64622222a7c95fab86de6727e47d8b0678",
+      "binary_bytes": 63033504,
+      "release_tag": "vivoapk-acceptance-ca49164",
+      "asset": "candidate.zip",
+      "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-ca49164"
+    },
+    "completed_checks": {
+      "jobs_passed": 6,
+      "jobs_total": 6,
+      "web_navigation_fixture": "PASS",
+      "exact_web_upgrade": "PASS",
+      "exact_web_restart": "PASS",
+      "upgrade_rollback": "PASS"
+    },
+    "installed": false,
+    "real_client_acceptance": "NOT_RUN",
+    "installation_authorized": false,
+    "request_history": "https://github.com/martaxi-boss/Vivoapk/blob/36fda449b3cc6ab1127c38c729a96b8c3dc4a244/docs/PENDING_RELEASE.json"
   }
 }
