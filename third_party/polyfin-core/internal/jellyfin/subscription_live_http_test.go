@@ -316,6 +316,17 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	// including when the client explicitly requests CurrentProgram.
 	s.handler.ChannelsOnly = true
 	s.library.UseChannelsOnly()
+	views := get("/UserViews")
+	var liveViews int
+	for _, view := range views.Items {
+		if view.CollectionType == "livetv" {
+			liveViews++
+			if view.Name != "Mega OTT (Live TV)" || view.Type != "UserView" || view.Id != liveTvViewID.String() {
+				t.Fatal("commercial Live TV view identity or display name changed", view.Name, view.Type, view.Id)
+			}
+		}
+	}
+	if liveViews != 1 { t.Fatal("expected exactly one native Live TV view", liveViews) }
 	savePrefs(map[string]string{"landing-livetv":"programs","homesection4":"livetv","homesection5":"nextup","fixture":"preserved"})
 	checkLanding(preferencePath,"channels")
 	prefs:=readPrefs(preferencePath)

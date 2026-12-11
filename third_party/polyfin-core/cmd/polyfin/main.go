@@ -1176,6 +1176,7 @@ func serve(ctx context.Context, cfg config.Config, environ []string, restore *pe
 			ShareAssets:   jellyfin.ShareAssets,
 			DLNA:          sharing.Handler(),
 			Web:           webClient,
+			ChannelsOnlyWeb: resolver != nil,
 			SetupRequired: setupRequired,
 			WebThemes: func() server.WebThemes {
 				settings := store.Settings()

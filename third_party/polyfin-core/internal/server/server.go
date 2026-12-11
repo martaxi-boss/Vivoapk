@@ -66,6 +66,8 @@ type Options struct {
 	// Web holds the files of jellyfin-web, the web client served at /web/;
 	// nil serves none.
 	Web fs.FS
+	// ChannelsOnlyWeb enables the customer presentation on the original Web player.
+	ChannelsOnlyWeb bool
 	// SetupRequired reports whether no administrator exists yet. Needed
 	// with Web only.
 	SetupRequired func(context.Context) (bool, error)
@@ -171,7 +173,7 @@ func New(options Options) http.Handler {
 	if options.Web != nil {
 		mux.Handle(webPrefix, webClient(options.Web, func(ctx context.Context) bool {
 			return setUp(ctx, options.SetupRequired)
-		}, &webThemes{get: options.WebThemes, cookie: webtheme.Cookie(options.ServerID)}, options.SavedThemes, options.SavedThemeOriginal,
+		}, &webThemes{get: options.WebThemes, cookie: webtheme.Cookie(options.ServerID), channelsOnly: options.ChannelsOnlyWeb}, options.SavedThemes, options.SavedThemeOriginal,
 			options.Jellyfin, options.Logger))
 		// Permanently, as Jellyfin does; the mux's own redirect is a 307.
 		mux.HandleFunc("/web", func(w http.ResponseWriter, r *http.Request) {
