@@ -168,7 +168,7 @@
       }
     }
   },
-  "real_client_acceptance": "NOT_RUN",
+  "real_client_acceptance": "ANDROID_VISUAL_NAVIGATION_AND_VIDEO_SAMPLE_PASS",
   "installation_request": "COMPLETED",
   "new_installation_authorized": false,
   "delivery_commit": "1f6470b4d02cc7430542d414009abd028e7b8b84",
@@ -202,5 +202,39 @@
       "independent_checks_total": 16
     }
   },
-  "ci_head_commit": "1f6470b4d02cc7430542d414009abd028e7b8b84"
+  "ci_head_commit": "1f6470b4d02cc7430542d414009abd028e7b8b84",
+  "android_acceptance": {
+    "status": "ANDROID_VISUAL_NAVIGATION_AND_VIDEO_SAMPLE_PASS",
+    "date": "2026-12-11",
+    "observed_local_times": "22:44–22:46 Europe/Lisbon",
+    "source": "Owner-supplied screenshots of Jellyfin Android; images retained in conversation, not uploaded to repository.",
+    "observed": {
+      "commercial_live_tv_name": true,
+      "channels_view_without_programs_selector": true,
+      "channel_total": 7647,
+      "first_page": "1-100",
+      "later_page": "2301-2400",
+      "channel_artwork": true,
+      "native_player_video_frames_visible": true,
+      "movies_and_series_browse_visible": true
+    },
+    "not_established": [
+      "continuous playback duration and stability",
+      "audio",
+      "channel change and stream release",
+      "other operating systems and native clients",
+      "full VOD playback regression on physical device"
+    ],
+    "observations_to_review": [
+      "Movies view shows a filter active and 936 results; not the whole catalogue.",
+      "Series shows 65995 results, and repeated visible titles/artwork; verify whether source variants before treating as duplicate records.",
+      "Live player screenshot shows 00:08 / 00:11; verify continuous live playback, not infer an error from a single timeline."
+    ]
+  },
+  "postinstall_regression": {
+    "run": 48887448693,
+    "head": "ac12d7461615b081dc6e7988bb60efc49e41e6b4",
+    "conclusion": "success",
+    "production_alignment_run": 48887564764
+  }
 }
