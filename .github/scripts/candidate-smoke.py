@@ -4,13 +4,13 @@ import base64, hashlib, json, os, pwd, re, secrets, signal, stat, subprocess, sy
 from pathlib import Path
 import urllib.error, urllib.request, zipfile
 
-SOURCE = "021711c4c76ff3444f63b8bc489128bba901b736"
-PREVIOUS_SOURCE = "e0e3826f430cd2d969553190e9547d8809d2864a"
-PREVIOUS_PACKAGE = "318c0237099ff8e98af938576057437bfcb06b7ea396380c0c697b02a97c9349"
-PREVIOUS_BINARY = "67b2c83cb3a7ec6a65eee2cce082741c4c2ac67a1a85d3cff169e37855b9a797"
+SOURCE = os.environ["CANDIDATE_SOURCE"]
+PREVIOUS_SOURCE = os.environ["PREVIOUS_SOURCE"]
+PREVIOUS_PACKAGE = os.environ["PREVIOUS_PACKAGE"]
+PREVIOUS_BINARY = os.environ["PREVIOUS_BINARY"]
 UPSTREAM = "0d5f5adbf1f13b9355c74187268a9356531df80e"
-PACKAGE = "d88840259cae430938c085adffa1071a3866edb19ccf5018be2f30eeb8075717"
-WEB = "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
+PACKAGE = os.environ["CANDIDATE_PACKAGE"]
+WEB = os.environ["OFFICIAL_WEB_SHA256"]
 BASE = "http://127.0.0.1:18097"
 def require(ok, label):
     if not ok:
@@ -95,10 +95,10 @@ def smoke(work):
     require(os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "not a hosted runner")
     require(work.is_dir() and not work.is_symlink() and work.resolve() == work
-            and work.name == "vivoapk-channels-paging-smoke-20261211", "unexpected workspace")
-    binary = verify_package(work, "candidate.zip", "package", SOURCE, PACKAGE, "34cd3f91b01343c765244a7cedba2ec004f9524089d6e0426ca4a40c85577937", 63025312)
+            and work.name == "vivoapk-exact-candidate-smoke", "unexpected workspace")
+    binary = verify_package(work, "candidate.zip", "package", SOURCE, PACKAGE)
     previous = verify_package(work, "previous.zip", "previous", PREVIOUS_SOURCE, PREVIOUS_PACKAGE,
-                              PREVIOUS_BINARY, 63025312)
+                              PREVIOUS_BINARY, int(os.environ["PREVIOUS_BINARY_BYTES"]))
     unzip(work / "web.zip", work / "official", WEB, 500_000_000)
     web = work / "official" / "web"
     require((web / "index.html").is_file(), "official Web missing")

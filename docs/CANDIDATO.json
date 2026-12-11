@@ -115,6 +115,17 @@
       "commit": "ca71b1d911a89cefe1e37d307cbcfa2d5f6cf3e7",
       "native_tree": "b3a115535e82d45bad469938ffeb497735b347dc",
       "status": "SUCCESS"
+    },
+    "latest_live_path_audit": {
+      "run": 48863365758,
+      "artifact": 16563112537,
+      "at": "2026-12-11T19:56:06Z",
+      "checks_passed": 10,
+      "checks_total": 10,
+      "aliases": 0,
+      "old_roots": 0,
+      "staging": 0,
+      "active_binary_verified": true
     }
   },
   "recovery": {
@@ -180,6 +191,20 @@
     "source_commit": "021711c4c76ff3444f63b8bc489128bba901b736",
     "ci_run": 47458673549,
     "status": "NOT_INSTALLED",
-    "validation_branch_at_submission": "vivoapk/channels-paging-20261204"
+    "validation_branch_at_submission": "vivoapk/channels-paging-20261204",
+    "native_tree": "fd39177b034686255fe0b0dc204c896ccdd19478",
+    "exact_package": {
+      "artifact_id": 15907570564,
+      "sha256": "d88840259cae430938c085adffa1071a3866edb19ccf5018be2f30eeb8075717",
+      "binary_sha256": "34cd3f91b01343c765244a7cedba2ec004f9524089d6e0426ca4a40c85577937",
+      "binary_bytes": 63025312,
+      "smoke_run": 48862732257,
+      "smoke_job": 150257729972,
+      "smoke_status": "SUCCESS",
+      "preserved_artifact_id": 16564980344,
+      "preservation_run": 48863250697,
+      "preserved_until": "2027-03-11T19:55:06Z",
+      "publication_status": "BLOCKED_GITHUB_WORKFLOW_SCOPE"
+    }
   }
 }

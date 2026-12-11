@@ -156,7 +156,11 @@ jobs:
           check ./internal/playback TestVivoAPKPhysicalBodyTerminalReads
           check ./internal/playback TestVivoAPKCommercialHLSRelayContinuity
           check ./internal/jellyfin TestChannelsOnlyDisplayState
-          check ./internal/jellyfin TestChannelsOnlyWebGrid
+          if grep -q '^func TestChannelsOnlyPagedListing(' internal/jellyfin/channels_only_test.go; then
+            check ./internal/jellyfin TestChannelsOnlyPagedListing
+          else
+            check ./internal/jellyfin TestChannelsOnlyWebGrid
+          fi
           check ./internal/library TestChannelsOnlyNoGuideDependency
           check ./internal/jellyfin TestVivoAPKCommercialLiveHTTP
           check ./internal/iptv TestVivoAPKStagedNativeSource

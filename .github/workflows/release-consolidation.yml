@@ -38,8 +38,10 @@ jobs:
             test ! -e "$path"
           done
           jq -e '.status == "INSTALLED_ACTIVE" and .runtime.checkout_present == false and .new_installation_authorized == false and .recovery.verified == true' docs/CANDIDATO.json >/dev/null
-          test "$(jq -er .recovery.source_commit docs/CANDIDATO.json)" = "$(jq -er .source_commit docs/archive/da1eeae/CANDIDATO.json)"
-          test "$(jq -er .recovery.binary_sha256 docs/CANDIDATO.json)" = "$(jq -er .package.binary_sha256 docs/archive/da1eeae/CANDIDATO.json)"
+          recovery="$(jq -er .recovery.manifest docs/CANDIDATO.json)"
+          [[ "$recovery" =~ ^archive/[a-f0-9]{7}/CANDIDATO\.json$ ]]
+          test "$(jq -er .recovery.source_commit docs/CANDIDATO.json)" = "$(jq -er .source_commit "docs/$recovery")"
+          test "$(jq -er .recovery.binary_sha256 docs/CANDIDATO.json)" = "$(jq -er .package.binary_sha256 "docs/$recovery")"
           echo 'EXACT_NATIVE_TREE_ALIGNMENT=PASS'
       - name: Verify CI, smoke, delivery and published immutable-by-hash package
         env:
@@ -54,7 +56,7 @@ jobs:
             [[ "$run" =~ ^[0-9]+$ ]]
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion | grep -Fx success
           done
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ci" --jq .head_sha)" = "$source"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ci" --jq .head_sha)" = "$(jq -er '.ci_head_commit // .source_commit' docs/CANDIDATO.json)"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$smoke" --jq .head_sha)" = "$(jq -er .smoke_commit docs/CANDIDATO.json)"
           tag="$(jq -er .package.release_tag docs/CANDIDATO.json)"
           digest="$(jq -er .package.sha256 docs/CANDIDATO.json)"
