@@ -49,18 +49,16 @@ func channelsOnlyDisplayState(s displayState) displayState {
 	return s
 }
 
-// Jellyfin Web 12.4's modern channel grid requests StartIndex and primary
-// artwork but forgets Limit. The official toolbar normally steps by 100.
-// Do not change native full-lineup calls or any explicit page-size request.
-// Web's custom local page size is not sent by this client; this targeted
-// compatibility default requires its standard page size of 100.
-const channelsOnlyDefaultPageSize = 100
-
-func channelsOnlyWebGrid(r *http.Request, client string) bool {
-	if !webClient(client) && !strings.EqualFold(client, "Jellyfin Android") {
+// The official channel grid supplies StartIndex and requests primary
+// artwork, but can omit Limit. Apply the existing Items default to that
+// list, irrespective of app or device names. Preserve whole-lineup calls,
+// explicit limits and explicit guide-enrichment requests. The local custom
+// page size is not conveyed by this query; it uses the standard page size.
+func channelsOnlyPagedListing(r *http.Request) bool {
+	if _, set := queryParam(r, "limit"); set {
 		return false
 	}
-	if _, set := queryParam(r, "limit"); set {
+	if _, set := queryParam(r, "addCurrentProgram"); set {
 		return false
 	}
 	if _, set := queryParam(r, "startIndex"); !set {
