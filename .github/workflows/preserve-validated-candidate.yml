@@ -1,0 +1,42 @@
+name: VivoAPK - preserve validated candidate
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/preserve-validated-candidate.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify validation and copy exact candidate without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: martaxi-boss/Vivoapk
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$GH_REPO"
+          test "$(gh api "repos/$GH_REPO/actions/runs/47458673549" --jq .conclusion)" = success
+          test "$(gh api "repos/$GH_REPO/actions/runs/47458673549" --jq .head_sha)" = 021711c4c76ff3444f63b8bc489128bba901b736
+          work="$RUNNER_TEMP/validated-candidate"
+          mkdir -m 700 "$work"
+          gh api "repos/$GH_REPO/actions/artifacts/15907570564/zip" > "$work/candidate.zip"
+          echo "d88840259cae430938c085adffa1071a3866edb19ccf5018be2f30eeb8075717  $work/candidate.zip" | sha256sum -c -
+          python3 - "$work" <<'PY'
+          import hashlib, pathlib, sys, zipfile
+          p=pathlib.Path(sys.argv[1])/"candidate.zip"
+          with zipfile.ZipFile(p) as z:
+              assert z.read("SOURCE_COMMIT").decode().strip()=="021711c4c76ff3444f63b8bc489128bba901b736"
+              assert hashlib.sha256(z.read("vivoapk")).hexdigest()=="34cd3f91b01343c765244a7cedba2ec004f9524089d6e0426ca4a40c85577937"
+          PY
+      - name: Preserve exact inner ZIP for later authorized release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: vivoapk-021711c-validated-package-preserved
+          path: ${{ runner.temp }}/validated-candidate/candidate.zip
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
