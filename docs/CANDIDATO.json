@@ -50,8 +50,8 @@
     "installation_date": "2026-12-11",
     "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
     "installation_evidence": "docs/RECIBO_INSTALACAO.json",
-    "independent_hygiene_current": "PENDING",
-    "catalogue_post_install": "VERIFIED_BY_INSTALLER",
+    "independent_hygiene_current": "PASS",
+    "catalogue_post_install": "VERIFIED_READONLY",
     "previous_audit_manifest": "archive/937214b/CANDIDATO.json",
     "catalogue": {
       "users": 1,
@@ -62,13 +62,37 @@
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2026-12-11T22:14:48.101285+00:00",
+    "catalogue_snapshot_at": "2026-12-11T22:16:08.435213+00:00",
     "catalogue_counts_equal_to_last_preinstall_audit": true,
     "hygiene_run": 48887265983,
     "temporary_delivery_removed": true,
     "vps_update_run": 48887051748,
     "vps_update_artifact": 16572924323,
-    "free_disk_bytes_after": 28033581056
+    "free_disk_bytes_after": 28033581056,
+    "hygiene_receipt": {
+      "run": 48887265983,
+      "artifact": 16575151044,
+      "at": "2026-12-11T22:16:08.435213+00:00",
+      "checks_passed": 16,
+      "checks_total": 16,
+      "active_binary_verified": true,
+      "native_channels_web_local_and_public": true,
+      "rollback_verified": true,
+      "older_recoveries_verified": true,
+      "aliases": 0,
+      "old_roots": 0,
+      "staging": 0,
+      "old_dropins_absent": true,
+      "catalogue": {
+        "users": 1,
+        "devices": 2,
+        "movies": 164109,
+        "series": 65970,
+        "channels": 7647,
+        "programmes": 0,
+        "migrations": 8
+      }
+    }
   },
   "recovery": {
     "source_commit": "937214bbf8b4bf826029364f0f97e749a19a847f",
@@ -78,7 +102,7 @@
     "preservation_receipt": "archive/937214b/RECIBO_CONSOLIDACAO.json",
     "release_tag": "vivoapk-acceptance-937214b",
     "verified": true,
-    "verified_by": "Exact executable hash and recovery chain verified by update run 48887051748",
+    "verified_by": "Exact executable hash and recovery chain verified by update run 48887051748 and independent audit 48887265983",
     "older_recovery": {
       "source_commit": "e0e3826f430cd2d969553190e9547d8809d2864a",
       "native_tree": "b3a115535e82d45bad469938ffeb497735b347dc",
@@ -171,7 +195,11 @@
       "completed_request_removed": true,
       "failed_workflow_history_retained": true,
       "vps_update_run": 48887051748,
-      "independent_hygiene_run": 48887265983
+      "independent_hygiene_run": 48887265983,
+      "postinstall_request_removed": true,
+      "vps_cleanup_commit": "214d602dcdcd588f7d3beb5f41e5d2cc6642427e",
+      "independent_checks_passed": 16,
+      "independent_checks_total": 16
     }
   },
   "ci_head_commit": "1f6470b4d02cc7430542d414009abd028e7b8b84"

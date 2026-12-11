@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "status": "INSTALLED_ACTIVE_MAIN_ALIGNMENT_REQUESTED",
+  "status": "INSTALLED_ACTIVE_MAIN_ALIGNMENT_VERIFIED",
   "source_commit": "ca49164ab256cd2671dcbad5ed7f4b2144091795",
   "native_tree": "0ad20d562925cc944d2ab4b3573d4bd6743dc254",
   "canonical_branch": "main",
@@ -17,11 +17,36 @@
   "update_checks_passed": 10,
   "update_checks_total": 10,
   "temporary_delivery_removed": true,
-  "independent_hygiene_current": "PENDING",
+  "independent_hygiene_current": "PASS",
   "hygiene_run": 48887265983,
   "recovery_receipt": "archive/937214b/RECIBO_CONSOLIDACAO.json",
   "real_client_acceptance": "NOT_RUN",
   "new_installation_authorized": false,
-  "alignment_run": null,
-  "alignment_commit": null
+  "alignment_run": 48887448680,
+  "alignment_commit": "ac12d7461615b081dc6e7988bb60efc49e41e6b4",
+  "hygiene_artifact": 16575151044,
+  "hygiene_receipt": {
+    "run": 48887265983,
+    "artifact": 16575151044,
+    "at": "2026-12-11T22:16:08.435213+00:00",
+    "checks_passed": 16,
+    "checks_total": 16,
+    "active_binary_verified": true,
+    "native_channels_web_local_and_public": true,
+    "rollback_verified": true,
+    "older_recoveries_verified": true,
+    "aliases": 0,
+    "old_roots": 0,
+    "staging": 0,
+    "old_dropins_absent": true,
+    "catalogue": {
+      "users": 1,
+      "devices": 2,
+      "movies": 164109,
+      "series": 65970,
+      "channels": 7647,
+      "programmes": 0,
+      "migrations": 8
+    }
+  }
 }
