@@ -44,9 +44,45 @@
     "installation_date": "2026-12-11",
     "installation_method": "OWNER_MANUAL_CONNECTBOT",
     "installation_evidence": "docs/RECIBO_INSTALACAO.json",
-    "independent_hygiene_current": "PENDING",
-    "catalogue_post_install": "PENDING_INDEPENDENT_READONLY_AUDIT",
-    "previous_audit_manifest": "archive/e0e3826/CANDIDATO.json"
+    "independent_hygiene_current": "PASS",
+    "catalogue_post_install": "VERIFIED_READONLY",
+    "previous_audit_manifest": "archive/e0e3826/CANDIDATO.json",
+    "catalogue": {
+      "users": 1,
+      "devices": 2,
+      "movies": 164109,
+      "series": 65970,
+      "channels": 7647,
+      "programmes": 0,
+      "migrations": 8
+    },
+    "catalogue_snapshot_at": "2026-12-11T20:39:41.750710+00:00",
+    "catalogue_counts_equal_to_last_preinstall_audit": true,
+    "hygiene_receipt": {
+      "run": 48871084072,
+      "artifact": 16567528429,
+      "at": "2026-12-11T20:39:41.750710+00:00",
+      "checks_passed": 14,
+      "checks_total": 14,
+      "active_binary_verified": true,
+      "rollback_verified": true,
+      "previous_rollback_verified": true,
+      "aliases": 0,
+      "old_roots": 0,
+      "staging": 0,
+      "old_dropins_absent": true,
+      "catalogue": {
+        "users": 1,
+        "devices": 2,
+        "movies": 164109,
+        "series": 65970,
+        "channels": 7647,
+        "programmes": 0,
+        "migrations": 8
+      }
+    },
+    "hygiene_run": 48871084072,
+    "temporary_delivery_removed": true
   },
   "recovery": {
     "source_commit": "e0e3826f430cd2d969553190e9547d8809d2864a",
@@ -56,7 +92,7 @@
     "preservation_receipt": "archive/e0e3826/RECIBO_CONSOLIDACAO.json",
     "release_tag": "vivoapk-acceptance-e0e3826",
     "verified": true,
-    "verified_by": "owner manual install terminal SHA256 check",
+    "verified_by": "owner install SHA256 check and independent live VPS audit 48871084072",
     "older_recovery": {
       "source_commit": "da1eeaef9f198c47174e872792716e9ad9185604",
       "native_tree": "14fa55ff7e1508cdbbbb531c3a9bfed16e0ed302",

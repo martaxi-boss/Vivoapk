@@ -18,7 +18,30 @@
     "postgresql_active": true,
     "public_https": true
   },
-  "catalogue_post_install": "PENDING_INDEPENDENT_READONLY_AUDIT",
-  "independent_hygiene": "PENDING",
-  "real_client_acceptance": "NOT_RUN"
+  "catalogue_post_install": "VERIFIED_READONLY",
+  "independent_hygiene": "PASS",
+  "real_client_acceptance": "NOT_RUN",
+  "independent_audit": {
+    "run": 48871084072,
+    "artifact": 16567528429,
+    "at": "2026-12-11T20:39:41.750710+00:00",
+    "checks_passed": 14,
+    "checks_total": 14,
+    "active_binary_verified": true,
+    "rollback_verified": true,
+    "previous_rollback_verified": true,
+    "aliases": 0,
+    "old_roots": 0,
+    "staging": 0,
+    "old_dropins_absent": true,
+    "catalogue": {
+      "users": 1,
+      "devices": 2,
+      "movies": 164109,
+      "series": 65970,
+      "channels": 7647,
+      "programmes": 0,
+      "migrations": 8
+    }
+  }
 }

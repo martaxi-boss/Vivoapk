@@ -1,6 +1,6 @@
 # Estado efetivo — VivoAPK — 11/12/2026
 
-**Produção — 11/12/2026:** fonte instalada `937214bbf8b4bf826029364f0f97e749a19a847f`, árvore nativa `fd39177b034686255fe0b0dc204c896ccdd19478`, binário SHA256 `8d753415e106d776a34e90c250694fbaea34125fa329cf667c1315f07e22956e`. [CI, smoke, recuperação e release](https://github.com/martaxi-boss/Vivoapk/actions/runs/48864193282) 6/6 PASS. Instalação manual pelo proprietário via ConnectBot, comprovada por resultado terminal: hashes do pacote, executável instalado e processo ativo OK; HTTPS, Nginx, PostgreSQL e recuperação verificados. [Recibo](RECIBO_INSTALACAO.json). Auditoria independente pós-instalação pendente; aceitação real dos canais NOT_RUN. `main` é o único ramo operacional.
+**Produção — 11/12/2026:** fonte instalada `937214bbf8b4bf826029364f0f97e749a19a847f`, árvore nativa `fd39177b034686255fe0b0dc204c896ccdd19478`, binário SHA256 `8d753415e106d776a34e90c250694fbaea34125fa329cf667c1315f07e22956e`. [CI, smoke, recuperação e release](https://github.com/martaxi-boss/Vivoapk/actions/runs/48864193282) 6/6 PASS. Instalação manual pelo proprietário via ConnectBot, comprovada por resultado terminal: hashes do pacote, executável instalado e processo ativo OK; HTTPS, Nginx, PostgreSQL e recuperação verificados. [Recibo](RECIBO_INSTALACAO.json). Auditoria independente pós-instalação [48871084072](https://github.com/martaxi-boss/VPS/actions/runs/48871084072), 14/14 PASS: binário ativo exato, HTTPS local/público, PostgreSQL/Nginx, recuperação imediata e anterior, zero aliases, zero staging, zero caminhos legados operacionais; catálogo 1 cliente, 2 dispositivos, 164109 filmes, 65970 séries, 7647 canais, zero EPG e 8 migrações, igual à última auditoria pré-instalação. Aceitação real dos canais NOT_RUN. `main` é o único ramo operacional.
 
 ## Identidade
 
@@ -13,6 +13,6 @@
 
 A versão atual elimina a dependência do nome do cliente na paginação dos canais; utiliza o mecanismo de paginação comum existente, preservando pedidos integrais e limites explícitos. CI e teste isolado completos PASS; navegação e reprodução reais no Jellyfin ainda não testadas nesta versão. Não declarar Live TV resolvido até à aceitação real.
 
-Contagens SQL e higiene independente pós-instalação pendentes. Último catálogo pré-instalação auditado: 7647 canais e zero programas EPG. [Estado anterior](archive/e0e3826/ESTADO_PRODUCAO.md).
+Contagens SQL e higiene independente pós-instalação verificadas às 20:39:41 UTC. Mantidas as contagens da última auditoria pré-instalação. [Estado anterior](archive/e0e3826/ESTADO_PRODUCAO.md).
 
 **Higiene anterior à instalação — 11/12/2026:** [auditoria de caminhos](https://github.com/martaxi-boss/VPS/actions/runs/48863365758) 10/10 e [higiene física](https://github.com/martaxi-boss/VPS/actions/runs/48864675257) 6/6; retirados 113 pedidos, 11 workflows, 32 scripts/testes e 42 branches históricas comuns do PINK. Duas referências reservadas de assinatura/custódia preservadas. Não confundir estas medições com auditoria da nova versão.
