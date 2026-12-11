@@ -63,7 +63,7 @@ jobs:
           go test -mod=readonly -race -count=1 -timeout=8m ./internal/megaott
           go test -mod=readonly -race -count=1 -timeout=8m ./cmd/polyfin -run '^TestVivoAPK(RuntimeRefusesUnsafeConfig|ChildEnvironmentAndCustomerRoutes)$'
           go test -mod=readonly -race -count=1 -timeout=8m ./internal/backup -run '^TestVivoAPKSharedDatabaseBackupGuard$'
-          go test -mod=readonly -race -count=1 -timeout=18m ./internal/forwarded ./internal/source ./internal/playback ./internal/xmltv ./internal/jellyfin
+          go test -mod=readonly -race -count=1 -timeout=18m ./internal/forwarded ./internal/source ./internal/playback ./internal/xmltv ./internal/mosaic ./internal/jellyfin
           if test -f internal/server/vivoapk_channels_web_test.go; then
             command -v node
             go test -mod=readonly -race -v -count=1 -timeout=8m ./internal/server -run '^TestVivoAPKChannelsWeb$' | tee "$RUNNER_TEMP/vivoapk-web-navigation.log"

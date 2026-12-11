@@ -236,5 +236,17 @@
     "head": "ac12d7461615b081dc6e7988bb60efc49e41e6b4",
     "conclusion": "success",
     "production_alignment_run": 48887564764
+  },
+  "pending_correction": {
+    "source_commit": "aab628adaa93cf236a52dd2fb7164be3997604b8",
+    "native_tree": "76a7b7eaba99baf5400b2d6abac8be7382992887",
+    "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
+    "scope": "three native library artworks and group presentation using authorized existing channel list",
+    "request": "docs/PENDING_RELEASE.json",
+    "limitations": [
+      "Uses the existing native provider lineup's stored order; raw upstream category-list ordering has not been independently reconciled.",
+      "Actual Jellyfin Web/Android grouped layout and play interaction remain to be verified; independent native clients may not use Web extensions.",
+      "Audio fault requires representative playback evidence; no blind audio codec change."
+    ]
   }
 }

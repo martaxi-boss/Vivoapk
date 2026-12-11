@@ -8,6 +8,8 @@
 
 **Aceitação Android — 11/12/2026:** capturas do proprietário confirmam Mega OTT (Live TV), página Canais sem seletor Programas, total 7647, paginação 1–100 e 2301–2400, logótipos e imagem de vídeo no leitor original. Filmes/Séries continuam acessíveis. Não inferir estabilidade contínua, áudio ou libertação das ligações de capturas estáticas. Restantes clientes independentes pendentes. Observações para revisão: Filmes com filtro ativo (936 resultados); Séries com 65995 resultados e títulos visualmente repetidos, possivelmente variantes do fornecedor, não eliminar sem confirmação. O indicador do leitor 00:08/00:11 não comprova falha ou estabilidade. [Regressão adicional aprovada](https://github.com/martaxi-boss/Vivoapk/actions/runs/48887448693). Nenhuma alteração ao executável nesta ronda.
 
+**Personalização comercial em validação:** candidato `aab628adaa93cf236a52dd2fb7164be3997604b8` com imagens nativas TV AO VIVO (azul), FILMES (laranja) e SÉRIES (roxo), menu de grupos da lista autorizada Polyfin e ação Play nativa. Sem catálogo paralelo, novos serviços ou alteração ao motor de reprodução. A ordem da lista nativa é mantida; comparação com a ordem exata do fornecedor, aceitação no cliente e diagnóstico de áudio pendentes. Não instalado; versão ca49164 permanece em produção. Higienização: ramo único, sem publicação ou instalação duplicada; retirar pedido temporário só após confirmação da execução.
+
 ## Estado único operacional
 
 - Ramo canónico `main`: árvore nativa idêntica à fonte exata instalada. [Manifesto vigente](docs/CANDIDATO.json) · [Estado efetivo](docs/ESTADO_PRODUCAO.md).
