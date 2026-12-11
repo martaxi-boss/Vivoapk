@@ -348,6 +348,7 @@ func (h *Handler) folderDtos(r *http.Request, user accounts.User, items []librar
 	}
 	result := make([]BaseItemDto, 0, len(items))
 	for _, item := range items {
+		item = h.commercialViewItem(r.Context(), user, item)
 		result = append(result, h.newItemDto(item, nil, true, state))
 	}
 	return result, nil
@@ -357,6 +358,7 @@ func (h *Handler) folderDtos(r *http.Request, user accounts.User, items []librar
 // in their details and among the views, or, unless detail is set, as a
 // listing by identifier describes it, as Jellyfin lists its views.
 func (h *Handler) viewDto(r *http.Request, user accounts.User, item library.Item, fields fieldSet, detail bool) (BaseItemDto, error) {
+	item = h.commercialViewItem(r.Context(), user, item)
 	state, err := h.userState(r.Context(), user, []library.Item{item})
 	if err != nil {
 		return BaseItemDto{}, err

@@ -1158,7 +1158,9 @@ func (h *Handler) taggedArtwork(w http.ResponseWriter, r *http.Request, tag stri
 	imageType := r.PathValue("imageType")
 	var found library.Artwork
 	url, uploaded := h.Library.UploadedArtwork(id, imageType)
-	if uploaded {
+	if emblem, ok := r.Context().Value(commercialEmblemContext{}).(string); ok {
+		found, uploaded = library.EmblemArtwork(emblem), false
+	} else if uploaded {
 		found.URL = url
 	} else if view, ok := h.viewArtwork(r.Context(), id, imageType, tag); ok {
 		found = view

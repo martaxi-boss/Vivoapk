@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,8 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/mosaic"
 	"github.com/moodiness/polyfin/internal/secrets"
 	"github.com/moodiness/polyfin/internal/stremio/reachtest"
 )
@@ -123,6 +126,31 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 		if err!=nil||res.StatusCode!=want{t.Fatalf("artwork response=%d want=%d err=%v",res.StatusCode,want,err)}
 		if want==http.StatusOK && (!strings.Contains(res.Header.Get("Cache-Control"),"no-store")||!strings.Contains(res.Header.Get("Content-Type"),"image/")||len(body)==0){t.Fatal("private artwork response or cache policy invalid")}
 	}
+	// Exercise actual signed library artwork through the original HTTP route.
+	s.handler.ChannelsOnly=true
+	var views QueryResult
+	if code:=s.get(t,"/UserViews",phoneToken,&views);code!=http.StatusOK { t.Fatal("commercial library views",code) }
+	want:=map[string]string{"movies":mosaic.EmblemVivoMovies,"tvshows":mosaic.EmblemVivoSeries,"livetv":mosaic.EmblemVivoLive}
+	for _,view:=range views.Items {
+		emblem,ok:=want[view.CollectionType]
+		if !ok { continue }
+		delete(want,view.CollectionType)
+		raw,signed:=paths(view)
+		tag:=view.ImageTags["Primary"]
+		if !strings.HasPrefix(tag,library.ImageTag(library.EmblemImage(emblem).URL())+artworkSeparator) {
+			t.Fatal("commercial tile tag",view.CollectionType)
+		}
+		resp,err:=testClient.Get(s.url+signed)
+		if err!=nil {t.Fatal(err)}
+		img,decodeErr:=jpeg.Decode(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode!=http.StatusOK || decodeErr!=nil || img.Bounds().Dx()!=1920 || img.Bounds().Dy()!=1080 {t.Fatal("native tile decode",view.CollectionType,resp.StatusCode,decodeErr)}
+		fetch(raw,"","",http.StatusNotFound)
+		fetch(signed,tvToken,"tv",http.StatusNotFound)
+	}
+	if len(want)!=0 {t.Fatal("commercial library missing",want)}
+	s.handler.ChannelsOnly=false
+	t.Log("COMMERCIAL_NATIVE_LIBRARY_ARTWORK=PASS")
 	var old []string
 	for i,item:=range phone{
 		raw,signed:=paths(item)
