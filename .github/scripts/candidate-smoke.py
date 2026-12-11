@@ -156,6 +156,10 @@ def smoke(work):
                 require(request("/admin")[0] == 404, "admin surface exposed")
                 status, content = request("/web/index.html")
                 require(status == 200 and b"<html" in content.lower(), "official Web not served")
+                if phase in ("UPGRADE", "RESTART"):
+                    require(content.count(b'id="vivoapkChannelsOnly"') == 1, "customer channel presentation missing or duplicated")
+                    require(b'polyfin.js?v=' in content, "original Polyfin Web extension missing")
+                    print("VIVOAPK_EXACT_WEB_CHANNELS_ONLY_" + phase + "=PASS", flush=True)
                 require(sql("SELECT count(*) FROM vivoapk_native.vivoapk_schema_migrations") == "8", "commercial ledger incomplete")
                 require(sql("SELECT count(*) FROM vivoapk_native.vivoapk_schema_migrations WHERE version BETWEEN 1 AND 8 AND length(checksum)=64 AND translate(checksum, '0123456789abcdef', '')=''") == "8", "commercial ledger version/checksum format mismatch")
                 require(sql("SELECT id FROM public.smoke_guard") == "42"

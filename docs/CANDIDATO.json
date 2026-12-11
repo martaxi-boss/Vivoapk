@@ -148,7 +148,7 @@
       }
     }
   },
-  "real_client_acceptance": "NOT_RUN",
+  "real_client_acceptance": "FAILED_REPORTED_LIVE_TV_LANDING",
   "installation_request": "COMPLETED",
   "new_installation_authorized": false,
   "delivery_commit": "f7c8df470e6b7c3fa7aef3c3a2005d2fd0980792",
@@ -170,5 +170,13 @@
     "active_source_tree_unchanged": true,
     "scope": "pre-install hygiene 2026-12-11"
   },
-  "ci_head_commit": "f7c8df470e6b7c3fa7aef3c3a2005d2fd0980792"
+  "ci_head_commit": "f7c8df470e6b7c3fa7aef3c3a2005d2fd0980792",
+  "pending_correction": {
+    "source_commit": "5906ef5d90bdae6683ac4b670cdf3e014d18e9bd",
+    "native_tree": "0ad20d562925cc944d2ab4b3573d4bd6743dc254",
+    "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
+    "scope": "Web/Android Web wrapper native Live TV landing and display name; original player, API and catalogue unchanged",
+    "request": "docs/PENDING_RELEASE.json",
+    "native_client_ui": "independent; technical and real acceptance pending"
+  }
 }
