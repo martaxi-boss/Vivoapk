@@ -3,7 +3,7 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "5906ef5d90bdae6683ac4b670cdf3e014d18e9bd",
+  "source_commit": "ca49164ab256cd2671dcbad5ed7f4b2144091795",
   "native_tree": "0ad20d562925cc944d2ab4b3573d4bd6743dc254",
   "reason": "Owner-reported Web/Android opens Programs. Use the native Channels tab via Polyfin's existing Web extension point; commercial presentation only. Preserve API, player and original Web asset hashes. Native client UI independently controlled; no claim of real acceptance.",
   "required_tests": [

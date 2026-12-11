@@ -4,7 +4,7 @@
 
 **Higiene anterior à instalação — 11/12/2026:** [auditoria de caminhos](https://github.com/martaxi-boss/VPS/actions/runs/48863365758) 10/10 e [higiene física](https://github.com/martaxi-boss/VPS/actions/runs/48864675257) 6/6; retirados 113 pedidos, 11 workflows, 32 scripts/testes e 42 branches históricas comuns do PINK. Duas referências reservadas de assinatura/custódia preservadas. Não confundir estas medições com auditoria da nova versão.
 
-**Validação de apresentação Live TV — 11/12/2026:** evidência Android: a biblioteca abre Programas, vazios por definição. Candidato 5906ef5d90bdae6683ac4b670cdf3e014d18e9bd prepara a rota nativa Canais (`tab=2`) e apresentação Mega OTT (Live TV) pelo ponto de extensão Web do Polyfin, sem modificar os bundles Jellyfin oficiais, player ou catálogo. Apenas modo comercial Web; clientes nativos independentes precisam de validação própria. Candidato não instalado; não declarar aceitação real.
+**Validação de apresentação Live TV — 11/12/2026:** evidência Android: a biblioteca abre Programas, vazios por definição. Candidato ca49164ab256cd2671dcbad5ed7f4b2144091795 prepara a rota nativa Canais (`tab=2`) e apresentação Mega OTT (Live TV) pelo ponto de extensão Web do Polyfin, sem modificar os bundles Jellyfin oficiais, player ou catálogo. Apenas modo comercial Web; clientes nativos independentes precisam de validação própria. Candidato não instalado; não declarar aceitação real.
 
 ## Estado único operacional
 

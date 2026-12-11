@@ -172,7 +172,7 @@
   },
   "ci_head_commit": "f7c8df470e6b7c3fa7aef3c3a2005d2fd0980792",
   "pending_correction": {
-    "source_commit": "5906ef5d90bdae6683ac4b670cdf3e014d18e9bd",
+    "source_commit": "ca49164ab256cd2671dcbad5ed7f4b2144091795",
     "native_tree": "0ad20d562925cc944d2ab4b3573d4bd6743dc254",
     "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
     "scope": "Web/Android Web wrapper native Live TV landing and display name; original player, API and catalogue unchanged",
