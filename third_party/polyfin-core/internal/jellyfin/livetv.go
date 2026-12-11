@@ -410,6 +410,18 @@ func (h *Handler) liveChannels(w http.ResponseWriter, r *http.Request) {
 		}
 		channels = slices.DeleteFunc(channels, func(c library.Item) bool { return state.of(c).IsFavorite != favorite })
 	}
+	if commercial && h.ChannelsOnly {
+		if groups, _ := boolQuery(r,"vivoapkGroups"); groups {
+			writeJSON(w,http.StatusOK,struct {
+				QueryResult
+				Groups []commercialChannelGroup
+			}{QueryResult:QueryResult{Items:[]BaseItemDto{},TotalRecordCount:len(channels)},Groups:commercialChannelGroups(channels)})
+			return
+		}
+		if group:=query(r,"vivoapkGroup");group!="" {
+			channels=slices.DeleteFunc(channels,func(c library.Item) bool{return c.LiveGroupKey!=group})
+		}
+	}
 	from, to := bounds(len(channels), start, limit)
 	if err := record(r.Context(), channels[from:to]); err != nil {
 		h.browseError(w, r, err)

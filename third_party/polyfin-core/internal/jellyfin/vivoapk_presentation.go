@@ -47,3 +47,26 @@ func (h *Handler) commercialArtworkRequest(r *http.Request,user accounts.User,id
 	}
 	return r
 }
+
+type commercialChannelGroup struct {
+	Id string
+	Name string
+	Count int
+}
+
+// Use the existing authorized native lineup and its order. Counts exclude
+// hidden channels, and no separate catalog, provider call or EPG is used.
+func commercialChannelGroups(channels []library.Item) []commercialChannelGroup {
+	result:=make([]commercialChannelGroup,0)
+	index:=make(map[string]int)
+	for _,channel:=range channels {
+		if channel.LiveGroupKey=="" {continue}
+		if at,ok:=index[channel.LiveGroupKey];ok {
+			result[at].Count++
+		} else {
+			index[channel.LiveGroupKey]=len(result)
+			result=append(result,commercialChannelGroup{Id:channel.LiveGroupKey,Name:channel.LiveGroupName,Count:1})
+		}
+	}
+	return result
+}

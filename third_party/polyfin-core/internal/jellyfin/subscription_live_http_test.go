@@ -340,6 +340,20 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	if err!=nil{t.Fatal(err)}
 	defer locked.Rollback(ctx)
 	if _,err=locked.Exec(ctx,"LOCK TABLE vivoapk_guide_programme_rows IN ACCESS EXCLUSIVE MODE");err!=nil{t.Fatal(err)}
+	// The commercial menu uses authorized native groups and preserves IDs.
+	var grouped struct { QueryResult; Groups []commercialChannelGroup }
+	if code:=s.get(t,"/LiveTv/Channels?VivoAPKGroups=true",token,&grouped);code!=http.StatusOK || len(grouped.Groups)!=groups || len(grouped.Items)!=0 || grouped.TotalRecordCount!=count {t.Fatal("native group projection",code,len(grouped.Groups))}
+	totalGrouped:=0
+	for i,g:=range grouped.Groups {
+		if g.Id=="" || g.Name!=fmt.Sprintf("Fixture group %03d",i+1) || g.Count<1 {t.Fatal("group name/order/count",g)}
+		totalGrouped+=g.Count
+	}
+	if totalGrouped!=count {t.Fatal("group counts do not cover the lineup")}
+	g:=grouped.Groups[1]
+	page:=get("/LiveTv/Channels?VivoAPKGroup="+url.QueryEscape(g.Id)+"&Limit=10")
+	if page.TotalRecordCount!=g.Count || len(page.Items)!=10 || page.Items[0].Id!=plain.Items[grouped.Groups[0].Count].Id {t.Fatal("group filter changed native IDs or order")}
+	if unknown:=get("/LiveTv/Channels?VivoAPKGroup=unknown&Limit=10");unknown.TotalRecordCount!=0 || len(unknown.Items)!=0 {t.Fatal("unknown group leaked channels")}
+	t.Log("COMMERCIAL_NATIVE_PROVIDER_GROUPS=PASS")
 	channelsOnly:=get("/LiveTv/Channels?StartIndex=0&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary&AddCurrentProgram=true")
 	if channelsOnly.TotalRecordCount!=count || len(channelsOnly.Items)!=count {t.Fatal("channels-only lineup truncated")}
 	for i,item:=range channelsOnly.Items {
@@ -383,5 +397,6 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 
 	if code,_:=s.call(http.MethodPost,"/Sessions/Logout",app("phone",token),nil);code!=http.StatusNoContent{t.Fatal("logout",code)}
 	if code,_:=s.call(http.MethodGet,"/LiveTv/Channels",app("phone",token),nil);code==http.StatusOK{t.Fatal("revoked client could still list live TV")}
+	if code,_:=s.call(http.MethodGet,"/LiveTv/Channels?VivoAPKGroups=true",app("phone",token),nil);code==http.StatusOK{t.Fatal("revoked client could still list groups")}
 	t.Logf("COMMERCIAL_LIVE_HTTP=PASS channels=%d EPG=%d optional_current=%d",count,mapped,guided)
 }
