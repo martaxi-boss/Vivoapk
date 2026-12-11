@@ -205,6 +205,9 @@
       "preservation_run": 48863250697,
       "preserved_until": "2027-03-11T19:55:06Z",
       "publication_status": "BLOCKED_GITHUB_WORKFLOW_SCOPE"
-    }
+    },
+    "canonical_release_source": "937214bbf8b4bf826029364f0f97e749a19a847f",
+    "canonical_release_request": "docs/PENDING_RELEASE.json",
+    "canonical_release_status": "REQUESTED_NOT_INSTALLED"
   }
 }

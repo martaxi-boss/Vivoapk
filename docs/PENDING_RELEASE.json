@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "project": "VivoAPK",
+  "status": "VALIDATE_AND_PUBLISH",
+  "deploy": false,
+  "source_commit": "937214bbf8b4bf826029364f0f97e749a19a847f",
+  "native_tree": "fd39177b034686255fe0b0dc204c896ccdd19478",
+  "prior_identical_native_tree_validation": {
+    "source_commit": "021711c4c76ff3444f63b8bc489128bba901b736",
+    "ci_run": 47458673549,
+    "isolated_smoke_run": 48862732257
+  },
+  "reason": "Revalidate exact source with current workflow tree to use normal GitHub release authorization; no new branch; active production unchanged until verified installation."
+}
