@@ -16,3 +16,7 @@ TV ao vivo localized, single native drawer Atualizar with Material circular refr
 ## Histórico
 
 0452f6d: recibos arquivados em [archive/0452f6d](archive/0452f6d). Não executar pedidos antigos.
+
+## Aceitação física parcial — 12:37
+
+Nome TV ao vivo aprovado pela captura. Títulos duplicados e imagens de filme/série em Continuar a ver não passaram. Candidato corretivo `6afbc797716cf0b5fd0c46584436affbcf7bb1d0` submetido à validação exata; sem deploy. Versão instalada e3bbd2a mantida. A falha visual é distinta dos gates de infraestrutura aprovados.
