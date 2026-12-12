@@ -1,0 +1,72 @@
+{
+  "schema": 2,
+  "status": "INSTALLED_ACTIVE_MAIN_ALIGNMENT_VERIFIED",
+  "source_commit": "a5510e5d669d3e68712138b788a9fe4fc4ab0d4b",
+  "native_tree": "7b8b491794afec893fb375c4b1d56ebcf5ab26d8",
+  "canonical_branch": "main",
+  "package_sha256": "c82d2882d72df21fcc6872e2bd78f0db2cf701b30725ba214e88455a90d121ca",
+  "binary_sha256": "284fce68d5233d1a58c13f471a560cf1e30911ff076a4055acd0891243569697",
+  "release_tag": "vivoapk-acceptance-a5510e5",
+  "ci_run": 48907865410,
+  "smoke_run": 48907865410,
+  "delivery_run": 48907865410,
+  "installation_receipt": "RECIBO_INSTALACAO.json",
+  "manifest": "CANDIDATO.json",
+  "vps_update_run": 48912138245,
+  "vps_update_artifact": 16589670146,
+  "update_checks_passed": 10,
+  "update_checks_total": 10,
+  "temporary_delivery_removed": true,
+  "independent_hygiene_current": "PASS",
+  "hygiene_run": 48914186837,
+  "recovery_receipt": "archive/ca49164/RECIBO_CONSOLIDACAO.json",
+  "real_client_acceptance": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
+  "new_installation_authorized": false,
+  "alignment_run": 48914260237,
+  "alignment_commit": "c2c4153986fc5695890d879f545d0d0b589704b0",
+  "hygiene_artifact": 16590513261,
+  "hygiene_receipt": {
+    "run": 48914186837,
+    "artifact": 16590513261,
+    "at": "2026-12-12T01:39:26.757866+00:00",
+    "checks_passed": 17,
+    "checks_total": 17,
+    "active_binary_verified": true,
+    "native_channels_web_local_and_public": true,
+    "rollback_verified": true,
+    "older_recoveries_verified": true,
+    "aliases": 0,
+    "old_roots": 0,
+    "staging": 0,
+    "old_dropins_absent": true,
+    "catalogue": {
+      "users": 1,
+      "devices": 2,
+      "movies": 189007,
+      "series": 71872,
+      "channels": 13680,
+      "programmes": 0,
+      "migrations": 8
+    }
+  },
+  "android_acceptance": {
+    "status": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
+    "date": "2026-12-12",
+    "source": "Owner report and screenshots in conversation",
+    "observed": {
+      "live_audio_owner_confirmed": true,
+      "group_panel_visible": true,
+      "visible_channels": 7647,
+      "example_group_count": 95,
+      "movies_series_artwork_visible": true
+    },
+    "not_established": [
+      "all channels and continuous playback stability",
+      "channel change and stream release",
+      "real VOD playback",
+      "other clients",
+      "provider catalogue reduction after refresh"
+    ],
+    "previous_version_evidence": "archive/ca49164/RECIBO_INSTALACAO.json"
+  }
+}

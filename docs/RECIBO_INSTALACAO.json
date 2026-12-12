@@ -1,31 +1,37 @@
 {
   "schema": 2,
-  "source_commit": "a5510e5d669d3e68712138b788a9fe4fc4ab0d4b",
-  "native_tree": "7b8b491794afec893fb375c4b1d56ebcf5ab26d8",
-  "release_run": 48907865410,
-  "release_receipt_artifact": 16589195424,
+  "source_commit": "ad8e7e505d4859e20f8b722072a4b89583ef12e9",
+  "native_tree": "952c211040ee96dacf4e6ef0ae7d85283c2cfa18",
+  "release_run": 48920486093,
+  "release_receipt_artifact": 16594637207,
   "install_method": "OWNER_AUTHORIZED_FERRARI_REA",
   "install_date": "2026-12-12",
-  "installed_at": "2026-12-12T01:21:05.474267+00:00",
-  "vps_update_run": 48912138245,
-  "vps_update_artifact": 16589670146,
+  "installed_at": "2026-12-12T09:21:09.121098+00:00",
+  "vps_update_run": 48957135637,
+  "vps_update_artifact": 16609337487,
   "checks": {
     "baseline_and_recovery": true,
     "exact_candidate_verified": true,
     "old_native_executable_preserved": true,
     "native_web_channels_presentation": true,
+    "exact_three_panel_web_extension": true,
     "active_exact_binary": true,
     "public_https_identity_preserved": true,
     "schema_ledger_preserved": true,
     "catalogue_and_accounts_present": true,
     "configuration_state_preserved": true,
-    "shared_services_preserved": true
+    "shared_services_preserved": true,
+    "no_delivery_staging": true,
+    "no_old_aliases_or_roots": true,
+    "old_dropins_absent": true,
+    "old_pink_services_inactive": true,
+    "no_git_checkout": true
   },
-  "checks_passed": 10,
-  "checks_total": 10,
+  "checks_passed": 16,
+  "checks_total": 16,
   "catalogue_before": {
     "users": 1,
-    "devices": 2,
+    "devices": 3,
     "movies": 189007,
     "series": 71872,
     "channels": 13680,
@@ -34,7 +40,7 @@
   },
   "catalogue_after": {
     "users": 1,
-    "devices": 2,
+    "devices": 3,
     "movies": 189007,
     "series": 71872,
     "channels": 13680,
@@ -43,55 +49,17 @@
   },
   "catalogue_counts_equal": true,
   "temporary_delivery_removed": true,
-  "free_disk_bytes_after": 27976208384,
+  "free_disk_bytes_after": 27898576896,
   "rollback": "previous_executable_available",
-  "independent_hygiene": "PASS",
-  "independent_hygiene_run": 48914186837,
-  "real_client_acceptance": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
-  "web_scope": "Web interface and clients using served Web; native independent UI acceptance pending",
-  "previous_version_receipt": "archive/ca49164/RECIBO_INSTALACAO.json",
-  "independent_audit": {
-    "run": 48914186837,
-    "artifact": 16590513261,
-    "at": "2026-12-12T01:39:26.757866+00:00",
-    "checks_passed": 17,
-    "checks_total": 17,
-    "active_binary_verified": true,
-    "native_channels_web_local_and_public": true,
-    "rollback_verified": true,
-    "older_recoveries_verified": true,
+  "hygiene": {
     "aliases": 0,
     "old_roots": 0,
     "staging": 0,
-    "old_dropins_absent": true,
-    "catalogue": {
-      "users": 1,
-      "devices": 2,
-      "movies": 189007,
-      "series": 71872,
-      "channels": 13680,
-      "programmes": 0,
-      "migrations": 8
-    }
+    "no_git_checkout": true
   },
-  "android_acceptance": {
-    "status": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
-    "date": "2026-12-12",
-    "source": "Owner report and screenshots in conversation",
-    "observed": {
-      "live_audio_owner_confirmed": true,
-      "group_panel_visible": true,
-      "visible_channels": 7647,
-      "example_group_count": 95,
-      "movies_series_artwork_visible": true
-    },
-    "not_established": [
-      "all channels and continuous playback stability",
-      "channel change and stream release",
-      "real VOD playback",
-      "other clients",
-      "provider catalogue reduction after refresh"
-    ],
-    "previous_version_evidence": "archive/ca49164/RECIBO_INSTALACAO.json"
-  }
+  "independent_hygiene": "PENDING",
+  "independent_hygiene_run": null,
+  "real_client_acceptance": "NOT_RUN",
+  "web_scope": "Exact single served Web extension for Canais, Filmes and Séries; real client visual/navigation acceptance pending; independent native clients may not use it",
+  "previous_version_receipt": "archive/a5510e5/RECIBO_INSTALACAO.json"
 }

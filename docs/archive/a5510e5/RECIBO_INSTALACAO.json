@@ -1,0 +1,97 @@
+{
+  "schema": 2,
+  "source_commit": "a5510e5d669d3e68712138b788a9fe4fc4ab0d4b",
+  "native_tree": "7b8b491794afec893fb375c4b1d56ebcf5ab26d8",
+  "release_run": 48907865410,
+  "release_receipt_artifact": 16589195424,
+  "install_method": "OWNER_AUTHORIZED_FERRARI_REA",
+  "install_date": "2026-12-12",
+  "installed_at": "2026-12-12T01:21:05.474267+00:00",
+  "vps_update_run": 48912138245,
+  "vps_update_artifact": 16589670146,
+  "checks": {
+    "baseline_and_recovery": true,
+    "exact_candidate_verified": true,
+    "old_native_executable_preserved": true,
+    "native_web_channels_presentation": true,
+    "active_exact_binary": true,
+    "public_https_identity_preserved": true,
+    "schema_ledger_preserved": true,
+    "catalogue_and_accounts_present": true,
+    "configuration_state_preserved": true,
+    "shared_services_preserved": true
+  },
+  "checks_passed": 10,
+  "checks_total": 10,
+  "catalogue_before": {
+    "users": 1,
+    "devices": 2,
+    "movies": 189007,
+    "series": 71872,
+    "channels": 13680,
+    "programmes": 0,
+    "migrations": 8
+  },
+  "catalogue_after": {
+    "users": 1,
+    "devices": 2,
+    "movies": 189007,
+    "series": 71872,
+    "channels": 13680,
+    "programmes": 0,
+    "migrations": 8
+  },
+  "catalogue_counts_equal": true,
+  "temporary_delivery_removed": true,
+  "free_disk_bytes_after": 27976208384,
+  "rollback": "previous_executable_available",
+  "independent_hygiene": "PASS",
+  "independent_hygiene_run": 48914186837,
+  "real_client_acceptance": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
+  "web_scope": "Web interface and clients using served Web; native independent UI acceptance pending",
+  "previous_version_receipt": "archive/ca49164/RECIBO_INSTALACAO.json",
+  "independent_audit": {
+    "run": 48914186837,
+    "artifact": 16590513261,
+    "at": "2026-12-12T01:39:26.757866+00:00",
+    "checks_passed": 17,
+    "checks_total": 17,
+    "active_binary_verified": true,
+    "native_channels_web_local_and_public": true,
+    "rollback_verified": true,
+    "older_recoveries_verified": true,
+    "aliases": 0,
+    "old_roots": 0,
+    "staging": 0,
+    "old_dropins_absent": true,
+    "catalogue": {
+      "users": 1,
+      "devices": 2,
+      "movies": 189007,
+      "series": 71872,
+      "channels": 13680,
+      "programmes": 0,
+      "migrations": 8
+    }
+  },
+  "android_acceptance": {
+    "status": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
+    "date": "2026-12-12",
+    "source": "Owner report and screenshots in conversation",
+    "observed": {
+      "live_audio_owner_confirmed": true,
+      "group_panel_visible": true,
+      "visible_channels": 7647,
+      "example_group_count": 95,
+      "movies_series_artwork_visible": true
+    },
+    "not_established": [
+      "all channels and continuous playback stability",
+      "channel change and stream release",
+      "real VOD playback",
+      "other clients",
+      "provider catalogue reduction after refresh"
+    ],
+    "previous_version_evidence": "archive/ca49164/RECIBO_INSTALACAO.json"
+  }
+}

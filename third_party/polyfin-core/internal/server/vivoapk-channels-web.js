@@ -1,19 +1,43 @@
 // VivoAPK commercial presentation, loaded by Polyfin's existing Web extension
 // point. Jellyfin Web 12.4: appRouter.getRouteUrl, useCurrentTab,
 // constants/libraryRoutes (native Channels tab 2), LibraryViewMenu.
-// No credentials or storage. The group menu uses the native channel API
-// and the original Jellyfin play shortcuts.
+// No credentials or storage. Shared presentation for the three library
+// panels, using the native Channels, Genres, Items and user-state APIs.
+// Jellyfin's original item shortcuts own details, playback and resume.
 ;(function () {
   var live = /^(#!?\/livetv)(?:\?([^#]*))?$/
+  var vod = /^(#!?\/(movies|tv))(?:\?([^#]*))?$/
   var marker = 'data-vivoapk-live'
   var menu = 'library-view-menu'
   var locked = null
   var pending = null
 
-  function channels(hash) {
-    var match = live.exec(hash)
-    if (!match) return hash
-    var parts = (match[2] || '').split('&')
+  function route(hash) {
+    var m=live.exec(hash)
+    if (m) return {kind:'live',host:'#liveTvPage .itemsContainer',type:'TvChannel',tab:'2'}
+    m=vod.exec(hash)
+    if (!m) return null
+    var movies=m[2]==='movies'
+    var parent='',seen=false,valid=true
+    ;(m[3] || '').split('&').forEach(function(part) {
+      var split=part.indexOf('=')
+      var key=split<0?part:part.slice(0,split)
+      try { key=decodeURIComponent(key) } catch(error) { return }
+      if (key!=='topParentId') return
+      if (seen) valid=false
+      seen=true
+      try { parent=decodeURIComponent(split<0?'':part.slice(split+1)) } catch(error) { valid=false }
+      if (!/^[a-f0-9]{32}$/i.test(parent)) valid=false
+    })
+    return {kind:movies?'movies':'series',host:movies?'#moviesPage .itemsContainer':'#tvshowsPage .itemsContainer',
+      type:movies?'Movie':'Series',collection:movies?'movies':'tvshows',title:movies?'Filmes':'Séries',
+      tab:'0',parent:parent,valid:valid}
+  }
+  function singleTab(hash) {
+    var r=route(hash)
+    if (!r || r.valid===false) return hash
+    var match = r.kind==='live'?live.exec(hash):vod.exec(hash)
+    var parts = ((r.kind==='live'?match[2]:match[3]) || '').split('&')
     var kept = []
     for (var i = 0; i < parts.length; i++) {
       if (!parts[i]) continue
@@ -21,14 +45,14 @@
       try { key = decodeURIComponent(key) } catch (error) {}
       if (key !== 'tab') kept.push(parts[i])
     }
-    kept.push('tab=2')
-    // An already valid, single tab=2 needs no navigation or reordering.
+    kept.push('tab='+r.tab)
+    // An already valid, single native tab needs no navigation or reordering.
     var tabs = parts.filter(function (part) {
       var key = part.split('=')[0]
       try { key = decodeURIComponent(key) } catch (error) {}
       return key === 'tab'
     })
-    if (tabs.length === 1 && tabs[0] === 'tab=2') return hash
+    if (tabs.length === 1 && tabs[0] === 'tab='+r.tab) return hash
     return match[1] + '?' + kept.join('&')
   }
   function ancestor(node, tag, attr, value) {
@@ -45,7 +69,7 @@
     var link = ancestor(event.target, 'A', 'href', null)
     if (!link) return
     var before = link.getAttribute('href')
-    var after = channels(before)
+    var after = singleTab(before)
     if (before !== after) link.setAttribute('href', after)
   }
   function restore(name, value, ours) {
@@ -57,15 +81,20 @@
     if (!locked) return
     restore('aria-disabled', locked.disabled, 'true')
     restore('tabindex', locked.tabindex, '-1')
+    if (locked.ownLabel) restore('aria-label',locked.label,locked.ownLabel)
     locked = null
   }
-  function lockMenu() {
+  function lockMenu(title) {
     var node = document.querySelector('button[aria-controls="library-view-menu"]')
     if (locked && locked.node !== node) unlock()
     if (!node) return
-    if (!locked) locked = {node: node, disabled: node.getAttribute('aria-disabled'), tabindex: node.getAttribute('tabindex')}
+    if (!locked) locked = {node: node, disabled: node.getAttribute('aria-disabled'), tabindex: node.getAttribute('tabindex'),label:node.getAttribute('aria-label')}
     if (node.getAttribute('aria-disabled') !== 'true') node.setAttribute('aria-disabled', 'true')
     if (node.getAttribute('tabindex') !== '-1') node.setAttribute('tabindex', '-1')
+    if (title && node.getAttribute('aria-label')!==title) {
+      locked.ownLabel=title
+      node.setAttribute('aria-label',title)
+    }
   }
   function style() {
     if (document.getElementById('vivoapkChannelsStyle')) return
@@ -90,6 +119,11 @@
     if (ui.panel && ui.panel.parentNode) ui.panel.parentNode.removeChild(ui.panel)
     if (ui.host) ui.host.removeAttribute('data-vivoapk-grouped')
     if (ui.toolbar) ui.toolbar.removeAttribute('data-vivoapk-group-toolbar')
+    if (ui.body) ui.body.removeAttribute('data-vivoapk-vod-body')
+    if (ui.route.kind!=='live') {
+      document.documentElement.removeAttribute('data-vivoapk-vod')
+      unlock()
+    }
   }
   function node(tag,name,text) {
     var n=document.createElement(tag)
@@ -111,30 +145,93 @@
       '.vivoapkGroupMain{flex:1;min-width:0}.vivoapkGroupHeading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px 0}' +
       '.vivoapkGroupGrid{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px}.vivoapkGroupCard{border:0;border-radius:4px;background:#1a222b;color:white;min-width:90px;max-width:220px;width:calc(20% - 8px);padding:0;text-align:center;cursor:pointer;overflow:hidden}' +
       '.vivoapkGroupCard img{display:block;width:100%;height:100px;object-fit:contain;background:#202529}.vivoapkGroupCard span{display:block;min-height:44px;padding:7px;overflow-wrap:break-word}' +
+      'html[data-vivoapk-vod] button[aria-controls="library-view-menu"]{cursor:default;pointer-events:none}' +
+      'html[data-vivoapk-vod] button[aria-controls="library-view-menu"] .MuiTypography-root,html[data-vivoapk-vod] button[aria-controls="library-view-menu"] .MuiButton-endIcon,html[data-vivoapk-vod] #library-view-menu{display:none!important}' +
+      'html[data-vivoapk-vod="movies"] button[aria-controls="library-view-menu"]::before{content:"Filmes";font-size:1.25em}' +
+      'html[data-vivoapk-vod="series"] button[aria-controls="library-view-menu"]::before{content:"Séries";font-size:1.25em}' +
+      '[data-vivoapk-vod-body="1"]>:not(.itemsContainer){display:none!important}' +
+      '.vivoapkGroupPanel[data-vivoapk-kind] .vivoapkGroupCard img,.vivoapkGroupPanel[data-vivoapk-kind] .vivoapkPosterPlaceholder{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fit:contain;background:#202529}' +
+      '.vivoapkGroupPanel select{background:#174274;border:1px solid #ffffff38;color:white;padding:8px;max-width:100%;margin-left:5px}' +
       '.vivoapkGroupPanel button:focus{outline:2px solid #f8d85c;outline-offset:-2px}.vivoapkGroupPage{background:#174274;border:1px solid #ffffff38;color:white;padding:8px 12px;border-radius:4px;cursor:pointer}' +
       '@media(max-width:1000px){.vivoapkGroupCard{width:calc(25% - 8px)}}@media(max-width:680px){.vivoapkGroupCard{width:calc(50% - 4px);min-width:65px}.vivoapkGroupPanel{gap:7px!important;padding:4px!important}.vivoapkGroupNav{width:32%;min-width:108px}.vivoapkGroupCard img{height:80px}.vivoapkGroupNav button{padding:10px 5px;font-size:.85em}}'
     document.head.appendChild(style)
   }
   function currentGroup(ui) {
-    return groupUI===ui && live.test(location.hash) && window.ApiClient===ui.api &&
-      ui.api.getCurrentUserId()===ui.user && ui.api.serverId()===ui.server
+    return groupUI===ui && location.hash===ui.hash && window.ApiClient===ui.api &&
+      ui.api.getCurrentUserId()===ui.user && ui.api.serverId()===ui.server &&
+      document.querySelector(ui.route.host)===ui.host
   }
-  function groupRequest(ui,args) {
-    return ui.api.getJSON(ui.api.getUrl('LiveTv/Channels',args))
+  function groupRequest(ui,args,path) {
+    return ui.api.getJSON(ui.api.getUrl(path || 'LiveTv/Channels',args))
   }
   function groupFail(ui) {
     if (!currentGroup(ui)) return
-    groupFailure={host:ui.host,user:ui.user,server:ui.server}
+    groupFailure={host:ui.host,user:ui.user,server:ui.server,hash:ui.hash}
     groupClear()
+  }
+  function refreshCatalogue(ui) {
+    if (!currentGroup(ui) || ui.refreshing || typeof ui.api.ajax!=='function') return
+    ui.refreshing=true
+    ui.refresh.disabled=true
+    ui.refreshNote.textContent='A atualizar o catálogo…'
+    function failed(error) {
+      if (!currentGroup(ui)) return
+      ui.refreshing=false
+      ui.refresh.disabled=false
+      var retry=Number(error && error.headers && error.headers.get('Retry-After'))
+      ui.refreshNote.textContent=retry>0 ?
+        'Tenta novamente em '+Math.ceil(retry/60)+' min.' :
+        'Atualização não confirmada. Tenta novamente mais tarde.'
+    }
+    ui.api.ajax({type:'POST',url:ui.api.getUrl('Polyfin/LiveTv/Refresh'),dataType:'json'}).then(function(data) {
+      if (!currentGroup(ui)) return
+      if (!data || data.Updated!==true) return failed()
+      // Reload the native group/count data after the original importer
+      // published the replacement catalogue. Removed groups disappear.
+      groupClear()
+      groupFailure=null
+      groupsFollow(true)
+    },failed)
   }
   function groupPage(ui,group,start) {
     var serial=++ui.serial
     if (ui.status) ui.status.textContent='A carregar…'
-    var args={StartIndex:start,Limit:100,Fields:'PrimaryImageAspectRatio',EnableImageTypes:'Primary',AddCurrentProgram:false}
-    if (group.Id) args.VivoAPKGroup=group.Id
+    var isLive=ui.route.kind==='live'
+    var args={StartIndex:start,Limit:100,Fields:'PrimaryImageAspectRatio',EnableImageTypes:'Primary'}
+    var path='LiveTv/Channels'
+    if (isLive) {
+      args.AddCurrentProgram=false
+      if (group.Id) args.VivoAPKGroup=group.Id
+    } else {
+      path='Items'
+      args.ParentId=ui.parent
+      args.IncludeItemTypes=ui.route.type
+      args.Recursive=true
+      args.EnableUserData=true
+      args.SortBy=ui.sort.key
+      args.SortOrder=ui.sort.order
+      if (group.Id) args.GenreIds=group.Id
+      if (group.Special==='recent') {
+        // Latest is the original, bounded recent-items row, not a second catalogue.
+        path='Items/Latest'
+        delete args.StartIndex
+        delete args.SortBy
+        delete args.SortOrder
+        delete args.Recursive
+        start=0
+      } else if (group.Special==='resume') {
+        path='UserItems/Resume'
+        args.IncludeItemTypes=ui.route.kind==='series'?'Episode':'Movie'
+        delete args.SortBy
+        delete args.SortOrder
+        delete args.Recursive
+        args.EnableTotalRecordCount=true
+      }
+    }
     if (group.Favorite) args.IsFavorite=true
-    groupRequest(ui,args).then(function(page) {
+    groupRequest(ui,args,path).then(function(page) {
       if (!currentGroup(ui) || serial!==ui.serial) return
+      if (group.Special==='recent' && Array.isArray(page)) page={Items:page,TotalRecordCount:page.length}
       if (!page || !Array.isArray(page.Items) || typeof page.TotalRecordCount!=='number') return groupFail(ui)
       ui.group=group
       ui.start=start
@@ -142,6 +239,7 @@
       if (!ui.panel) {
         groupStyle()
         ui.panel=node('div','vivoapkGroupPanel')
+        if (!isLive) ui.panel.setAttribute('data-vivoapk-kind',ui.route.kind)
         ui.nav=node('nav','vivoapkGroupNav')
         ui.nav.setAttribute('aria-label','Categorias')
         var main=node('section','vivoapkGroupMain')
@@ -158,7 +256,34 @@
         ui.next.addEventListener('click',function(){groupPage(ui,ui.group,ui.start+100)})
         controls.appendChild(ui.prev)
         controls.appendChild(ui.next)
+        if (typeof ui.api.ajax==='function') {
+          ui.refresh=node('button','vivoapkGroupPage','Atualizar')
+          ui.refresh.type='button'
+          ui.refresh.setAttribute('aria-label','Atualizar catálogo')
+          ui.refresh.addEventListener('click',function(){refreshCatalogue(ui)})
+          controls.appendChild(ui.refresh)
+        }
+        if (!isLive) {
+          var sorts=[{name:'Título A–Z',key:'SortName',order:'Ascending'},{name:'Título Z–A',key:'SortName',order:'Descending'},
+            {name:'Mais recentes',key:'DateCreated',order:'Descending'},{name:'Ano',key:'ProductionYear',order:'Descending'}]
+          ui.sortControl=node('select')
+          ui.sortControl.setAttribute('aria-label','Ordenar')
+          sorts.forEach(function(sort,i) {
+            var option=node('option','',sort.name)
+            option.value=String(i)
+            ui.sortControl.appendChild(option)
+          })
+          ui.sortControl.value='0'
+          ui.sortControl.addEventListener('change',function() {
+            ui.sort=sorts[Number(ui.sortControl.value)] || sorts[0]
+            groupPage(ui,ui.group,0)
+          })
+          controls.appendChild(ui.sortControl)
+        }
         bar.appendChild(controls)
+        ui.refreshNote=node('span','',ui.afterRefresh?'Catálogo atualizado.':'')
+        ui.refreshNote.setAttribute('aria-live','polite')
+        bar.appendChild(ui.refreshNote)
         main.appendChild(bar)
         ui.grid=node('div','vivoapkGroupGrid')
         main.appendChild(ui.grid)
@@ -180,86 +305,155 @@
           ui.toolbar=menuButton.closest('.MuiToolbar-root')
           if (ui.toolbar) ui.toolbar.setAttribute('data-vivoapk-group-toolbar','1')
         }
+        if (!isLive) {
+          // ItemsView's native alphabet picker is a sibling of ItemsContainer.
+          // The panel has its own sorting and pagination, so do not leave
+          // an orphaned control targeting the hidden original grid.
+          if (ui.host.parentNode && ui.host.parentNode.classList &&
+              ui.host.parentNode.classList.contains('padded-bottom-page')) {
+            ui.body=ui.host.parentNode
+            ui.body.setAttribute('data-vivoapk-vod-body','1')
+          }
+          document.documentElement.setAttribute('data-vivoapk-vod',ui.route.kind)
+          lockMenu(ui.route.title)
+        }
       }
       ui.buttons.forEach(function(b){b.button.setAttribute('aria-pressed',b.group===group?'true':'false')})
       ui.status.textContent=group.Name+' · '+(ui.total?(start+1)+'–'+Math.min(start+page.Items.length,ui.total)+' de '+ui.total:'0')
       ui.prev.disabled=start===0
-      ui.next.disabled=start+page.Items.length>=ui.total || page.Items.length===0
+      ui.next.disabled=group.Special==='recent' || start+page.Items.length>=ui.total || page.Items.length===0
+      if (ui.sortControl) ui.sortControl.disabled=!!group.Special
       while (ui.grid.firstChild) ui.grid.removeChild(ui.grid.firstChild)
       page.Items.forEach(function(item) {
-        if (!item || item.Type!=='TvChannel' || !/^[a-f0-9]{32}$/i.test(item.Id)) return
+        var expected=group.Special==='resume' && ui.route.kind==='series'?'Episode':ui.route.type
+        if (!item || item.Type!==expected || !/^[a-f0-9]{32}$/i.test(item.Id)) return
         var button=node('button','vivoapkGroupCard card itemAction')
+        var label=item.Name || (isLive?'Canal':ui.route.type==='Movie'?'Filme':'Série')
+        if (item.Type==='Episode' && item.SeriesName) label=item.SeriesName+' · '+label
+        var ticks=Number(item.UserData && item.UserData.PlaybackPositionTicks)||0
         button.type='button'
-        button.setAttribute('data-action','play')
+        button.setAttribute('data-action',isLive?'play':group.Special==='resume' && ticks>0?'resume':'link')
         button.setAttribute('data-id',item.Id)
         button.setAttribute('data-serverid',ui.server)
-        button.setAttribute('data-type','TvChannel')
-        button.setAttribute('data-mediatype','Video')
-        button.setAttribute('data-isfolder','false')
-        button.setAttribute('aria-label',item.Name || 'Canal')
-        if (item.ImageTags && item.ImageTags.Primary) {
+        button.setAttribute('data-type',item.Type)
+        button.setAttribute('data-mediatype',isLive?'Video':item.MediaType || 'Video')
+        button.setAttribute('data-isfolder',item.Type==='Series'?'true':'false')
+        if (!isLive) {
+          button.setAttribute('data-context',ui.route.collection)
+          button.setAttribute('data-parentid',ui.parent)
+          if (ticks>0) button.setAttribute('data-positionticks',String(ticks))
+        }
+        button.setAttribute('aria-label',label)
+        var imageId=item.Id,imageTag=item.ImageTags && item.ImageTags.Primary
+        if (item.Type==='Episode' && /^[a-f0-9]{32}$/i.test(item.SeriesId || '') && item.SeriesPrimaryImageTag) {
+          imageId=item.SeriesId
+          imageTag=item.SeriesPrimaryImageTag
+        }
+        if (imageTag) {
           var img=node('img')
           img.alt=''
-          img.src=ui.api.getUrl('Items/'+item.Id+'/Images/Primary',{tag:item.ImageTags.Primary,maxWidth:300})
+          img.src=ui.api.getUrl('Items/'+imageId+'/Images/Primary',{tag:imageTag,maxWidth:300})
           img.setAttribute('loading','lazy')
           button.appendChild(img)
-        }
-        button.appendChild(node('span','',item.Name || 'Canal'))
+        } else if (!isLive) button.appendChild(node('div','vivoapkPosterPlaceholder'))
+        button.appendChild(node('span','',label))
         ui.grid.appendChild(button)
       })
-      if (!page.Items.length) ui.grid.appendChild(node('p','','Nenhum canal nesta categoria.'))
+      if (!ui.grid.firstChild) ui.grid.appendChild(node('p','',isLive?'Nenhum canal nesta categoria.':'Nenhum título nesta categoria.'))
     },function(){if(serial===ui.serial)groupFail(ui)})
   }
-  function groupsFollow() {
+  function groupsFollow(afterRefresh) {
     if (typeof window==='undefined' || !window.ApiClient) {groupClear();return}
-    var api=window.ApiClient
-    if (typeof api.getJSON!=='function' || typeof api.getUrl!=='function' || typeof api.getCurrentUserId!=='function' || typeof api.serverId!=='function') return
+    var api=window.ApiClient,r=route(location.hash)
+    if (!r || r.valid===false || typeof api.getJSON!=='function' || typeof api.getUrl!=='function' ||
+        typeof api.getCurrentUserId!=='function' || typeof api.serverId!=='function') {groupClear();return}
     var user=api.getCurrentUserId(),server=api.serverId()
-    var host=document.querySelector('#liveTvPage .itemsContainer')
+    var host=document.querySelector(r.host)
     if (!host || !user || !server) {groupClear();return}
-    if (groupUI && groupUI.host===host && currentGroup(groupUI) && (!groupUI.panel || groupUI.panel.parentNode===host)) return
+    if (groupUI && groupUI.host===host && currentGroup(groupUI) && (!groupUI.panel || groupUI.panel.parentNode===host)) {
+      if (groupUI.panel && r.kind!=='live') lockMenu(r.title)
+      return
+    }
     groupClear()
-    if (groupFailure && groupFailure.host===host && groupFailure.user===user && groupFailure.server===server) return
-    var ui={host:host,api:api,user:user,server:server,serial:0}
+    if (groupFailure && groupFailure.host===host && groupFailure.user===user && groupFailure.server===server && groupFailure.hash===location.hash) return
+    var ui={host:host,api:api,user:user,server:server,serial:0,afterRefresh:afterRefresh===true,
+      route:r,hash:location.hash,sort:{key:'SortName',order:'Ascending'}}
     groupUI=ui
-    groupRequest(ui,{VivoAPKGroups:true,AddCurrentProgram:false}).then(function(data){
+    function open(groups,total) {
       if (!currentGroup(ui)) return
-      if (!data || !Array.isArray(data.Groups) || !data.Groups.length) return groupFail(ui)
-      var groups=data.Groups.filter(function(g){return g && typeof g.Id==='string' && g.Id && typeof g.Name==='string' && typeof g.Count==='number' && g.Count>0})
-      if (!groups.length) return groupFail(ui)
-      ui.groups=[{Name:'Todos',Count:data.TotalRecordCount},{Name:'Favoritos',Favorite:true}].concat(groups)
-      groupPage(ui,groups[0],0)
+      ui.groups=[{Name:'Todos'},{Name:'Favoritos',Favorite:true}]
+      if (r.kind==='live') ui.groups[0].Count=total
+      else ui.groups=ui.groups.concat([{Name:'Recentemente adicionados',Special:'recent'},{Name:'Continuar a ver',Special:'resume'}])
+      ui.groups=ui.groups.concat(groups)
+      groupPage(ui,ui.afterRefresh || !groups.length ? ui.groups[0] : groups[0],0)
+    }
+    if (r.kind==='live') {
+      groupRequest(ui,{VivoAPKGroups:true,AddCurrentProgram:false}).then(function(data){
+        if (!currentGroup(ui)) return
+        if (!data || !Array.isArray(data.Groups) || typeof data.TotalRecordCount!=='number') return groupFail(ui)
+        open(data.Groups.filter(function(g){return g && typeof g.Id==='string' && g.Id && typeof g.Name==='string' && typeof g.Count==='number' && g.Count>0}),data.TotalRecordCount)
+      },function(){groupFail(ui)})
+      return
+    }
+    // Resolve only the signed-in user's existing library, never mix the
+    // movie and series catalogues or guess an unrecognised parent ID.
+    groupRequest(ui,{UserId:ui.user},'UserViews').then(function(data) {
+      if (!currentGroup(ui)) return
+      if (!data || !Array.isArray(data.Items)) return groupFail(ui)
+      var views=data.Items.filter(function(view) {
+        return view && view.CollectionType===r.collection && /^[a-f0-9]{32}$/i.test(view.Id) &&
+          (!r.parent || r.parent.toLowerCase()===view.Id.toLowerCase())
+      })
+      if (views.length!==1) return groupFail(ui)
+      ui.parent=views[0].Id
+      // /Genres preserves the catalogue's native option order.
+      return groupRequest(ui,{ParentId:ui.parent,IncludeItemTypes:r.type},'Genres').then(function(data) {
+        if (!currentGroup(ui)) return
+        if (!data || !Array.isArray(data.Items)) return groupFail(ui)
+        var seen={}
+        var groups=data.Items.filter(function(g){
+          if (!g || typeof g.Name!=='string' || !g.Name || !/^[a-f0-9]{32}$/i.test(g.Id) || seen[g.Id.toLowerCase()]) return false
+          seen[g.Id.toLowerCase()]=true
+          return true
+        })
+        open(groups)
+      },function(){groupFail(ui)})
     },function(){groupFail(ui)})
   }
 
   function follow() {
-    var current = location.hash
-    if (!live.test(current)) {
-      pending = null
-      groupFailure = null
+    var current=location.hash,r=route(current)
+    if (!r || r.valid===false) {
+      pending=null
+      groupFailure=null
       groupClear()
       document.documentElement.removeAttribute(marker)
       unlock()
       return
     }
-    document.documentElement.setAttribute(marker, 'channels')
-    style()
-    var next = channels(current)
-    if (next !== current) {
-      if (pending !== current) {
-        pending = current
-        // Replace the invalid entry, not the browser's preceding home page.
-        // A real fragment navigation also informs Jellyfin's hash router.
+    if (groupUI && groupUI.hash!==current) groupClear()
+    if (r.kind==='live') {
+      document.documentElement.setAttribute(marker,'channels')
+      style()
+      lockMenu()
+    } else {
+      document.documentElement.removeAttribute(marker)
+      if (!groupUI || !groupUI.panel) unlock()
+    }
+    var next=singleTab(current)
+    if (next!==current) {
+      if (pending!==current) {
+        pending=current
+        // Replace the invalid entry without adding another browser-history entry.
         location.replace(next)
       }
-    } else {
-      pending = null
+      return
     }
-    lockMenu()
-    if (next === current) groupsFollow()
+    pending=null
+    groupsFollow()
   }
   function preventMenu(event) {
-    if (!live.test(location.hash)) return
+    if (!live.test(location.hash) && !(groupUI && groupUI.panel && currentGroup(groupUI) && groupUI.route.kind!=='live')) return
     if (!ancestor(event.target, 'BUTTON', 'aria-controls', menu)) return
     if (event.type === 'keydown' && event.keyCode !== 13 && event.keyCode !== 32 && event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
