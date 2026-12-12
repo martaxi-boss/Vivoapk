@@ -61,6 +61,8 @@ func (p parts) any() bool { return p.live || p.movies || p.series }
 type downloaded struct {
 	got            parts
 	entries        []Entry
+	// The upstream category response's order, independent of stream order.
+	liveCategoryOrder []string
 	movies, series []Title
 	// xtream tells movies and series are an Xtream account's lists; an
 	// M3U playlist's are among its entries.
@@ -93,6 +95,7 @@ func (d *downloaded) merge(more downloaded) {
 	}
 	if more.got.live && !d.got.live {
 		d.entries, d.got.live = more.entries, true
+		d.liveCategoryOrder = more.liveCategoryOrder
 	}
 	if more.got.movies && !d.got.movies {
 		d.movies, d.got.movies = more.movies, true
@@ -299,7 +302,7 @@ func fetchXtream(ctx context.Context, client requester, account Account, confine
 			}
 			d.entries = append(d.entries, e)
 			return nil
-		}); err != nil {
+		}, &d.liveCategoryOrder); err != nil {
 			return d, err
 		}
 	}
@@ -332,10 +335,11 @@ func (a Account) api(action string) string {
 // xtreamCategories reads the names of a category list of the player API,
 // one category at a time; null is a list of none. A list of more than
 // maxCategories is ErrTooLarge.
-func xtreamCategories(ctx context.Context, client requester, account Account, confined bool, action string) (map[text]string, error) {
+func xtreamCategories(ctx context.Context, client requester, account Account, confined bool, action string, order ...*[]string) (map[text]string, error) {
 	var names map[text]string
 	err := download(ctx, client, account.api(action), confined, maxListSize, func(body io.Reader) error {
 		names = map[text]string{}
+		for _, ordered := range order { *ordered = nil }
 		decoder := json.NewDecoder(body)
 		switch opening, err := decoder.Token(); {
 		case err != nil:
@@ -356,7 +360,9 @@ func xtreamCategories(ctx context.Context, client requester, account Account, co
 			if err := decoder.Decode(&category); err != nil {
 				return jsonError(err)
 			}
-			names[category.ID] = strings.TrimSpace(category.Name)
+			name := strings.TrimSpace(category.Name)
+			names[category.ID] = name
+			for _, ordered := range order { *ordered = append(*ordered, name) }
 		}
 		return nil
 	})
@@ -386,8 +392,8 @@ func eachItem[T any](body io.Reader, item func(T) error) error {
 
 // fetchXtreamLive lists an Xtream account's live channels, with the days
 // of their archive (tv_archive and tv_archive_duration).
-func fetchXtreamLive(ctx context.Context, client requester, account Account, confined, hls bool, add func(Entry) error) error {
-	names, err := xtreamCategories(ctx, client, account, confined, "get_live_categories")
+func fetchXtreamLive(ctx context.Context, client requester, account Account, confined, hls bool, add func(Entry) error, order ...*[]string) error {
+	names, err := xtreamCategories(ctx, client, account, confined, "get_live_categories", order...)
 	if err != nil {
 		return err
 	}

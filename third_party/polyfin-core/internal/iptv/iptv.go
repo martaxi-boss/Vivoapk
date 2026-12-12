@@ -430,7 +430,7 @@ func (s *Service) Add(ctx context.Context, scope addons.Scope, source NewSource,
 			}
 			if !source.DeferredImport {
 				if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {return err}
-				if err := s.reconcile(ctx, tx, addon.ID, at); err != nil {return err}
+				if err := s.reconcile(ctx, tx, addon.ID, at, list.liveCategoryOrder); err != nil {return err}
 			}
 			if source.InitiallyDisabled {
 				if _,err:=tx.Exec(ctx,"UPDATE addons SET enabled=false WHERE id=$1 AND owner_id=$2",addon.ID,scope.Owner);err!=nil{return err}
@@ -552,7 +552,7 @@ func (s *Service) Update(ctx context.Context, scope addons.Scope, id accounts.ID
 			return err
 		}
 		if refetched || changes.Options != nil {
-			return s.reconcile(ctx, tx, id, at)
+				return s.reconcile(ctx, tx, id, at, list.liveCategoryOrder)
 		}
 		return nil
 	})
@@ -776,7 +776,7 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 			if err := s.stored(ctx, tx, addon.ID, list, at); err != nil {
 				return err
 			}
-			if err := s.reconcile(ctx, tx, addon.ID, at); err != nil {
+			if err := s.reconcile(ctx, tx, addon.ID, at, list.liveCategoryOrder); err != nil {
 				return err
 			}
 			// Recheck after COPY and reconciliation, including the original

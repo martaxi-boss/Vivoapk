@@ -52,6 +52,8 @@ func TestVivoAPKCommercialLivePlaybackHTTP(t *testing.T) {
 	}
 	if len(segments)<3{t.Fatal("fixture must contain at least three real segments")}
 	var active,peak,hits atomic.Int32
+	var reverseCategories atomic.Bool
+	reverseCategories.Store(true)
 	provider:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		if r.URL.Path=="/player_api.php"{
 			q:=r.URL.Query()
@@ -59,8 +61,11 @@ func TestVivoAPKCommercialLivePlaybackHTTP(t *testing.T) {
 			var v any
 			switch q.Get("action"){
 			case "":v=map[string]any{"user_info":map[string]any{"auth":1,"max_connections":"1","allowed_output_formats":[]string{"m3u8"}}}
-			case "get_live_categories":v=[]map[string]any{{"category_id":"1","category_name":"Fixture"}}
-			case "get_live_streams":v=[]map[string]any{{"stream_id":1,"name":"Fixture A","category_id":"1","num":1},{"stream_id":2,"name":"Fixture B","category_id":"1","num":2}}
+			case "get_live_categories":
+				categories:=[]map[string]any{{"category_id":"1","category_name":"Fixture A"},{"category_id":"2","category_name":"Fixture B"}}
+				if reverseCategories.Load(){categories[0],categories[1]=categories[1],categories[0]}
+				v=categories
+			case "get_live_streams":v=[]map[string]any{{"stream_id":1,"name":"Fixture A","category_id":"1","num":1},{"stream_id":2,"name":"Fixture B","category_id":"2","num":2}}
 			default:http.NotFound(w,r);return
 			}
 			_ = json.NewEncoder(w).Encode(v)
@@ -119,6 +124,16 @@ func TestVivoAPKCommercialLivePlaybackHTTP(t *testing.T) {
 	if code:=s.get(t,"/LiveTv/Channels?AddCurrentProgram=false",token,&channels);code!=http.StatusOK||len(channels.Items)!=2{
 		t.Fatal("commercial native channel listing",code)
 	}
+	// The raw category response is intentionally unlike the stream list.
+	// Import and subsequent authorized refresh must follow it without
+	// changing channel IDs or recreating a parallel catalogue.
+	if channels.Items[0].Name!="Fixture B" || channels.Items[1].Name!="Fixture A" {t.Fatal("provider category order lost during import")}
+	original:=map[string]string{channels.Items[0].Name:channels.Items[0].Id,channels.Items[1].Name:channels.Items[1].Id}
+	reverseCategories.Store(false)
+	if err:=s.iptv.Refresh(ctx,scope,origin.ID,true);err!=nil{t.Fatal("category refresh",err)}
+	if code:=s.get(t,"/LiveTv/Channels?AddCurrentProgram=false",token,&channels);code!=http.StatusOK||len(channels.Items)!=2||channels.Items[0].Name!="Fixture A"||channels.Items[1].Name!="Fixture B"{t.Fatal("provider order not refreshed",code)}
+	for _,item:=range channels.Items{if original[item.Name]!=item.Id{t.Fatal("category order changed native channel identity")}}
+	t.Log("COMMERCIAL_XTREAM_CATEGORY_ORDER=PASS")
 	profile,err:=os.ReadFile(filepath.Join(playbackFixtures,"profiles","jellyfin-web-chrome.json"))
 	if err!=nil{t.Fatal(err)}
 	serverURL,err:=url.Parse(s.url)
