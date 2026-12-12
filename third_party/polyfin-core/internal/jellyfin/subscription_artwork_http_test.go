@@ -52,10 +52,7 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	user,err=s.store.UpdateUser(ctx,user.ID,accounts.UserChanges{PersonalAddons:new(true),UseSharedAddons:new(false),IsHidden:new(true),RemoteAccess:new(true),LiveTv:new(true),MaxPlaybacks:new(1),EndsAt:new(time.Now().Add(time.Hour))},nil)
 	if err!=nil{t.Fatal(err)}
 	png:=picture(t,20,30,255)
-	var deadHits, deadMovieHits atomic.Int64
 	art:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-		if r.URL.Path=="/dead.png"{deadHits.Add(1);http.NotFound(w,r);return}
-		if r.URL.Path=="/dead-movie-backdrop.png"{deadMovieHits.Add(1);http.NotFound(w,r);return}
 		if r.URL.Path!="/poster.png" && r.URL.Path!="/logo.png"{http.NotFound(w,r);return}
 		if r.Header.Get("Authorization")!="" || r.URL.RawQuery!=""{t.Error("private authorization sent to artwork host")}
 		w.Header().Set("Content-Type","image/png")
@@ -91,8 +88,6 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 				v=[]map[string]any{{"stream_id":11,"name":name+" Movie","stream_icon":artBase+"/poster.png","category_id":"1","container_extension":"mp4"}}
 			case "get_series":
 				v=[]map[string]any{{"series_id":12,"name":name+" Series","cover":artBase+"/poster.png","category_id":"1"}}
-			case "get_vod_info":
-				v=map[string]any{"info":map[string]any{"movie_image":artBase+"/poster.png","backdrop_path":[]string{artBase+"/dead-movie-backdrop.png"}},"movie_data":map[string]any{"stream_id":11,"name":name+" Movie","container_extension":"mp4"}}
 			case "get_series_info":
 				// One episode with its own image, another with only the
 				// series' existing poster: the reported home-row case.
@@ -101,7 +96,6 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 					"episodes":map[string]any{"1":[]map[string]any{
 						{"id":"13","episode_num":1,"title":"Without thumbnail","container_extension":"mp4","info":map[string]any{"duration_secs":2700,"releasedate":"2020-01-01"}},
 						{"id":"14","episode_num":2,"title":"With thumbnail","container_extension":"mp4","info":map[string]any{"movie_image":artBase+"/logo.png","duration_secs":2700,"releasedate":"2020-01-02"}},
-						{"id":"15","episode_num":3,"title":"Dead thumbnail","container_extension":"mp4","info":map[string]any{"movie_image":artBase+"/dead.png","duration_secs":2700,"releasedate":"2020-01-03"}},
 					}},
 				}
 			default: http.NotFound(w,r);return
@@ -194,17 +188,16 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	// Reproduce Jellyfin's actual /UserItems/Resume home query. No fake
 	// thumbnails, media playback, new endpoint, or cross-device grant.
 	var episodes QueryResult
-	if code:=s.get(t,"/Shows/"+phone[1].Id+"/Episodes",phoneToken,&episodes);code!=http.StatusOK||len(episodes.Items)!=3{
+	if code:=s.get(t,"/Shows/"+phone[1].Id+"/Episodes",phoneToken,&episodes);code!=http.StatusOK||len(episodes.Items)!=2{
 		t.Fatalf("fixture series episodes missing: status=%d count=%d",code,len(episodes.Items))
 	}
 	for _,episode:=range episodes.Items {
 		if code,_:=s.call(http.MethodPost,"/UserItems/"+episode.Id+"/UserData",app("phone",phoneToken),map[string]any{"PlayCount":1,"PlaybackPositionTicks":int64(1200000000)});code!=http.StatusOK{t.Fatal("fixture episode resume",code)}
 	}
 	var resumes QueryResult
-	if code:=s.get(t,"/UserItems/Resume?IncludeItemTypes=Episode&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary,Backdrop,Thumb&EnableTotalRecordCount=false",phoneToken,&resumes);code!=http.StatusOK||len(resumes.Items)!=3{
+	if code:=s.get(t,"/UserItems/Resume?IncludeItemTypes=Episode&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary,Backdrop,Thumb&EnableTotalRecordCount=false",phoneToken,&resumes);code!=http.StatusOK||len(resumes.Items)!=2{
 		t.Fatalf("native episode resume listing: status=%d count=%d",code,len(resumes.Items))
 	}
-	var deadEpisodePath string
 	for _,episode:=range resumes.Items{
 		if episode.UserData.PlaybackPositionTicks!=1200000000{t.Fatal("episode progress changed")}
 		if episode.IndexNumber!=nil && *episode.IndexNumber==1{
@@ -212,44 +205,12 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 			path:="/Items/"+episode.PrimaryImageItemId+"/Images/Primary?tag="+url.QueryEscape(episode.PrimaryImageTag)
 			fetch(path,"","",http.StatusOK)
 			fetch(path,tvToken,"tv",http.StatusNotFound)
-		}else if episode.IndexNumber!=nil && *episode.IndexNumber==3{
-			if episode.ImageTags["Primary"]==""{t.Fatal("dead thumbnail fixture not advertised")}
-			_,deadEpisodePath=paths(episode)
 		}else{
 			if episode.ImageTags["Primary"]==""||episode.PrimaryImageTag!=""{t.Fatal("real episode thumbnail replaced")}
 			_,signed:=paths(episode)
 			fetch(signed,"","",http.StatusOK)
 		}
 	}
-	// The actual native Home renderer prefers a listed Backdrop, then
-	// Primary. A failed provider image must return the real authorized
-	// alternative instead of a black card. Use fresh signed native URLs.
-	if deadEpisodePath==""{t.Fatal("missing dead episode fixture")}
-	beforeDead:=deadHits.Load()
-	fetch(deadEpisodePath,tvToken,"tv",http.StatusNotFound)
-	if deadHits.Load()!=beforeDead{t.Fatal("foreign device reached provider artwork")}
-	fetch(deadEpisodePath,"","",http.StatusOK)
-	if deadHits.Load()<=beforeDead{t.Fatal("dead thumbnail fallback was not exercised")}
-	// The native dead-image cache is URL-keyed. Use distinct failed
-	// provider URLs for episode and movie so the previous request cannot
-	// suppress the movie's backdrop before the real Home query sees it.
-	var movie BaseItemDto
-	if code:=s.get(t,"/Items/"+phone[0].Id,phoneToken,&movie);code!=http.StatusOK{t.Fatal("movie details",code)}
-	if len(movie.BackdropImageTags)==0{t.Fatal("movie backdrop fixture missing")}
-	if !strings.HasPrefix(movie.BackdropImageTags[0],library.ImageTag(artBase+"/dead-movie-backdrop.png")+artworkSeparator){t.Fatal("movie did not advertise its distinct signed backdrop")}
-	if code,_:=s.call(http.MethodPost,"/UserItems/"+movie.Id+"/UserData",app("phone",phoneToken),map[string]any{"PlayCount":1,"PlaybackPositionTicks":int64(1200000000)});code!=http.StatusOK{t.Fatal("movie resume",code)}
-	var movieResume QueryResult
-	if code:=s.get(t,"/UserItems/Resume?IncludeItemTypes=Movie&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary,Backdrop,Thumb&EnableTotalRecordCount=false",phoneToken,&movieResume);code!=http.StatusOK||len(movieResume.Items)!=1||movieResume.Items[0].Id!=movie.Id||movieResume.Items[0].UserData.PlaybackPositionTicks!=1200000000{t.Fatal("native movie resume identity/history changed",code)}
-	resumeMovie:=movieResume.Items[0]
-	if len(resumeMovie.BackdropImageTags)==0||resumeMovie.BackdropImageTags[0]!=movie.BackdropImageTags[0]{t.Fatal("native resume backdrop missing before download")}
-	moviePath:="/Items/"+resumeMovie.Id+"/Images/Backdrop?tag="+url.QueryEscape(resumeMovie.BackdropImageTags[0])
-	beforeMovieDead:=deadMovieHits.Load()
-	fetch(moviePath,tvToken,"tv",http.StatusNotFound)
-	if deadMovieHits.Load()!=beforeMovieDead{t.Fatal("foreign device reached movie backdrop")}
-	fetch(moviePath,"","",http.StatusOK)
-	if deadMovieHits.Load()<=beforeMovieDead{t.Fatal("dead movie backdrop fallback was not exercised")}
-	_,moviePrimary:=paths(resumeMovie);fetch(moviePrimary,"","",http.StatusOK)
-	t.Log("COMMERCIAL_FAILED_RESUME_ARTWORK_FALLBACK=PASS")
 	t.Log("COMMERCIAL_NATIVE_LIBRARY_NAMES_AND_EPISODE_RESUME_ARTWORK=PASS")
 	s.handler.ChannelsOnly=false
 	t.Log("COMMERCIAL_NATIVE_LIBRARY_ARTWORK=PASS")

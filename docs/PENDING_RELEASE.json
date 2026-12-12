@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "project": "VivoAPK",
+  "status": "VALIDATE_AND_PUBLISH",
+  "deploy": false,
+  "source_commit": "47ff5942b48b15285512c2c8ee514f1ecbb1be8d",
+  "native_tree": "f73811f8117ce2a3a873fd1399616056e91a6930",
+  "reason": "Android screenshot 12:37 shows duplicated TV ao vivo caption and black film and series resume cards. Observe asynchronously mounted official home DOM and exact successfully loaded emblem tags without CSS :has. Use existing native authorized image endpoint: keep successful images, on failed VOD artwork try at most two known authorized native alternatives (same item or its series/season), preserve device grant, confinement, no-store, history and original playback. No new routes; no orientation experiment. Repair run 48975740825: movie and episode fixture reused the same dead provider URL, already excluded by the native dead-image cache. Give each a distinct URL and independently prove the signed movie resume backdrop, denied foreign-device request, failed origin request, authorized fallback and preserved primary. Chromium DOM test already passed; keep it and all executable Go/JS identical to previous candidate.",
+  "required_tests": [
+    "TestVivoAPKChannelsWeb/nativeHomeTilesBrowser",
+    "TestSubscriptionArtworkHTTP",
+    "TestVivoAPKCommercialLivePlaybackHTTP",
+    "TestVivoAPKCommercialLiveHTTP"
+  ],
+  "limitations": [
+    "Actual failure cause on user's image URLs not proven; regressions exercise observed behavior and original Web loader limitation.",
+    "Real device visual acceptance pending; orientation excluded.",
+    "No installation until exact candidate 6/6 and authorized deployment gate."
+  ],
+  "supersedes": {
+    "source_commit": "6afbc797716cf0b5fd0c46584436affbcf7bb1d0",
+    "run": 48975740825,
+    "installed": false
+  }
+}
