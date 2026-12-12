@@ -3,9 +3,9 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "8befc27f78620e5a789d7b6c3d8fd1176ac379d7",
-  "native_tree": "e733d9186c05b0877aa4c2f7907b97bf6ebc6a6e",
-  "reason": "Owner confirmed live audio. Default TV/Movies/Series via native arrangeViews; manual authenticated refresh of device-bound provider catalogue via native IPTV.Refresh; keep 12h scheduler.",
+  "source_commit": "ad8e7e505d4859e20f8b722072a4b89583ef12e9",
+  "native_tree": "952c211040ee96dacf4e6ef0ae7d85283c2cfa18",
+  "reason": "Owner authorized single Filmes and Séries panels using the existing Channels extension, native genres, scoped listings, favorites, latest, resume and device refresh. Reuse 8befc27 validated code; no playback changes or deployment.",
   "required_tests": [
     "TestSubscriptionArtworkHTTP",
     "TestVivoAPKChannelsWeb",
@@ -13,9 +13,9 @@
     "TestVivoAPKCommercialLiveHTTP"
   ],
   "limitations": [
-    "User-specific explicit library ordering remains respected.",
-    "Web button available in Jellyfin Web and clients using the existing Web extension; independent native clients do not automatically gain it.",
-    "Native provider refresh may be rate limited, fail or outlast the HTTP connection; no success announced without fresh complete publication.",
-    "Physical client verification and provider-reduced catalogue acceptance pending."
+    "Jellyfin Web 12.4 source anchors verified; physical Android/Web navigation, layout, and real playback acceptance still required.",
+    "Recent items use the original bounded latest endpoint; global native search remains available.",
+    "Independent native clients do not automatically gain the Web presentation.",
+    "Audio and subtitle regression is a separate phase; the audio-confirmed production version remains untouched."
   ]
 }
