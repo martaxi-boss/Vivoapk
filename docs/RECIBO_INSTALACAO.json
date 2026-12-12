@@ -58,54 +58,8 @@
     "staging": 0,
     "no_git_checkout": true
   },
-  "independent_hygiene": "PASS",
+  "independent_hygiene": "PENDING",
   "real_client_acceptance": "NOT_RUN",
   "web_scope": "Exact three-panel extension, previous correction; no orientation experiment; visual client acceptance pending",
-  "previous_version_receipt": "archive/ad8e7e5/RECIBO_INSTALACAO.json",
-  "independent_hygiene_run": 48967519445,
-  "independent_audit": {
-    "run": 48967519445,
-    "artifact": 16613313721,
-    "at": "2026-12-12T11:15:09.189943+00:00",
-    "checks_passed": 19,
-    "checks_total": 19,
-    "checks": {
-      "canonical_root": true,
-      "active_binary_matches_manifest": true,
-      "vivoapk_active": true,
-      "postgresql_active": true,
-      "nginx_active": true,
-      "local_public_https_identity": true,
-      "no_git_checkout": true,
-      "no_delivery_staging": true,
-      "old_pink_services_inactive": true,
-      "recovery_preserved": true,
-      "current_recovery_preserved": true,
-      "no_old_aliases_or_roots": true,
-      "old_dropins_absent": true,
-      "catalogue_readonly": true,
-      "new_immediate_recovery_preserved": true,
-      "latest_immediate_recovery_preserved": true,
-      "ad8e7e5_immediate_recovery_preserved": true,
-      "0452f6d_immediate_recovery_preserved": true,
-      "native_channels_web_local_and_public": true
-    },
-    "active_binary_verified": true,
-    "native_channels_web_local_and_public": true,
-    "rollback_verified": true,
-    "older_recoveries_verified": true,
-    "aliases": 0,
-    "old_roots": 0,
-    "staging": 0,
-    "old_dropins_absent": true,
-    "catalogue": {
-      "users": 1,
-      "devices": 3,
-      "movies": 49730,
-      "series": 11756,
-      "channels": 12066,
-      "programmes": 0,
-      "migrations": 8
-    }
-  }
+  "previous_version_receipt": "archive/ad8e7e5/RECIBO_INSTALACAO.json"
 }

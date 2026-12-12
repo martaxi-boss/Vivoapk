@@ -1,7 +1,5 @@
 # Próxima fase — orientação móvel, estudo e protocolo de aceitação
 
-**Atualização 12/12/2026, 11:15 UTC:** o candidato de apresentação 0452f6d foi instalado e confirmado (17/17 instalação, 19/19 auditoria independente, alinhamento GitHub PASS). O baseline executável atual é a árvore ae792a4d02ac82ad84d729b0561bc942bef4b2c2; os snapshots anteriores abaixo são históricos. Próximo pacote visual separado do ensaio de orientação. A aceitação física e os sinais de ciclo de vida nativo continuam pendentes; a bridge não está integrada.
-
 Data: 12/12/2026. **Estado: ESTUDO CONCLUÍDO / ENSAIO ISOLADO POR AUTORIZAR / NÃO IMPLEMENTADO.** Este é o plano técnico de referência para a próxima intervenção, prevalece sobre hipóteses preliminares de orientação no Bootstrap. Não autoriza instalação, publicação, novo APK, alteração à VPS ou mudança de candidato. O proprietário continua o levantamento Android para intervenção única.
 
 ## 1. Objetivo comercial e limites
