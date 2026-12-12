@@ -464,6 +464,19 @@ func (h *Handler) serverOrderedViews(r *http.Request, user accounts.User) ([]Bas
 	if err == nil {
 		items, err = h.addCustomRowViews(r, user, items)
 	}
+	if err == nil && h.ChannelsOnly && h.SubscriptionUser != nil && h.SubscriptionUser(user) {
+		// Use the original view ordering mechanism for the commercial default.
+		// Explicit user configuration is still applied by userViews afterwards.
+		var ordered []string
+		for _, kind := range []string{"livetv", "movies", "tvshows"} {
+			for _, view := range items {
+				if view.CollectionType == kind {
+					ordered = append(ordered, view.Id)
+				}
+			}
+		}
+		items = arrangeViews(items, UserConfiguration{OrderedViews: ordered}, true)
+	}
 	return items, err
 }
 

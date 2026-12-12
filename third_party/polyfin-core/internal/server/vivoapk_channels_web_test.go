@@ -86,17 +86,29 @@ for(const [before,after] of [
   assert.equal(s.button.getAttribute('aria-disabled'),null)
   assert.equal(s.button.getAttribute('tabindex'),'0')
 }
-for(const path of ['#/home','#/movies?tab=1','#/tv?tab=0','#/details?id=abc','#/videoosd','#/livetv-other?tab=0','#/list?type=Programs']){
+for(const path of ['#/home','#/details?id=abc','#/videoosd','#/livetv-other?tab=0','#/list?type=Programs']){
   const s=scenario(path)
   assert.equal(s.loc.hash,path)
   assert.equal(s.redirects.length,0)
   assert.equal(Object.keys(s.styles).length,0)
 }
+for(const [before,after] of [
+  ['#/movies?tab=1','#/movies?tab=0'],
+  ['#/tv?tab=1&tab=2','#/tv?tab=0'],
+  ['#!/tv?tab=0','#!/tv?tab=0']
+]){
+  const v=scenario(before)
+  assert.equal(v.loc.hash,after)
+  assert.equal(v.doc.documentElement.getAttribute('data-vivoapk-live'),null)
+  assert.equal(v.button.getAttribute('aria-disabled'),null)
+}
 const s=scenario('#/home')
 for(const [from,to] of [
   ['#/livetv?collectionType=livetv','#/livetv?collectionType=livetv&tab=2'],
-  ['#/movies?tab=1','#/movies?tab=1'],
-  ['#/tv?tab=1','#/tv?tab=1'],
+  ['#/movies?tab=1','#/movies?tab=0'],
+  ['#/tv?tab=1','#/tv?tab=0'],
+  ['#/tv?tab=2&topParentId=0123456789abcdef0123456789abcdef','#/tv?topParentId=0123456789abcdef0123456789abcdef&tab=0'],
+  ['#/movies?tab=1&topParentId=invalid','#/movies?tab=1&topParentId=invalid'],
   ['https://other.invalid/#/livetv','https://other.invalid/#/livetv']
 ]){
   const a=s.element('A',{href:from})
@@ -154,15 +166,22 @@ function fixture() {
     querySelector:s=>s==='#liveTvPage .itemsContainer'?host:s==='button[aria-controls="library-view-menu"]'?menu:null,
     addEventListener:(type,fn)=>{(docEvents[type]||=[]).push(fn)}}
   const loc={hash:'#/livetv?tab=2',replace(next){this.hash=next}}
-  let viewer='first', rejectNext=false
+  let viewer='first', rejectNext=false,reduced=false,refreshCalls=0,refreshRejected=false
   const api={getCurrentUserId:()=>viewer,serverId:()=> 'server',
+    ajax:({type,url,dataType})=>{
+      assert.equal(type,'POST');assert.equal(url.path,'Polyfin/LiveTv/Refresh');assert.equal(dataType,'json')
+      refreshCalls++
+      if(refreshRejected)return Promise.reject({headers:{get:()=> '60'}})
+      reduced=true
+      return Promise.resolve({Updated:true})
+    },
     getUrl:(path,args)=>({path,args}),
     getJSON:({path,args})=>{
       assert.equal(path,'LiveTv/Channels')
       requests.push({...args})
       if(rejectNext){rejectNext=false;return Promise.reject(new Error('fixture failure'))}
-      if(args.VivoAPKGroups)return Promise.resolve({Groups:[groupA,groupB],TotalRecordCount:102})
-      const b=args.VivoAPKGroup===groupB.Id
+      if(args.VivoAPKGroups)return Promise.resolve({Groups:reduced?[groupB]:[groupA,groupB],TotalRecordCount:reduced?1:102})
+      const b=reduced||args.VivoAPKGroup===groupB.Id
       return Promise.resolve({TotalRecordCount:args.IsFavorite?0:b?1:101,Items:args.IsFavorite?[]:[{
         Id:b?otherId:channelId,Type:'TvChannel',Name:b?'Fixture B':'Fixture A',ImageTags:{Primary:'signed-fixture-tag'}
       }]})
@@ -171,9 +190,103 @@ function fixture() {
   const emit=()=>{for(const fn of docEvents.polyfinpagechange||[])fn()}
   const change=hash=>{loc.hash=hash;emit()}
   vm.runInNewContext(script,{window,document:doc,location:loc,addEventListener:(type,fn)=>{(events[type]||=[]).push(fn)}})
-  return {host,original,toolbar,requests,emit,change,loc,setViewer(v){viewer=v},fail(){rejectNext=true}}
+  return {host,original,toolbar,requests,emit,change,loc,setViewer(v){viewer=v},fail(){rejectNext=true},refreshCalls:()=>refreshCalls,rejectRefresh(){refreshRejected=true}}
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
+
+const movieLibrary='3'.repeat(32),seriesLibrary='4'.repeat(32),genreFirst='5'.repeat(32),genreSecond='6'.repeat(32),titleId='7'.repeat(32)
+function vodFixture(kind,parent) {
+  const host=element('div'),original=element('div'),toolbar=element('div'),body=element('div')
+  body.classList={contains:n=>n==='padded-bottom-page'}
+  body.appendChild(host);host.appendChild(original)
+  const menu=element('button',{'aria-controls':'library-view-menu','tabindex':'0'})
+  menu.closest=()=>toolbar
+  const head=element('head'),html=element('html'),docEvents={},requests=[]
+  const loc={hash:'#/'+kind+'?topParentId='+parent+'&tab=0',replace(next){this.hash=next}}
+  const doc={head,documentElement:html,createElement:element,
+    getElementById:id=>head.children.find(n=>n.id===id)||null,
+    querySelector:s=>s===(kind==='movies'?'#moviesPage .itemsContainer':'#tvshowsPage .itemsContainer')?host:s==='button[aria-controls="library-view-menu"]'?menu:null,
+    addEventListener:(type,fn)=>{(docEvents[type]||=[]).push(fn)}}
+  const itemType=kind==='movies'?'Movie':'Series'
+  let removed=false
+  const api={getCurrentUserId:()=> 'first',serverId:()=> 'server',
+    getUrl:(path,args)=>({path,args}),
+    ajax:({type,url})=>{assert.equal(type,'POST');assert.equal(url.path,'Polyfin/LiveTv/Refresh');removed=true;return Promise.resolve({Updated:true})},
+    getJSON:({path,args})=>{
+      requests.push({path,args:{...args}})
+      if(path==='UserViews')return Promise.resolve({Items:[{Id:movieLibrary,CollectionType:'movies'},{Id:seriesLibrary,CollectionType:'tvshows'}]})
+      assert.equal(args.ParentId,kind==='movies'?movieLibrary:seriesLibrary)
+      if(path==='Genres'){
+        assert.equal(args.IncludeItemTypes,itemType)
+        return Promise.resolve({Items:removed?[{Id:genreSecond,Name:'A second'}]:[{Id:genreFirst,Name:'Z first'},{Id:genreSecond,Name:'A second'}]})
+      }
+      const resume=path==='UserItems/Resume'
+      assert.equal(args.IncludeItemTypes,resume&&kind==='tv'?'Episode':itemType)
+      const item={Id:titleId,Type:args.IncludeItemTypes,Name:'Title <literal>',ImageTags:{Primary:'fixture-tag'},UserData:{PlaybackPositionTicks:resume?123:0}}
+      if(resume&&kind==='tv'){item.SeriesId=seriesLibrary;item.SeriesPrimaryImageTag='series-tag';item.SeriesName='Series'}
+      if(path==='Items/Latest')return Promise.resolve([item])
+      assert.ok(path==='Items'||resume)
+      return Promise.resolve({Items:[item],TotalRecordCount:args.GenreIds===genreFirst?101:1})
+    }}
+  const window={ApiClient:api}
+  const emit=()=>{for(const fn of docEvents.polyfinpagechange||[])fn()}
+  vm.runInNewContext(script,{window,document:doc,location:loc,addEventListener:()=>{}})
+  return {host,body,toolbar,html,menu,requests,emit,loc,change(hash){loc.hash=hash;emit()}}
+}
+async function checkVOD(kind,parent) {
+  const s=vodFixture(kind,parent)
+  await settle()
+  const panel=s.host.children[1],nav=panel.children[0],main=panel.children[1],bar=main.children[0],grid=main.children[1]
+  assert.equal(s.host.children.length,2)
+  assert.equal(s.body.getAttribute('data-vivoapk-vod-body'),'1')
+  assert.equal(s.toolbar.getAttribute('data-vivoapk-group-toolbar'),'1')
+  assert.equal(s.menu.getAttribute('aria-label'),kind==='movies'?'Filmes':'Séries')
+  assert.equal(nav.children[4].textContent,'Z first')
+  assert.equal(nav.children[5].textContent,'A second')
+  assert.equal(s.requests.at(-1).args.GenreIds,genreFirst)
+  assert.equal(s.requests.at(-1).args.ParentId,parent)
+  assert.equal(grid.children[0].getAttribute('data-action'),'link')
+  assert.equal(grid.children[0].getAttribute('data-isfolder'),kind==='movies'?'false':'true')
+  assert.equal(grid.children[0].children[1].textContent,'Title <literal>')
+  bar.children[1].children[1].click()
+  await settle()
+  assert.equal(s.requests.at(-1).args.StartIndex,100)
+  nav.children[5].click()
+  await settle()
+  assert.equal(s.requests.at(-1).args.GenreIds,genreSecond)
+  assert.equal(s.requests.at(-1).args.StartIndex,0)
+  const sort=bar.children[1].children[3]
+  sort.value='2';for(const fn of sort.events.change||[])fn()
+  await settle()
+  assert.equal(s.requests.at(-1).args.SortBy,'DateCreated')
+  assert.equal(s.requests.at(-1).args.SortOrder,'Descending')
+  nav.children[1].click()
+  await settle()
+  assert.equal(s.requests.at(-1).args.IsFavorite,true)
+  nav.children[2].click()
+  await settle()
+  assert.equal(s.requests.at(-1).path,'Items/Latest')
+  assert.equal(bar.children[1].children[1].disabled,true)
+  nav.children[3].click()
+  await settle()
+  assert.equal(s.requests.at(-1).path,'UserItems/Resume')
+  assert.equal(grid.children[0].getAttribute('data-action'),'resume')
+  assert.equal(grid.children[0].getAttribute('data-positionticks'),'123')
+  if(kind==='tv')assert.equal(grid.children[0].children[0].src.args.tag,'series-tag')
+  s.emit()
+  assert.equal(s.host.children.length,2)
+  bar.children[1].children[2].click()
+  await settle()
+  assert.equal(s.host.children.length,2)
+  assert.equal(s.host.children[1].children[0].children.length,5)
+  assert.equal(s.host.children[1].children[0].children[4].textContent,'A second')
+  s.change('#/details?id='+titleId)
+  assert.equal(s.host.children.length,1)
+  assert.equal(s.body.getAttribute('data-vivoapk-vod-body'),null)
+  assert.equal(s.menu.getAttribute('aria-label'),null)
+  assert.equal(s.html.getAttribute('data-vivoapk-vod'),null)
+}
+
 ;(async()=>{
   const s=fixture()
   await settle()
@@ -220,13 +333,38 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve))
   assert.equal(s.host.children.length,1)
   assert.equal(s.host.getAttribute('data-vivoapk-grouped'),null)
   assert.equal(s.toolbar.getAttribute('data-vivoapk-group-toolbar'),null)
+  const fresh=fixture()
+  await settle()
+  const button=fresh.host.children[1].children[1].children[0].children[1].children[2]
+  assert.equal(button.textContent,'Atualizar')
+  button.click();button.click()
+  await settle()
+  assert.equal(fresh.refreshCalls(),1)
+  const refreshed=fresh.host.children[1]
+  assert.equal(refreshed.children[0].children.length,3)
+  assert.equal(refreshed.children[0].children[0].textContent,'Todos (1)')
+  assert.equal(refreshed.children[0].children[2].textContent,groupB.Name+' (1)')
+  assert.equal(refreshed.children[1].children[0].children[2].textContent,'Catálogo atualizado.')
+  fresh.rejectRefresh()
+  refreshed.children[1].children[0].children[1].children[2].click()
+  await settle()
+  assert.equal(refreshed.children[1].children[0].children[2].textContent,'Tenta novamente em 1 min.')
+  assert.equal(fresh.host.children[1],refreshed)
+  await checkVOD('movies',movieLibrary)
+  await checkVOD('tv',seriesLibrary)
+  const wrong=vodFixture('movies',seriesLibrary)
+  await settle()
+  assert.equal(wrong.host.children.length,1)
+  assert.equal(wrong.requests.length,1)
+  console.log('VIVOAPK_WEB_SINGLE_VOD_PANELS=PASS')
   console.log('VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS')
+  console.log('VIVOAPK_WEB_NATIVE_REFRESH_BUTTON=PASS')
 })().catch(err=>{console.error(err);process.exitCode=1})
 `
 	grouped := exec.CommandContext(t.Context(), node, "-e", groupHarness)
 	grouped.Stdin = strings.NewReader(string(vivoapkChannelsOnlyScript))
 	out, err = grouped.CombinedOutput()
-	if err != nil || !strings.Contains(string(out),"VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS") {
+	if err != nil || !strings.Contains(string(out),"VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS") || !strings.Contains(string(out),"VIVOAPK_WEB_SINGLE_VOD_PANELS=PASS") {
 		t.Fatalf("customer group panel: %v: %s",err,out)
 	}
 	t.Log(strings.TrimSpace(string(out)))

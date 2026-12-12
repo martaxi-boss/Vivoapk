@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,7 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	}))
 	t.Cleanup(art.Close)
 	artBase:=network.Public(t,art.URL)
+	var reduced atomic.Bool
 	registration:=map[string]iptv.NewSource{}
 	add:=func(name string)addons.Addon{
 		t.Helper()
@@ -68,10 +70,20 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 			switch r.URL.Query().Get("action"){
 			case "":
 				v=map[string]any{"user_info":map[string]any{"auth":1,"max_connections":"1","allowed_output_formats":[]string{"ts"}}}
-			case "get_live_categories","get_vod_categories","get_series_categories":
+			case "get_live_categories":
+				if name=="Normal" && reduced.Load() {
+					v=[]map[string]any{{"category_id":"2","category_name":"Reduced"}}
+				} else {
+					v=[]map[string]any{{"category_id":"1","category_name":"Fixture"}}
+				}
+			case "get_vod_categories","get_series_categories":
 				v=[]map[string]any{{"category_id":"1","category_name":"Fixture"}}
 			case "get_live_streams":
-				v=[]map[string]any{{"stream_id":10,"name":name+" Channel","stream_icon":artBase+"/logo.png","category_id":"1","num":1}}
+				if name=="Normal" && reduced.Load() {
+					v=[]map[string]any{{"stream_id":20,"name":"Replacement Channel","stream_icon":artBase+"/logo.png","category_id":"2","num":1}}
+				} else {
+					v=[]map[string]any{{"stream_id":10,"name":name+" Channel","stream_icon":artBase+"/logo.png","category_id":"1","num":1}}
+				}
 			case "get_vod_streams":
 				v=[]map[string]any{{"stream_id":11,"name":name+" Movie","stream_icon":artBase+"/poster.png","category_id":"1","container_extension":"mp4"}}
 			case "get_series":
@@ -130,6 +142,9 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	s.handler.ChannelsOnly=true
 	var views QueryResult
 	if code:=s.get(t,"/UserViews",phoneToken,&views);code!=http.StatusOK { t.Fatal("commercial library views",code) }
+	if len(views.Items)<3 || views.Items[0].CollectionType!="livetv" || views.Items[1].CollectionType!="movies" || views.Items[2].CollectionType!="tvshows" {
+		t.Fatal("commercial native default must be TV, movies, series")
+	}
 	want:=map[string]string{"movies":mosaic.EmblemVivoMovies,"tvshows":mosaic.EmblemVivoSeries,"livetv":mosaic.EmblemVivoLive}
 	for _,view:=range views.Items {
 		emblem,ok:=want[view.CollectionType]
@@ -237,4 +252,21 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 		if code:=s.get(t,"/UserItems/"+item.Id+"/UserData",otherToken,&data);code!=http.StatusOK||data.IsFavorite{t.Fatal("personal state crossed origin")}
 	}
 	t.Log("EXACT_SOURCE_RENEWAL_PERSONAL_DATA=PASS")
+
+	// Refresh the exact device-bound catalogue through the original importer.
+	// Age only the isolated fixture's timestamp past the manual cooldown.
+	s.handler.ChannelsOnly=true
+	if _,err:=s.pool.Exec(ctx,"UPDATE iptv_sources SET checked_at=$2 WHERE addon_id=$1",normal.ID,time.Now().Add(-2*time.Minute));err!=nil{t.Fatal(err)}
+	reduced.Store(true)
+	const refresh="/Polyfin/LiveTv/Refresh"
+	if status,_:=s.call(http.MethodPost,refresh,app("phone",phoneToken),nil);status!=http.StatusUnauthorized{t.Fatal("retired token allowed refresh",status)}
+	if status,_:=s.call(http.MethodPost,refresh+"?sourceId="+smart.ID.String(),app("phone",renewedToken),nil);status!=http.StatusOK{t.Fatal("bound refresh failed",status)}
+	var groups struct{ Groups []commercialChannelGroup; TotalRecordCount int }
+	if status:=s.get(t,"/LiveTv/Channels?VivoAPKGroups=true&AddCurrentProgram=false",renewedToken,&groups);status!=http.StatusOK||groups.TotalRecordCount!=1||len(groups.Groups)!=1||groups.Groups[0].Name!="Reduced"{t.Fatal("removed group remains or replacement missing",status,groups)}
+	newPhone:=items(renewedToken)
+	if newPhone[0].Id!=renewed[0].Id||newPhone[1].Id!=renewed[1].Id||newPhone[2].Id==renewed[2].Id||newPhone[2].Name!="Replacement Channel"{t.Fatal("catalogue replacement or VOD identity incorrect")}
+	unchanged:=items(otherToken)
+	for n,item:=range unchanged{if item.Id!=tv[n].Id{t.Fatal("refresh crossed device source")}}
+	if status,_:=s.call(http.MethodPost,refresh,app("phone",renewedToken),nil);status!=http.StatusTooManyRequests{t.Fatal("manual refresh cooldown missing",status)}
+	t.Log("COMMERCIAL_NATIVE_CATALOGUE_REFRESH_AND_ORDER=PASS")
 }
