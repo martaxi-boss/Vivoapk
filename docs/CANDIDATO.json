@@ -239,12 +239,18 @@
     "production_alignment_run": 48887564764
   },
   "pending_correction": {
-    "source_commit": "eaa2a4e09b84584c195b74949f38c2ca89f50feb",
-    "native_tree": "75fafb3d27624d416dd3c07c9af66a6a0016ff5f",
+    "source_commit": "a5510e5d669d3e68712138b788a9fe4fc4ab0d4b",
+    "native_tree": "7b8b491794afec893fb375c4b1d56ebcf5ab26d8",
     "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
-    "scope": "complete presentation, original provider category response order, stale MPEG-TS audio probe recovery and AAC-compatible native HLS",
+    "scope": "three library images, native lineup group presentation and upstream category response order; original Polyfin playback mechanism preserved",
     "request": "docs/PENDING_RELEASE.json",
     "supersedes": {
+      "source_commit": "eaa2a4e09b84584c195b74949f38c2ca89f50feb",
+      "run": 48906910178,
+      "reason": "Owner reiterated Bootstrap rule: remove additional MPEG-TS audio/probe rules; never install withdrawn candidate.",
+      "installed": false
+    },
+    "previous_validated_presentation": {
       "source_commit": "aab628adaa93cf236a52dd2fb7164be3997604b8",
       "release_tag": "vivoapk-acceptance-aab628a",
       "ci_run": 48901002764,
@@ -278,10 +284,40 @@
       "provider_raw_order_independently_verified": false,
       "aggregate_scope": "all persisted subscription sources, not a single device or full catalogue"
     },
+    "original_playback_audit": {
+      "upstream": "moodiness/polyfin@v0.101.1",
+      "upstream_commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+      "compared_source": "a5510e5d669d3e68712138b788a9fe4fc4ab0d4b",
+      "identical_functions": [
+        "jellyfin.livePlaybackInfo",
+        "jellyfin.liveSource",
+        "jellyfin.playbackInfo",
+        "jellyfin.decideTracks",
+        "jellyfin.convertSound",
+        "jellyfin.soundConverted",
+        "playback.AnalyzeLive",
+        "playback.probeLive"
+      ],
+      "identical_files": [
+        "internal/jellyfin/hls.go",
+        "internal/playback/decide.go",
+        "internal/media/probe.go"
+      ],
+      "remaining_integration_differences": [
+        "commercial source routing and connection quota",
+        "subscription authorization and sealed relay links",
+        "native source opening and serial connection handling"
+      ],
+      "audio_root_cause": "UNCONFIRMED",
+      "withdrawn_candidate": "eaa2a4e09b84584c195b74949f38c2ca89f50feb",
+      "withdrawn_run": 48906910178,
+      "withdrawn_installation_authorized": false
+    },
     "limitations": [
-      "New category order applies at the next successful authorized provider list refresh. Existing native importer still merges identical category names; no schema migration or invented group IDs.",
-      "Actual provider audio and client acceptance remain unverified. Synthetic tests exercise stale MPEG-TS audio probe recovery, AC-3 to AAC and signal decode; no provider media opened in audit.",
-      "Independent native client interfaces may not use Web extensions."
+      "Native audio detection and format negotiation are unchanged from Polyfin v0.101.1. No forced AAC policy or extra probe/cache policy.",
+      "Actual audio fault requires comparison of native playback through the protected provider connection and client configuration; no confirmed fix.",
+      "Provider category order applies at next successful authorized refresh; existing importer still merges identical category names.",
+      "Physical client acceptance pending; independent clients may not use Web extensions."
     ]
   }
 }
