@@ -153,6 +153,12 @@
       '.vivoapkGroupPanel[data-vivoapk-kind] .vivoapkGroupCard img,.vivoapkGroupPanel[data-vivoapk-kind] .vivoapkPosterPlaceholder{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fit:contain;background:#202529}' +
       '.vivoapkGroupPanel select{background:#174274;border:1px solid #ffffff38;color:white;padding:8px;max-width:100%;margin-left:5px}' +
       '.vivoapkMenuRefreshEntry{list-style:none;padding:8px 16px}.vivoapkMenuRefresh{width:100%;display:flex;align-items:center;text-align:left;background:transparent;color:inherit;border:0;border-top:1px solid #ffffff24;padding:12px 0;font:inherit;cursor:pointer}.vivoapkMenuRefresh .vivoapkRefreshIcon{font-size:24px;width:24px;height:24px;line-height:24px;margin-right:12px;flex-shrink:0}.vivoapkMenuRefresh:disabled{opacity:.55;cursor:default}.vivoapkMenuRefresh:focus{outline:2px solid #f8d85c}.vivoapkMenuRefreshNote{display:block;font-size:.85em;overflow-wrap:break-word}' +
+      // Jellyfin 12.4 libraryTiles builds a native cardBox with a loaded
+      // cardContent and separate cardFooter. Hide only a commercial home
+      // tile whose actual branded image finished loading. The original card
+      // aria-label stays intact. A missing image or unsupported :has keeps
+      // the native readable caption; never hide other home or VOD titles.
+      '.homePage .homeSectionsContainer .card[data-type="UserView"][data-collectiontype="livetv"] .cardBox:has(> .cardScalable > .cardContent[style*="5a1aae4eabbb2de82c7e488497782037"]) > .cardFooter,.homePage .homeSectionsContainer .card[data-type="CollectionFolder"][data-collectiontype="movies"] .cardBox:has(> .cardScalable > .cardContent[style*="aad3bfa7d3a34b03830bccaec181b580"]) > .cardFooter,.homePage .homeSectionsContainer .card[data-type="CollectionFolder"][data-collectiontype="tvshows"] .cardBox:has(> .cardScalable > .cardContent[style*="d9302225c89abe64b6ea9613205cc749"]) > .cardFooter{display:none!important}' +
       '.vivoapkGroupPanel button:focus{outline:2px solid #f8d85c;outline-offset:-2px}.vivoapkGroupPage{background:#174274;border:1px solid #ffffff38;color:white;padding:8px 12px;border-radius:4px;cursor:pointer}' +
       '@media(max-width:1000px){.vivoapkGroupCard{width:calc(25% - 8px)}}@media(max-width:680px){.vivoapkGroupCard{width:calc(50% - 4px);min-width:65px}.vivoapkGroupPanel{gap:7px!important;padding:4px!important}.vivoapkGroupNav{width:32%;min-width:108px}.vivoapkGroupCard img{height:80px}.vivoapkGroupNav button{padding:10px 5px;font-size:.85em}}'
     document.head.appendChild(style)
@@ -481,65 +487,9 @@
     },function(){groupFail(ui)})
   }
 
-
-  // The official libraryTiles renders asynchronously, after a page event,
-  // and imageLoader only sets backgroundImage after its preloader succeeds.
-  // Install CSS independently of the drawer and observe the native home
-  // container, not the player or its lifecycle. No CSS :has dependency.
-  var homeObserver=null, homeObserved=null
-  var homeEmblems={
-    livetv:{type:'UserView',tag:'5a1aae4eabbb2de82c7e488497782037'},
-    movies:{type:'CollectionFolder',tag:'aad3bfa7d3a34b03830bccaec181b580'},
-    tvshows:{type:'CollectionFolder',tag:'d9302225c89abe64b6ea9613205cc749'}
-  }
-  function markHomeTiles(root) {
-    var cards=root.querySelectorAll('.homeSectionsContainer .card[data-collectiontype]')
-    for(var i=0;i<cards.length;i++) {
-      var card=cards[i],brand=homeEmblems[card.getAttribute('data-collectiontype')]
-      var image=card.querySelector('.cardBox > .cardScalable > .cardContent')
-      if(brand && card.getAttribute('data-type')===brand.type && image &&
-          image.style && image.style.backgroundImage &&
-          image.style.backgroundImage.indexOf(brand.tag)!==-1 &&
-          !image.hasAttribute('data-src')) {
-        card.setAttribute('data-vivoapk-brand-loaded','1')
-      } else {
-        card.removeAttribute('data-vivoapk-brand-loaded')
-      }
-    }
-  }
-  function observeHome() {
-    if(typeof window==='undefined' || typeof window.MutationObserver!=='function' || !document.head) return
-    if(!document.getElementById('vivoapkHomeTilesStyle')) {
-      var css=node('style')
-      css.id='vivoapkHomeTilesStyle'
-      css.textContent='#indexPage #homeTab .homeSectionsContainer .card[data-vivoapk-brand-loaded="1"] > .cardBox > .cardFooter{display:none!important}'
-      document.head.appendChild(css)
-    }
-    // A cached page may exist outside Home. Observe only the actual home
-    // route; when React mounts it later, switch from discovery to its root.
-    if(!/^#!?\/home(?:[?]|$)/.test(location.hash)) {
-      if(homeObserver) homeObserver.disconnect()
-      homeObserver=null
-      homeObserved=null
-      return
-    }
-    var root=document.querySelector('#indexPage #homeTab')
-    var target=root||document.documentElement
-    if(!target) return
-    if(homeObserved!==target) {
-      if(homeObserver) homeObserver.disconnect()
-      homeObserver=new window.MutationObserver(observeHome)
-      homeObserved=target
-      var options={childList:true,subtree:true}
-      if(root){options.attributes=true;options.attributeFilter=['style','data-src']}
-      homeObserver.observe(target,options)
-    }
-    if(root) markHomeTiles(root)
-  }
-
   function follow() {
-    observeHome()
     refreshFollow()
+    if (typeof window!=='undefined' && window.ApiClient && document.querySelector('.homePage .homeSectionsContainer')) groupStyle()
     var current=location.hash,r=route(current)
     if (!r || r.valid===false) {
       pending=null
