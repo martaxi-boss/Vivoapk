@@ -47,7 +47,7 @@
   "rollback": "previous_executable_available",
   "independent_hygiene": "PASS",
   "independent_hygiene_run": 48914186837,
-  "real_client_acceptance": "NOT_RUN",
+  "real_client_acceptance": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
   "web_scope": "Web interface and clients using served Web; native independent UI acceptance pending",
   "previous_version_receipt": "archive/ca49164/RECIBO_INSTALACAO.json",
   "independent_audit": {
@@ -73,5 +73,25 @@
       "programmes": 0,
       "migrations": 8
     }
+  },
+  "android_acceptance": {
+    "status": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
+    "date": "2026-12-12",
+    "source": "Owner report and screenshots in conversation",
+    "observed": {
+      "live_audio_owner_confirmed": true,
+      "group_panel_visible": true,
+      "visible_channels": 7647,
+      "example_group_count": 95,
+      "movies_series_artwork_visible": true
+    },
+    "not_established": [
+      "all channels and continuous playback stability",
+      "channel change and stream release",
+      "real VOD playback",
+      "other clients",
+      "provider catalogue reduction after refresh"
+    ],
+    "previous_version_evidence": "archive/ca49164/RECIBO_INSTALACAO.json"
   }
 }

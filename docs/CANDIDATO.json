@@ -179,7 +179,7 @@
       }
     }
   },
-  "real_client_acceptance": "NOT_RUN",
+  "real_client_acceptance": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
   "installation_request": "COMPLETED",
   "new_installation_authorized": false,
   "delivery_commit": "c1b76af6ebc994fc330ad1e6e29ed0e3311252a4",
@@ -216,11 +216,27 @@
   },
   "ci_head_commit": "c1b76af6ebc994fc330ad1e6e29ed0e3311252a4",
   "android_acceptance": {
-    "status": "NOT_RUN",
+    "status": "ANDROID_LIVE_AUDIO_OWNER_CONFIRMED_PARTIAL",
+    "date": "2026-12-12",
+    "source": "Owner report and screenshots in conversation",
+    "observed": {
+      "live_audio_owner_confirmed": true,
+      "group_panel_visible": true,
+      "visible_channels": 7647,
+      "example_group_count": 95,
+      "movies_series_artwork_visible": true
+    },
+    "not_established": [
+      "all channels and continuous playback stability",
+      "channel change and stream release",
+      "real VOD playback",
+      "other clients",
+      "provider catalogue reduction after refresh"
+    ],
     "previous_version_evidence": "archive/ca49164/RECIBO_INSTALACAO.json"
   },
   "postinstall_regression": {
-    "status": "INDEPENDENT_HYGIENE_AND_ALIGNMENT_PASS_CLIENT_ACCEPTANCE_PENDING",
+    "status": "INDEPENDENT_HYGIENE_AND_ALIGNMENT_PASS_ANDROID_LIVE_AUDIO_PARTIAL",
     "production_alignment_run": 48914260237,
     "alignment_commit": "c2c4153986fc5695890d879f545d0d0b589704b0",
     "independent_hygiene_run": 48914186837
@@ -228,7 +244,7 @@
   "installed_correction": {
     "source_commit": "a5510e5d669d3e68712138b788a9fe4fc4ab0d4b",
     "native_tree": "7b8b491794afec893fb375c4b1d56ebcf5ab26d8",
-    "status": "INSTALLED_CLIENT_ACCEPTANCE_PENDING",
+    "status": "INSTALLED_ANDROID_LIVE_AUDIO_CONFIRMED_PARTIAL",
     "scope": "three library images, native lineup group presentation and upstream category response order; original Polyfin playback mechanism preserved",
     "supersedes": {
       "source_commit": "eaa2a4e09b84584c195b74949f38c2ca89f50feb",
@@ -295,7 +311,7 @@
         "subscription authorization and sealed relay links",
         "native source opening and serial connection handling"
       ],
-      "audio_root_cause": "UNCONFIRMED",
+      "audio_root_cause": "UNCONFIRMED_PRIOR_FAULT_AUDIO_NOW_WORKS_ON_OWNER_ANDROID",
       "withdrawn_candidate": "eaa2a4e09b84584c195b74949f38c2ca89f50feb",
       "withdrawn_run": 48906910178,
       "withdrawn_installation_authorized": false
