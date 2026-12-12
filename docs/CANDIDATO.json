@@ -50,7 +50,7 @@
     "installation_date": "2026-12-12",
     "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
     "installation_evidence": "docs/RECIBO_INSTALACAO.json",
-    "independent_hygiene_current": "PASS",
+    "independent_hygiene_current": "FAIL",
     "catalogue_post_install": "VERIFIED_READONLY",
     "previous_audit_manifest": "archive/e3bbd2a/CANDIDATO.json",
     "catalogue": {
@@ -112,6 +112,13 @@
         "all_14_anchors": true,
         "obsolete_selector_absent": true
       }
+    },
+    "latest_physical_audit": {
+      "run": 49021386902,
+      "artifact": 16636509394,
+      "timestamp_utc": "2026-12-12T20:18:27.707720+00:00",
+      "status": "FAIL",
+      "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
   },
   "recovery": {

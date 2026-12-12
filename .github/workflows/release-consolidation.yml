@@ -110,3 +110,41 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e --argjson job "$job" 'any(.jobs[]; .id == $job and .name == "postgres16" and .conclusion == "success" and any(.steps[]; .name == "Mandatory native VOD multi-track and subtitle delivery evidence" and .conclusion == "success"))' >/dev/null
           echo 'POST_INSTALL_VOD_EVIDENCE=PASS_SYNTHETIC_MEDIA_ONLY'
           echo 'PHYSICAL_CLIENT_ACCEPTANCE=NOT_RUN'
+
+      - name: Require latest recorded physical audit to pass, separately from source alignment
+        run: |
+          set -euo pipefail
+          manifest=docs/CANDIDATO.json
+          receipt=docs/RECIBO_CONSOLIDACAO.json
+          jq -e --slurpfile manifest "$manifest" '
+            .latest_physical_audit as $a | $manifest[0] as $m |
+            ($a.schema == 1) and
+            ($a.source_commit == $m.source_commit) and
+            ($a.native_tree == $m.native_tree) and
+            ($a.binary_sha256 == $m.package.binary_sha256) and
+            ($a.run | type == "number" and . > 0 and floor == .) and
+            ($a.artifact | type == "number" and . > 0 and floor == .) and
+            ($a.request_commit | type == "string" and test("^[a-f0-9]{40}$")) and
+            ($a.artifact_sha256 | type == "string" and test("^[a-f0-9]{64}$")) and
+            ($a.timestamp_utc | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")) and
+            ($a.timestamp_utc >= .hygiene_receipt.timestamp_utc) and
+            ($a.checks | type == "object" and length > 0 and all(.[]; type == "boolean")) and
+            ($a.checks_total == ($a.checks | length)) and
+            ($a.checks_passed == ([$a.checks[] | select(. == true)] | length)) and
+            ($a.process_exit_code | type == "number" and floor == .) and
+            ($a.process_signal | type == "number" and floor == .) and
+            ($a.pass | type == "boolean") and
+            ($a.pass == ($a.process_exit_code == 0 and $a.process_signal == 0 and $a.process_exit_reason == "exited" and $a.transport_conclusion == "success" and $a.checks_passed == $a.checks_total)) and
+            ($a.status == (if $a.pass then "PASS" else "FAIL" end)) and
+            (.independent_hygiene_current == $a.status) and
+            ($m.runtime.independent_hygiene_current == $a.status) and
+            ($m.runtime.latest_physical_audit == {run:$a.run,artifact:$a.artifact,timestamp_utc:$a.timestamp_utc,status:$a.status,receipt:"docs/RECIBO_CONSOLIDACAO.json"})
+          ' "$receipt" >/dev/null
+          echo 'LATEST_PHYSICAL_AUDIT_RECEIPT_COHERENT=PASS'
+          if ! jq -e '.latest_physical_audit.pass == true' "$receipt" >/dev/null; then
+            echo '::error title=Physical audit not certified::Latest recorded physical audit failed; native source may still match the installed build.'
+            jq -r '.latest_physical_audit.checks | to_entries[] | select(.value == false) | .key' "$receipt"
+            exit 1
+          fi
+          echo 'LATEST_RECORDED_PHYSICAL_AUDIT=PASS'
+          echo 'LIVE_VPS_RECHECK=NOT_RUN'
