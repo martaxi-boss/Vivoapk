@@ -154,15 +154,22 @@ function fixture() {
     querySelector:s=>s==='#liveTvPage .itemsContainer'?host:s==='button[aria-controls="library-view-menu"]'?menu:null,
     addEventListener:(type,fn)=>{(docEvents[type]||=[]).push(fn)}}
   const loc={hash:'#/livetv?tab=2',replace(next){this.hash=next}}
-  let viewer='first', rejectNext=false
+  let viewer='first', rejectNext=false,reduced=false,refreshCalls=0,refreshRejected=false
   const api={getCurrentUserId:()=>viewer,serverId:()=> 'server',
+    ajax:({type,url,dataType})=>{
+      assert.equal(type,'POST');assert.equal(url.path,'Polyfin/LiveTv/Refresh');assert.equal(dataType,'json')
+      refreshCalls++
+      if(refreshRejected)return Promise.reject({headers:{get:()=> '60'}})
+      reduced=true
+      return Promise.resolve({Updated:true})
+    },
     getUrl:(path,args)=>({path,args}),
     getJSON:({path,args})=>{
       assert.equal(path,'LiveTv/Channels')
       requests.push({...args})
       if(rejectNext){rejectNext=false;return Promise.reject(new Error('fixture failure'))}
-      if(args.VivoAPKGroups)return Promise.resolve({Groups:[groupA,groupB],TotalRecordCount:102})
-      const b=args.VivoAPKGroup===groupB.Id
+      if(args.VivoAPKGroups)return Promise.resolve({Groups:reduced?[groupB]:[groupA,groupB],TotalRecordCount:reduced?1:102})
+      const b=reduced||args.VivoAPKGroup===groupB.Id
       return Promise.resolve({TotalRecordCount:args.IsFavorite?0:b?1:101,Items:args.IsFavorite?[]:[{
         Id:b?otherId:channelId,Type:'TvChannel',Name:b?'Fixture B':'Fixture A',ImageTags:{Primary:'signed-fixture-tag'}
       }]})
@@ -171,7 +178,7 @@ function fixture() {
   const emit=()=>{for(const fn of docEvents.polyfinpagechange||[])fn()}
   const change=hash=>{loc.hash=hash;emit()}
   vm.runInNewContext(script,{window,document:doc,location:loc,addEventListener:(type,fn)=>{(events[type]||=[]).push(fn)}})
-  return {host,original,toolbar,requests,emit,change,loc,setViewer(v){viewer=v},fail(){rejectNext=true}}
+  return {host,original,toolbar,requests,emit,change,loc,setViewer(v){viewer=v},fail(){rejectNext=true},refreshCalls:()=>refreshCalls,rejectRefresh(){refreshRejected=true}}
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 ;(async()=>{
@@ -220,7 +227,25 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve))
   assert.equal(s.host.children.length,1)
   assert.equal(s.host.getAttribute('data-vivoapk-grouped'),null)
   assert.equal(s.toolbar.getAttribute('data-vivoapk-group-toolbar'),null)
+  const fresh=fixture()
+  await settle()
+  const button=fresh.host.children[1].children[1].children[0].children[1].children[2]
+  assert.equal(button.textContent,'Atualizar')
+  button.click();button.click()
+  await settle()
+  assert.equal(fresh.refreshCalls(),1)
+  const refreshed=fresh.host.children[1]
+  assert.equal(refreshed.children[0].children.length,3)
+  assert.equal(refreshed.children[0].children[0].textContent,'Todos (1)')
+  assert.equal(refreshed.children[0].children[2].textContent,groupB.Name+' (1)')
+  assert.equal(refreshed.children[1].children[0].children[2].textContent,'Catálogo atualizado.')
+  fresh.rejectRefresh()
+  refreshed.children[1].children[0].children[1].children[2].click()
+  await settle()
+  assert.equal(refreshed.children[1].children[0].children[2].textContent,'Tenta novamente em 1 min.')
+  assert.equal(fresh.host.children[1],refreshed)
   console.log('VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS')
+  console.log('VIVOAPK_WEB_NATIVE_REFRESH_BUTTON=PASS')
 })().catch(err=>{console.error(err);process.exitCode=1})
 `
 	grouped := exec.CommandContext(t.Context(), node, "-e", groupHarness)

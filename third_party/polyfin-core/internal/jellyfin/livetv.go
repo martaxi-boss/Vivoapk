@@ -47,6 +47,7 @@ func (h *Handler) liveTvRoutes(rt *router) {
 	signedIn(http.MethodGet, "/LiveTv/Info", h.liveTvInfo)
 	signedIn(http.MethodGet, "/LiveTv/GuideInfo", h.guideInfo)
 	signedIn(http.MethodGet, "/LiveTv/Channels", h.liveChannels)
+	signedIn(http.MethodPost, "/Polyfin/LiveTv/Refresh", h.commercialCatalogueRefresh)
 	signedIn(http.MethodGet, "/LiveTv/Channels/{channelId}", h.liveChannel)
 	signedIn(http.MethodGet, "/LiveTv/Programs", h.programs(false))
 	signedIn(http.MethodPost, "/LiveTv/Programs", h.programs(false))
