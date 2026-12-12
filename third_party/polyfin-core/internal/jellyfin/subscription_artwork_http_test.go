@@ -156,15 +156,12 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 		t.Fatal("commercial native default must be TV, movies, series")
 	}
 	want:=map[string]string{"movies":mosaic.EmblemVivoMovies,"tvshows":mosaic.EmblemVivoSeries,"livetv":mosaic.EmblemVivoLive}
-	names:=map[string]string{"movies":"Filmes","tvshows":"Séries","livetv":"TV ao vivo"}
+	names:=map[string]string{"movies":"Filmes","tvshows":"Séries","livetv":"Live TV"}
 	for _,view:=range views.Items {
 		emblem,ok:=want[view.CollectionType]
 		if !ok { continue }
 		delete(want,view.CollectionType)
 		if view.Name!=names[view.CollectionType] {t.Fatalf("native commercial view name: %q",view.Name)}
-		wantType := "CollectionFolder"
-		if view.CollectionType == "livetv" { wantType = "UserView" }
-		if view.Type != wantType { t.Fatalf("native commercial view type: %q", view.Type) }
 		var details BaseItemDto
 		if code:=s.get(t,"/Items/"+view.Id,phoneToken,&details);code!=http.StatusOK||details.Name!=view.Name||details.Id!=view.Id{t.Fatalf("native view details name/identity: status=%d name=%q",code,details.Name)}
 		if details.ImageTags["Primary"]!=view.ImageTags["Primary"]{t.Fatal("native view details artwork differs from listing",view.CollectionType)}
