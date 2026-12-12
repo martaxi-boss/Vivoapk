@@ -1,0 +1,323 @@
+{
+  "schema": 2,
+  "project": "VivoAPK",
+  "status": "INSTALLED_ACTIVE",
+  "canonical_branch": "main",
+  "candidate_branch": "main",
+  "source_commit": "ca49164ab256cd2671dcbad5ed7f4b2144091795",
+  "native_tree": "0ad20d562925cc944d2ab4b3573d4bd6743dc254",
+  "upstream": {
+    "version": "v0.101.1",
+    "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+    "license": "MIT"
+  },
+  "ci_run": 48873673742,
+  "smoke_commit": "1f6470b4d02cc7430542d414009abd028e7b8b84",
+  "smoke_run": 48873673742,
+  "delivery_run": 48873673742,
+  "package": {
+    "artifact_id": 16570228278,
+    "sha256": "5c78b5671d456e6bdcdf5ec1565b381e3093543b58e0a5c5da6bd51ba2434ce5",
+    "zip_bytes": 22491210,
+    "binary_sha256": "74f1befa77c439f256469bd3ec17da64622222a7c95fab86de6727e47d8b0678",
+    "binary_bytes": 63033504,
+    "release_tag": "vivoapk-acceptance-ca49164",
+    "asset": "candidate.zip",
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-ca49164"
+  },
+  "web": {
+    "version": "12.4",
+    "artifact_id": 15556704676,
+    "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0",
+    "original_expires_at": "2026-12-09T00:48:50Z",
+    "durable_release": {
+      "tag": "vivoapk-acceptance-164633f",
+      "asset": "official-web.zip",
+      "url": "https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-164633f/official-web.zip",
+      "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
+    }
+  },
+  "ffmpeg": {
+    "version": "9.1-7-gb19b76de55",
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz",
+    "sha256": "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+  },
+  "runtime": {
+    "service": "vivoapk-bridge.service",
+    "schema": "vivoapk_native",
+    "public_address": "https://serveriptv.duckdns.org",
+    "checkout_present": false,
+    "installation_date": "2026-12-11",
+    "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
+    "installation_evidence": "docs/RECIBO_INSTALACAO.json",
+    "independent_hygiene_current": "PASS",
+    "catalogue_post_install": "VERIFIED_READONLY",
+    "previous_audit_manifest": "archive/937214b/CANDIDATO.json",
+    "catalogue": {
+      "users": 1,
+      "devices": 2,
+      "movies": 164109,
+      "series": 65970,
+      "channels": 7647,
+      "programmes": 0,
+      "migrations": 8
+    },
+    "catalogue_snapshot_at": "2026-12-11T22:16:08.435213+00:00",
+    "catalogue_counts_equal_to_last_preinstall_audit": true,
+    "hygiene_run": 48887265983,
+    "temporary_delivery_removed": true,
+    "vps_update_run": 48887051748,
+    "vps_update_artifact": 16572924323,
+    "free_disk_bytes_after": 28033581056,
+    "hygiene_receipt": {
+      "run": 48887265983,
+      "artifact": 16575151044,
+      "at": "2026-12-11T22:16:08.435213+00:00",
+      "checks_passed": 16,
+      "checks_total": 16,
+      "active_binary_verified": true,
+      "native_channels_web_local_and_public": true,
+      "rollback_verified": true,
+      "older_recoveries_verified": true,
+      "aliases": 0,
+      "old_roots": 0,
+      "staging": 0,
+      "old_dropins_absent": true,
+      "catalogue": {
+        "users": 1,
+        "devices": 2,
+        "movies": 164109,
+        "series": 65970,
+        "channels": 7647,
+        "programmes": 0,
+        "migrations": 8
+      }
+    }
+  },
+  "recovery": {
+    "source_commit": "937214bbf8b4bf826029364f0f97e749a19a847f",
+    "native_tree": "fd39177b034686255fe0b0dc204c896ccdd19478",
+    "binary_sha256": "8d753415e106d776a34e90c250694fbaea34125fa329cf667c1315f07e22956e",
+    "manifest": "archive/937214b/CANDIDATO.json",
+    "preservation_receipt": "archive/937214b/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-937214b",
+    "verified": true,
+    "verified_by": "Exact executable hash and recovery chain verified by update run 48887051748 and independent audit 48887265983",
+    "older_recovery": {
+      "source_commit": "e0e3826f430cd2d969553190e9547d8809d2864a",
+      "native_tree": "b3a115535e82d45bad469938ffeb497735b347dc",
+      "binary_sha256": "67b2c83cb3a7ec6a65eee2cce082741c4c2ac67a1a85d3cff169e37855b9a797",
+      "manifest": "archive/e0e3826/CANDIDATO.json",
+      "preservation_receipt": "archive/e0e3826/RECIBO_CONSOLIDACAO.json",
+      "release_tag": "vivoapk-acceptance-e0e3826",
+      "verified": true,
+      "verified_by": "owner install SHA256 check and independent live VPS audit 48871084072",
+      "older_recovery": {
+        "source_commit": "da1eeaef9f198c47174e872792716e9ad9185604",
+        "native_tree": "14fa55ff7e1508cdbbbb531c3a9bfed16e0ed302",
+        "binary_sha256": "6a7329fa888bb77c5ffd5614deea3cca49619b549dceb2176d40f32775fd299a",
+        "manifest": "archive/da1eeae/CANDIDATO.json",
+        "preservation_receipt": "archive/da1eeae/RECIBO_CONSOLIDACAO.json",
+        "release_tag": "vivoapk-acceptance-da1eeae",
+        "verified": true,
+        "older_recovery": {
+          "source_commit": "674ccc18f60ba01e42260ad9a71e50f36be6e1da",
+          "native_tree": "67ad88607f1011543a6c032e9449cc0a4395b7b0",
+          "binary_sha256": "eb61978aaa2cb020ec52756c1e14f731c0b17de1432a10db8a9d7f6a96ed5811",
+          "manifest": "archive/674ccc1/CANDIDATO.json",
+          "preservation_receipt": "archive/674ccc1/RECIBO_CONSOLIDACAO.json",
+          "release_tag": "vivoapk-acceptance-674ccc1",
+          "verified": true,
+          "older_recovery": {
+            "source_commit": "9d7bafcac5dd04b566dbc94bb0f131140de7baf2",
+            "native_tree": "5c7ed8d574074afdcedf88113e61c52d9855c363",
+            "binary_sha256": "8a2f6413abb894b1f0e7c30f965c0dc579aafac1b177996d5e207cfb824d8e29",
+            "manifest": "archive/9d7bafc/CANDIDATO.json",
+            "preservation_receipt": "archive/9d7bafc/RECIBO_CONSOLIDACAO.json",
+            "release_tag": "vivoapk-acceptance-9d7bafc",
+            "verified": true,
+            "older_recovery": {
+              "source_commit": "be7dbdfe4107374798d5e98710dce01a3b222cd2",
+              "native_tree": "0db125bb10e330c6150788344939612316c3e481",
+              "binary_sha256": "2193b39fbd310b3c4da2095e68a519c6847c2041413acf87fd02318e8528ba85",
+              "manifest": "archive/be7dbdf/CANDIDATO.json",
+              "preservation_receipt": "archive/be7dbdf/RECIBO_CONSOLIDACAO.json",
+              "release_tag": "vivoapk-acceptance-be7dbdf",
+              "verified": true,
+              "older_recovery": {
+                "source_commit": "0587a3fcfad2b11eecb59a10f0a347342b3febdf",
+                "native_tree": "9bf468a475a8a7e2ca6c0d4fd86d505a01d3db9a",
+                "binary_sha256": "5970f9f32a2c2423498eefe995432fcefa3c3f95f6c66ba8b8017671b0ed32bb",
+                "manifest": "archive/0587a3f/CANDIDATO.json",
+                "preservation_receipt": "archive/0587a3f/RECIBO_CONSOLIDACAO.json",
+                "release_tag": "vivoapk-acceptance-0587a3f",
+                "verified": true,
+                "older_recovery": {
+                  "source_commit": "c08eab1a6a01437e3be9d70e17915c0b487157ec",
+                  "native_tree": "c9d51dec6613db67daa7c9e71d981d7a0273dff9",
+                  "binary_sha256": "824b03d6dec09edd4a48f976e4b380c49e12e8b251f0c9b043259d5d399ca0be",
+                  "manifest": "archive/c08eab1/CANDIDATO.json",
+                  "preservation_receipt": "archive/c08eab1/RECIBO_CONSOLIDACAO.json",
+                  "release_tag": "vivoapk-acceptance-c08eab1",
+                  "verified": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "real_client_acceptance": "ANDROID_VISUAL_NAVIGATION_AND_VIDEO_SAMPLE_PASS",
+  "installation_request": "COMPLETED",
+  "new_installation_authorized": false,
+  "delivery_commit": "1f6470b4d02cc7430542d414009abd028e7b8b84",
+  "customer_profile": "CHANNELS_ONLY_NO_EPG_PAGED_NATIVE_GRID_WEB_LANDING",
+  "github_hygiene": {
+    "at": "2026-12-11",
+    "vivoapk_branch": "main",
+    "historical_vps_requests_removed": 113,
+    "historical_pink_workflows_removed": 11,
+    "historical_pink_scripts_and_tests_removed": 32,
+    "historical_pink_builder_refs_removed": 42,
+    "retained_nonoperational_signing_custody_refs": 2,
+    "branch_hygiene_runs": [
+      48863822090,
+      48864351675,
+      48864847704
+    ],
+    "vps_hygiene_final_commit": "b4f5abb6fc6e9b12ddbb6025d5c8192c22eea54f",
+    "active_source_tree_unchanged": true,
+    "scope": "pre-install hygiene 2026-12-11",
+    "latest": {
+      "scope": "completed presentation publication request retired; installed native tree and previous Android acceptance preserved",
+      "operational_branches": 1,
+      "completed_request_removed": true,
+      "failed_workflow_history_retained": true,
+      "vps_update_run": 48887051748,
+      "independent_hygiene_run": 48887265983,
+      "postinstall_request_removed": true,
+      "vps_cleanup_commit": "214d602dcdcd588f7d3beb5f41e5d2cc6642427e",
+      "independent_checks_passed": 16,
+      "independent_checks_total": 16,
+      "validated_release_run": 48901002764
+    }
+  },
+  "ci_head_commit": "1f6470b4d02cc7430542d414009abd028e7b8b84",
+  "android_acceptance": {
+    "status": "ANDROID_VISUAL_NAVIGATION_AND_VIDEO_SAMPLE_PASS",
+    "date": "2026-12-11",
+    "observed_local_times": "22:44–22:46 Europe/Lisbon",
+    "source": "Owner-supplied screenshots of Jellyfin Android; images retained in conversation, not uploaded to repository.",
+    "observed": {
+      "commercial_live_tv_name": true,
+      "channels_view_without_programs_selector": true,
+      "channel_total": 7647,
+      "first_page": "1-100",
+      "later_page": "2301-2400",
+      "channel_artwork": true,
+      "native_player_video_frames_visible": true,
+      "movies_and_series_browse_visible": true
+    },
+    "not_established": [
+      "continuous playback duration and stability",
+      "audio",
+      "channel change and stream release",
+      "other operating systems and native clients",
+      "full VOD playback regression on physical device"
+    ],
+    "observations_to_review": [
+      "Movies view shows a filter active and 936 results; not the whole catalogue.",
+      "Series shows 65995 results, and repeated visible titles/artwork; verify whether source variants before treating as duplicate records.",
+      "Live player screenshot shows 00:08 / 00:11; verify continuous live playback, not infer an error from a single timeline."
+    ]
+  },
+  "postinstall_regression": {
+    "run": 48887448693,
+    "head": "ac12d7461615b081dc6e7988bb60efc49e41e6b4",
+    "conclusion": "success",
+    "production_alignment_run": 48887564764
+  },
+  "pending_correction": {
+    "source_commit": "a5510e5d669d3e68712138b788a9fe4fc4ab0d4b",
+    "native_tree": "7b8b491794afec893fb375c4b1d56ebcf5ab26d8",
+    "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
+    "scope": "three library images, native lineup group presentation and upstream category response order; original Polyfin playback mechanism preserved",
+    "request": "docs/PENDING_RELEASE.json",
+    "supersedes": {
+      "source_commit": "eaa2a4e09b84584c195b74949f38c2ca89f50feb",
+      "run": 48906910178,
+      "reason": "Owner reiterated Bootstrap rule: remove additional MPEG-TS audio/probe rules; never install withdrawn candidate.",
+      "installed": false
+    },
+    "previous_validated_presentation": {
+      "source_commit": "aab628adaa93cf236a52dd2fb7164be3997604b8",
+      "release_tag": "vivoapk-acceptance-aab628a",
+      "ci_run": 48901002764,
+      "installed": false
+    },
+    "diagnostic": {
+      "run": 48906367247,
+      "artifact": 16585403202,
+      "at": "2026-12-12T00:31:46.883942+00:00",
+      "active_binary_matches": true,
+      "service_active": true,
+      "temporary_installation_paths": 0,
+      "observed_live_shapes": 4,
+      "without_audio": 1,
+      "containers": [
+        "mpegts"
+      ],
+      "audio_tracks": [
+        {
+          "codec": "aac",
+          "channels": 2,
+          "count": 2
+        },
+        {
+          "codec": "ac3",
+          "channels": 2,
+          "count": 1
+        }
+      ],
+      "category_order_matches_first_seen": true,
+      "provider_raw_order_independently_verified": false,
+      "aggregate_scope": "all persisted subscription sources, not a single device or full catalogue"
+    },
+    "original_playback_audit": {
+      "upstream": "moodiness/polyfin@v0.101.1",
+      "upstream_commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+      "compared_source": "a5510e5d669d3e68712138b788a9fe4fc4ab0d4b",
+      "identical_functions": [
+        "jellyfin.livePlaybackInfo",
+        "jellyfin.liveSource",
+        "jellyfin.playbackInfo",
+        "jellyfin.decideTracks",
+        "jellyfin.convertSound",
+        "jellyfin.soundConverted",
+        "playback.AnalyzeLive",
+        "playback.probeLive"
+      ],
+      "identical_files": [
+        "internal/jellyfin/hls.go",
+        "internal/playback/decide.go",
+        "internal/media/probe.go"
+      ],
+      "remaining_integration_differences": [
+        "commercial source routing and connection quota",
+        "subscription authorization and sealed relay links",
+        "native source opening and serial connection handling"
+      ],
+      "audio_root_cause": "UNCONFIRMED",
+      "withdrawn_candidate": "eaa2a4e09b84584c195b74949f38c2ca89f50feb",
+      "withdrawn_run": 48906910178,
+      "withdrawn_installation_authorized": false
+    },
+    "limitations": [
+      "Native audio detection and format negotiation are unchanged from Polyfin v0.101.1. No forced AAC policy or extra probe/cache policy.",
+      "Actual audio fault requires comparison of native playback through the protected provider connection and client configuration; no confirmed fix.",
+      "Provider category order applies at next successful authorized refresh; existing importer still merges identical category names.",
+      "Physical client acceptance pending; independent clients may not use Web extensions."
+    ]
+  }
+}

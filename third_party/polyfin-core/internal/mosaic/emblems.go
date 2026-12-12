@@ -47,6 +47,9 @@ var logoShards = []struct {
 // DrawEmblem draws the wide image of emblem name, 1,920 by 1,080 pixels;
 // an unknown name gives the background alone.
 func DrawEmblem(name string) *image.RGBA {
+	if name == EmblemVivoLive || name == EmblemVivoMovies || name == EmblemVivoSeries {
+		return commercialEmblem(name)
+	}
 	canvas := image.NewRGBA(image.Rect(0, 0, WideWidth, WideHeight))
 	copy(canvas.Pix, backdrop().Pix)
 	sign := emblemInk{from: logoViolet, to: logoCyan, x0: 760, y0: 760, x1: 1160, y1: 320, alpha: 0xff}

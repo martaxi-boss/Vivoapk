@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
 )
 
 // ChannelItemID is the Jellyfin item identifier of the channel with a
@@ -79,7 +80,7 @@ type existingChannel struct {
 // addons (see titlenames.go and titledescriptions.go) and its catalogs.
 // Its row in iptv_sources is always updated, which changes its version
 // (see CatalogVersion).
-func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, source accounts.ID, at time.Time) error {
+func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, source accounts.ID, at time.Time, providerOrder ...[]string) error {
 	var kind, name string
 	if err := tx.QueryRow(ctx, "SELECT kind, manifest->>'name' FROM addons WHERE id = $1", source).Scan(&kind, &name); err != nil {
 		return err
@@ -91,7 +92,7 @@ func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, source accounts.ID, 
 	// While live channels are not imported, the line-up keeps its edits
 	// for when they are again.
 	if options.LiveTv {
-		if err := reconcileLineup(ctx, tx, source, at, options); err != nil {
+		if err := reconcileLineup(ctx, tx, source, at, options, providerOrder...); err != nil {
 			return err
 		}
 	} else if _, err := tx.Exec(ctx, "UPDATE iptv_sources SET lineup_at = $2, included_groups = NULL WHERE addon_id = $1", source, at); err != nil {
@@ -126,7 +127,7 @@ func lineupEntries(entries []storedEntry, o Options) []storedEntry {
 // that, by any of their former streams, streams by entry. Rows the list
 // no longer derives are deleted, with the guide mappings of their
 // channels.
-func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time.Time, options Options) error {
+func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time.Time, options Options, providerOrder ...[]string) error {
 	var first bool
 	var included []string
 	if err := tx.QueryRow(ctx, "SELECT lineup_at IS NULL, included_groups FROM iptv_sources WHERE addon_id = $1 FOR UPDATE", source).
@@ -316,6 +317,16 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 		if _, err := tx.Exec(ctx, statement, args...); err != nil {
 			return err
 		}
+	}
+	// Only the verified subscription's original provider groups follow a
+	// freshly received category response. Keep stream keys, positions,
+	// channel IDs, manual categories, enabled flags and favorites intact.
+	if addons.SubscriptionSourceID(source) && options.Categories==CategoriesOriginal && len(providerOrder)>0 && len(providerOrder[0])>0 {
+		keys:=make([]string,0,len(providerOrder[0]))
+		for _,name:=range providerOrder[0] { keys=append(keys,groupKey(name)) }
+		if _,err:=tx.Exec(ctx,`UPDATE iptv_categories c SET position=o.n FROM (
+			SELECT id,row_number() OVER (ORDER BY CASE WHEN custom THEN NULL ELSE array_position($2::text[],key) END NULLS LAST,position,id) AS n
+			FROM iptv_categories WHERE addon_id=$1) o WHERE c.id=o.id AND c.position<>o.n`,source,keys);err!=nil {return err}
 	}
 	_, err = tx.Exec(ctx, "UPDATE iptv_sources SET lineup_at = $2, included_groups = NULL WHERE addon_id = $1", source, at)
 	return err

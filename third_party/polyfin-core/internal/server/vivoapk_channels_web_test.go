@@ -119,6 +119,117 @@ console.log('VIVOAPK_WEB_CHANNELS_ONLY_NAVIGATION=PASS')
 		t.Fatalf("customer Web navigation: %v: %s",err,out)
 	}
 	t.Log(strings.TrimSpace(string(out)))
+
+	// Exercise the actual embedded group panel with the legacy API surface
+	// and native ItemsContainer anchors. A physical client is still needed
+	// for acceptance of its native playback and layout.
+	const groupHarness = `
+const assert=require('node:assert/strict')
+const vm=require('node:vm')
+const script=require('node:fs').readFileSync(0,'utf8')
+function element(tag,attrs={}) {
+  const values={...attrs}
+  const children=[],events={}
+  return {tagName:tag.toUpperCase(),children,events,parentNode:null,textContent:'',
+    get firstChild(){return children[0]||null},
+    getAttribute(k){return k in values?values[k]:null},
+    setAttribute(k,v){values[k]=String(v)},
+    removeAttribute(k){delete values[k]},
+    appendChild(n){n.parentNode=this;children.push(n);return n},
+    removeChild(n){const i=children.indexOf(n);assert.ok(i>=0);children.splice(i,1);n.parentNode=null;return n},
+    addEventListener(type,fn){(events[type]||=[]).push(fn)},
+    click(){for(const fn of events.click||[])fn({target:this})}}
+}
+const channelId='1'.repeat(32), otherId='2'.repeat(32)
+const groupA={Id:'g:country A',Name:'EU | PORTUGAL GERAL',Count:101}
+const groupB={Id:'g:country B',Name:'EU | FRANCE SPORTS <fixture>',Count:1}
+function fixture() {
+  const host=element('div'), original=element('div'), toolbar=element('div')
+  const menu=element('button',{'aria-controls':'library-view-menu'})
+  menu.closest=()=>toolbar
+  host.appendChild(original)
+  const head=element('head'), html=element('html'), docEvents={},events={},requests=[]
+  const doc={head,documentElement:html,createElement:element,
+    getElementById:id=>head.children.find(n=>n.id===id)||null,
+    querySelector:s=>s==='#liveTvPage .itemsContainer'?host:s==='button[aria-controls="library-view-menu"]'?menu:null,
+    addEventListener:(type,fn)=>{(docEvents[type]||=[]).push(fn)}}
+  const loc={hash:'#/livetv?tab=2',replace(next){this.hash=next}}
+  let viewer='first', rejectNext=false
+  const api={getCurrentUserId:()=>viewer,serverId:()=> 'server',
+    getUrl:(path,args)=>({path,args}),
+    getJSON:({path,args})=>{
+      assert.equal(path,'LiveTv/Channels')
+      requests.push({...args})
+      if(rejectNext){rejectNext=false;return Promise.reject(new Error('fixture failure'))}
+      if(args.VivoAPKGroups)return Promise.resolve({Groups:[groupA,groupB],TotalRecordCount:102})
+      const b=args.VivoAPKGroup===groupB.Id
+      return Promise.resolve({TotalRecordCount:args.IsFavorite?0:b?1:101,Items:args.IsFavorite?[]:[{
+        Id:b?otherId:channelId,Type:'TvChannel',Name:b?'Fixture B':'Fixture A',ImageTags:{Primary:'signed-fixture-tag'}
+      }]})
+    }}
+  const window={ApiClient:api}
+  const emit=()=>{for(const fn of docEvents.polyfinpagechange||[])fn()}
+  const change=hash=>{loc.hash=hash;emit()}
+  vm.runInNewContext(script,{window,document:doc,location:loc,addEventListener:(type,fn)=>{(events[type]||=[]).push(fn)}})
+  return {host,original,toolbar,requests,emit,change,loc,setViewer(v){viewer=v},fail(){rejectNext=true}}
+}
+const settle=()=>new Promise(resolve=>setImmediate(resolve))
+;(async()=>{
+  const s=fixture()
+  await settle()
+  assert.equal(s.host.getAttribute('data-vivoapk-grouped'),'1')
+  assert.equal(s.host.children.length,2)
+  assert.equal(s.toolbar.getAttribute('data-vivoapk-group-toolbar'),'1')
+  assert.equal(s.requests[0].VivoAPKGroups,true)
+  assert.equal(s.requests[1].VivoAPKGroup,groupA.Id)
+  const panel=s.host.children[1],nav=panel.children[0],main=panel.children[1],grid=main.children[1]
+  assert.equal(nav.children[2].textContent,groupA.Name+' (101)')
+  assert.equal(nav.children[3].textContent,groupB.Name+' (1)')
+  assert.equal(grid.children[0].getAttribute('data-action'),'play')
+  assert.equal(grid.children[0].getAttribute('data-id'),channelId)
+  assert.equal(grid.children[0].getAttribute('data-serverid'),'server')
+  assert.equal(grid.children[0].getAttribute('data-type'),'TvChannel')
+  assert.equal(grid.children[0].children[0].src.args.tag,'signed-fixture-tag')
+  nav.children[3].click()
+  await settle()
+  assert.equal(s.requests.at(-1).VivoAPKGroup,groupB.Id)
+  assert.equal(s.requests.at(-1).StartIndex,0)
+  assert.equal(grid.children[0].getAttribute('data-id'),otherId)
+  nav.children[1].click()
+  await settle()
+  assert.equal(s.requests.at(-1).IsFavorite,true)
+  assert.equal(grid.children[0].textContent,'Nenhum canal nesta categoria.')
+  s.emit()
+  assert.equal(s.host.children.length,2)
+  s.change('#/movies')
+  assert.equal(s.host.children.length,1)
+  assert.equal(s.host.children[0],s.original)
+  assert.equal(s.host.getAttribute('data-vivoapk-grouped'),null)
+  assert.equal(s.toolbar.getAttribute('data-vivoapk-group-toolbar'),null)
+  s.change('#/livetv?tab=2')
+  await settle()
+  assert.equal(s.host.children.length,2)
+  s.setViewer('second')
+  s.emit()
+  await settle()
+  assert.equal(s.host.children.length,2)
+  const second=s.host.children[1]
+  s.fail()
+  second.children[0].children[3].click()
+  await settle()
+  assert.equal(s.host.children.length,1)
+  assert.equal(s.host.getAttribute('data-vivoapk-grouped'),null)
+  assert.equal(s.toolbar.getAttribute('data-vivoapk-group-toolbar'),null)
+  console.log('VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS')
+})().catch(err=>{console.error(err);process.exitCode=1})
+`
+	grouped := exec.CommandContext(t.Context(), node, "-e", groupHarness)
+	grouped.Stdin = strings.NewReader(string(vivoapkChannelsOnlyScript))
+	out, err = grouped.CombinedOutput()
+	if err != nil || !strings.Contains(string(out),"VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS") {
+		t.Fatalf("customer group panel: %v: %s",err,out)
+	}
+	t.Log(strings.TrimSpace(string(out)))
 }
 
 func webScriptTagString() string { return string(webScriptTag) }

@@ -190,6 +190,8 @@ type Item struct {
 	// for the addons.
 	StremioType string
 	StremioID   string
+	// The native authorized lineup group, used for the commercial channel menu.
+	LiveGroupKey, LiveGroupName string
 	// Number is a channel's number: its place among the user's channels.
 	Number string
 	// StartDate is when a programme begins; it ends at EndDate.

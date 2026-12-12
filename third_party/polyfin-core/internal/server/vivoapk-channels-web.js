@@ -1,7 +1,8 @@
 // VivoAPK commercial presentation, loaded by Polyfin's existing Web extension
 // point. Jellyfin Web 12.4: appRouter.getRouteUrl, useCurrentTab,
 // constants/libraryRoutes (native Channels tab 2), LibraryViewMenu.
-// No credentials, storage, network calls, player or media changes.
+// No credentials or storage. The group menu uses the native channel API
+// and the original Jellyfin play shortcuts.
 ;(function () {
   var live = /^(#!?\/livetv)(?:\?([^#]*))?$/
   var marker = 'data-vivoapk-live'
@@ -76,10 +77,167 @@
       'html[' + marker + '] #' + menu + '{display:none!important}'
     document.head.appendChild(sheet)
   }
+
+  // Present the native channel list in one customer panel inside the
+  // existing ItemsContainer. Jellyfin's delegated play action owns playback.
+  var groupUI = null
+  var groupFailure = null
+  function groupClear() {
+    var ui=groupUI
+    groupUI=null
+    if (!ui) return
+    ui.serial++
+    if (ui.panel && ui.panel.parentNode) ui.panel.parentNode.removeChild(ui.panel)
+    if (ui.host) ui.host.removeAttribute('data-vivoapk-grouped')
+    if (ui.toolbar) ui.toolbar.removeAttribute('data-vivoapk-group-toolbar')
+  }
+  function node(tag,name,text) {
+    var n=document.createElement(tag)
+    if (name) n.className=name
+    if (typeof text==='string') n.textContent=text
+    return n
+  }
+  function groupStyle() {
+    if (document.getElementById('vivoapkGroupStyle')) return
+    var style=node('style')
+    style.id='vivoapkGroupStyle'
+    style.textContent=
+      '[data-vivoapk-grouped="1"]>.vivoapkGroupPanel{display:flex;width:100%;min-width:0;gap:12px;padding:8px;box-sizing:border-box;background:linear-gradient(140deg,#071d42,#174d8a);color:white}' +
+      '[data-vivoapk-grouped="1"]>:not(.vivoapkGroupPanel){display:none!important}' +
+      '[data-vivoapk-group-toolbar="1"]>:not(:first-child){display:none!important}' +
+      '.vivoapkGroupNav{width:26%;min-width:132px;max-width:320px;flex-shrink:0;max-height:72vh;overflow:auto;align-self:flex-start}' +
+      '.vivoapkGroupNav button{display:block;width:100%;border:0;border-bottom:1px solid #ffffff25;background:transparent;color:inherit;font:inherit;text-align:left;padding:13px 10px;overflow-wrap:break-word;cursor:pointer}' +
+      '.vivoapkGroupNav button[aria-pressed="true"]{background:#193b70;color:#ffdf60}' +
+      '.vivoapkGroupMain{flex:1;min-width:0}.vivoapkGroupHeading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px 0}' +
+      '.vivoapkGroupGrid{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px}.vivoapkGroupCard{border:0;border-radius:4px;background:#1a222b;color:white;min-width:90px;max-width:220px;width:calc(20% - 8px);padding:0;text-align:center;cursor:pointer;overflow:hidden}' +
+      '.vivoapkGroupCard img{display:block;width:100%;height:100px;object-fit:contain;background:#202529}.vivoapkGroupCard span{display:block;min-height:44px;padding:7px;overflow-wrap:break-word}' +
+      '.vivoapkGroupPanel button:focus{outline:2px solid #f8d85c;outline-offset:-2px}.vivoapkGroupPage{background:#174274;border:1px solid #ffffff38;color:white;padding:8px 12px;border-radius:4px;cursor:pointer}' +
+      '@media(max-width:1000px){.vivoapkGroupCard{width:calc(25% - 8px)}}@media(max-width:680px){.vivoapkGroupCard{width:calc(50% - 4px);min-width:65px}.vivoapkGroupPanel{gap:7px!important;padding:4px!important}.vivoapkGroupNav{width:32%;min-width:108px}.vivoapkGroupCard img{height:80px}.vivoapkGroupNav button{padding:10px 5px;font-size:.85em}}'
+    document.head.appendChild(style)
+  }
+  function currentGroup(ui) {
+    return groupUI===ui && live.test(location.hash) && window.ApiClient===ui.api &&
+      ui.api.getCurrentUserId()===ui.user && ui.api.serverId()===ui.server
+  }
+  function groupRequest(ui,args) {
+    return ui.api.getJSON(ui.api.getUrl('LiveTv/Channels',args))
+  }
+  function groupFail(ui) {
+    if (!currentGroup(ui)) return
+    groupFailure={host:ui.host,user:ui.user,server:ui.server}
+    groupClear()
+  }
+  function groupPage(ui,group,start) {
+    var serial=++ui.serial
+    if (ui.status) ui.status.textContent='A carregar…'
+    var args={StartIndex:start,Limit:100,Fields:'PrimaryImageAspectRatio',EnableImageTypes:'Primary',AddCurrentProgram:false}
+    if (group.Id) args.VivoAPKGroup=group.Id
+    if (group.Favorite) args.IsFavorite=true
+    groupRequest(ui,args).then(function(page) {
+      if (!currentGroup(ui) || serial!==ui.serial) return
+      if (!page || !Array.isArray(page.Items) || typeof page.TotalRecordCount!=='number') return groupFail(ui)
+      ui.group=group
+      ui.start=start
+      ui.total=page.TotalRecordCount
+      if (!ui.panel) {
+        groupStyle()
+        ui.panel=node('div','vivoapkGroupPanel')
+        ui.nav=node('nav','vivoapkGroupNav')
+        ui.nav.setAttribute('aria-label','Categorias')
+        var main=node('section','vivoapkGroupMain')
+        var bar=node('div','vivoapkGroupHeading')
+        ui.status=node('strong','','')
+        bar.appendChild(ui.status)
+        var controls=node('div')
+        ui.prev=node('button','vivoapkGroupPage','‹')
+        ui.next=node('button','vivoapkGroupPage','›')
+        ui.prev.setAttribute('aria-label','Página anterior')
+        ui.next.setAttribute('aria-label','Página seguinte')
+        ui.prev.type=ui.next.type='button'
+        ui.prev.addEventListener('click',function(){groupPage(ui,ui.group,Math.max(0,ui.start-100))})
+        ui.next.addEventListener('click',function(){groupPage(ui,ui.group,ui.start+100)})
+        controls.appendChild(ui.prev)
+        controls.appendChild(ui.next)
+        bar.appendChild(controls)
+        main.appendChild(bar)
+        ui.grid=node('div','vivoapkGroupGrid')
+        main.appendChild(ui.grid)
+        ui.panel.appendChild(ui.nav)
+        ui.panel.appendChild(main)
+        ui.buttons=[]
+        ui.groups.forEach(function(g) {
+          var button=node('button','',g.Name+(typeof g.Count==='number'?' ('+g.Count+')':''))
+          button.type='button'
+          button.setAttribute('aria-pressed','false')
+          button.addEventListener('click',function(){groupPage(ui,g,0)})
+          ui.buttons.push({group:g,button:button})
+          ui.nav.appendChild(button)
+        })
+        ui.host.appendChild(ui.panel)
+        ui.host.setAttribute('data-vivoapk-grouped','1')
+        var menuButton=document.querySelector('button[aria-controls="library-view-menu"]')
+        if (menuButton && menuButton.closest) {
+          ui.toolbar=menuButton.closest('.MuiToolbar-root')
+          if (ui.toolbar) ui.toolbar.setAttribute('data-vivoapk-group-toolbar','1')
+        }
+      }
+      ui.buttons.forEach(function(b){b.button.setAttribute('aria-pressed',b.group===group?'true':'false')})
+      ui.status.textContent=group.Name+' · '+(ui.total?(start+1)+'–'+Math.min(start+page.Items.length,ui.total)+' de '+ui.total:'0')
+      ui.prev.disabled=start===0
+      ui.next.disabled=start+page.Items.length>=ui.total || page.Items.length===0
+      while (ui.grid.firstChild) ui.grid.removeChild(ui.grid.firstChild)
+      page.Items.forEach(function(item) {
+        if (!item || item.Type!=='TvChannel' || !/^[a-f0-9]{32}$/i.test(item.Id)) return
+        var button=node('button','vivoapkGroupCard card itemAction')
+        button.type='button'
+        button.setAttribute('data-action','play')
+        button.setAttribute('data-id',item.Id)
+        button.setAttribute('data-serverid',ui.server)
+        button.setAttribute('data-type','TvChannel')
+        button.setAttribute('data-mediatype','Video')
+        button.setAttribute('data-isfolder','false')
+        button.setAttribute('aria-label',item.Name || 'Canal')
+        if (item.ImageTags && item.ImageTags.Primary) {
+          var img=node('img')
+          img.alt=''
+          img.src=ui.api.getUrl('Items/'+item.Id+'/Images/Primary',{tag:item.ImageTags.Primary,maxWidth:300})
+          img.setAttribute('loading','lazy')
+          button.appendChild(img)
+        }
+        button.appendChild(node('span','',item.Name || 'Canal'))
+        ui.grid.appendChild(button)
+      })
+      if (!page.Items.length) ui.grid.appendChild(node('p','','Nenhum canal nesta categoria.'))
+    },function(){if(serial===ui.serial)groupFail(ui)})
+  }
+  function groupsFollow() {
+    if (typeof window==='undefined' || !window.ApiClient) {groupClear();return}
+    var api=window.ApiClient
+    if (typeof api.getJSON!=='function' || typeof api.getUrl!=='function' || typeof api.getCurrentUserId!=='function' || typeof api.serverId!=='function') return
+    var user=api.getCurrentUserId(),server=api.serverId()
+    var host=document.querySelector('#liveTvPage .itemsContainer')
+    if (!host || !user || !server) {groupClear();return}
+    if (groupUI && groupUI.host===host && currentGroup(groupUI) && (!groupUI.panel || groupUI.panel.parentNode===host)) return
+    groupClear()
+    if (groupFailure && groupFailure.host===host && groupFailure.user===user && groupFailure.server===server) return
+    var ui={host:host,api:api,user:user,server:server,serial:0}
+    groupUI=ui
+    groupRequest(ui,{VivoAPKGroups:true,AddCurrentProgram:false}).then(function(data){
+      if (!currentGroup(ui)) return
+      if (!data || !Array.isArray(data.Groups) || !data.Groups.length) return groupFail(ui)
+      var groups=data.Groups.filter(function(g){return g && typeof g.Id==='string' && g.Id && typeof g.Name==='string' && typeof g.Count==='number' && g.Count>0})
+      if (!groups.length) return groupFail(ui)
+      ui.groups=[{Name:'Todos',Count:data.TotalRecordCount},{Name:'Favoritos',Favorite:true}].concat(groups)
+      groupPage(ui,groups[0],0)
+    },function(){groupFail(ui)})
+  }
+
   function follow() {
     var current = location.hash
     if (!live.test(current)) {
       pending = null
+      groupFailure = null
+      groupClear()
       document.documentElement.removeAttribute(marker)
       unlock()
       return
@@ -98,6 +256,7 @@
       pending = null
     }
     lockMenu()
+    if (next === current) groupsFollow()
   }
   function preventMenu(event) {
     if (!live.test(location.hash)) return

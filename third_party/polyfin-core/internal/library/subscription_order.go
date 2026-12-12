@@ -132,3 +132,15 @@ func (s *Service) CommercialOrderItems(ctx context.Context, user accounts.User, 
 	for i,key:=range keys { result[i]=items[byFace[key.Face]] }
 	return result,nil
 }
+
+// SubscriptionLibraryType identifies a library of the caller's current
+// authorized source, without comparing provider-controlled names.
+func (s *Service) SubscriptionLibraryType(ctx context.Context, user accounts.User, id accounts.ID) string {
+	selected,scoped:=accounts.SubscriptionSource(ctx,user.ID)
+	if !scoped || user.ProviderIssuer!=accounts.MegaOTTIssuer { return "" }
+	v,err:=s.view(ctx,user)
+	if err!=nil { return "" }
+	l,ok:=v.library(id)
+	if !ok || l.addon.addon.ID!=selected || !l.addon.addon.IPTV() { return "" }
+	return l.item.CollectionType
+}

@@ -152,6 +152,7 @@ func (h *Handler) subscriptionArtwork(w http.ResponseWriter, r *http.Request, ta
 			return
 		}
 	}
+	r = h.commercialArtworkRequest(r, user, item, tag)
 	h.taggedArtwork(w, r, tag, false, true)
 }
 
