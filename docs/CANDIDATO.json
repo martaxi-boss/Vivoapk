@@ -50,7 +50,7 @@
     "installation_date": "2026-12-12",
     "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
     "installation_evidence": "docs/RECIBO_INSTALACAO.json",
-    "independent_hygiene_current": "PENDING",
+    "independent_hygiene_current": "PASS",
     "catalogue_post_install": "VERIFIED_READONLY",
     "previous_audit_manifest": "archive/a5510e5/CANDIDATO.json",
     "catalogue": {
@@ -62,14 +62,57 @@
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2026-12-12T09:21:09.121098+00:00",
+    "catalogue_snapshot_at": "2026-12-12T09:23:43.557939+00:00",
     "catalogue_counts_equal_to_last_preinstall_audit": null,
-    "hygiene_run": null,
+    "hygiene_run": 48957387557,
     "temporary_delivery_removed": true,
     "vps_update_run": 48957135637,
     "vps_update_artifact": 16609337487,
     "free_disk_bytes_after": 27898576896,
-    "hygiene_receipt": null,
+    "hygiene_receipt": {
+      "run": 48957387557,
+      "artifact": 16610155452,
+      "at": "2026-12-12T09:23:43.557939+00:00",
+      "checks_passed": 18,
+      "checks_total": 18,
+      "checks": {
+        "canonical_root": true,
+        "active_binary_matches_manifest": true,
+        "vivoapk_active": true,
+        "postgresql_active": true,
+        "nginx_active": true,
+        "local_public_https_identity": true,
+        "no_git_checkout": true,
+        "no_delivery_staging": true,
+        "old_pink_services_inactive": true,
+        "recovery_preserved": true,
+        "current_recovery_preserved": true,
+        "no_old_aliases_or_roots": true,
+        "old_dropins_absent": true,
+        "catalogue_readonly": true,
+        "new_immediate_recovery_preserved": true,
+        "latest_immediate_recovery_preserved": true,
+        "ad8e7e5_immediate_recovery_preserved": true,
+        "native_channels_web_local_and_public": true
+      },
+      "active_binary_verified": true,
+      "native_channels_web_local_and_public": true,
+      "rollback_verified": true,
+      "older_recoveries_verified": true,
+      "aliases": 0,
+      "old_roots": 0,
+      "staging": 0,
+      "old_dropins_absent": true,
+      "catalogue": {
+        "users": 1,
+        "devices": 3,
+        "movies": 189007,
+        "series": 71872,
+        "channels": 13680,
+        "programmes": 0,
+        "migrations": 8
+      }
+    },
     "catalogue_counts_equal_during_update": true,
     "installation_hygiene": {
       "aliases": 0,
@@ -194,15 +237,17 @@
     "active_source_tree_unchanged": true,
     "scope": "pre-install hygiene 2026-12-11",
     "latest": {
-      "scope": "Completed installation and publication requests retired; production native tree consolidated; recovery preserved; independent audit requested",
+      "scope": "Completed installation, publication and independent audit requests retired; production tree aligned; recovery and historical evidence preserved",
       "operational_branches": 1,
       "completed_request_removed": true,
       "failed_workflow_history_retained": true,
       "vps_update_run": 48957135637,
-      "vps_cleanup_commit": "de2658a1c45828388d29c9b2a7a46fd3f7a04b8b",
-      "independent_hygiene_run": null,
+      "vps_cleanup_commit": "e4188160d628fd195bbd00b304391f61a8a47879",
+      "independent_hygiene_run": 48957387557,
       "validated_release_run": 48920486093,
-      "postinstall_request_removed": false
+      "postinstall_request_removed": true,
+      "independent_checks_passed": 18,
+      "independent_checks_total": 18
     }
   },
   "ci_head_commit": "d026953268f49546741b976946c421b298f2e074",
@@ -211,10 +256,10 @@
     "previous_version_evidence": "archive/a5510e5/RECIBO_INSTALACAO.json"
   },
   "postinstall_regression": {
-    "status": "PENDING_INDEPENDENT_AUDIT_ALIGNMENT_AND_REAL_CLIENT",
-    "production_alignment_run": null,
-    "alignment_commit": null,
-    "independent_hygiene_run": null
+    "status": "INDEPENDENT_HYGIENE_AND_ALIGNMENT_PASS_CLIENT_ACCEPTANCE_PENDING",
+    "production_alignment_run": 48957445894,
+    "alignment_commit": "0b9b16e78e25834ad269f1a3379a358ccb4591fc",
+    "independent_hygiene_run": 48957387557
   },
   "installed_correction": {
     "source_commit": "ad8e7e505d4859e20f8b722072a4b89583ef12e9",
