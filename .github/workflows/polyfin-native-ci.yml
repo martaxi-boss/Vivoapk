@@ -5,6 +5,7 @@ on:
     paths:
       - 'third_party/polyfin-core/**'
       - '.github/workflows/polyfin-native-ci.yml'
+      - '.github/tests/vod_multitrack_test.go'
   workflow_call:
     inputs:
       revision:
@@ -256,6 +257,99 @@ jobs:
           test "$POLYFIN_TEST_DATABASE_URL" = 'postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable'
           test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c 'ALTER ROLE polyfin SUPERUSER'
+      - name: Mandatory native VOD multi-track and subtitle delivery evidence
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          test -x "$POLYFIN_TEST_FFMPEG"
+          fixture=internal/jellyfin/vivoapk_ci_vod_multitrack_test.go
+          test ! -e "$fixture"
+          cp "$GITHUB_WORKSPACE/.github/tests/vod_multitrack_test.go" "$fixture"
+          trap 'rm -f -- "$fixture"' EXIT
+          gofmt -w "$fixture"
+          log="$RUNNER_TEMP/vivoapk-vod-multitrack.log"
+          go test -mod=readonly -race -v -count=1 -timeout=12m ./internal/jellyfin -run '^TestVivoAPKCommercialVODMultiTrackParity
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          test -x "$POLYFIN_TEST_FFMPEG"
+          go test -mod=readonly -race -count=1 -timeout=45m -p 2 ./internal/database ./internal/iptv ./internal/accounts ./internal/userdata ./internal/library ./internal/jellyfin ./internal/playback ./internal/hls ./internal/source ./internal/media ./internal/forwarded ./internal/xmltv
+          echo "DATABASE_MAJOR_COMPATIBILITY=16"
+          echo "REAL_CLIENT_ACCEPTANCE=NOT_RUN"
+          echo "DEPLOYMENT=NOT_AUTHORIZED"
+      - name: Restore restricted disposable test role
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$POLYFIN_TEST_DATABASE_URL" = 'postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable'
+          if sudo -u postgres psql -Atc "SELECT 1 FROM pg_roles WHERE rolname='polyfin'" | grep -Fxq 1; then
+            sudo -u postgres psql -v ON_ERROR_STOP=1 -c 'ALTER ROLE polyfin NOSUPERUSER'
+          fi
+  package:
+    needs: [native, postgres16]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - name: Verify the exact selected revision
+        env:
+          EXPECTED_REVISION: ${{ inputs.revision || github.sha }}
+        run: |
+          set -euo pipefail
+          expected="$(git rev-parse --verify "${EXPECTED_REVISION}^{commit}")"
+          test "$(git rev-parse HEAD)" = "$expected"
+          printf 'VALIDATED_SOURCE_REVISION=%s\n' "$expected"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Build exact validated candidate artifact, not production
+        working-directory: third_party/polyfin-core
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+          sha="$(git rev-parse HEAD)"
+          out="$RUNNER_TEMP/native-candidate"
+          mkdir -p "$out"
+          GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -ldflags "-s -w -X main.version=0.101.1-vivoapk.${sha:0:8}" -o "$out/vivoapk" ./cmd/polyfin
+          "$out/vivoapk" version
+          printf '%s\n' "$sha" > "$out/SOURCE_COMMIT"
+          printf '%s\n' '0d5f5adbf1f13b9355c74187268a9356531df80e' > "$out/UPSTREAM_COMMIT"
+          cp LICENSE "$out/LICENSE"
+          printf '%s\n' 'CANDIDATE ONLY. No VPS deployment or real-client acceptance authorized.' > "$out/ACCEPTANCE"
+          (cd "$out"; sha256sum vivoapk SOURCE_COMMIT UPSTREAM_COMMIT LICENSE ACCEPTANCE > SHA256SUMS; sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: vivoapk-native-candidate-linux-amd64
+          path: ${{ runner.temp }}/native-candidate/
+          if-no-files-found: error
+          retention-days: 7
+ | tee "$log"
+          grep -F -- '--- PASS: TestVivoAPKCommercialVODMultiTrackParity (' "$log"
+          grep -F 'COMMERCIAL_VOD_MULTITRACK_PARITY=PASS kind=movie codec=subrip subtitles=12 audio=2' "$log"
+          grep -F 'COMMERCIAL_VOD_MULTITRACK_PARITY=PASS kind=episode codec=mov_text subtitles=12 audio=2' "$log"
+          rm -- "$fixture"
+          trap - EXIT
+          git diff --exit-code -- .
+          for test in TestATrackSwitchStaysOnTheVersionPlayed TestPlayersGetSubtitleFilesAtTheAddressPlaybackInfoGave TestEmbeddedStreamSubtitlesFollowTheDescription; do
+            log="$RUNNER_TEMP/$test.log"
+            go test -mod=readonly -race -v -count=1 -timeout=12m ./internal/jellyfin -run "^$test$" | tee "$log"
+            grep -F -- "--- PASS: $test (" "$log"
+          done
+          echo 'NATIVE_VOD_MEDIA_DELIVERY=PASS; PHYSICAL_CLIENT_ACCEPTANCE=NOT_RUN'
       - name: Native PostgreSQL 16 and exact FFmpeg regression suites
         env:
           GOPROXY: 'off'
