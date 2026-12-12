@@ -76,5 +76,14 @@
       "Series shows 65995 results, and repeated visible titles/artwork; verify whether source variants before treating as duplicate records.",
       "Live player screenshot shows 00:08 / 00:11; verify continuous live playback, not infer an error from a single timeline."
     ]
+  },
+  "pending_candidate": {
+    "source_commit": "aab628adaa93cf236a52dd2fb7164be3997604b8",
+    "native_tree": "76a7b7eaba99baf5400b2d6abac8be7382992887",
+    "run": 48901002764,
+    "installed": false,
+    "status": "VALIDATED_PUBLISHED_NOT_INSTALLED",
+    "release_tag": "vivoapk-acceptance-aab628a",
+    "receipt_artifact": 16586151547
   }
 }

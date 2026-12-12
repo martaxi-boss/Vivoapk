@@ -13,3 +13,5 @@
 [Contrato vigente](BOOTSTRAP.md) · [Manifesto de produção](docs/CANDIDATO.json) · [Estado efetivo](docs/ESTADO_PRODUCAO.md) · [Arquivo e recuperação](docs/ARQUIVO.md).
 
 O único núcleo executável é `third_party/polyfin-core/cmd/polyfin` (Polyfin v0.101.1, MIT). O antigo bridge não faz parte da árvore operacional. A VPS utiliza o pacote publicado de hash exato, não um checkout. Não criar ramos adicionais, não instalar um candidato não validado e não reintroduzir o backend antigo.
+
+**Personalização comercial validada — 12/12/2026:** [release aab628a](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-aab628a), [gate 6/6 PASS](https://github.com/martaxi-boss/Vivoapk/actions/runs/48901002764). Imagens nativas TV AO VIVO, FILMES e SÉRIES e projeção dos grupos autorizados aprovadas em testes HTTP; painel Web em simulação, atualização, reinício e recuperação aprovados. Não instalada: produção ca49164 permanece intacta. A ordem exata do fornecedor, aceitação do painel no cliente real e problema de áudio ainda por concluir. Pedido de publicação terminado retirado da árvore ativa.

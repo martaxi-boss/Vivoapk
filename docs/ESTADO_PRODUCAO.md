@@ -18,3 +18,5 @@
 Contagens antes/depois iguais: 164109 filmes, 65970 séries, 7647 canais, 0 EPG, 1 cliente e 2 dispositivos. 8 migrações preservadas. Espaço livre após instalação: 28033581056 bytes. Auditoria independente 16/16 PASS.
 
 [Estado anterior](archive/937214b/ESTADO_PRODUCAO.md).
+
+**Personalização comercial validada — 12/12/2026:** [release aab628a](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-aab628a), [gate 6/6 PASS](https://github.com/martaxi-boss/Vivoapk/actions/runs/48901002764). Imagens nativas TV AO VIVO, FILMES e SÉRIES e projeção dos grupos autorizados aprovadas em testes HTTP; painel Web em simulação, atualização, reinício e recuperação aprovados. Não instalada: produção ca49164 permanece intacta. A ordem exata do fornecedor, aceitação do painel no cliente real e problema de áudio ainda por concluir. Pedido de publicação terminado retirado da árvore ativa.

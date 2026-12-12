@@ -190,7 +190,7 @@
     "active_source_tree_unchanged": true,
     "scope": "pre-install hygiene 2026-12-11",
     "latest": {
-      "scope": "completed release and deployment requests retired; production aligned to verified installed source",
+      "scope": "completed presentation publication request retired; installed native tree and previous Android acceptance preserved",
       "operational_branches": 1,
       "completed_request_removed": true,
       "failed_workflow_history_retained": true,
@@ -199,7 +199,8 @@
       "postinstall_request_removed": true,
       "vps_cleanup_commit": "214d602dcdcd588f7d3beb5f41e5d2cc6642427e",
       "independent_checks_passed": 16,
-      "independent_checks_total": 16
+      "independent_checks_total": 16,
+      "validated_release_run": 48901002764
     }
   },
   "ci_head_commit": "1f6470b4d02cc7430542d414009abd028e7b8b84",
@@ -240,13 +241,38 @@
   "pending_correction": {
     "source_commit": "aab628adaa93cf236a52dd2fb7164be3997604b8",
     "native_tree": "76a7b7eaba99baf5400b2d6abac8be7382992887",
-    "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
+    "status": "VALIDATED_PUBLISHED_NOT_INSTALLED",
     "scope": "three native library artworks and group presentation using authorized existing channel list",
-    "request": "docs/PENDING_RELEASE.json",
     "limitations": [
       "Uses the existing native provider lineup's stored order; raw upstream category-list ordering has not been independently reconciled.",
       "Actual Jellyfin Web/Android grouped layout and play interaction remain to be verified; independent native clients may not use Web extensions.",
       "Audio fault requires representative playback evidence; no blind audio codec change."
-    ]
+    ],
+    "ci_run": 48901002764,
+    "ci_head_commit": "8bd7a9333182ebac11748c00f2ffff6ed1cf3a44",
+    "smoke_run": 48901002764,
+    "release_receipt_artifact": 16586151547,
+    "package": {
+      "artifact_id": 16586860031,
+      "sha256": "eb3be44ad71914af43d2589ab3afa601bac5f3e001fd6604955e1959b16ec9b3",
+      "zip_bytes": 22497586,
+      "binary_sha256": "bf6d3376ef491139d46830eb8758b1f8a2f2c8f870ad930948211b816db85678",
+      "binary_bytes": 63017120,
+      "release_tag": "vivoapk-acceptance-aab628a",
+      "asset": "candidate.zip",
+      "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-aab628a"
+    },
+    "completed_checks": {
+      "jobs_passed": 6,
+      "jobs_total": 6,
+      "native_library_artwork": "PASS",
+      "native_provider_groups": "PASS",
+      "web_group_panel_simulation": "PASS",
+      "upgrade_restart_rollback": "PASS"
+    },
+    "installed": false,
+    "real_client_acceptance": "NOT_RUN",
+    "installation_authorized": false,
+    "request_history": "https://github.com/martaxi-boss/Vivoapk/blob/8bd7a9333182ebac11748c00f2ffff6ed1cf3a44/docs/PENDING_RELEASE.json"
   }
 }
