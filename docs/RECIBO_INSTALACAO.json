@@ -45,9 +45,33 @@
   "temporary_delivery_removed": true,
   "free_disk_bytes_after": 27976208384,
   "rollback": "previous_executable_available",
-  "independent_hygiene": "PENDING",
-  "independent_hygiene_run": null,
+  "independent_hygiene": "PASS",
+  "independent_hygiene_run": 48914186837,
   "real_client_acceptance": "NOT_RUN",
   "web_scope": "Web interface and clients using served Web; native independent UI acceptance pending",
-  "previous_version_receipt": "archive/ca49164/RECIBO_INSTALACAO.json"
+  "previous_version_receipt": "archive/ca49164/RECIBO_INSTALACAO.json",
+  "independent_audit": {
+    "run": 48914186837,
+    "artifact": 16590513261,
+    "at": "2026-12-12T01:39:26.757866+00:00",
+    "checks_passed": 17,
+    "checks_total": 17,
+    "active_binary_verified": true,
+    "native_channels_web_local_and_public": true,
+    "rollback_verified": true,
+    "older_recoveries_verified": true,
+    "aliases": 0,
+    "old_roots": 0,
+    "staging": 0,
+    "old_dropins_absent": true,
+    "catalogue": {
+      "users": 1,
+      "devices": 2,
+      "movies": 189007,
+      "series": 71872,
+      "channels": 13680,
+      "programmes": 0,
+      "migrations": 8
+    }
+  }
 }
