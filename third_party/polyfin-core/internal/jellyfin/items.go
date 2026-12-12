@@ -125,8 +125,6 @@ type BaseItemDto struct {
 	ImageBlurHashes          map[string]map[string]string
 	ParentPrimaryImageItemId string `json:",omitempty"`
 	ParentPrimaryImageTag    string `json:",omitempty"`
-	PrimaryImageItemId       string `json:",omitempty"`
-	PrimaryImageTag          string `json:",omitempty"`
 	// Chapters are those of the version the item plays first, once Polyfin
 	// analyzed it.
 	Chapters               *[]ChapterInfo `json:",omitempty"`

@@ -152,7 +152,6 @@
       '[data-vivoapk-vod-body="1"]>:not(.itemsContainer){display:none!important}' +
       '.vivoapkGroupPanel[data-vivoapk-kind] .vivoapkGroupCard img,.vivoapkGroupPanel[data-vivoapk-kind] .vivoapkPosterPlaceholder{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fit:contain;background:#202529}' +
       '.vivoapkGroupPanel select{background:#174274;border:1px solid #ffffff38;color:white;padding:8px;max-width:100%;margin-left:5px}' +
-      '.vivoapkMenuRefreshEntry{list-style:none;padding:8px 16px}.vivoapkMenuRefresh{width:100%;text-align:left;background:transparent;color:inherit;border:0;border-top:1px solid #ffffff24;padding:12px 0;font:inherit;cursor:pointer}.vivoapkMenuRefresh:disabled{opacity:.55;cursor:default}.vivoapkMenuRefresh:focus{outline:2px solid #f8d85c}.vivoapkMenuRefreshNote{display:block;font-size:.85em;overflow-wrap:break-word}' +
       '.vivoapkGroupPanel button:focus{outline:2px solid #f8d85c;outline-offset:-2px}.vivoapkGroupPage{background:#174274;border:1px solid #ffffff38;color:white;padding:8px 12px;border-radius:4px;cursor:pointer}' +
       '@media(max-width:1000px){.vivoapkGroupCard{width:calc(25% - 8px)}}@media(max-width:680px){.vivoapkGroupCard{width:calc(50% - 4px);min-width:65px}.vivoapkGroupPanel{gap:7px!important;padding:4px!important}.vivoapkGroupNav{width:32%;min-width:108px}.vivoapkGroupCard img{height:80px}.vivoapkGroupNav button{padding:10px 5px;font-size:.85em}}'
     document.head.appendChild(style)
@@ -170,90 +169,28 @@
     groupFailure={host:ui.host,user:ui.user,server:ui.server,hash:ui.hash}
     groupClear()
   }
-  // One authenticated refresh action for the whole catalogue, placed
-  // after the native library entries in Jellyfin's modern or legacy drawer.
-  // Its state follows the signed-in device, not the current library page.
-  var refreshUI=null
-  function currentRefresh(ui) {
-    return refreshUI===ui && typeof window!=='undefined' && window.ApiClient===ui.api &&
-      ui.api.getCurrentUserId()===ui.user && ui.api.serverId()===ui.server
-  }
-  function detachRefresh(ui) {
-    if (ui && ui.entry && ui.entry.parentNode) ui.entry.parentNode.removeChild(ui.entry)
-    if (ui) {ui.entry=null;ui.button=null;ui.note=null}
-  }
-  function refreshFollow() {
-    var api=typeof window!=='undefined' && window.ApiClient
-    if (!api || typeof api.ajax!=='function' || typeof api.getUrl!=='function' ||
-        typeof api.getCurrentUserId!=='function' || typeof api.serverId!=='function') {
-      detachRefresh(refreshUI);refreshUI=null;return
-    }
-    var user=api.getCurrentUserId(),server=api.serverId()
-    if (!user || !server) {detachRefresh(refreshUI);refreshUI=null;return}
-    if (!refreshUI || !currentRefresh(refreshUI)) {
-      detachRefresh(refreshUI)
-      refreshUI={api:api,user:user,server:server,busy:false,message:''}
-    }
-    var ui=refreshUI
-    // MainDrawerContent's native library List; legacy layouts use their
-    // existing libraryMenuOptions. Never insert into the content toolbar.
-    var host=document.querySelector('ul[aria-labelledby="libraries-subheader"]') ||
-      document.querySelector('.mainDrawer .libraryMenuOptions')
-    if (!host) {detachRefresh(ui);return}
-    if (!ui.entry || ui.entry.parentNode!==host) {
-      detachRefresh(ui)
-      groupStyle()
-      ui.entry=node(host.tagName==='UL'?'li':'div','vivoapkMenuRefreshEntry')
-      ui.button=node('button','vivoapkMenuRefresh','Atualizar')
-      ui.button.type='button'
-      ui.button.setAttribute('aria-label','Atualizar catálogo')
-      ui.button.addEventListener('click',function(event){
-        if (event && event.stopPropagation) event.stopPropagation()
-        refreshCatalogue(ui)
-      })
-      // Keep the drawer open so completion and Retry-After are readable.
-      ui.button.addEventListener('keydown',function(event){
-        if (event && event.stopPropagation && (event.key==='Enter'||event.key===' '||event.keyCode===13||event.keyCode===32)) event.stopPropagation()
-      })
-      ui.note=node('span','vivoapkMenuRefreshNote','')
-      ui.note.setAttribute('aria-live','polite')
-      ui.entry.appendChild(ui.button)
-      ui.entry.appendChild(ui.note)
-      host.appendChild(ui.entry)
-    }
-    // A native drawer rerender may add a new library after our row.
-    if (host.lastChild && host.lastChild!==ui.entry) {
-      host.removeChild(ui.entry)
-      host.appendChild(ui.entry)
-    }
-    if (ui.button.disabled!==ui.busy) ui.button.disabled=ui.busy
-    if (ui.note.textContent!==ui.message) ui.note.textContent=ui.message
-  }
   function refreshCatalogue(ui) {
-    if (!currentRefresh(ui) || ui.busy) return
-    ui.busy=true
-    ui.message='A atualizar o catálogo…'
-    refreshFollow()
+    if (!currentGroup(ui) || ui.refreshing || typeof ui.api.ajax!=='function') return
+    ui.refreshing=true
+    ui.refresh.disabled=true
+    ui.refreshNote.textContent='A atualizar o catálogo…'
     function failed(error) {
-      if (!currentRefresh(ui)) return
-      ui.busy=false
+      if (!currentGroup(ui)) return
+      ui.refreshing=false
+      ui.refresh.disabled=false
       var retry=Number(error && error.headers && error.headers.get('Retry-After'))
-      ui.message=retry>0 ?
+      ui.refreshNote.textContent=retry>0 ?
         'Tenta novamente em '+Math.ceil(retry/60)+' min.' :
         'Atualização não confirmada. Tenta novamente mais tarde.'
-      refreshFollow()
     }
     ui.api.ajax({type:'POST',url:ui.api.getUrl('Polyfin/LiveTv/Refresh'),dataType:'json'}).then(function(data) {
-      if (!currentRefresh(ui)) return
+      if (!currentGroup(ui)) return
       if (!data || data.Updated!==true) return failed()
-      ui.busy=false
-      ui.message='Catálogo atualizado.'
-      // Re-read an open native panel after the original importer publishes
-      // the replacement catalogue. Native LibraryChanged updates home rows.
+      // Reload the native group/count data after the original importer
+      // published the replacement catalogue. Removed groups disappear.
       groupClear()
       groupFailure=null
       groupsFollow(true)
-      refreshFollow()
     },failed)
   }
   function groupPage(ui,group,start) {
@@ -319,6 +256,13 @@
         ui.next.addEventListener('click',function(){groupPage(ui,ui.group,ui.start+100)})
         controls.appendChild(ui.prev)
         controls.appendChild(ui.next)
+        if (typeof ui.api.ajax==='function') {
+          ui.refresh=node('button','vivoapkGroupPage','Atualizar')
+          ui.refresh.type='button'
+          ui.refresh.setAttribute('aria-label','Atualizar catálogo')
+          ui.refresh.addEventListener('click',function(){refreshCatalogue(ui)})
+          controls.appendChild(ui.refresh)
+        }
         if (!isLive) {
           var sorts=[{name:'Título A–Z',key:'SortName',order:'Ascending'},{name:'Título Z–A',key:'SortName',order:'Descending'},
             {name:'Mais recentes',key:'DateCreated',order:'Descending'},{name:'Ano',key:'ProductionYear',order:'Descending'}]
@@ -337,6 +281,9 @@
           controls.appendChild(ui.sortControl)
         }
         bar.appendChild(controls)
+        ui.refreshNote=node('span','',ui.afterRefresh?'Catálogo atualizado.':'')
+        ui.refreshNote.setAttribute('aria-live','polite')
+        bar.appendChild(ui.refreshNote)
         main.appendChild(bar)
         ui.grid=node('div','vivoapkGroupGrid')
         main.appendChild(ui.grid)
@@ -398,10 +345,7 @@
         }
         button.setAttribute('aria-label',label)
         var imageId=item.Id,imageTag=item.ImageTags && item.ImageTags.Primary
-        if (item.Type==='Episode' && !imageTag && /^[a-f0-9]{32}$/i.test(item.PrimaryImageItemId || '') && item.PrimaryImageTag) {
-          imageId=item.PrimaryImageItemId
-          imageTag=item.PrimaryImageTag
-        } else if (item.Type==='Episode' && !imageTag && /^[a-f0-9]{32}$/i.test(item.SeriesId || '') && item.SeriesPrimaryImageTag) {
+        if (item.Type==='Episode' && /^[a-f0-9]{32}$/i.test(item.SeriesId || '') && item.SeriesPrimaryImageTag) {
           imageId=item.SeriesId
           imageTag=item.SeriesPrimaryImageTag
         }
@@ -478,7 +422,6 @@
   }
 
   function follow() {
-    refreshFollow()
     var current=location.hash,r=route(current)
     if (!r || r.valid===false) {
       pending=null

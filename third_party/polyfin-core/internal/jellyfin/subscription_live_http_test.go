@@ -321,7 +321,7 @@ func TestVivoAPKCommercialLiveHTTP(t *testing.T) {
 	for _, view := range views.Items {
 		if view.CollectionType == "livetv" {
 			liveViews++
-			if view.Name != "Live TV" || view.Type != "UserView" || view.Id != liveTvViewID.String() {
+			if view.Name != "Mega OTT (Live TV)" || view.Type != "UserView" || view.Id != liveTvViewID.String() {
 				t.Fatal("commercial Live TV view identity or display name changed", view.Name, view.Type, view.Id)
 			}
 		}

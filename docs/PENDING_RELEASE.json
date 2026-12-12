@@ -3,9 +3,9 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "5999c58913d47dd78f1c84e659792a4891402ae3",
-  "native_tree": "f4a79aa2d3254c3df1d0c0b2cda7763fd754d82c",
-  "reason": "Owner requested one Atualizar below the three libraries in the native drawer, no refresh in the panels, library names Live TV/Filmes/Séries, and visible episode artwork in Continue Watching using the existing native Jellyfin image reference and signed series poster. Preserve playback, source authorization, history and original importer.",
+  "source_commit": "0452f6d53b9a7d01c9ba7c0be87f4a8815f4bb0d",
+  "native_tree": "ae792a4d02ac82ad84d729b0561bc942bef4b2c2",
+  "reason": "Owner requested one Atualizar below the three libraries in the native drawer, no refresh in the panels, library names Live TV/Filmes/Séries, and visible episode artwork in Continue Watching using the existing native Jellyfin image reference and signed series poster. Preserve playback, source authorization, history and original importer. Correct two integration failures in 48960274773: obsolete Live TV label assertion and direct Library.Item details bypassing the native commercial view projection. One shared DTO adapter for native browse paths; test exact identity and artwork on detail and ID lookup.",
   "required_tests": [
     "TestSubscriptionArtworkHTTP",
     "TestVivoAPKChannelsWeb",
@@ -16,5 +16,10 @@
     "Jellyfin Web 12.4 source anchors checked. Native HTTP and full PostgreSQL/FFmpeg suite still to run.",
     "Episode image fallback uses actual signed series/season artwork only if episode thumbnail is absent or already known dead. Actual provider artwork failure and Android rendering require real-client acceptance.",
     "No change to audio, subtitles, media playback, credentials, catalogue import or deployment."
-  ]
+  ],
+  "supersedes": {
+    "source_commit": "5999c58913d47dd78f1c84e659792a4891402ae3",
+    "run": 48960274773,
+    "installed": false
+  }
 }

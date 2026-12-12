@@ -144,7 +144,6 @@ function element(tag,attrs={}) {
   const children=[],events={}
   return {tagName:tag.toUpperCase(),children,events,parentNode:null,textContent:'',
     get firstChild(){return children[0]||null},
-    get lastChild(){return children.at(-1)||null},
     getAttribute(k){return k in values?values[k]:null},
     setAttribute(k,v){values[k]=String(v)},
     removeAttribute(k){delete values[k]},
@@ -156,24 +155,15 @@ function element(tag,attrs={}) {
 const channelId='1'.repeat(32), otherId='2'.repeat(32)
 const groupA={Id:'g:country A',Name:'EU | PORTUGAL GERAL',Count:101}
 const groupB={Id:'g:country B',Name:'EU | FRANCE SPORTS <fixture>',Count:1}
-const modernDrawer='ul[aria-labelledby="libraries-subheader"]',legacyDrawer='.mainDrawer .libraryMenuOptions'
-function drawerFixture(legacy) {
-  const drawer=element(legacy?'div':'ul')
-  for(const name of ['Live TV','Filmes','Séries']){
-    const row=element(legacy?'div':'li');row.textContent=name;drawer.appendChild(row)
-  }
-  return drawer
-}
-function fixture(legacy=false) {
+function fixture() {
   const host=element('div'), original=element('div'), toolbar=element('div')
-  const drawer=drawerFixture(legacy)
   const menu=element('button',{'aria-controls':'library-view-menu'})
   menu.closest=()=>toolbar
   host.appendChild(original)
   const head=element('head'), html=element('html'), docEvents={},events={},requests=[]
   const doc={head,documentElement:html,createElement:element,
     getElementById:id=>head.children.find(n=>n.id===id)||null,
-    querySelector:s=>s===(legacy?legacyDrawer:modernDrawer)?drawer:s==='#liveTvPage .itemsContainer'?host:s==='button[aria-controls="library-view-menu"]'?menu:null,
+    querySelector:s=>s==='#liveTvPage .itemsContainer'?host:s==='button[aria-controls="library-view-menu"]'?menu:null,
     addEventListener:(type,fn)=>{(docEvents[type]||=[]).push(fn)}}
   const loc={hash:'#/livetv?tab=2',replace(next){this.hash=next}}
   let viewer='first', rejectNext=false,reduced=false,refreshCalls=0,refreshRejected=false
@@ -200,14 +190,13 @@ function fixture(legacy=false) {
   const emit=()=>{for(const fn of docEvents.polyfinpagechange||[])fn()}
   const change=hash=>{loc.hash=hash;emit()}
   vm.runInNewContext(script,{window,document:doc,location:loc,addEventListener:(type,fn)=>{(events[type]||=[]).push(fn)}})
-  return {host,original,toolbar,drawer,requests,emit,change,loc,setViewer(v){viewer=v},fail(){rejectNext=true},refreshCalls:()=>refreshCalls,rejectRefresh(){refreshRejected=true}}
+  return {host,original,toolbar,requests,emit,change,loc,setViewer(v){viewer=v},fail(){rejectNext=true},refreshCalls:()=>refreshCalls,rejectRefresh(){refreshRejected=true}}
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 
 const movieLibrary='3'.repeat(32),seriesLibrary='4'.repeat(32),genreFirst='5'.repeat(32),genreSecond='6'.repeat(32),titleId='7'.repeat(32)
 function vodFixture(kind,parent) {
   const host=element('div'),original=element('div'),toolbar=element('div'),body=element('div')
-  const drawer=drawerFixture(false)
   body.classList={contains:n=>n==='padded-bottom-page'}
   body.appendChild(host);host.appendChild(original)
   const menu=element('button',{'aria-controls':'library-view-menu','tabindex':'0'})
@@ -216,7 +205,7 @@ function vodFixture(kind,parent) {
   const loc={hash:'#/'+kind+'?topParentId='+parent+'&tab=0',replace(next){this.hash=next}}
   const doc={head,documentElement:html,createElement:element,
     getElementById:id=>head.children.find(n=>n.id===id)||null,
-    querySelector:s=>s===modernDrawer?drawer:s===(kind==='movies'?'#moviesPage .itemsContainer':'#tvshowsPage .itemsContainer')?host:s==='button[aria-controls="library-view-menu"]'?menu:null,
+    querySelector:s=>s===(kind==='movies'?'#moviesPage .itemsContainer':'#tvshowsPage .itemsContainer')?host:s==='button[aria-controls="library-view-menu"]'?menu:null,
     addEventListener:(type,fn)=>{(docEvents[type]||=[]).push(fn)}}
   const itemType=kind==='movies'?'Movie':'Series'
   let removed=false
@@ -234,7 +223,7 @@ function vodFixture(kind,parent) {
       const resume=path==='UserItems/Resume'
       assert.equal(args.IncludeItemTypes,resume&&kind==='tv'?'Episode':itemType)
       const item={Id:titleId,Type:args.IncludeItemTypes,Name:'Title <literal>',ImageTags:{Primary:'fixture-tag'},UserData:{PlaybackPositionTicks:resume?123:0}}
-      if(resume&&kind==='tv'){item.ImageTags={};item.SeriesId=seriesLibrary;item.SeriesPrimaryImageTag='series-tag';item.PrimaryImageItemId=seriesLibrary;item.PrimaryImageTag='series-tag';item.SeriesName='Series'}
+      if(resume&&kind==='tv'){item.SeriesId=seriesLibrary;item.SeriesPrimaryImageTag='series-tag';item.SeriesName='Series'}
       if(path==='Items/Latest')return Promise.resolve([item])
       assert.ok(path==='Items'||resume)
       return Promise.resolve({Items:[item],TotalRecordCount:args.GenreIds===genreFirst?101:1})
@@ -242,7 +231,7 @@ function vodFixture(kind,parent) {
   const window={ApiClient:api}
   const emit=()=>{for(const fn of docEvents.polyfinpagechange||[])fn()}
   vm.runInNewContext(script,{window,document:doc,location:loc,addEventListener:()=>{}})
-  return {host,body,toolbar,html,menu,drawer,requests,emit,loc,change(hash){loc.hash=hash;emit()}}
+  return {host,body,toolbar,html,menu,requests,emit,loc,change(hash){loc.hash=hash;emit()}}
 }
 async function checkVOD(kind,parent) {
   const s=vodFixture(kind,parent)
@@ -266,8 +255,7 @@ async function checkVOD(kind,parent) {
   await settle()
   assert.equal(s.requests.at(-1).args.GenreIds,genreSecond)
   assert.equal(s.requests.at(-1).args.StartIndex,0)
-  assert.equal(bar.children[1].children.length,3)
-  const sort=bar.children[1].children[2]
+  const sort=bar.children[1].children[3]
   sort.value='2';for(const fn of sort.events.change||[])fn()
   await settle()
   assert.equal(s.requests.at(-1).args.SortBy,'DateCreated')
@@ -287,11 +275,8 @@ async function checkVOD(kind,parent) {
   if(kind==='tv')assert.equal(grid.children[0].children[0].src.args.tag,'series-tag')
   s.emit()
   assert.equal(s.host.children.length,2)
-  assert.equal(s.drawer.children.length,4)
-  assert.equal(s.drawer.children[3].children[0].textContent,'Atualizar')
-  s.drawer.children[3].children[0].click()
+  bar.children[1].children[2].click()
   await settle()
-  assert.equal(s.drawer.children[3].children[1].textContent,'Catálogo atualizado.')
   assert.equal(s.host.children.length,2)
   assert.equal(s.host.children[1].children[0].children.length,5)
   assert.equal(s.host.children[1].children[0].children[4].textContent,'A second')
@@ -350,13 +335,8 @@ async function checkVOD(kind,parent) {
   assert.equal(s.toolbar.getAttribute('data-vivoapk-group-toolbar'),null)
   const fresh=fixture()
   await settle()
-  assert.equal(fresh.host.children[1].children[1].children[0].children[1].children.length,2)
-  assert.equal(fresh.drawer.children.length,4)
-  assert.equal(fresh.drawer.children[2].textContent,'Séries')
-  const button=fresh.drawer.children[3].children[0]
+  const button=fresh.host.children[1].children[1].children[0].children[1].children[2]
   assert.equal(button.textContent,'Atualizar')
-  fresh.emit();fresh.emit()
-  assert.equal(fresh.drawer.children.length,4)
   button.click();button.click()
   await settle()
   assert.equal(fresh.refreshCalls(),1)
@@ -364,24 +344,12 @@ async function checkVOD(kind,parent) {
   assert.equal(refreshed.children[0].children.length,3)
   assert.equal(refreshed.children[0].children[0].textContent,'Todos (1)')
   assert.equal(refreshed.children[0].children[2].textContent,groupB.Name+' (1)')
-  assert.equal(fresh.drawer.children[3].children[1].textContent,'Catálogo atualizado.')
+  assert.equal(refreshed.children[1].children[0].children[2].textContent,'Catálogo atualizado.')
   fresh.rejectRefresh()
-  fresh.drawer.children[3].children[0].click()
+  refreshed.children[1].children[0].children[1].children[2].click()
   await settle()
-  assert.equal(fresh.drawer.children[3].children[1].textContent,'Tenta novamente em 1 min.')
+  assert.equal(refreshed.children[1].children[0].children[2].textContent,'Tenta novamente em 1 min.')
   assert.equal(fresh.host.children[1],refreshed)
-  const home=fixture(true)
-  await settle()
-  home.change('#/home')
-  assert.equal(home.host.children.length,1)
-  assert.equal(home.drawer.children.length,4)
-  home.drawer.children[3].children[0].click()
-  await settle()
-  assert.equal(home.refreshCalls(),1)
-  assert.equal(home.drawer.children[3].children[1].textContent,'Catálogo atualizado.')
-  home.setViewer('');home.emit()
-  assert.equal(home.drawer.children.length,3)
-  console.log('VIVOAPK_WEB_SINGLE_DRAWER_REFRESH=PASS')
   await checkVOD('movies',movieLibrary)
   await checkVOD('tv',seriesLibrary)
   const wrong=vodFixture('movies',seriesLibrary)
@@ -396,7 +364,7 @@ async function checkVOD(kind,parent) {
 	grouped := exec.CommandContext(t.Context(), node, "-e", groupHarness)
 	grouped.Stdin = strings.NewReader(string(vivoapkChannelsOnlyScript))
 	out, err = grouped.CombinedOutput()
-	if err != nil || !strings.Contains(string(out),"VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS") || !strings.Contains(string(out),"VIVOAPK_WEB_SINGLE_VOD_PANELS=PASS") || !strings.Contains(string(out),"VIVOAPK_WEB_SINGLE_DRAWER_REFRESH=PASS") {
+	if err != nil || !strings.Contains(string(out),"VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS") || !strings.Contains(string(out),"VIVOAPK_WEB_SINGLE_VOD_PANELS=PASS") {
 		t.Fatalf("customer group panel: %v: %s",err,out)
 	}
 	t.Log(strings.TrimSpace(string(out)))

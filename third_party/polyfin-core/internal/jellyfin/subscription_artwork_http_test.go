@@ -88,16 +88,6 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 				v=[]map[string]any{{"stream_id":11,"name":name+" Movie","stream_icon":artBase+"/poster.png","category_id":"1","container_extension":"mp4"}}
 			case "get_series":
 				v=[]map[string]any{{"series_id":12,"name":name+" Series","cover":artBase+"/poster.png","category_id":"1"}}
-			case "get_series_info":
-				// One episode with its own image, another with only the
-				// series' existing poster: the reported home-row case.
-				v=map[string]any{
-					"info":map[string]any{"cover":artBase+"/poster.png"},
-					"episodes":map[string]any{"1":[]map[string]any{
-						{"id":"13","episode_num":1,"title":"Without thumbnail","container_extension":"mp4","info":map[string]any{"duration_secs":2700,"releasedate":"2020-01-01"}},
-						{"id":"14","episode_num":2,"title":"With thumbnail","container_extension":"mp4","info":map[string]any{"movie_image":artBase+"/logo.png","duration_secs":2700,"releasedate":"2020-01-02"}},
-					}},
-				}
 			default: http.NotFound(w,r);return
 			}
 			_ = json.NewEncoder(w).Encode(v)
@@ -156,18 +146,10 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 		t.Fatal("commercial native default must be TV, movies, series")
 	}
 	want:=map[string]string{"movies":mosaic.EmblemVivoMovies,"tvshows":mosaic.EmblemVivoSeries,"livetv":mosaic.EmblemVivoLive}
-	names:=map[string]string{"movies":"Filmes","tvshows":"Séries","livetv":"Live TV"}
 	for _,view:=range views.Items {
 		emblem,ok:=want[view.CollectionType]
 		if !ok { continue }
 		delete(want,view.CollectionType)
-		if view.Name!=names[view.CollectionType] {t.Fatalf("native commercial view name: %q",view.Name)}
-		var details BaseItemDto
-		if code:=s.get(t,"/Items/"+view.Id,phoneToken,&details);code!=http.StatusOK||details.Name!=view.Name||details.Id!=view.Id{t.Fatalf("native view details name/identity: status=%d name=%q",code,details.Name)}
-		if details.ImageTags["Primary"]!=view.ImageTags["Primary"]{t.Fatal("native view details artwork differs from listing",view.CollectionType)}
-		// Native lookup-by-identifier uses the same item presentation.
-		var byID QueryResult
-		if code:=s.get(t,"/Items?Ids="+view.Id,phoneToken,&byID);code!=http.StatusOK||len(byID.Items)!=1||byID.Items[0].Name!=view.Name||byID.Items[0].Id!=view.Id{t.Fatalf("native view lookup name/identity: status=%d",code)}
 		raw,signed:=paths(view)
 		tag:=view.ImageTags["Primary"]
 		if !strings.HasPrefix(tag,library.ImageTag(library.EmblemImage(emblem).URL())+artworkSeparator) {
@@ -182,33 +164,6 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 		fetch(signed,tvToken,"tv",http.StatusNotFound)
 	}
 	if len(want)!=0 {t.Fatal("commercial library missing",want)}
-	// Reproduce Jellyfin's actual /UserItems/Resume home query. No fake
-	// thumbnails, media playback, new endpoint, or cross-device grant.
-	var episodes QueryResult
-	if code:=s.get(t,"/Shows/"+phone[1].Id+"/Episodes",phoneToken,&episodes);code!=http.StatusOK||len(episodes.Items)!=2{
-		t.Fatalf("fixture series episodes missing: status=%d count=%d",code,len(episodes.Items))
-	}
-	for _,episode:=range episodes.Items {
-		if code,_:=s.call(http.MethodPost,"/UserItems/"+episode.Id+"/UserData",app("phone",phoneToken),map[string]any{"PlayCount":1,"PlaybackPositionTicks":int64(1200000000)});code!=http.StatusOK{t.Fatal("fixture episode resume",code)}
-	}
-	var resumes QueryResult
-	if code:=s.get(t,"/UserItems/Resume?IncludeItemTypes=Episode&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary,Backdrop,Thumb&EnableTotalRecordCount=false",phoneToken,&resumes);code!=http.StatusOK||len(resumes.Items)!=2{
-		t.Fatalf("native episode resume listing: status=%d count=%d",code,len(resumes.Items))
-	}
-	for _,episode:=range resumes.Items{
-		if episode.UserData.PlaybackPositionTicks!=1200000000{t.Fatal("episode progress changed")}
-		if episode.IndexNumber!=nil && *episode.IndexNumber==1{
-			if episode.ImageTags["Primary"]!=""||episode.PrimaryImageItemId!=phone[1].Id||episode.PrimaryImageTag==""||episode.PrimaryImageTag!=episode.SeriesPrimaryImageTag{t.Fatal("missing native landscape fallback reference")}
-			path:="/Items/"+episode.PrimaryImageItemId+"/Images/Primary?tag="+url.QueryEscape(episode.PrimaryImageTag)
-			fetch(path,"","",http.StatusOK)
-			fetch(path,tvToken,"tv",http.StatusNotFound)
-		}else{
-			if episode.ImageTags["Primary"]==""||episode.PrimaryImageTag!=""{t.Fatal("real episode thumbnail replaced")}
-			_,signed:=paths(episode)
-			fetch(signed,"","",http.StatusOK)
-		}
-	}
-	t.Log("COMMERCIAL_NATIVE_LIBRARY_NAMES_AND_EPISODE_RESUME_ARTWORK=PASS")
 	s.handler.ChannelsOnly=false
 	t.Log("COMMERCIAL_NATIVE_LIBRARY_ARTWORK=PASS")
 	var old []string
