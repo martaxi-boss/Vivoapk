@@ -28,49 +28,13 @@ func (h *Handler) commercialViewEmblem(ctx context.Context,user accounts.User,id
 	}
 }
 
-// Keep provider identity and library IDs untouched. Only the native
-// customer-facing library DTO's name and image change; menus and home
-// sections therefore use the same name without rewriting their text.
-func (h *Handler) commercialViewItem(ctx context.Context, user accounts.User, item library.Item) (library.Item, bool) {
-	if item.Kind != library.KindLibrary {
-		return item, false
+func (h *Handler) commercialViewItem(ctx context.Context,user accounts.User,item library.Item) library.Item {
+	if item.Kind==library.KindLibrary {
+		if emblem:=h.commercialViewEmblem(ctx,user,item.ID);emblem!="" {
+			item.Images.Primary,item.WidePrimary=library.EmblemImage(emblem).URL(),true
+		}
 	}
-	emblem := h.commercialViewEmblem(ctx, user, item.ID)
-	switch emblem {
-	case mosaic.EmblemVivoLive:
-		item.Name = "Live TV"
-	case mosaic.EmblemVivoMovies:
-		item.Name = "Filmes"
-	case mosaic.EmblemVivoSeries:
-		item.Name = "Séries"
-	default:
-		return item, false
-	}
-	item.Images.Primary, item.WidePrimary = library.EmblemImage(emblem).URL(), true
-	return item, true
-}
-
-// Jellyfin Web 12.4's landscape cards intentionally skip an episode's
-// SeriesPrimaryImageTag/ParentPrimaryImageTag when it has no thumbnail.
-// Its original getCardImageUrl also accepts a PrimaryImageItemId/Tag pair
-// (used for search hints). Advertise that existing signed reference,
-// not an invented episode image, after protectItemArtwork signed it for
-// the series or season. Preserve real episode thumbnails and backdrops.
-func (h *Handler) commercialEpisodeArtwork(user accounts.User, item library.Item, dto *BaseItemDto) {
-	if !h.ChannelsOnly || h.SubscriptionUser == nil || !h.SubscriptionUser(user) ||
-		item.Kind != library.KindEpisode || dto.ImageTags["Primary"] != "" {
-		return
-	}
-	if dto.SeriesId != "" && dto.SeriesPrimaryImageTag != "" &&
-		h.withoutDead(library.Images{Primary: item.SeriesPoster}).Primary != "" {
-		dto.PrimaryImageItemId, dto.PrimaryImageTag = dto.SeriesId, dto.SeriesPrimaryImageTag
-	} else if dto.ParentPrimaryImageItemId != "" && dto.ParentPrimaryImageTag != "" &&
-		item.SeasonPoster != "" && h.withoutDead(library.Images{Primary: item.SeasonPoster}).Primary != "" {
-		dto.PrimaryImageItemId, dto.PrimaryImageTag = dto.ParentPrimaryImageItemId, dto.ParentPrimaryImageTag
-	}
-	if dto.PrimaryImageTag != "" {
-		dto.PrimaryImageAspectRatio = new(2.0 / 3.0)
-	}
+	return item
 }
 
 // Selects only a native library tile after existing subscriptionArtwork

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "project": "VivoAPK",
+  "status": "VALIDATE_AND_PUBLISH",
+  "deploy": false,
+  "source_commit": "5999c58913d47dd78f1c84e659792a4891402ae3",
+  "native_tree": "f4a79aa2d3254c3df1d0c0b2cda7763fd754d82c",
+  "reason": "Owner requested one Atualizar below the three libraries in the native drawer, no refresh in the panels, library names Live TV/Filmes/Séries, and visible episode artwork in Continue Watching using the existing native Jellyfin image reference and signed series poster. Preserve playback, source authorization, history and original importer.",
+  "required_tests": [
+    "TestSubscriptionArtworkHTTP",
+    "TestVivoAPKChannelsWeb",
+    "TestVivoAPKCommercialLivePlaybackHTTP",
+    "TestVivoAPKCommercialLiveHTTP"
+  ],
+  "limitations": [
+    "Jellyfin Web 12.4 source anchors checked. Native HTTP and full PostgreSQL/FFmpeg suite still to run.",
+    "Episode image fallback uses actual signed series/season artwork only if episode thumbnail is absent or already known dead. Actual provider artwork failure and Android rendering require real-client acceptance.",
+    "No change to audio, subtitles, media playback, credentials, catalogue import or deployment."
+  ]
+}

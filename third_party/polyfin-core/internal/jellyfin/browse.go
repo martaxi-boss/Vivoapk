@@ -303,7 +303,6 @@ func (h *Handler) analyzedAhead(ctx context.Context, user accounts.User, items [
 
 func (h *Handler) listDto(r *http.Request, user accounts.User, item library.Item, fields fieldSet, state userState) BaseItemDto {
 	dto := h.newItemDto(item, fields, false, state)
-	h.commercialEpisodeArtwork(user, item, &dto)
 	sources, streams := fields.has("MediaSources"), fields.has("MediaStreams")
 	if sources || streams {
 		h.addListedSources(r, user, &dto, item, fields)
@@ -349,12 +348,8 @@ func (h *Handler) folderDtos(r *http.Request, user accounts.User, items []librar
 	}
 	result := make([]BaseItemDto, 0, len(items))
 	for _, item := range items {
-		item, commercial := h.commercialViewItem(r.Context(), user, item)
-		dto := h.newItemDto(item, nil, true, state)
-		if commercial {
-			dto.Name = item.Name
-		}
-		result = append(result, dto)
+		item = h.commercialViewItem(r.Context(), user, item)
+		result = append(result, h.newItemDto(item, nil, true, state))
 	}
 	return result, nil
 }
@@ -363,16 +358,12 @@ func (h *Handler) folderDtos(r *http.Request, user accounts.User, items []librar
 // in their details and among the views, or, unless detail is set, as a
 // listing by identifier describes it, as Jellyfin lists its views.
 func (h *Handler) viewDto(r *http.Request, user accounts.User, item library.Item, fields fieldSet, detail bool) (BaseItemDto, error) {
-	item, commercial := h.commercialViewItem(r.Context(), user, item)
+	item = h.commercialViewItem(r.Context(), user, item)
 	state, err := h.userState(r.Context(), user, []library.Item{item})
 	if err != nil {
 		return BaseItemDto{}, err
 	}
-	dto := h.newItemDto(item, fields, detail, state)
-	if commercial {
-		dto.Name = item.Name
-	}
-	return dto, nil
+	return h.newItemDto(item, fields, detail, state), nil
 }
 
 // paging binds startIndex and limit; a missing or negative limit is
