@@ -5,6 +5,10 @@ on:
     paths:
       - '.github/workflows/release-consolidation.yml'
       - 'docs/CANDIDATO.json'
+      - 'docs/RECIBO_CONSOLIDACAO.json'
+      - 'docs/RECIBO_INSTALACAO.json'
+      - '.github/workflows/polyfin-native-ci.yml'
+      - '.github/tests/**'
       - 'third_party/polyfin-core/**'
       - 'cmd/**'
       - 'internal/**'
@@ -67,3 +71,42 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .size')" = "$bytes"
           echo 'APPROVED_RELEASE_ALIGNMENT=PASS'
           echo 'NO_REBUILD_NO_DEPLOYMENT=PASS'
+
+      - name: Verify cross-receipt consistency and recorded VOD evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          manifest=docs/CANDIDATO.json
+          install=docs/RECIBO_INSTALACAO.json
+          receipt=docs/RECIBO_CONSOLIDACAO.json
+          for field in source_commit native_tree; do
+            expected="$(jq -er --arg key "$field" '.[$key]' "$manifest")"
+            test "$(jq -er --arg key "$field" '.[$key]' "$install")" = "$expected"
+            test "$(jq -er --arg key "$field" '.[$key]' "$receipt")" = "$expected"
+          done
+          test "$(jq -er .package.sha256 "$manifest")" = "$(jq -er .package_sha256 "$receipt")"
+          test "$(jq -er .package.binary_sha256 "$manifest")" = "$(jq -er .binary_sha256 "$receipt")"
+          test "$(jq -er .package.release_tag "$manifest")" = "$(jq -er .release_tag "$receipt")"
+          jq -e '.temporary_delivery_removed == true and .new_installation_authorized == false' "$receipt" >/dev/null
+          jq -e '.hygiene.aliases == 0 and .hygiene.old_roots == 0 and .hygiene.staging == 0 and .hygiene.no_git_checkout == true' "$install" >/dev/null
+          echo 'CROSS_RECEIPT_ALIGNMENT=PASS'
+          if ! jq -e 'has("post_install_vod_validation")' "$receipt" >/dev/null; then
+            echo 'POST_INSTALL_VOD_EVIDENCE=NOT_RECORDED'
+            exit 0
+          fi
+          jq -e '.post_install_vod_validation | .status == "PASS_SYNTHETIC_MEDIA_ONLY" and .physical_client_acceptance == "NOT_RUN" and .production_changed == false' "$receipt" >/dev/null
+          revision="$(jq -er .post_install_vod_validation.head_commit "$receipt")"
+          native="$(jq -er .post_install_vod_validation.native_tree "$receipt")"
+          fixture="$(jq -er .post_install_vod_validation.fixture_blob "$receipt")"
+          run="$(jq -er .post_install_vod_validation.run "$receipt")"
+          job="$(jq -er .post_install_vod_validation.job "$receipt")"
+          [[ "$revision" =~ ^[a-f0-9]{40}$ && "$native" =~ ^[a-f0-9]{40}$ && "$fixture" =~ ^[a-f0-9]{40}$ && "$run" =~ ^[0-9]+$ && "$job" =~ ^[0-9]+$ ]]
+          git merge-base --is-ancestor "$revision" HEAD
+          test "$(git rev-parse "$revision:third_party/polyfin-core")" = "$native"
+          test "$(git rev-parse "$revision:.github/tests/vod_multitrack_test.go")" = "$fixture"
+          test "$native" = "$(jq -er .native_tree "$manifest")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg rev "$revision" '.conclusion == "success" and .head_sha == $rev' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e --argjson job "$job" 'any(.jobs[]; .id == $job and .name == "postgres16" and .conclusion == "success" and any(.steps[]; .name == "Mandatory native VOD multi-track and subtitle delivery evidence" and .conclusion == "success"))' >/dev/null
+          echo 'POST_INSTALL_VOD_EVIDENCE=PASS_SYNTHETIC_MEDIA_ONLY'
+          echo 'PHYSICAL_CLIENT_ACCEPTANCE=NOT_RUN'

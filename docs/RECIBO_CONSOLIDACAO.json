@@ -67,5 +67,27 @@
   },
   "alignment_run": 48982773236,
   "alignment_commit": "6cb6d739b38a8dffc8913948234c1143821e5d6b",
-  "vps_cleanup_commit": "4e9cca4414367179797872fdb612b54cece3d0ae"
+  "vps_cleanup_commit": "4e9cca4414367179797872fdb612b54cece3d0ae",
+  "post_install_vod_validation": {
+    "status": "PASS_SYNTHETIC_MEDIA_ONLY",
+    "run": 48994357697,
+    "head_commit": "2fa7371b23e043c296aec7759a7d167a7514a1f1",
+    "job": 150695943204,
+    "completed_at": "2026-12-12T16:21:29Z",
+    "native_tree": "6d9d4683d0a30c82b20a5a2251421fda07db8f7f",
+    "fixture_blob": "3f8cc821b1ca74319fef7889f1eb0d5686989d4c",
+    "subtitles_per_title": 12,
+    "audio_tracks_per_title": 2,
+    "formats": [
+      "MKV/SUBRIP",
+      "MP4/MOV_TEXT"
+    ],
+    "original_tests": [
+      "TestATrackSwitchStaysOnTheVersionPlayed",
+      "TestPlayersGetSubtitleFilesAtTheAddressPlaybackInfoGave",
+      "TestEmbeddedStreamSubtitlesFollowTheDescription"
+    ],
+    "physical_client_acceptance": "NOT_RUN",
+    "production_changed": false
+  }
 }
