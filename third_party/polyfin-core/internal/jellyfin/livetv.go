@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/hls"
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
@@ -1344,6 +1345,14 @@ func (h *Handler) liveSource(r *http.Request, channel library.Item, version libr
 			convertSound(&converting)
 			if converted := playback.Decide(request.DeviceProfile, described, converting); soundConverted(converted, decision, false, allowed) {
 				decision, options = converted, converting
+			}
+		}
+		// Commercial MPEG-TS uses a native, profile-supported HLS
+		// compatibility path when it can keep the video and deliver AAC.
+		// Never invent support for an app or bypass conversion permissions.
+		if h.ChannelsOnly && addons.SubscriptionSourceID(version.Origin.Addon) && analysis.Format=="mpegts" {
+			if compatible,ok:=commercialLiveAudioDecision(request.DeviceProfile,described,options,decision,allowed);ok {
+				decision=compatible
 			}
 		}
 		// With pause and rewind on, an app whose player keeps to an HLS

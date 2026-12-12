@@ -60,6 +60,8 @@ const (
 	// way, from the stream already read.
 	shapeLife    = 7 * 24 * time.Hour
 	shapeRefresh = time.Hour
+	// Do not retain an incomplete commercial MPEG-TS audio probe for a week.
+	incompleteLiveAudioLife = time.Minute
 )
 
 // shortProbe are FFmpeg's options for reading an MPEG-TS stream whose
@@ -156,11 +158,32 @@ func Endless(analysis media.Analysis) bool {
 // sent nothing in time, or refused, is asked again at the next start; one
 // that answered no live stream, or whose analysis outlasted its time, is
 // not for a while. How it answered is told to LiveSources' health.
+func incompleteCommercialLiveAudio(version library.Version, analysis media.Analysis) bool {
+	if !commercialSource(version) || analysis.Format != "mpegts" {
+		return false
+	}
+	_, video := LiveVideo(analysis)
+	return video && !slices.ContainsFunc(analysis.Streams,func(track media.Stream) bool {
+		return track.Type=="audio" && track.Codec!=""
+	})
+}
+
+func liveShapeLife(version library.Version, analysis media.Analysis) time.Duration {
+	if incompleteCommercialLiveAudio(version,analysis) {
+		return incompleteLiveAudioLife
+	}
+	return shapeLife
+}
+
+// AnalyzeLive keeps good native probes as before. An MPEG-TS video whose
+// audio was not detected is eligible for a fresh bounded probe, even
+// when the in-memory entry survived. Genuine silent sources are retried
+// at most once per minute, not once per segment.
 func (s *Service) AnalyzeLive(ctx context.Context, version library.Version) (media.Analysis, error) {
-	if analysis, ok := s.Analyzed(ctx, version.ID); ok {
+	if analysis, ok := s.Analyzed(ctx, version.ID); ok && !incompleteCommercialLiveAudio(version,analysis) {
 		return analysis, nil
 	}
-	if analysis, at, ok := s.shape(ctx, version.ID); ok && time.Since(at) < shapeLife {
+	if analysis, at, ok := s.shape(ctx, version.ID); ok && time.Since(at) < liveShapeLife(version,analysis) {
 		s.analyses.Put(version.ID, analysis)
 		return analysis, nil
 	}
@@ -207,6 +230,12 @@ func (s *Service) probeLive(ctx context.Context, version library.Version) (media
 	defer reader.Close()
 	dash := errors.Is(err, errDASH)
 	var options []string
+	// Commercial TS feeds may announce an audio PID after their first
+	// video packets. Use the same feed and deadline, with a larger
+	// probe window; do not open a parallel provider connection.
+	if err == nil && commercialSource(version) {
+		options = []string{"-probesize","4000000","-analyzeduration","3000000"}
+	}
 	keyed := false
 	if dash {
 		if options, keyed, err = s.dashOptions(ctx, version); err != nil {
