@@ -153,6 +153,14 @@ func (h *Handler) subscriptionArtwork(w http.ResponseWriter, r *http.Request, ta
 		}
 	}
 	r = h.commercialArtworkRequest(r, user, item, tag)
+	// Reuse the native authorized artwork path, including the same
+	// confinement/cache/ownership checks, when a real VOD image fails.
+	if h.ChannelsOnly && h.SubscriptionUser(user) && item == subject &&
+		(r.PathValue("imageIndex")=="" || r.PathValue("imageIndex")=="0") &&
+		commercialFallbackType(r.PathValue("imageType")) {
+		h.commercialArtworkWithFallback(w,r,user,item,tag)
+		return
+	}
 	h.taggedArtwork(w, r, tag, false, true)
 }
 
