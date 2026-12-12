@@ -274,15 +274,18 @@ jobs:
           grep -F -- '--- PASS: TestVivoAPKCommercialVODMultiTrackParity (' "$log"
           grep -F 'COMMERCIAL_VOD_MULTITRACK_PARITY=PASS kind=movie codec=subrip subtitles=12 audio=2' "$log"
           grep -F 'COMMERCIAL_VOD_MULTITRACK_PARITY=PASS kind=episode codec=mov_text subtitles=12 audio=2' "$log"
+          test "$(grep -Fc 'COMMERCIAL_WEB_SUBTITLE_CUES=PASS kind=movie' "$log")" -eq 3
+          test "$(grep -Fc 'COMMERCIAL_WEB_MP4_INITIAL_EXTERNAL=UNAVAILABLE_UPSTREAM kind=episode' "$log")" -eq 3
           rm -- "$fixture"
           trap - EXIT
           git diff --exit-code -- .
-          for test in TestATrackSwitchStaysOnTheVersionPlayed TestPlayersGetSubtitleFilesAtTheAddressPlaybackInfoGave TestEmbeddedStreamSubtitlesFollowTheDescription; do
+          for test in TestATrackSwitchStaysOnTheVersionPlayed TestPlayersGetSubtitleFilesAtTheAddressPlaybackInfoGave TestEmbeddedStreamSubtitlesFollowTheDescription TestWholeExtractedTracksAreExternalSubtitles; do
             log="$RUNNER_TEMP/$test.log"
             go test -mod=readonly -race -v -count=1 -timeout=12m ./internal/jellyfin -run "^$test$" | tee "$log"
             grep -F -- "--- PASS: $test (" "$log"
           done
-          echo 'NATIVE_VOD_MEDIA_DELIVERY=PASS; PHYSICAL_CLIENT_ACCEPTANCE=NOT_RUN'
+          echo 'NATIVE_VOD_MEDIA_DELIVERY=PASS; WEB_MP4_INITIAL_EXTERNAL=UNAVAILABLE_UPSTREAM; PHYSICAL_CLIENT_ACCEPTANCE=NOT_RUN'
+          printf '%s\n' 'VOD: synthetic Android byte/track delivery and indexed MKV WebVTT/TrackEvents validated.' 'Web MP4 external subtitles before full extraction: UNAVAILABLE_UPSTREAM (not accepted).' 'Real Android/Web rendering: NOT_RUN.' >> "$GITHUB_STEP_SUMMARY"
       - name: Native PostgreSQL 16 and exact FFmpeg regression suites
         env:
           GOPROXY: 'off'

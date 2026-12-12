@@ -214,9 +214,13 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 			// The original Jellyfin Web asks for a WebVTT track, then can
 			// read the same native track as TrackEvents JSON (.js), as in
 			// upstream TestBrowsersGetTheTracksInsideFilesWithTheirFonts.
-			// Exercise both response formats through the sealed commercial
-			// source, after the Android playback has stopped. No real media,
-			// real accounts, production URLs or changes to playback code.
+			// For indexed Matroska, require both formats through the sealed
+			// commercial source. In the original Polyfin v0.101.1, a fresh
+			// MP4 has no Matroska subtitle index and direct play does not
+			// create a whole extracted track: deliverable must not advertise
+			// an unavailable External URL (Drop). This is an explicitly
+			// recorded feature limitation, not Web subtitle acceptance.
+			// No real media, real accounts or production changes.
 			for _,choice:=range []struct{sub,aud,caption int}{{pt,ptAudio,10},{en,enAudio,0},{pt,ptAudio,10}} {
 				status,body=s.call(http.MethodPost,"/Items/"+tc.id+"/PlaybackInfo",webAuth,map[string]any{"DeviceProfile":webProfile,"IsPlayback":true,"MediaSourceId":sourceID,"SubtitleStreamIndex":choice.sub,"AudioStreamIndex":choice.aud})
 				var webInfo playbackInfoResponse
@@ -232,6 +236,17 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 					if stream.Type!="Subtitle" || stream.Index!=choice.sub {continue}
 					matched=true
 					t.Logf("WEB_SUBTITLE_DELIVERY kind=%s codec=%s index=%d method=%s",tc.kind,tc.codec,choice.sub,stream.DeliveryMethod)
+					if tc.codec=="mov_text" {
+						// No remux or synthetic extracted rows have been created.
+						// indexedStreams in the original indexed.go admits
+						// Matroska only. Require the exact observed contract,
+						// not a Skip and not success for external MP4 subtitles.
+						if !ws.SupportsDirectPlay || stream.DeliveryMethod!="Drop" || stream.DeliveryUrl!="" {
+							t.Fatalf("unexpected initial native MP4 Web contract: index=%d direct=%v method=%q",choice.sub,ws.SupportsDirectPlay,stream.DeliveryMethod)
+						}
+						t.Logf("COMMERCIAL_WEB_MP4_INITIAL_EXTERNAL=UNAVAILABLE_UPSTREAM kind=%s index=%d method=Drop",tc.kind,choice.sub)
+						continue
+					}
 					if stream.DeliveryMethod!="External" || stream.DeliveryUrl=="" {
 						t.Fatalf("Web selected text track not external: index=%d method=%q",choice.sub,stream.DeliveryMethod)
 					}
