@@ -16,9 +16,3 @@ TV ao vivo localized, single native drawer Atualizar with Material circular refr
 ## Histórico
 
 0452f6d: recibos arquivados em [archive/0452f6d](archive/0452f6d). Não executar pedidos antigos.
-
-## Aceitação física parcial — 12:37
-
-Nome TV ao vivo aprovado pela captura. Títulos duplicados e imagens de filme/série em Continuar a ver não passaram. Candidato corretivo `6afbc797716cf0b5fd0c46584436affbcf7bb1d0` submetido à validação exata; sem deploy. Versão instalada e3bbd2a mantida. A falha visual é distinta dos gates de infraestrutura aprovados.
-
-Revisão do ensaio 47ff5942b48b15285512c2c8ee514f1ecbb1be8d: substitui 6afbc797716cf0b5fd0c46584436affbcf7bb1d0 (run 48975740825, native/Chromium PASS; PostgreSQL FAIL por fixture de backdrop ausente). Isolar URLs de teste e confirmar efetivamente o fallback de cada imagem. Sem deploy; árvore operacional e3bbd2a intacta.
