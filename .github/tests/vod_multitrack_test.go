@@ -21,6 +21,7 @@ import (
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/secrets"
 	"github.com/moodiness/polyfin/internal/stremio/reachtest"
+	"github.com/moodiness/polyfin/internal/subtitles"
 )
 
 // Exercise the original VOD mechanisms through a real sealed subscription,
@@ -129,6 +130,12 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 	if code:=s.get(t,"/Items?ParentId="+views["tvshows"]+"&Limit=10",token,&series); code!=http.StatusOK || len(series.Items)!=1 { t.Fatalf("series listing: %d / %d",code,len(series.Items)) }
 	if code:=s.get(t,"/Shows/"+series.Items[0].Id+"/Episodes",token,&episodes); code!=http.StatusOK || len(episodes.Items)!=1 { t.Fatalf("episode listing: %d / %d",code,len(episodes.Items)) }
 	profile := playbackSetup{testServer:s}.profile(t,"jellyfin-android-2.7.3-integrated")
+	// Use a second native device on the same isolated test subscription.
+	// The Web profile is the original captured Jellyfin 12.4 profile, not a
+	// modified profile that forces a subtitle method or transcoding.
+	webProfile := playbackSetup{testServer:s}.profile(t,"jellyfin-web-12.4-chrome")
+	webToken := s.signIn("fixture-vod","browser")
+	webAuth := strings.Replace(strings.Replace(app("browser",webToken),"Test App","Jellyfin Web",1),"1.0.0","12.4.0",1)
 	for _, tc := range []struct{ kind, id, codec, ext, origin string }{
 		{"movie",movies.Items[0].Id,"subrip","mkv","/movie/user/secret/11.mkv"},
 		{"episode",episodes.Items[0].Id,"mov_text","mp4","/series/user/secret/13.mp4"},
@@ -167,6 +174,7 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 				for _,stream:=range source.MediaStreams{
 					if stream.Index!=choice.sub || stream.Type!="Subtitle" {continue}
 					matched=true
+					t.Logf("ANDROID_SUBTITLE_DELIVERY kind=%s codec=%s index=%d method=%s",tc.kind,tc.codec,choice.sub,stream.DeliveryMethod)
 					if stream.DeliveryMethod=="External" {
 						status,subtitle:=s.subtitleText(t,stream.DeliveryUrl)
 						if status!=http.StatusOK || !strings.Contains(subtitle,captions[choice.caption]) {t.Fatalf("native external subtitle text unavailable: %d",status)}
@@ -203,6 +211,60 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 			}
 			report:=map[string]any{"ItemId":tc.id,"MediaSourceId":source.Id,"PlaySessionId":info.PlaySessionId,"PlayMethod":"DirectPlay"}
 			if code,_:=s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report);code!=http.StatusNoContent{t.Fatal("native stop report",code)}
+			// The original Jellyfin Web asks for a WebVTT track, then can
+			// read the same native track as TrackEvents JSON (.js), as in
+			// upstream TestBrowsersGetTheTracksInsideFilesWithTheirFonts.
+			// Exercise both response formats through the sealed commercial
+			// source, after the Android playback has stopped. No real media,
+			// real accounts, production URLs or changes to playback code.
+			for _,choice:=range []struct{sub,aud,caption int}{{pt,ptAudio,10},{en,enAudio,0},{pt,ptAudio,10}} {
+				status,body=s.call(http.MethodPost,"/Items/"+tc.id+"/PlaybackInfo",webAuth,map[string]any{"DeviceProfile":webProfile,"IsPlayback":true,"MediaSourceId":sourceID,"SubtitleStreamIndex":choice.sub,"AudioStreamIndex":choice.aud})
+				var webInfo playbackInfoResponse
+				if status!=http.StatusOK || json.Unmarshal(body,&webInfo)!=nil || len(webInfo.MediaSources)!=1 {
+					t.Fatalf("native Web PlaybackInfo: HTTP %d",status)
+				}
+				ws:=webInfo.MediaSources[0]
+				if ws.Id!=sourceID || ws.DefaultSubtitleStreamIndex==nil || *ws.DefaultSubtitleStreamIndex!=choice.sub {
+					t.Fatalf("Web selected version or subtitle index differs: index=%d",choice.sub)
+				}
+				matched:=false
+				for _,stream:=range ws.MediaStreams {
+					if stream.Type!="Subtitle" || stream.Index!=choice.sub {continue}
+					matched=true
+					t.Logf("WEB_SUBTITLE_DELIVERY kind=%s codec=%s index=%d method=%s",tc.kind,tc.codec,choice.sub,stream.DeliveryMethod)
+					if stream.DeliveryMethod!="External" || stream.DeliveryUrl=="" {
+						t.Fatalf("Web selected text track not external: index=%d method=%q",choice.sub,stream.DeliveryMethod)
+					}
+					address,err:=url.Parse(stream.DeliveryUrl)
+					if err!=nil || !strings.HasSuffix(address.Path,"/Stream.vtt") {
+						t.Fatalf("unexpected native WebVTT address for index=%d",choice.sub)
+					}
+					if strings.Contains(stream.DeliveryUrl,webToken) {
+						t.Fatal("native subtitle address exposed a device token")
+					}
+					status,vtt:=s.subtitleText(t,stream.DeliveryUrl)
+					cues,err:=subtitles.Parse([]byte(vtt))
+					if status!=http.StatusOK || err!=nil || len(cues)!=1 {
+						t.Fatalf("native WebVTT cues not delivered: index=%d HTTP %d cues=%d",choice.sub,status,len(cues))
+					}
+					cue:=cues[0]
+					if strings.Join(cue.Lines,"\n")!=captions[choice.caption] || cue.Start<900*time.Millisecond || cue.Start>1100*time.Millisecond || cue.End<3900*time.Millisecond || cue.End>4100*time.Millisecond {
+						t.Fatalf("native WebVTT selected cue or timing incorrect: index=%d",choice.sub)
+					}
+					address.Path=strings.TrimSuffix(address.Path,".vtt")+".js"
+					address.RawPath=""
+					status,events:=s.subtitleText(t,address.String())
+					if status!=http.StatusOK || !json.Valid([]byte(events)) || !bytes.Equal([]byte(events),subtitles.TrackEvents(cues)) {
+						t.Fatalf("native Web TrackEvents JSON differs from selected VTT cue: index=%d HTTP %d",choice.sub,status)
+					}
+					t.Logf("COMMERCIAL_WEB_SUBTITLE_CUES=PASS kind=%s index=%d vtt=200 track_events=200",tc.kind,choice.sub)
+				}
+				if !matched {t.Fatal("Web selected subtitle disappeared")}
+				report:=map[string]any{"ItemId":tc.id,"MediaSourceId":ws.Id,"PlaySessionId":webInfo.PlaySessionId,"PlayMethod":"DirectPlay"}
+				if code,_:=s.call(http.MethodPost,"/Sessions/Playing/Stopped",webAuth,report);code!=http.StatusNoContent{
+					t.Fatal("native Web stop report",code)
+				}
+			}
 			t.Logf("COMMERCIAL_VOD_MULTITRACK_PARITY=PASS kind=%s codec=%s subtitles=%d audio=2",tc.kind,tc.codec,len(captions))
 		})
 	}
