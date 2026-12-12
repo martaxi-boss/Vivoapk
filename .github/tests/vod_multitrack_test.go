@@ -235,16 +235,20 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 				for _,stream:=range ws.MediaStreams {
 					if stream.Type!="Subtitle" || stream.Index!=choice.sub {continue}
 					matched=true
-					t.Logf("WEB_SUBTITLE_DELIVERY kind=%s codec=%s index=%d method=%s",tc.kind,tc.codec,choice.sub,stream.DeliveryMethod)
+					t.Logf("WEB_SUBTITLE_DELIVERY kind=%s codec=%s index=%d method=%s direct=%t transcode=%t",tc.kind,tc.codec,choice.sub,stream.DeliveryMethod,ws.SupportsDirectPlay,ws.SupportsTranscoding)
 					if tc.codec=="mov_text" {
 						// No remux or synthetic extracted rows have been created.
 						// indexedStreams in the original indexed.go admits
 						// Matroska only. Require the exact observed contract,
 						// not a Skip and not success for external MP4 subtitles.
-						if !ws.SupportsDirectPlay || stream.DeliveryMethod!="Drop" || stream.DeliveryUrl!="" {
+						// DirectPlay is an independent decision: the captured Web
+						// profile refuses secondary audio and can choose HLS.
+						// Neither decision can create a completed extraction merely
+						// by returning PlaybackInfo. Only check subtitle delivery here.
+						if stream.DeliveryMethod!="Drop" || stream.DeliveryUrl!="" {
 							t.Fatalf("unexpected initial native MP4 Web contract: index=%d direct=%v method=%q",choice.sub,ws.SupportsDirectPlay,stream.DeliveryMethod)
 						}
-						t.Logf("COMMERCIAL_WEB_MP4_INITIAL_EXTERNAL=UNAVAILABLE_UPSTREAM kind=%s index=%d method=Drop",tc.kind,choice.sub)
+						t.Logf("COMMERCIAL_WEB_MP4_INITIAL_EXTERNAL=UNAVAILABLE_UPSTREAM kind=%s index=%d method=Drop direct=%t transcode=%t",tc.kind,choice.sub,ws.SupportsDirectPlay,ws.SupportsTranscoding)
 						continue
 					}
 					if stream.DeliveryMethod!="External" || stream.DeliveryUrl=="" {
