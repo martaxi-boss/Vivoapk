@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/moodiness/polyfin/internal/library"
+	"github.com/moodiness/polyfin/internal/mosaic"
 )
 
 // Exercise the served extension, not a different copy of its logic.
@@ -26,6 +29,18 @@ func TestVivoAPKChannelsWeb(t *testing.T) {
 		!strings.Contains(page.Body.String(), "<title>Jellyfin</title>") ||
 		!strings.Contains(page.Body.String(), webScriptTagString()) {
 		t.Fatal("original Web page did not serve exactly one customer extension")
+	}
+	// The native library tile footer is suppressed only after the actual
+	// commercial emblem was loaded. Keep the native accessible image label
+	// and the readable footer when images are absent or CSS is unsupported.
+	for kind, emblem := range map[string]string{"livetv": mosaic.EmblemVivoLive, "movies": mosaic.EmblemVivoMovies, "tvshows": mosaic.EmblemVivoSeries} {
+		imageTag := library.ImageTag(library.EmblemImage(emblem).URL())
+		itemType := "CollectionFolder"
+		if kind == "livetv" { itemType = "UserView" }
+		selector := `.homePage .homeSectionsContainer .card[data-type="` + itemType + `"][data-collectiontype="` + kind + `"] .cardBox:has(> .cardScalable > .cardContent[style*="` + imageTag + `"]) > .cardFooter`
+		if !strings.Contains(string(vivoapkChannelsOnlyScript), selector) {
+			t.Fatalf("missing scoped native home-tile footer selector for %s", kind)
+		}
 	}
 	if strings.Contains(get(webHandler(setupState{}), "/web/").Body.String(), tag) {
 		t.Fatal("customer presentation leaked into noncommercial Web")
@@ -159,7 +174,7 @@ const groupB={Id:'g:country B',Name:'EU | FRANCE SPORTS <fixture>',Count:1}
 const modernDrawer='ul[aria-labelledby="libraries-subheader"]',legacyDrawer='.mainDrawer .libraryMenuOptions'
 function drawerFixture(legacy) {
   const drawer=element(legacy?'div':'ul')
-  for(const name of ['Live TV','Filmes','Séries']){
+  for(const name of ['TV ao vivo','Filmes','Séries']){
     const row=element(legacy?'div':'li');row.textContent=name;drawer.appendChild(row)
   }
   return drawer
@@ -354,7 +369,11 @@ async function checkVOD(kind,parent) {
   assert.equal(fresh.drawer.children.length,4)
   assert.equal(fresh.drawer.children[2].textContent,'Séries')
   const button=fresh.drawer.children[3].children[0]
-  assert.equal(button.textContent,'Atualizar')
+  assert.equal(button.getAttribute('aria-label'),'Atualizar catálogo')
+  assert.equal(button.children.length,2)
+  assert.equal(button.children[0].className,'material-icons refresh vivoapkRefreshIcon')
+  assert.equal(button.children[0].getAttribute('aria-hidden'),'true')
+  assert.equal(button.children[1].textContent,'Atualizar')
   fresh.emit();fresh.emit()
   assert.equal(fresh.drawer.children.length,4)
   button.click();button.click()
