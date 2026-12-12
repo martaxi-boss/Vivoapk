@@ -325,5 +325,19 @@
     "installed": true,
     "validation_run": 48907865410,
     "release_tag": "vivoapk-acceptance-a5510e5"
+  },
+  "pending_correction": {
+    "source_commit": "8befc27f78620e5a789d7b6c3d8fd1176ac379d7",
+    "native_tree": "e733d9186c05b0877aa4c2f7907b97bf6ebc6a6e",
+    "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
+    "scope": "Default native library order and manual source-bound refresh only; no playback, credentials, migrations, scheduler, or global refresh changes.",
+    "request": "docs/PENDING_RELEASE.json",
+    "real_client_acceptance": "NOT_RUN",
+    "required_tests": [
+      "TestSubscriptionArtworkHTTP",
+      "TestVivoAPKChannelsWeb",
+      "TestVivoAPKCommercialLivePlaybackHTTP",
+      "TestVivoAPKCommercialLiveHTTP"
+    ]
   }
 }

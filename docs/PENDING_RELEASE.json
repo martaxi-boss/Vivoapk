@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "project": "VivoAPK",
+  "status": "VALIDATE_AND_PUBLISH",
+  "deploy": false,
+  "source_commit": "8befc27f78620e5a789d7b6c3d8fd1176ac379d7",
+  "native_tree": "e733d9186c05b0877aa4c2f7907b97bf6ebc6a6e",
+  "reason": "Owner confirmed live audio. Default TV/Movies/Series via native arrangeViews; manual authenticated refresh of device-bound provider catalogue via native IPTV.Refresh; keep 12h scheduler.",
+  "required_tests": [
+    "TestSubscriptionArtworkHTTP",
+    "TestVivoAPKChannelsWeb",
+    "TestVivoAPKCommercialLivePlaybackHTTP",
+    "TestVivoAPKCommercialLiveHTTP"
+  ],
+  "limitations": [
+    "User-specific explicit library ordering remains respected.",
+    "Web button available in Jellyfin Web and clients using the existing Web extension; independent native clients do not automatically gain it.",
+    "Native provider refresh may be rate limited, fail or outlast the HTTP connection; no success announced without fresh complete publication.",
+    "Physical client verification and provider-reduced catalogue acceptance pending."
+  ]
+}

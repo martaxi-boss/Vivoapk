@@ -127,30 +127,6 @@
     groupFailure={host:ui.host,user:ui.user,server:ui.server}
     groupClear()
   }
-  function refreshCatalogue(ui) {
-    if (!currentGroup(ui) || ui.refreshing || typeof ui.api.ajax!=='function') return
-    ui.refreshing=true
-    ui.refresh.disabled=true
-    ui.refreshNote.textContent='A atualizar o catálogo…'
-    function failed(error) {
-      if (!currentGroup(ui)) return
-      ui.refreshing=false
-      ui.refresh.disabled=false
-      var retry=Number(error && error.headers && error.headers.get('Retry-After'))
-      ui.refreshNote.textContent=retry>0 ?
-        'Tenta novamente em '+Math.ceil(retry/60)+' min.' :
-        'Atualização não confirmada. Tenta novamente mais tarde.'
-    }
-    ui.api.ajax({type:'POST',url:ui.api.getUrl('Polyfin/LiveTv/Refresh'),dataType:'json'}).then(function(data) {
-      if (!currentGroup(ui)) return
-      if (!data || data.Updated!==true) return failed()
-      // Reload the native group/count data after the original importer
-      // published the replacement catalogue. Removed groups disappear.
-      groupClear()
-      groupFailure=null
-      groupsFollow(true)
-    },failed)
-  }
   function groupPage(ui,group,start) {
     var serial=++ui.serial
     if (ui.status) ui.status.textContent='A carregar…'
@@ -182,17 +158,7 @@
         ui.next.addEventListener('click',function(){groupPage(ui,ui.group,ui.start+100)})
         controls.appendChild(ui.prev)
         controls.appendChild(ui.next)
-        if (typeof ui.api.ajax==='function') {
-          ui.refresh=node('button','vivoapkGroupPage','Atualizar')
-          ui.refresh.type='button'
-          ui.refresh.setAttribute('aria-label','Atualizar catálogo')
-          ui.refresh.addEventListener('click',function(){refreshCatalogue(ui)})
-          controls.appendChild(ui.refresh)
-        }
         bar.appendChild(controls)
-        ui.refreshNote=node('span','',ui.afterRefresh?'Catálogo atualizado.':'')
-        ui.refreshNote.setAttribute('aria-live','polite')
-        bar.appendChild(ui.refreshNote)
         main.appendChild(bar)
         ui.grid=node('div','vivoapkGroupGrid')
         main.appendChild(ui.grid)
@@ -244,7 +210,7 @@
       if (!page.Items.length) ui.grid.appendChild(node('p','','Nenhum canal nesta categoria.'))
     },function(){if(serial===ui.serial)groupFail(ui)})
   }
-  function groupsFollow(afterRefresh) {
+  function groupsFollow() {
     if (typeof window==='undefined' || !window.ApiClient) {groupClear();return}
     var api=window.ApiClient
     if (typeof api.getJSON!=='function' || typeof api.getUrl!=='function' || typeof api.getCurrentUserId!=='function' || typeof api.serverId!=='function') return
@@ -254,14 +220,15 @@
     if (groupUI && groupUI.host===host && currentGroup(groupUI) && (!groupUI.panel || groupUI.panel.parentNode===host)) return
     groupClear()
     if (groupFailure && groupFailure.host===host && groupFailure.user===user && groupFailure.server===server) return
-    var ui={host:host,api:api,user:user,server:server,serial:0,afterRefresh:afterRefresh===true}
+    var ui={host:host,api:api,user:user,server:server,serial:0}
     groupUI=ui
     groupRequest(ui,{VivoAPKGroups:true,AddCurrentProgram:false}).then(function(data){
       if (!currentGroup(ui)) return
-      if (!data || !Array.isArray(data.Groups) || typeof data.TotalRecordCount!=='number') return groupFail(ui)
+      if (!data || !Array.isArray(data.Groups) || !data.Groups.length) return groupFail(ui)
       var groups=data.Groups.filter(function(g){return g && typeof g.Id==='string' && g.Id && typeof g.Name==='string' && typeof g.Count==='number' && g.Count>0})
+      if (!groups.length) return groupFail(ui)
       ui.groups=[{Name:'Todos',Count:data.TotalRecordCount},{Name:'Favoritos',Favorite:true}].concat(groups)
-      groupPage(ui,ui.afterRefresh || !groups.length ? ui.groups[0] : groups[0],0)
+      groupPage(ui,groups[0],0)
     },function(){groupFail(ui)})
   }
 
