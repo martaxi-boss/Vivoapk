@@ -59,9 +59,43 @@
     "staging": 0,
     "no_git_checkout": true
   },
-  "independent_hygiene": "PENDING",
+  "independent_hygiene": "PASS",
   "real_client_acceptance": "NOT_RUN",
   "web_scope": "TV ao vivo localized, single native drawer Atualizar with Material circular refresh icon, suppress duplicate captions only on the three loaded branded native home tiles; preserve native episode artwork fallback, panels and original player. Orientation experiment not integrated.",
   "previous_version_receipt": "archive/0452f6d/RECIBO_INSTALACAO.json",
-  "independent_hygiene_run": 48974664122
+  "independent_hygiene_run": 48974664122,
+  "independent_hygiene_artifact": 16616971807,
+  "independent_hygiene_receipt": {
+    "run": 48974664122,
+    "artifact": 16616971807,
+    "timestamp_utc": "2026-12-12T12:33:21.484519+00:00",
+    "checks_passed": 20,
+    "checks_total": 20,
+    "checks": {
+      "canonical_root": true,
+      "active_binary_matches_manifest": true,
+      "vivoapk_active": true,
+      "postgresql_active": true,
+      "nginx_active": true,
+      "local_public_https_identity": true,
+      "no_git_checkout": true,
+      "no_delivery_staging": true,
+      "old_pink_services_inactive": true,
+      "recovery_preserved": true,
+      "current_recovery_preserved": true,
+      "no_old_aliases_or_roots": true,
+      "old_dropins_absent": true,
+      "catalogue_readonly": true,
+      "new_immediate_recovery_preserved": true,
+      "latest_immediate_recovery_preserved": true,
+      "ad8e7e5_immediate_recovery_preserved": true,
+      "0452f6d_immediate_recovery_preserved": true,
+      "e3bbd2a_immediate_recovery_preserved": true,
+      "native_channels_web_local_and_public": true
+    },
+    "pass": true
+  },
+  "alignment_run": 48974728086,
+  "alignment_commit": "66a8754a96017324a52b205cec05f6b500048a32",
+  "vps_cleanup_commit": "1cd391069f84b04727c7e0636942833de33d9482"
 }
