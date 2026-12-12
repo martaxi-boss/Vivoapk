@@ -84,3 +84,7 @@ Registar chamadas (quantidade, origem, estado, retorno), capturas/gravação e
 ## 6. Gate final
 
 **Estudo de viabilidade concluído. Implementação NÃO autorizada nesta fase.** Recomendação: ensaio isolado da ponte oficial, não alteração do ExoPlayer. Se a ponte de fullscreen não permitir comportamento seguro de navegação, não instalar. A abordagem nativa própria só com decisão explícita posterior. O candidato publicado e o serviço atual ficam preservados.
+
+## 7. Execução inicial do ensaio autorizado
+
+O proprietário autorizou o ensaio isolado. O [protótipo offline e testes](ensaios/orientacao-android/README.md) foram preparados: 34/34 verificações de simulação aprovadas. Esta atualização autoriza apenas a investigação/ensaio controlado, não publicação, integração, instalação nem aplicação própria. O protótipo exige confirmações externas de ciclo de vida que ainda não existem de forma comprovada na interface Web. Não há aceite físico Android. As restantes condições dos gates O01–O14 mantêm-se. Candidato anterior e código instalado documentado preservados.
