@@ -235,9 +235,6 @@ func liveTvViewItem() library.Item {
 // viewDto).
 func (h *Handler) liveTvView(r *http.Request, user accounts.User, fields fieldSet, detail bool) (BaseItemDto, error) {
 	item := liveTvViewItem()
-	if h.ChannelsOnly && h.SubscriptionUser != nil && h.SubscriptionUser(user) {
-		item.Name = "Mega OTT (Live TV)"
-	}
 	view, err := h.viewDto(r, user, item, fields, detail)
 	view.Type = "UserView"
 	view.ChildCount, view.DateLastMediaAdded = new(0), nil
