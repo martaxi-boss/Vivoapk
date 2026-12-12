@@ -112,6 +112,39 @@ jobs:
           echo 'POST_INSTALL_VOD_EVIDENCE=PASS_SYNTHETIC_MEDIA_ONLY'
           echo 'PHYSICAL_CLIENT_ACCEPTANCE=NOT_RUN'
 
+      - name: Verify recorded independent public Web evidence without substituting physical audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          receipt=docs/RECIBO_CONSOLIDACAO.json
+          manifest=docs/CANDIDATO.json
+          jq -e --slurpfile manifest "$manifest" '
+            .public_web_evidence as $p | $manifest[0] as $m |
+            ($p.schema == 1 and $p.status == "PASS" and $p.scope == "PUBLIC_HTTPS_ONLY") and
+            ($p.native_tree == $m.native_tree and $p.exact_bytes == true and $p.marker_count == 1) and
+            ($p.anchors_passed == 13 and $p.anchors_total == 13 and $p.obsolete_selector == false and $p.regression_tests_passed >= 14) and
+            ($p.local_vps == "NOT_RUN" and $p.physical_client_acceptance == "NOT_RUN") and
+            ($m.runtime.latest_public_web == {status:$p.status,scope:$p.scope,run:$p.run,job:$p.job,timestamp_utc:$p.timestamp_utc,receipt:"docs/RECIBO_CONSOLIDACAO.json"})
+          ' "$receipt" >/dev/null
+          rev="$(jq -er '.public_web_evidence.head_commit' "$receipt")"
+          run="$(jq -er '.public_web_evidence.run' "$receipt")"
+          job="$(jq -er '.public_web_evidence.job' "$receipt")"
+          blob="$(jq -er '.public_web_evidence.script_blob' "$receipt")"
+          digest="$(jq -er '.public_web_evidence.script_sha256' "$receipt")"
+          bytes="$(jq -er '.public_web_evidence.script_bytes' "$receipt")"
+          [[ "$rev" =~ ^[a-f0-9]{40}$ && "$blob" =~ ^[a-f0-9]{40}$ && "$digest" =~ ^[a-f0-9]{64}$ && "$run" =~ ^[0-9]+$ && "$job" =~ ^[0-9]+$ && "$bytes" =~ ^[0-9]+$ ]]
+          git merge-base --is-ancestor "$rev" HEAD
+          file=third_party/polyfin-core/internal/server/vivoapk-channels-web.js
+          test "$(git rev-parse "$rev:third_party/polyfin-core")" = "$(jq -er .native_tree "$manifest")"
+          test "$(git rev-parse "$rev:$file")" = "$blob"
+          test "$(git rev-parse "HEAD:$file")" = "$blob"
+          test "$(sha256sum "$file" | cut -d' ' -f1)" = "$digest"
+          test "$(wc -c < "$file")" -eq "$bytes"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg rev "$rev" '.status == "completed" and .head_sha == $rev' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e --argjson job "$job" 'any(.jobs[]; .id == $job and .name == "verify-public-web" and .conclusion == "success" and any(.steps[]; .name == "Test exact-byte public Web contract locally" and .conclusion == "success") and any(.steps[]; .name == "Verify the exact public Web extension without authentication" and .conclusion == "success"))' >/dev/null
+          echo 'RECORDED_PUBLIC_WEB_EVIDENCE=PASS; LOCAL_VPS_RECHECK=NOT_RUN'
+
       - name: Require latest recorded physical audit to pass, separately from source alignment
         run: |
           set -euo pipefail
@@ -130,6 +163,7 @@ jobs:
             ($a.timestamp_utc | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")) and
             ($a.timestamp_utc >= .hygiene_receipt.timestamp_utc) and
             ($a.checks | type == "object" and length > 0 and all(.[]; type == "boolean")) and
+            ((["active_binary_exact","canonical_root","catalogue_and_pg_role_readonly","local_public_https_identity","native_web_exact_strict_anchors","nginx_active","no_git_checkout","no_old_paths_units_aliases_staging","old_pink_services_inactive","postgresql_active","resource_inventory","rollback_0452f6d","rollback_937214b","rollback_a5510e5","rollback_ad8e7e5","rollback_b4e981e","rollback_ca49164","rollback_e0e3826","rollback_e3bbd2a","vivoapk_active"] - ($a.checks | keys)) | length == 0) and
             ($a.checks_total == ($a.checks | length)) and
             ($a.checks_passed == ([$a.checks[] | select(. == true)] | length)) and
             ($a.process_exit_code | type == "number" and floor == .) and

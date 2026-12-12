@@ -1,6 +1,6 @@
 # VivoAPK — Jellyfin original
 
-**Estado atual:** auditoria física de 20:18 UTC, 19/20; binário alinhado, teste Web ainda em falha. Não considerar os resultados históricos como aceitação atual. [Estado e validação](docs/ESTADO_PRODUCAO.md).
+**Estado atual — 20:29 UTC:** [verificação pública independente](https://github.com/martaxi-boss/Vivoapk/actions/runs/49022495600) PASS, 14/14 testes; JavaScript HTTPS idêntico byte a byte à fonte instalada (30.309 bytes, 13/13 marcadores, seletor obsoleto ausente). A auditoria física de 20:18 permanece 19/20 FAIL: não foi repetida a verificação local dentro da VPS. A prova pública não substitui a auditoria física nem a aceitação Android. Binário e árvore nativa inalterados. Legendas em reprodução real continuam por diagnosticar. [Estado e validação](docs/ESTADO_PRODUCAO.md).
 
 **Único ramo operacional: `main`.**
 

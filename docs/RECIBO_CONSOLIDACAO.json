@@ -130,5 +130,26 @@
     "transport_conclusion": "success",
     "pass": false,
     "status": "FAIL"
+  },
+  "public_web_evidence": {
+    "schema": 1,
+    "scope": "PUBLIC_HTTPS_ONLY",
+    "status": "PASS",
+    "run": 49022495600,
+    "job": 150787225579,
+    "head_commit": "5a5115337ed820b76b1777c2ed22467d5423002e",
+    "timestamp_utc": "2026-12-12T20:29:10.4603980Z",
+    "native_tree": "6d9d4683d0a30c82b20a5a2251421fda07db8f7f",
+    "script_blob": "b3850e04ae7313c72d7c33ce0df24f77d2d26494",
+    "script_sha256": "b6f63b6f00895e634d3227f0f551fe9a6019dff8922f1575bc349359a14f87b9",
+    "script_bytes": 30309,
+    "marker_count": 1,
+    "anchors_passed": 13,
+    "anchors_total": 13,
+    "obsolete_selector": false,
+    "exact_bytes": true,
+    "regression_tests_passed": 14,
+    "local_vps": "NOT_RUN",
+    "physical_client_acceptance": "NOT_RUN"
   }
 }

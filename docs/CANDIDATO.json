@@ -119,6 +119,14 @@
       "timestamp_utc": "2026-12-12T20:18:27.707720+00:00",
       "status": "FAIL",
       "receipt": "docs/RECIBO_CONSOLIDACAO.json"
+    },
+    "latest_public_web": {
+      "status": "PASS",
+      "scope": "PUBLIC_HTTPS_ONLY",
+      "run": 49022495600,
+      "job": 150787225579,
+      "timestamp_utc": "2026-12-12T20:29:10.4603980Z",
+      "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
   },
   "recovery": {
