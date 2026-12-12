@@ -239,40 +239,49 @@
     "production_alignment_run": 48887564764
   },
   "pending_correction": {
-    "source_commit": "aab628adaa93cf236a52dd2fb7164be3997604b8",
-    "native_tree": "76a7b7eaba99baf5400b2d6abac8be7382992887",
-    "status": "VALIDATED_PUBLISHED_NOT_INSTALLED",
-    "scope": "three native library artworks and group presentation using authorized existing channel list",
-    "limitations": [
-      "Uses the existing native provider lineup's stored order; raw upstream category-list ordering has not been independently reconciled.",
-      "Actual Jellyfin Web/Android grouped layout and play interaction remain to be verified; independent native clients may not use Web extensions.",
-      "Audio fault requires representative playback evidence; no blind audio codec change."
-    ],
-    "ci_run": 48901002764,
-    "ci_head_commit": "8bd7a9333182ebac11748c00f2ffff6ed1cf3a44",
-    "smoke_run": 48901002764,
-    "release_receipt_artifact": 16586151547,
-    "package": {
-      "artifact_id": 16586860031,
-      "sha256": "eb3be44ad71914af43d2589ab3afa601bac5f3e001fd6604955e1959b16ec9b3",
-      "zip_bytes": 22497586,
-      "binary_sha256": "bf6d3376ef491139d46830eb8758b1f8a2f2c8f870ad930948211b816db85678",
-      "binary_bytes": 63017120,
+    "source_commit": "eaa2a4e09b84584c195b74949f38c2ca89f50feb",
+    "native_tree": "75fafb3d27624d416dd3c07c9af66a6a0016ff5f",
+    "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
+    "scope": "complete presentation, original provider category response order, stale MPEG-TS audio probe recovery and AAC-compatible native HLS",
+    "request": "docs/PENDING_RELEASE.json",
+    "supersedes": {
+      "source_commit": "aab628adaa93cf236a52dd2fb7164be3997604b8",
       "release_tag": "vivoapk-acceptance-aab628a",
-      "asset": "candidate.zip",
-      "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-aab628a"
+      "ci_run": 48901002764,
+      "installed": false
     },
-    "completed_checks": {
-      "jobs_passed": 6,
-      "jobs_total": 6,
-      "native_library_artwork": "PASS",
-      "native_provider_groups": "PASS",
-      "web_group_panel_simulation": "PASS",
-      "upgrade_restart_rollback": "PASS"
+    "diagnostic": {
+      "run": 48906367247,
+      "artifact": 16585403202,
+      "at": "2026-12-12T00:31:46.883942+00:00",
+      "active_binary_matches": true,
+      "service_active": true,
+      "temporary_installation_paths": 0,
+      "observed_live_shapes": 4,
+      "without_audio": 1,
+      "containers": [
+        "mpegts"
+      ],
+      "audio_tracks": [
+        {
+          "codec": "aac",
+          "channels": 2,
+          "count": 2
+        },
+        {
+          "codec": "ac3",
+          "channels": 2,
+          "count": 1
+        }
+      ],
+      "category_order_matches_first_seen": true,
+      "provider_raw_order_independently_verified": false,
+      "aggregate_scope": "all persisted subscription sources, not a single device or full catalogue"
     },
-    "installed": false,
-    "real_client_acceptance": "NOT_RUN",
-    "installation_authorized": false,
-    "request_history": "https://github.com/martaxi-boss/Vivoapk/blob/8bd7a9333182ebac11748c00f2ffff6ed1cf3a44/docs/PENDING_RELEASE.json"
+    "limitations": [
+      "New category order applies at the next successful authorized provider list refresh. Existing native importer still merges identical category names; no schema migration or invented group IDs.",
+      "Actual provider audio and client acceptance remain unverified. Synthetic tests exercise stale MPEG-TS audio probe recovery, AC-3 to AAC and signal decode; no provider media opened in audit.",
+      "Independent native client interfaces may not use Web extensions."
+    ]
   }
 }

@@ -78,12 +78,10 @@
     ]
   },
   "pending_candidate": {
-    "source_commit": "aab628adaa93cf236a52dd2fb7164be3997604b8",
-    "native_tree": "76a7b7eaba99baf5400b2d6abac8be7382992887",
-    "run": 48901002764,
+    "source_commit": "eaa2a4e09b84584c195b74949f38c2ca89f50feb",
+    "native_tree": "75fafb3d27624d416dd3c07c9af66a6a0016ff5f",
     "installed": false,
-    "status": "VALIDATED_PUBLISHED_NOT_INSTALLED",
-    "release_tag": "vivoapk-acceptance-aab628a",
-    "receipt_artifact": 16586151547
+    "status": "VALIDATION_REQUESTED_NOT_INSTALLED",
+    "supersedes": "aab628adaa93cf236a52dd2fb7164be3997604b8"
   }
 }
