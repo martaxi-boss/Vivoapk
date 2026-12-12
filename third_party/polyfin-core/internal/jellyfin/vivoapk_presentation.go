@@ -38,7 +38,7 @@ func (h *Handler) commercialViewItem(ctx context.Context, user accounts.User, it
 	emblem := h.commercialViewEmblem(ctx, user, item.ID)
 	switch emblem {
 	case mosaic.EmblemVivoLive:
-		item.Name = "Live TV"
+		item.Name = "TV ao vivo"
 	case mosaic.EmblemVivoMovies:
 		item.Name = "Filmes"
 	case mosaic.EmblemVivoSeries:
