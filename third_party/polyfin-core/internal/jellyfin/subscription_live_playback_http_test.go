@@ -21,6 +21,7 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/secrets"
 	"github.com/moodiness/polyfin/internal/stremio/reachtest"
 )
@@ -29,28 +30,46 @@ import (
 // URLs and null TS packets separately. The media is generated locally by
 // the pinned native FFmpeg; no external provider or customer data is used.
 func TestVivoAPKCommercialLivePlaybackHTTP(t *testing.T) {
+	t.Run("native-hls",func(t *testing.T){testCommercialLivePlayback(t,false)})
+	t.Run("mpegts-audio",func(t *testing.T){testCommercialLivePlayback(t,true)})
+}
+
+func testCommercialLivePlayback(t *testing.T,tsMode bool) {
 	ffmpeg:=os.Getenv("POLYFIN_TEST_FFMPEG")
 	if ffmpeg==""{t.Skip("POLYFIN_TEST_FFMPEG is not set")}
 	ctx:=t.Context()
 	dir:=t.TempDir()
-	// A bounded HLS capture, with an end marker for reproducible probing.
-	// The separate rolling HLS regression verifies ongoing reloads.
-	cmd:=exec.CommandContext(ctx,ffmpeg,"-hide_banner","-loglevel","error","-f","lavfi","-i","testsrc2=size=320x180:rate=24:duration=6",
-		"-f","lavfi","-i","sine=frequency=440:duration=6","-c:v","libx264","-g","48","-pix_fmt","yuv420p","-c:a","aac",
-		"-f","hls","-hls_time","2","-hls_list_size","0","-hls_segment_filename",filepath.Join(dir,"part%03d.ts"),filepath.Join(dir,"capture.m3u8"))
-	if out,err:=cmd.CombinedOutput();err!=nil{t.Fatalf("generate native media: %v %s",err,out)}
-	playlist,err:=os.ReadFile(filepath.Join(dir,"capture.m3u8"))
-	if err!=nil{t.Fatal(err)}
+	var playlist,tsBytes []byte
 	segments:=map[string][]byte{}
-	for _,line:=range strings.Split(string(playlist),"\n"){
-		name:=strings.TrimSpace(line)
-		if !strings.HasPrefix(name,"part")||!strings.HasSuffix(name,".ts"){continue}
-		if filepath.Base(name)!=name{t.Fatal("unexpected fixture path")}
-		data,err:=os.ReadFile(filepath.Join(dir,name))
+	var err error
+	if tsMode {
+		// 24 seconds of synthetic AC-3 tone and video, delivered on the
+		// original TS route, no external channels or subscriber data.
+		cmd:=exec.CommandContext(ctx,ffmpeg,"-hide_banner","-loglevel","error","-f","lavfi","-i","testsrc2=size=320x180:rate=24:duration=24",
+			"-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=24","-c:v","libx264","-g","48","-pix_fmt","yuv420p","-c:a","ac3","-ac","2","-f","mpegts",filepath.Join(dir,"fixture.ts"))
+		if out,err:=cmd.CombinedOutput();err!=nil {t.Fatalf("generate TS fixture: %v %s",err,out)}
+		tsBytes,err=os.ReadFile(filepath.Join(dir,"fixture.ts"))
+		if err!=nil||len(tsBytes)==0 {t.Fatal("TS fixture",err)}
+	} else {
+		// A bounded HLS capture, with an end marker for reproducible probing.
+		// The separate rolling HLS regression verifies ongoing reloads.
+		cmd:=exec.CommandContext(ctx,ffmpeg,"-hide_banner","-loglevel","error","-f","lavfi","-i","testsrc2=size=320x180:rate=24:duration=6",
+			"-f","lavfi","-i","sine=frequency=440:duration=6","-c:v","libx264","-g","48","-pix_fmt","yuv420p","-c:a","aac",
+			"-f","hls","-hls_time","2","-hls_list_size","0","-hls_segment_filename",filepath.Join(dir,"part%03d.ts"),filepath.Join(dir,"capture.m3u8"))
+		if out,err:=cmd.CombinedOutput();err!=nil{t.Fatalf("generate native media: %v %s",err,out)}
+		playlist,err=os.ReadFile(filepath.Join(dir,"capture.m3u8"))
 		if err!=nil{t.Fatal(err)}
-		segments[name]=data
+		for _,line:=range strings.Split(string(playlist),"\n"){
+			name:=strings.TrimSpace(line)
+			if !strings.HasPrefix(name,"part")||!strings.HasSuffix(name,".ts"){continue}
+			if filepath.Base(name)!=name{t.Fatal("unexpected fixture path")}
+			data,err:=os.ReadFile(filepath.Join(dir,name))
+			if err!=nil{t.Fatal(err)}
+			segments[name]=data
+		}
+		if len(segments)<3{t.Fatal("fixture must contain at least three real segments")}
+
 	}
-	if len(segments)<3{t.Fatal("fixture must contain at least three real segments")}
 	var active,peak,hits atomic.Int32
 	var reverseCategories atomic.Bool
 	reverseCategories.Store(true)
@@ -60,7 +79,9 @@ func TestVivoAPKCommercialLivePlaybackHTTP(t *testing.T) {
 			if q.Get("username")!="user"||q.Get("password")!="secret"{http.NotFound(w,r);return}
 			var v any
 			switch q.Get("action"){
-			case "":v=map[string]any{"user_info":map[string]any{"auth":1,"max_connections":"1","allowed_output_formats":[]string{"m3u8"}}}
+			case "":
+				format:="m3u8";if tsMode {format="ts"}
+				v=map[string]any{"user_info":map[string]any{"auth":1,"max_connections":"1","allowed_output_formats":[]string{format}}}
 			case "get_live_categories":
 				categories:=[]map[string]any{{"category_id":"1","category_name":"Fixture A"},{"category_id":"2","category_name":"Fixture B"}}
 				if reverseCategories.Load(){categories[0],categories[1]=categories[1],categories[0]}
@@ -77,6 +98,20 @@ func TestVivoAPKCommercialLivePlaybackHTTP(t *testing.T) {
 		defer active.Add(-1)
 		for p:=peak.Load();n>p&&!peak.CompareAndSwap(p,n);p=peak.Load(){}
 		hits.Add(1)
+		if tsMode && (name=="1.ts"||name=="2.ts") {
+			w.Header().Set("Content-Type","video/mp2t")
+			flusher:=w.(http.Flusher);flusher.Flush()
+			const block=188*70
+			delay:=24*time.Second/time.Duration((len(tsBytes)+block-1)/block)
+			ticker:=time.NewTicker(delay);defer ticker.Stop()
+			for i:=0;i<len(tsBytes);i+=block {
+				select {case <-r.Context().Done():return;case <-ticker.C:}
+				if _,err:=w.Write(tsBytes[i:min(len(tsBytes),i+block)]);err!=nil{return}
+				flusher.Flush()
+			}
+			<-r.Context().Done()
+			return
+		}
 		if name=="1.m3u8"||name=="2.m3u8"{
 			w.Header().Set("Content-Type","application/vnd.apple.mpegurl")
 			_,_=w.Write(playlist)
@@ -152,6 +187,72 @@ func TestVivoAPKCommercialLivePlaybackHTTP(t *testing.T) {
 		data,err:=io.ReadAll(io.LimitReader(response.Body,8<<20))
 		if err!=nil||response.StatusCode!=http.StatusOK||len(data)==0{t.Fatal("native playback response",response.StatusCode,err)}
 		return data,u
+	}
+	if tsMode {
+		s.handler.ChannelsOnly=true
+		// Reproduce a cached video-only analysis left by the old short
+		// probe. The new path must discover the real AC-3 audio again.
+		channel:=channels.Items[0]
+		id,err:=accounts.ParseID(channel.Id)
+		if err!=nil {t.Fatal(err)}
+		scoped:=accounts.WithSubscriptionSource(ctx,user.ID,origin.ID)
+		versions,err:=s.library.Versions(scoped,user,id)
+		if err!=nil||len(versions)!=1 {t.Fatal("native TS channel version",err)}
+		stale:=media.Analysis{Format:"mpegts",Remote:true,Streams:[]media.Stream{{Index:0,Type:"video",Codec:"h264",Profile:"High",Level:31,Width:320,Height:180,FrameRate:24,PixelFormat:"yuv420p",BitDepth:8}}}
+		data,_:=json.Marshal(stale)
+		if _,err=s.pool.Exec(ctx,"INSERT INTO live_stream_shapes(version_id,analysis,analyzed_at) VALUES($1,$2,now()-interval '2 hours')",versions[0].ID,data);err!=nil {t.Fatal(err)}
+		status,body:=s.call(http.MethodPost,"/Items/"+channel.Id+"/PlaybackInfo",app("tv",token),
+			map[string]any{"DeviceProfile":json.RawMessage(profile),"IsPlayback":true,"AutoOpenLiveStream":true})
+		var info playbackInfoResponse
+		if status!=http.StatusOK||json.Unmarshal(body,&info)!=nil||len(info.MediaSources)!=1 {t.Fatal("native TS PlaybackInfo",status)}
+		src:=info.MediaSources[0]
+		if src.SupportsDirectPlay||!src.SupportsTranscoding||src.TranscodingSubProtocol!="hls"||src.TranscodingUrl==""||src.DefaultAudioStreamIndex==nil {t.Fatal("native TS audio-compatible playback not selected")}
+		var detected bool
+		for _,track:=range src.MediaStreams {if track.Type=="Audio"&&track.Codec=="ac3" {detected=true}}
+		if !detected {t.Fatal("stale missing-audio analysis was reused")}
+		u,err:=url.Parse(src.TranscodingUrl)
+		if err!=nil {t.Fatal(err)}
+		q:=u.Query()
+		if q.Get("AudioCodec")!="aac"||q.Get("allowAudioStreamCopy")!="false"||q.Get("allowVideoStreamCopy")=="false" {t.Fatal("TS must convert AC-3 only, keeping video")}
+		master,masterURL:=fetch(src.TranscodingUrl)
+		firstURI:=func(body []byte)string{
+			t.Helper()
+			for _,l:=range strings.Split(string(body),"\n"){
+				l=strings.TrimSpace(l)
+				if l!=""&&!strings.HasPrefix(l,"#"){return l}
+			}
+			t.Fatal("native media URI missing");return ""
+		}
+		mediaURL,err:=masterURL.Parse(firstURI(master));if err!=nil {t.Fatal(err)}
+		list,listURL:=fetch(mediaURL.String())
+		var init []byte
+		for _,l:=range strings.Split(string(list),"\n"){
+			if !strings.HasPrefix(l,"#EXT-X-MAP:"){continue}
+			_,tail,ok:=strings.Cut(l,"URI=\"");if !ok{t.Fatal("invalid native init URI")}
+			initRef,_,ok:=strings.Cut(tail,"\"");if !ok{t.Fatal("invalid init attribute")}
+			u,err:=listURL.Parse(initRef);if err!=nil{t.Fatal(err)}
+			init,_=fetch(u.String())
+			break
+		}
+		segURL,err:=listURL.Parse(firstURI(list));if err!=nil{t.Fatal(err)}
+		seg,_:=fetch(segURL.String())
+		file:=filepath.Join(dir,"native-ts-delivered.media")
+		if err=os.WriteFile(file,append(init,seg...),0600);err!=nil{t.Fatal(err)}
+		probe:=exec.CommandContext(ctx,filepath.Join(filepath.Dir(ffmpeg),"ffprobe"),"-v","error","-show_streams","-of","json",file)
+		probed,err:=probe.Output();if err!=nil{t.Fatal("delivered TS remux probe",err)}
+		var tracks struct{Streams []struct{Codec string `json:"codec_name"`;Type string `json:"codec_type"`;Channels int `json:"channels"`}}
+		if err=json.Unmarshal(probed,&tracks);err!=nil{t.Fatal(err)}
+		var video,audio bool
+		for _,track:=range tracks.Streams {if track.Type=="video"&&track.Codec=="h264"{video=true};if track.Type=="audio"&&track.Codec=="aac"&&track.Channels==2{audio=true}}
+		if !video||!audio{t.Fatal("native remux did not produce H264 and AAC stereo")}
+		decode:=exec.CommandContext(ctx,ffmpeg,"-hide_banner","-loglevel","error","-xerror","-i",file,"-map","0:a:0","-ac","1","-ar","8000","-f","s16le","pipe:1")
+		pcm,err:=decode.Output()
+		if err!=nil||len(pcm)<256||len(bytes.Trim(pcm,"\x00"))==0 {t.Fatal("native AAC audio did not decode to a signal",err)}
+		if code,_:=s.call(http.MethodDelete,"/Videos/ActiveEncodings?playSessionId="+url.QueryEscape(info.PlaySessionId),app("tv",token),nil);code!=http.StatusNoContent{t.Fatal("native stop encoding",code)}
+		if peak.Load()>1{t.Fatal("audio fix exceeded physical connection quota")}
+		if code,_:=s.call(http.MethodPost,"/Sessions/Logout",app("tv",token),nil);code!=http.StatusNoContent{t.Fatal("native logout",code)}
+		t.Log("COMMERCIAL_NATIVE_TS_AUDIO_DECODED=PASS (stale probe recovered, AC-3 to AAC stereo, H264 copied, nonzero decoded PCM, quota preserved)")
+		return
 	}
 	var last string
 	decoded:=0
