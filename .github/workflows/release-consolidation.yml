@@ -9,6 +9,7 @@ on:
       - 'docs/RECIBO_INSTALACAO.json'
       - '.github/workflows/polyfin-native-ci.yml'
       - '.github/tests/**'
+      - '.github/scripts/check_public_web.py'
       - 'third_party/polyfin-core/**'
       - 'cmd/**'
       - 'internal/**'
@@ -148,3 +149,17 @@ jobs:
           fi
           echo 'LATEST_RECORDED_PHYSICAL_AUDIT=PASS'
           echo 'LIVE_VPS_RECHECK=NOT_RUN'
+
+  verify-public-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test exact-byte public Web contract locally
+        run: python3 -m unittest discover -s .github/tests -p test_public_web_contract.py -v
+      - name: Verify the exact public Web extension without authentication
+        run: python3 .github/scripts/check_public_web.py
