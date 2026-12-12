@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "project": "VivoAPK",
+  "status": "VALIDATE_AND_PUBLISH",
+  "deploy": false,
+  "source_commit": "c110ad96fec5ec264f2cc15c1cfe917a8cb93829",
+  "native_tree": "cd56a50ed11b1c9e7ad194b954b6d567385add18",
+  "reason": "Owner-authorized visual package: commercial TV ao vivo label, native Material refresh icon before Atualizar, hide only duplicate outer caption on the three loaded branded native home tiles. Preserve prior episode thumbnail fallback, all native playback, authentication, catalogue and history. Orientation prototype remains isolated pending physical client gate.",
+  "required_tests": [
+    "TestSubscriptionArtworkHTTP",
+    "TestVivoAPKChannelsWeb",
+    "TestVivoAPKCommercialLivePlaybackHTTP",
+    "TestVivoAPKCommercialLiveHTTP"
+  ],
+  "limitations": [
+    "Home caption selector uses official Web 12.4 libraryTiles/cardBuilder markup and exact native emblem image tags. On browsers without CSS :has or if image is not loaded, readable fallback caption remains.",
+    "Real Android visual, native orientation and independent client acceptance pending; no player changes or new APK.",
+    "No deployment until validated exact package and authorized gate."
+  ]
+}

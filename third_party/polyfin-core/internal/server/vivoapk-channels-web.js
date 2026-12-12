@@ -152,13 +152,7 @@
       '[data-vivoapk-vod-body="1"]>:not(.itemsContainer){display:none!important}' +
       '.vivoapkGroupPanel[data-vivoapk-kind] .vivoapkGroupCard img,.vivoapkGroupPanel[data-vivoapk-kind] .vivoapkPosterPlaceholder{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fit:contain;background:#202529}' +
       '.vivoapkGroupPanel select{background:#174274;border:1px solid #ffffff38;color:white;padding:8px;max-width:100%;margin-left:5px}' +
-      '.vivoapkMenuRefreshEntry{list-style:none;padding:8px 16px}.vivoapkMenuRefresh{width:100%;display:flex;align-items:center;text-align:left;background:transparent;color:inherit;border:0;border-top:1px solid #ffffff24;padding:12px 0;font:inherit;cursor:pointer}.vivoapkMenuRefresh .vivoapkRefreshIcon{font-size:24px;width:24px;height:24px;line-height:24px;margin-right:12px;flex-shrink:0}.vivoapkMenuRefresh:disabled{opacity:.55;cursor:default}.vivoapkMenuRefresh:focus{outline:2px solid #f8d85c}.vivoapkMenuRefreshNote{display:block;font-size:.85em;overflow-wrap:break-word}' +
-      // Jellyfin 12.4 libraryTiles builds a native cardBox with a loaded
-      // cardContent and separate cardFooter. Hide only a commercial home
-      // tile whose actual branded image finished loading. The original card
-      // aria-label stays intact. A missing image or unsupported :has keeps
-      // the native readable caption; never hide other home or VOD titles.
-      '.homePage .homeSectionsContainer .card[data-type="UserView"][data-collectiontype="livetv"] .cardBox:has(> .cardScalable > .cardContent[style*="5a1aae4eabbb2de82c7e488497782037"]) > .cardFooter,.homePage .homeSectionsContainer .card[data-type="CollectionFolder"][data-collectiontype="movies"] .cardBox:has(> .cardScalable > .cardContent[style*="aad3bfa7d3a34b03830bccaec181b580"]) > .cardFooter,.homePage .homeSectionsContainer .card[data-type="CollectionFolder"][data-collectiontype="tvshows"] .cardBox:has(> .cardScalable > .cardContent[style*="d9302225c89abe64b6ea9613205cc749"]) > .cardFooter{display:none!important}' +
+      '.vivoapkMenuRefreshEntry{list-style:none;padding:8px 16px}.vivoapkMenuRefresh{width:100%;text-align:left;background:transparent;color:inherit;border:0;border-top:1px solid #ffffff24;padding:12px 0;font:inherit;cursor:pointer}.vivoapkMenuRefresh:disabled{opacity:.55;cursor:default}.vivoapkMenuRefresh:focus{outline:2px solid #f8d85c}.vivoapkMenuRefreshNote{display:block;font-size:.85em;overflow-wrap:break-word}' +
       '.vivoapkGroupPanel button:focus{outline:2px solid #f8d85c;outline-offset:-2px}.vivoapkGroupPage{background:#174274;border:1px solid #ffffff38;color:white;padding:8px 12px;border-radius:4px;cursor:pointer}' +
       '@media(max-width:1000px){.vivoapkGroupCard{width:calc(25% - 8px)}}@media(max-width:680px){.vivoapkGroupCard{width:calc(50% - 4px);min-width:65px}.vivoapkGroupPanel{gap:7px!important;padding:4px!important}.vivoapkGroupNav{width:32%;min-width:108px}.vivoapkGroupCard img{height:80px}.vivoapkGroupNav button{padding:10px 5px;font-size:.85em}}'
     document.head.appendChild(style)
@@ -210,11 +204,7 @@
       detachRefresh(ui)
       groupStyle()
       ui.entry=node(host.tagName==='UL'?'li':'div','vivoapkMenuRefreshEntry')
-      ui.button=node('button','vivoapkMenuRefresh')
-      var refreshIcon=node('span','material-icons refresh vivoapkRefreshIcon')
-      refreshIcon.setAttribute('aria-hidden','true')
-      ui.button.appendChild(refreshIcon)
-      ui.button.appendChild(node('span','vivoapkMenuRefreshLabel','Atualizar'))
+      ui.button=node('button','vivoapkMenuRefresh','Atualizar')
       ui.button.type='button'
       ui.button.setAttribute('aria-label','Atualizar catálogo')
       ui.button.addEventListener('click',function(event){
@@ -489,7 +479,6 @@
 
   function follow() {
     refreshFollow()
-    if (typeof window!=='undefined' && window.ApiClient && document.querySelector('.homePage .homeSectionsContainer')) groupStyle()
     var current=location.hash,r=route(current)
     if (!r || r.valid===false) {
       pending=null
