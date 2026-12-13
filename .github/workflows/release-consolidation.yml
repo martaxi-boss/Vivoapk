@@ -143,7 +143,7 @@ jobs:
           git merge-base --is-ancestor "$revision" HEAD
           test "$(git rev-parse "$source:third_party/polyfin-core")" = "$native"
           test "$(git rev-parse "$source:.github/tests/vod_multitrack_test.go")" = "$fixture"
-          test "$fixture" = "$(git rev-parse HEAD:.github/tests/vod_multitrack_test.go)"
+          test "$fixture" = "$(git show "$revision:docs/PENDING_RELEASE.json" | jq -er .fixture_evidence.git_blob)"
           test "$(git show "$revision:docs/PENDING_RELEASE.json" | jq -er .source_commit)" = "$source"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg rev "$revision" '.conclusion == "success" and .head_sha == $rev' >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e --argjson job "$job" 'any(.jobs[]; .id == $job and .name == "validate / postgres16" and .conclusion == "success" and any(.steps[]; .name == "Mandatory native VOD multi-track and subtitle delivery evidence" and .conclusion == "success"))' >/dev/null

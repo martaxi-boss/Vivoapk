@@ -1,8 +1,8 @@
 package jellyfin
 
-// Diagnostic comparison using the same official Android profile and native
-// subscription test server on both exact source revisions. No production
-// media, credentials, provider requests, deployment or application changes.
+// Mandatory performance regression gate using the official Android profile,
+// native sealed subscription and synthetic long media with a single-range
+// provider. No production media, credentials or provider requests.
 import (
     "bytes"
     "context"
@@ -222,7 +222,13 @@ func TestVivoAPKStreamingStartupAudit(t *testing.T){
                 phaseCtx,phaseCancel:=context.WithTimeout(ctx,90*time.Second)
                 beforeCalls,beforeBytes,beforeMulti:=count.calls.Load(),count.bytes.Load(),count.multi.Load()
                 started:=time.Now()
-                payload,_:=json.Marshal(map[string]any{"DeviceProfile":profile,"IsPlayback":true,"SubtitleStreamIndex":tc.selected})
+                selected:=tc.selected
+                if phase=="repeat" {
+                    // Switch to the last embedded track (or enable the
+                    // first one after the explicitly disabled playback).
+                    switch tc.kind {case "mp4_disabled":selected=6;case "mp4_selected":selected=35;case "mkv_selected":selected=28}
+                }
+                payload,_:=json.Marshal(map[string]any{"DeviceProfile":profile,"IsPlayback":true,"MediaSourceId":tc.id,"SubtitleStreamIndex":selected})
                 req,e:=http.NewRequestWithContext(phaseCtx,http.MethodPost,s.url+"/Items/"+tc.id+"/PlaybackInfo",bytes.NewReader(payload));if e!=nil{phaseCancel();t.Fatal(e)}
                 req.Header.Set("Authorization",auth);req.Header.Set("Content-Type","application/json")
                 res,e:=testClient.Do(req)
@@ -235,20 +241,32 @@ func TestVivoAPKStreamingStartupAudit(t *testing.T){
                     data["outcome"]="PLAYBACK_INFO_FAILED"
                     encoded,_:=json.Marshal(data);t.Logf("STREAMING_AUDIT_RESULT %s",encoded)
                     phaseCancel()
-                    continue
+                    t.Fatalf("long media PlaybackInfo failed: %s %s status=%d err=%v",tc.kind,phase,status,e)
                 }
                 source:=info.MediaSources[0]
+                if source.DefaultSubtitleStreamIndex==nil||*source.DefaultSubtitleStreamIndex!=selected{
+                    phaseCancel()
+                    t.Fatalf("explicit subtitle selection not honored: %s %s wanted=%d got=%v",tc.kind,phase,selected,source.DefaultSubtitleStreamIndex)
+                }
+                data["selected_subtitle"]=selected
                 data["direct"]=source.SupportsDirectPlay;data["protocol"]=source.Protocol
                 var external []string
-                totalSub:=0
+                totalSub,embedded:=0,0
                 for _,stream:=range source.MediaStreams{
                     if stream.Type!="Subtitle"{continue};totalSub++
+                    if stream.DeliveryMethod=="Embed"&&!stream.IsExternal&&stream.DeliveryUrl==""&&((tc.kind=="mkv_selected"&&stream.Codec=="subrip")||(tc.kind!="mkv_selected"&&stream.Codec=="mov_text")){embedded++}
                     if stream.DeliveryMethod=="External"&&(stream.Codec=="subrip"||stream.Codec=="srt"||stream.Codec=="webvtt")&&stream.DeliveryUrl!=""{
                         u,e:=url.Parse(stream.DeliveryUrl);if e!=nil{phaseCancel();t.Fatal(e)}
                         external=append(external,s.url+u.RequestURI())
                     }
                 }
-                data["subtitle_tracks"]=totalSub;data["external_tracks"]=len(external)
+                data["subtitle_tracks"]=totalSub;data["external_tracks"]=len(external);data["embedded_tracks"]=embedded
+                wantTracks:=30
+                if tc.kind=="mkv_selected"{wantTracks=27}
+                if totalSub!=wantTracks||embedded!=wantTracks||len(external)!=0{
+                    phaseCancel()
+                    t.Fatalf("long native track contract %s %s: total=%d embed=%d external=%d",tc.kind,phase,totalSub,embedded,len(external))
+                }
                 q:=url.Values{"static":{"true"},"mediaSourceId":{source.Id},"playSessionId":{info.PlaySessionId},"deviceId":{"phone-id"}}
                 addresses:=append([]string{s.url+"/Videos/"+tc.id+"/stream?"+q.Encode()},external...)
                 gate:=make(chan struct{})
@@ -291,7 +309,7 @@ func TestVivoAPKStreamingStartupAudit(t *testing.T){
                     if row.ok{subtitleOK++}else{subtitleFail++}
                     maxSubtitleMS=max(maxSubtitleMS,row.totalMS)
                 }
-                stopMedia();phaseCancel()
+                stopMedia()
                 data["video_status"]=video.status;data["video_first_byte_ms"]=video.firstMS;data["video_read_2mib_ms"]=video.totalMS;data["video_bytes"]=video.bytes;data["video_exact"]=video.ok
                 data["external_ok"]=subtitleOK;data["external_failed"]=subtitleFail;data["external_max_ms"]=maxSubtitleMS
                 data["origin_calls_total"]=count.calls.Load()-beforeCalls;data["origin_bytes_total"]=count.bytes.Load()-beforeBytes
@@ -299,12 +317,40 @@ func TestVivoAPKStreamingStartupAudit(t *testing.T){
                 data["quota_checks"]=quotaChecks.Load()
                 data["outcome"]="MEASURED"
                 if !video.ok{data["outcome"]="VIDEO_FAILED"}
+                // The budgets leave ample margin over the previous
+                // measured 5–6 calls, 0.3–1.8 s negotiation and <0.4 s
+                // video read; 285+ unnecessary Range calls must fail.
+                if !video.ok||video.status!=http.StatusPartialContent||video.firstMS>3000||video.totalMS>6000||infoMS>8000||count.calls.Load()-beforeCalls>16||count.multi.Load()-beforeMulti!=0||count.peak.Load()!=1||subtitleFail!=0 {
+                    phaseCancel()
+                    encoded,_:=json.Marshal(data);t.Fatalf("STREAMING_AUDIT_RESULT %s: startup regression budget failed",encoded)
+                }
+                // Compare a seek halfway into the same long original
+                // file using the same authorized native play session.
+                seekFile,e:=os.Open(media[tc.path]);if e!=nil{phaseCancel();t.Fatal(e)}
+                st,e:=seekFile.Stat();if e!=nil{seekFile.Close();phaseCancel();t.Fatal(e)}
+                offset:=st.Size()/2
+                seekExpected:=make([]byte,256<<10)
+                _,e=seekFile.ReadAt(seekExpected,offset);seekFile.Close();if e!=nil{phaseCancel();t.Fatal(e)}
+                seekCtx,stopSeek:=context.WithTimeout(phaseCtx,8*time.Second)
+                seekReq,e:=http.NewRequestWithContext(seekCtx,http.MethodGet,addresses[0],nil);if e!=nil{stopSeek();phaseCancel();t.Fatal(e)}
+                seekReq.Header.Set("Authorization",auth)
+                seekReq.Header.Set("Range",fmt.Sprintf("bytes=%d-%d",offset,offset+int64(len(seekExpected))-1))
+                seekResp,e:=testClient.Do(seekReq)
+                seekOK:=false
+                if e==nil{
+                    got,readErr:=io.ReadAll(io.LimitReader(seekResp.Body,int64(len(seekExpected))+1))
+                    seekResp.Body.Close()
+                    seekOK=readErr==nil&&seekResp.StatusCode==http.StatusPartialContent&&bytes.Equal(got,seekExpected)
+                }
+                stopSeek();phaseCancel()
+                data["seek_exact"]=seekOK
                 encoded,_:=json.Marshal(data);t.Logf("STREAMING_AUDIT_RESULT %s",encoded)
+                if !seekOK{t.Fatal("long media seek failed")}
                 report:=map[string]any{"ItemId":tc.id,"MediaSourceId":source.Id,"PlaySessionId":info.PlaySessionId,"PlayMethod":"DirectPlay"}
                 if code,_:=s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report);code!=http.StatusNoContent{t.Errorf("stop report HTTP %d",code)}
             }
         })
     }
     if quotaChecks.Load()==0{t.Fatal("synthetic physical quota callback was not exercised")}
-    t.Log("STREAMING_AUDIT_MEASUREMENT_COMPLETE; NOT_PHYSICAL_CLIENT_ACCEPTANCE; NO_DEPLOYMENT")
+    t.Log("STREAMING_STARTUP_REGRESSION=PASS; NOT_PHYSICAL_CLIENT_ACCEPTANCE; NO_DEPLOYMENT")
 }

@@ -9,7 +9,7 @@ Consultar [estado efetivo](ESTADO_PRODUCAO.md) para revisão instalada, candidat
 | Mecanismo | Decisão técnica vigente |
 |---|---|
 | Login, grants, revogação e quotas | Preservar integralmente o contrato Mega OTT e associação a dispositivo; #1727 permite tokens sobrepostos, incompatíveis com a rotação comercial atual. Provar concorrência sem alterar login. |
-| MOV_TEXT/TX3G | Índice MP4 por ID estável; entregar SRT ao Android e WebVTT/TrackEvents ao Web, sem alterar bytes de áudio/vídeo. Preservar cache, autorização, Range e limite de ligação. Prova sintética aprovada na versão instalada; aceitação física nos dispositivos reais pendente. |
+| MOV_TEXT/TX3G | Índice MP4 por ID estável; versão instalada entrega SRT ao Android e WebVTT/TrackEvents ao Web. Candidato corrige somente a negociação do Android integrado 2.7.3 para Embed em MP4/TX3G com layout verificável, usando o leitor Media3 nativo; mantém fallback SRT e Web. Sem alterar bytes de áudio/vídeo. Preservar cache, autorização, Range e limite de ligação. Prova sintética aprovada na versão instalada; aceitação física nos dispositivos reais pendente. |
 | Sessões e eventos | Seleção das correções #1719/#1741, proteção da sessão por dispositivo, cancelamento e eventos tardios. Comparar atividade completa restante. |
 | Quota | Guardas selecionados #1724. Manter limite físico, FillSubtitles comercial até prova de MP4 longo/esparso, EOF, cancelamento e transições. |
 | Dependências | Go e módulos upstream pinados de v0.116.0 na versão instalada. Sem migrações novas. |
