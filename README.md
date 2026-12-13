@@ -1,23 +1,12 @@
 # VivoAPK — Jellyfin original
 
-**Estado atual — 20:29 UTC:** [verificação pública independente](https://github.com/martaxi-boss/Vivoapk/actions/runs/49022495600) PASS, 14/14 testes; JavaScript HTTPS idêntico byte a byte à fonte instalada (30.309 bytes, 13/13 marcadores, seletor obsoleto ausente). A auditoria física de 20:18 permanece 19/20 FAIL: não foi repetida a verificação local dentro da VPS. A prova pública não substitui a auditoria física nem a aceitação Android. Binário e árvore nativa inalterados. Legendas em reprodução real continuam por diagnosticar. [Estado e validação](docs/ESTADO_PRODUCAO.md).
+Projeto comercial de filmes, séries e TV ao vivo, baseado no núcleo original Polyfin e nos clientes oficiais Jellyfin. O único ramo operacional é `main`.
 
-**Único ramo operacional: `main`.**
+- [Estado efetivo e validação vigente](docs/ESTADO_PRODUCAO.md)
+- [Contrato operacional](BOOTSTRAP.md)
+- [Manifesto da versão instalada](docs/CANDIDATO.json)
+- [Pedido único de validação](docs/PENDING_RELEASE.json)
+- [Paridade com Polyfin](docs/PARIDADE_POLYFIN.md)
+- [Recuperação](docs/ARQUIVO.md)
 
-**Produção — 12/12/2026:** fonte instalada `b4e981e29e9a9b410dda0d5bea100f3af646a748`, árvore nativa `6d9d4683d0a30c82b20a5a2251421fda07db8f7f`, binário SHA256 `fd9aca1b49d82c610f8aa338674fa0cb8e084c451dd1e77073cb02a72b89511d`. [CI e release](https://github.com/martaxi-boss/Vivoapk/actions/runs/48978426147) 6/6 PASS. [Instalação e higiene Ferrari](https://github.com/martaxi-boss/VPS/actions/runs/48982498720) 19/19 PASS às 13:57:07 UTC, recibo 16620820371: binário ativo, HTTPS, três painéis, contas, configuração, catálogo e recuperação preservados; zero aliases, caminhos antigos e staging. Recuperação e3bbd2a disponível. Pedido de instalação retirado. [Auditoria independente 21/21 PASS](https://github.com/martaxi-boss/VPS/actions/runs/48982678990), recibo 16619689005 às 13:58:55 UTC. [Alinhamento GitHub PASS](https://github.com/martaxi-boss/Vivoapk/actions/runs/48982773236); pedidos concluídos retirados. Aceitação física pendente; orientação experimental excluída.
-
-**Higiene anterior à instalação — 11/12/2026:** [auditoria de caminhos](https://github.com/martaxi-boss/VPS/actions/runs/48863365758) 10/10 e [higiene física](https://github.com/martaxi-boss/VPS/actions/runs/48864675257) 6/6; retirados 113 pedidos, 11 workflows, 32 scripts/testes e 42 branches históricas comuns do PINK. Duas referências reservadas de assinatura/custódia preservadas. Não confundir estas medições com auditoria da nova versão.
-
-**Apresentação TV ao vivo:** rota Canais (`tab=2`), nomes TV ao vivo/Filmes/Séries, Atualizar único no menu com ícone circular, ocultação do texto duplicado nos três cartões de marca carregados e fallback nativo de imagem de episódios. O leitor e bundles oficiais Jellyfin mantêm-se; aceitação real pendente.
-
-**Aceitação histórica Android da versão anterior — 11/12/2026:** capturas do proprietário confirmam Mega OTT (Live TV), página Canais sem seletor Programas, total 7647, paginação 1–100 e 2301–2400, logótipos e imagem de vídeo no leitor original. Filmes/Séries continuam acessíveis. Não inferir estabilidade contínua, áudio ou libertação das ligações de capturas estáticas. Restantes clientes independentes pendentes. Observações para revisão: Filmes com filtro ativo (936 resultados); Séries com 65995 resultados e títulos visualmente repetidos, possivelmente variantes do fornecedor, não eliminar sem confirmação. O indicador do leitor 00:08/00:11 não comprova falha ou estabilidade. [Regressão adicional aprovada](https://github.com/martaxi-boss/Vivoapk/actions/runs/48887448693). Nenhuma alteração ao executável nesta ronda.
-
-**Validação VOD pós-instalação — 12/12/2026, 16:21 UTC:** [CI 48994357697](https://github.com/martaxi-boss/Vivoapk/actions/runs/48994357697) 3/3 PASS. Os registos confirmam filme MKV/SUBRIP e episódio MP4/MOV_TEXT com 12 legendas e duas faixas de áudio, seleção de índices, leitura Range e três testes originais do Polyfin aprovados. Prova sintética do servidor, não da apresentação no Android. Nenhum novo binário instalado; a árvore nativa mantém-se idêntica à última instalação. A falha real reportada permanece aberta; a próxima aceitação requer o mesmo título autorizado no leitor integrado e no reprodutor Web oficial, sem reinstalar nem modificar APK. O ensaio de orientação continua fora do executável. O erro de configuração do workflow 48994312038 foi corrigido e o histórico conservado.
-
-[Contrato vigente](BOOTSTRAP.md) · [Manifesto de produção](docs/CANDIDATO.json) · [Estado efetivo](docs/ESTADO_PRODUCAO.md) · [Arquivo e recuperação](docs/ARQUIVO.md).
-
-O único núcleo executável é `third_party/polyfin-core/cmd/polyfin` (Polyfin v0.101.1, MIT). O antigo bridge não faz parte da árvore operacional. A VPS utiliza o pacote publicado de hash exato, não um checkout. Não criar ramos adicionais, não instalar um candidato não validado e não reintroduzir o backend antigo.
-
-**Versão atual:** três painéis comerciais únicos no Web, ordem nativa e atualização por dispositivo. Motor Polyfin original preservado; áudio funcional confirmado na versão anterior a5510e5, aceitação da nova versão pendente.
-
-**Aceitação Android — 12/12/2026, versão a5510e5:** proprietário confirmou áudio funcional nos canais e mostrou a grelha agrupada (7647 canais visíveis, France Divertissement 95), imagens comerciais de Filmes e Séries e ecrã inicial. Não certifica todos os canais, duração, troca de canal, VOD nem clientes independentes. Preservar integralmente o motor original. Pedido seguinte: ordem predefinida TV AO VIVO, FILMES, SÉRIES; atualização imediata do catálogo autorizado a pedido (ou em ligação controlada), mantendo a sincronização automática original de 12 h. As remoções do fornecedor devem refletir-se atomicamente no catálogo do cliente, sem EPG, sem recriar o importador nem expor tarefas administrativas globais. Implementado em 8befc27 e incorporado em ad8e7e5; aceitação real pendente.
+A VPS utiliza o binário publicado e verificado por hash, não um checkout Git. A autorização do fornecedor, o login Mega OTT, as quotas e os clientes oficiais são preservados. Uma publicação validada não é uma instalação autorizada.
