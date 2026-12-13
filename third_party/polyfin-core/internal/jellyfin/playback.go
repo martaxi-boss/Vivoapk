@@ -66,6 +66,11 @@ func (h *Handler) playbackRoutes(rt *router) {
 // progress keeps Jellyfin's rule.
 func (h *Handler) record(r *http.Request, event playbackEvent, state playback.PlayState, positionKnown bool) {
 	c := callerFrom(r.Context())
+	// Commercial sign-out also uses NowPlaying: do not store a session
+	// that this authenticated device is not allowed to control.
+	if h.SubscriptionUser != nil && state.PlaySessionID != "" && !h.ownsPlaySession(r.Context(), state.PlaySessionID) {
+		state.PlaySessionID = ""
+	}
 	before, had := h.sessions.Playing(c.Device.ID)
 	switch event {
 	case playbackStarted:
@@ -74,7 +79,7 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 		h.sessions.Progress(c.Device.ID, c.User.ID, state, positionKnown)
 		// A channel paused keeps its buffer growing for the session, whose
 		// player may ask for nothing meanwhile.
-		if state.PlaySessionID != "" {
+		if state.PlaySessionID != "" && h.ownsPlaySession(r.Context(), state.PlaySessionID) {
 			h.Playback.KeepWatching(state.PlaySessionID)
 		}
 	case playbackStopped:
@@ -100,11 +105,17 @@ func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playb
 		if h.Thumbnails != nil {
 			h.Thumbnails.Wake()
 		}
-		if state.PlaySessionID != "" {
+		if state.PlaySessionID != "" && h.ownsPlaySession(ctx, state.PlaySessionID) {
 			h.Playback.StopRemux(state.PlaySessionID)
 		}
 	}
-	current, switched := h.leaveTitle(c.Device.ID, event, state.PlaySessionID)
+	// The device leaves only its user's own play sessions (see
+	// ownsPlaySession): another user's that a report names stops nothing.
+	session := state.PlaySessionID
+	if session != "" && !h.ownsPlaySession(ctx, session) {
+		session = ""
+	}
+	current, switched := h.leaveTitle(c.Device.ID, event, session)
 	h.followTorrents(c.Device.ID, c.User.ID, event, current, switched, had)
 	if event == playbackStopped && state.Failed {
 		h.failedStop(ctx, c.User, c.Device, state, positionKnown, before)
@@ -2270,15 +2281,44 @@ func (h *Handler) reportPlayback(parameter string, event playbackEvent) http.Han
 
 // pingPlayback keeps a play session alive: Polyfin's sessions need no
 // keeping, but a channel's buffer goes on growing for it (see
-// playback.Service.KeepWatching).
+// playback.Service.KeepWatching). Another user's play session is left
+// alone (see ownsPlaySession).
 func (h *Handler) pingPlayback(w http.ResponseWriter, r *http.Request) {
 	session := strings.TrimSpace(query(r, "playSessionId"))
 	if session == "" {
 		validationProblem(w, map[string][]string{"playSessionId": {"The playSessionId field is required."}})
 		return
 	}
-	h.Playback.KeepWatching(session)
+	if h.ownsPlaySession(r.Context(), session) {
+		h.Playback.KeepWatching(session)
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ownsPlaySession reports whether the caller of ctx may stop or keep
+// alive the play session session. Apps only ever name the play sessions
+// PlaybackInfo gave them, which Polyfin signs for their user: one signed
+// for another user is not theirs. An API key's caller owns the play
+// sessions given to it, for a user or for the server. A session Polyfin
+// did not sign was made up by the app that names it, but for the key of
+// a track's conversion asked with none, which is its user's alone.
+func (h *Handler) ownsPlaySession(ctx context.Context, session string) bool {
+	c := callerFrom(ctx)
+	grant, err := h.Playback.Signer().Verify(session)
+	if err != nil {
+		// A track's HLS conversion asked with no play session is keyed by
+		// its user and version (see audioRemux).
+		owner, _, keyed := strings.Cut(session, "|")
+		return !keyed || owner == c.User.ID.String()
+	}
+	// Commercial grants must retain the native user AND the sealed device
+	// association that selected the provider source. A signed session for
+	// another device may represent another authorized catalogue.
+	if h.SubscriptionUser != nil {
+		return c.User.ID != (accounts.ID{}) && c.Device.ID != (accounts.ID{}) &&
+			grant.User == c.User.ID && grant.Device == c.Device.ID && grant.Key == (accounts.ID{})
+	}
+	return grant.User == c.User.ID || c.APIKey != nil && grant.Key == c.APIKey.ID
 }
 
 // legacyReport records a report sent the older way, as query parameters on
