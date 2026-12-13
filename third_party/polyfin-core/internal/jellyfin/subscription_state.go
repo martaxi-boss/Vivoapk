@@ -167,14 +167,18 @@ func (h *Handler) commercialStatePlaces(ctx context.Context, r *http.Request, us
 			if !filter.keepsData(mark, marks.resumable(item)) {
 				continue
 			}
-			d := data[item.ID]
-			likes := d.Likes()
-			places = append(places, commercialStatePlace{index: index, played: mark.Played,
-				favoriteOrLiked: d.Favorite || likes != nil && *likes, playCount: d.PlayCount,
-				lastPlayed: d.LastPlayed, sortKey: sortName(item), nameKey: strings.ToLower(item.Name)})
+			places = append(places, commercialStatePosition(index, item, marks, mark.Played))
 		}
 	}
 	return places, nil
+}
+
+func commercialStatePosition(index int, item library.Item, marks userState, played bool) commercialStatePlace {
+	d := marks.data[item.ID]
+	likes := d.Likes()
+	return commercialStatePlace{index: index, played: played,
+		favoriteOrLiked: d.Favorite || likes != nil && *likes, playCount: d.PlayCount,
+		lastPlayed: d.LastPlayed, sortKey: sortName(item), nameKey: strings.ToLower(item.Name)}
 }
 
 func sortCommercialStatePlaces(r *http.Request, order nameOrder, places []commercialStatePlace) {
