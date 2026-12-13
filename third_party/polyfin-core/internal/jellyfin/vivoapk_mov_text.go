@@ -9,12 +9,14 @@ import (
 	"github.com/moodiness/polyfin/internal/playback"
 )
 
-// Prefer the actual supported external text format only for the affected
-// commercial integrated Android client. The original captured profile
-// v2.7.3 does not advertise MOV_TEXT Embed and its external MIME mapping
-// only recognizes SRT/WebVTT. Do not change any video/audio decision or
-// the direct file bytes, or apply this override to other client profiles.
-// The normal native deliverable/URL/authorization path remains in charge.
+// Correct the missing embedded TX3G capability of the verified integrated
+// Android 2.7.3 player on compatible direct MP4 files. Its pinned Media3
+// 1.8.0 BoxParser recognizes tx3g and DefaultSubtitleParserFactory uses
+// Tx3gParser. TrackSelectionHelper selects embedded streams by their
+// native position; announcing each as External instead makes QueueManager
+// attach every sidecar even with subtitles disabled. Keep the existing
+// external conversion for other versions/layouts, and native negotiation
+// for other clients. Never change video/audio decisions or source bytes.
 func (h *Handler) preferCommercialAndroidMP4Text(r *http.Request, request playbackInfoRequest, version library.Version, analysis media.Analysis, streams []playback.MediaStream, decision *playback.Decision) {
 	if !decision.DirectPlay || h.SubscriptionUser==nil || !h.SubscriptionUser(request.viewer) || !playback.MP4TimedText(analysis) {
 		return
@@ -31,6 +33,19 @@ func (h *Handler) preferCommercialAndroidMP4Text(r *http.Request, request playba
 				format="srt"
 			}
 		}
+	}
+	// Only the audited app version and a native layout whose positions
+	// are not shifted by cover pictures, data or unsupported subtitle
+	// tracks use the embedded path. This needs no subtitle index, fill,
+	// provider request or alternate media pipeline.
+	if nativeAndroidMP4Text(r,request,analysis,streams) {
+		if decision.Subtitles==nil {decision.Subtitles=map[int]playback.SubtitleDelivery{}}
+		for _,stream:=range streams {
+			if stream.Type=="Subtitle"&&!stream.IsExternal&&strings.EqualFold(stream.Codec,"mov_text") {
+				decision.Subtitles[stream.Index]=playback.SubtitleDelivery{Method:"Embed",Format:stream.Codec}
+			}
+		}
+		return
 	}
 	if format=="" {return}
 	files:=subtitleFiles(streams)
@@ -52,4 +67,38 @@ func (h *Handler) preferCommercialAndroidMP4Text(r *http.Request, request playba
 		}
 	}
 	if awaited {h.Playback.FillSubtitles(version,analysis)}
+}
+
+// nativeAndroidMP4Text limits the profile correction to the original
+// Jellyfin 2.7.3 / Media3 1.8.0 implementation that was inspected.
+// Android selects groups by embedded index. Do not guess positions for
+// pictures/data, attachments, non-TX3G subtitles or noncontiguous tracks.
+func nativeAndroidMP4Text(r *http.Request, request playbackInfoRequest, analysis media.Analysis, streams []playback.MediaStream) bool {
+	if request.DeviceProfile==nil||request.DeviceProfile.Name!=androidApp||readCredentials(r,true).Version!="2.7.3"||analysis.Duration<=0 {return false}
+	integrated,_:=integratedPlayer(r,request)
+	if !integrated||!playback.MP4TimedText(analysis) {return false}
+	video,text:=0,0
+	for i,track:=range analysis.Streams {
+		if track.Index!=i||track.AttachedPicture {return false}
+		switch track.Type {
+		case "video":
+			video++
+		case "audio":
+		case "subtitle":
+			if !strings.EqualFold(track.Codec,"mov_text")||!strings.EqualFold(track.CodecTag,"tx3g") {return false}
+			text++
+		default:
+			return false
+		}
+	}
+	embedded:=0
+	for i,stream:=range streams {
+		if stream.Index!=i {return false}
+		if stream.IsExternal {continue}
+		if embedded>=len(analysis.Streams) {return false}
+		track:=analysis.Streams[embedded]
+		if !strings.EqualFold(stream.Type,track.Type)||!strings.EqualFold(stream.Codec,track.Codec) {return false}
+		embedded++
+	}
+	return video==1&&text>0&&embedded==len(analysis.Streams)
 }
