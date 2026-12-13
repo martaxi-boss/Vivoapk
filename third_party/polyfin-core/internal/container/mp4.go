@@ -72,24 +72,6 @@ func mp4Video(f *file) (track, uint32, error) {
 		return track{}, 0, ErrNoIndex
 	}
 
-	movieTimescale, traks, err := mp4MovieTracks(f, moov)
-	if err != nil {
-		return track{}, 0, err
-	}
-	for _, trak := range traks {
-		t, err := readTrak(f, trak)
-		if err != nil {
-			return track{}, 0, err
-		}
-		if t.handler == "vide" {
-			return t, movieTimescale, nil
-		}
-	}
-	return track{}, 0, ErrNoIndex
-}
-
-// mp4MovieTracks is shared by the sync-sample and timed-text readers.
-func mp4MovieTracks(f *file, moov box) (uint32, []box, error) {
 	var movieTimescale uint32
 	var traks []box
 	err := f.boxes(moov, func(b box) error {
@@ -109,9 +91,18 @@ func mp4MovieTracks(f *file, moov box) (uint32, []box, error) {
 		return nil
 	})
 	if err != nil {
-		return 0, nil, err
+		return track{}, 0, err
 	}
-	return movieTimescale, traks, nil
+	for _, trak := range traks {
+		t, err := readTrak(f, trak)
+		if err != nil {
+			return track{}, 0, err
+		}
+		if t.handler == "vide" {
+			return t, movieTimescale, nil
+		}
+	}
+	return track{}, 0, ErrNoIndex
 }
 
 // track is what a trak box tells of its track, its sample tables left in
