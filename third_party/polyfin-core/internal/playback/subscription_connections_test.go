@@ -242,3 +242,21 @@ func TestVivoAPKPhysicalBodyTerminalReads(t *testing.T) {
 		})
 	}
 }
+
+// A counted source must return before even opening a cache for speculative
+// reads. The chosen play retains the native Hold/physical admission path.
+func TestVivoAPKCountedSourcesDoNotPreload(t *testing.T) {
+	s := &Service{}
+	sealed := accounts.ID{1}
+	sealed[6],sealed[8]=0x80,0x80
+	for _,version:=range []library.Version{
+		{HoldsConnection:true},
+		{Origin:library.Origin{Addon:sealed,Type:"movie",ID:iptv.IDPrefix+"fixture"}},
+	} {
+		n,err:=s.Preload(t.Context(),version,true,source.Preloading{})
+		if err!=nil||n!=0{t.Fatalf("counted preload: %d %v",n,err)}
+		if err:=s.WarmAhead(t.Context(),version,0,func(int64)bool{t.Fatal("counted warm touched cache");return false});err!=nil{
+			t.Fatal(err)
+		}
+	}
+}

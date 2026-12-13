@@ -17,7 +17,7 @@
   "update_checks_passed": 19,
   "update_checks_total": 19,
   "temporary_delivery_removed": true,
-  "independent_hygiene_current": "PASS",
+  "independent_hygiene_current": "FAIL",
   "recovery_receipt": "archive/e3bbd2a/RECIBO_CONSOLIDACAO.json",
   "real_client_acceptance": "NOT_RUN",
   "new_installation_authorized": false,
@@ -141,11 +141,11 @@
     "source_commit": "b4e981e29e9a9b410dda0d5bea100f3af646a748",
     "native_tree": "6d9d4683d0a30c82b20a5a2251421fda07db8f7f",
     "binary_sha256": "fd9aca1b49d82c610f8aa338674fa0cb8e084c451dd1e77073cb02a72b89511d",
-    "run": 49056356060,
-    "artifact": 16651362410,
-    "request_commit": "3332e80fcb39c7fa0d425ab5e874da53ef39cef0",
-    "artifact_sha256": "a99e3d112fa1b773e85d4b88ba8c116850cf7fff5b56a797da31d82275ad3d07",
-    "timestamp_utc": "2026-12-13T02:26:55.544993+00:00",
+    "run": 49021386902,
+    "artifact": 16636509394,
+    "request_commit": "f79d0be4d7772c6a4d5a502a57b7a9a842b5b565",
+    "artifact_sha256": "bf37c1ebb677279240d294a0dee7917a765f2ac1378f70327a9edf546d91c8ca",
+    "timestamp_utc": "2026-12-12T20:18:27.707720+00:00",
     "checks": {
       "canonical_root": true,
       "active_binary_exact": true,
@@ -165,31 +165,17 @@
       "rollback_0452f6d": true,
       "rollback_e3bbd2a": true,
       "rollback_b4e981e": true,
-      "native_web_exact_strict_anchors": true,
+      "native_web_exact_strict_anchors": false,
       "resource_inventory": true
     },
     "checks_total": 20,
-    "checks_passed": 20,
-    "process_exit_code": 0,
+    "checks_passed": 19,
+    "process_exit_code": 1,
     "process_signal": 0,
     "process_exit_reason": "exited",
     "transport_conclusion": "success",
-    "pass": true,
-    "status": "PASS",
-    "diagnostic": {
-      "previous_run": 49055615645,
-      "previous_artifact": 16651681209,
-      "cause": "Diagnostic anchor 7 contained a transcription error. Canonical 13 anchors derived from check_public_web.py and verified in the exact installed JS blob before dispatch. No application or VPS runtime modifications.",
-      "inner_zip_sha256": "bb8d8942c89719a81d307fd18b3381f21437366b327d92d337bcd970af73c98c",
-      "web": {
-        "local": "PASS",
-        "public": "PASS",
-        "bytes": 30309,
-        "sha256": "b6f63b6f00895e634d3227f0f551fe9a6019dff8922f1575bc349359a14f87b9",
-        "git_blob": "b3850e04ae7313c72d7c33ce0df24f77d2d26494",
-        "anchors": 13
-      }
-    }
+    "pass": false,
+    "status": "FAIL"
   },
   "public_web_evidence": {
     "schema": 1,

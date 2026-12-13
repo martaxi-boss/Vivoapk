@@ -39,8 +39,8 @@ func (o nameOrder) size() int {
 	if o.commercial==nil { return len(o.items)*nameOrderTitleSize }
 	// Count the compact projection, its dates, strings and order arrays
 	// conservatively. All orders still share the original 128 MiB cache.
-	n:=o.length()*256
-	for _,k:=range o.commercial.titles { n+=len(k.Face)+len(k.Folded)+len(k.SortName) }
+	n:=o.length()*288
+	for _,k:=range o.commercial.titles { n+=len(k.Face)+len(k.Folded)+len(k.SortName)+len(k.Name) }
 	return n
 }
 
