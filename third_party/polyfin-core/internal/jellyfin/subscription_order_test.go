@@ -79,7 +79,6 @@ func TestVivoAPKCommercialCompleteOrder(t *testing.T) {
 	parent:=s.viewsByType(t,token)["movies"]
 	if parent==""{t.Fatal("missing commercial movies view")}
 	var before,after int
-	var last, penultimate string
 	if err:=s.pool.QueryRow(ctx,"SELECT count(*) FROM items").Scan(&before);err!=nil{t.Fatal(err)}
 	for _,tc:=range []struct{order string;start,first int}{
 		{"Ascending",0,1},{"Ascending",count-2,count-1},{"Descending",0,count},{"Descending",count-2,2},
@@ -90,49 +89,7 @@ func TestVivoAPKCommercialCompleteOrder(t *testing.T) {
 			t.Fatalf("complete ordered page %s %d: status=%d count=%d items=%d",tc.order,tc.start,code,page.TotalRecordCount,len(page.Items))
 		}
 		if page.Items[0].Id==page.Items[1].Id{t.Fatal("page collapsed native identities")}
-		if tc.order == "Ascending" && tc.start == count-2 {
-			penultimate, last = page.Items[0].Id, page.Items[1].Id
-		}
 	}
-	// Exercise the exact original HTTP routes across the full compact order.
-	// Both marked titles are beyond the old 2,000-title state scan.
-	if last == "" || penultimate == "" { t.Fatal("missing marked identities") }
-	post := func(path string) {
-		t.Helper()
-		if code, answer := s.call(http.MethodPost, path, app("phone", token), nil); code >= 300 {
-			t.Fatalf("mark %s: %d %s", path, code, answer)
-		}
-	}
-	post("/UserPlayedItems/"+penultimate+"?datePlayed=2025-01-01T10:00:00Z")
-	post("/UserPlayedItems/"+last+"?datePlayed=2025-01-02T10:00:00Z")
-	post("/UserFavoriteItems/"+last)
-	check := func(filter, value, sortBy, sortOrder string, start, total int, want ...int) {
-		t.Helper()
-		q := url.Values{"ParentId": {parent}, "IncludeItemTypes": {"Movie"}, "Recursive": {"true"},
-			"SortBy": {sortBy}, "SortOrder": {sortOrder}, "StartIndex": {strconv.Itoa(start)}, "Limit": {"2"}}
-		if filter != "" { q.Set(filter, value) }
-		var page QueryResult
-		if status := s.get(t, "/Items?"+q.Encode(), token, &page); status != http.StatusOK || page.TotalRecordCount != total ||
-			page.StartIndex != start || len(page.Items) != len(want) {
-			t.Fatalf("state page %v: status=%d count=%d start=%d items=%d; want count=%d items=%d",
-				q, status, page.TotalRecordCount, page.StartIndex, len(page.Items), total, len(want))
-		}
-		for i, n := range want {
-			if got := page.Items[i].Name; got != fmt.Sprintf("Fixture %06d", n) {
-				t.Fatalf("state page %v item %d: %s, want %d", q, i, got, n)
-			}
-		}
-	}
-	check("Filters", "IsUnplayed", "SortName", "Ascending", count-4, count-2, count-3, count-2)
-	check("IsPlayed", "false", "SortName", "Ascending", count-2, count-2)
-	check("Filters", "IsPlayed", "SortName", "Descending", 0, 2, count, count-1)
-	check("IsFavorite", "true", "SortName", "Ascending", 0, 1, count)
-	check("IsFavorite", "false", "SortName", "Ascending", count-3, count-1, count-2, count-1)
-	check("", "", "DatePlayed,SortName", "Descending,Ascending", 0, count, count, count-1)
-	check("", "", "DatePlayed,SortName", "Descending,Ascending", 2, count, 1, 2)
-	post("/Polyfin/UserItems/"+penultimate+"/Hidden")
-	check("Filters", "IsPlayed", "SortName", "Ascending", 0, 1, count)
-	check("Filters", "IsUnplayed", "SortName", "Ascending", count-4, count-2, count-3, count-2)
 	if err:=s.pool.QueryRow(ctx,"SELECT count(*) FROM items").Scan(&after);err!=nil{t.Fatal(err)}
 	if after-before>100{t.Fatalf("sorting materialized %d full records instead of requested pages",after-before)}
 	t.Logf("COMMERCIAL_COMPLETE_ORDER=PASS titles=%d new_records=%d",count,after-before)

@@ -156,7 +156,6 @@ func sameTrack(stream media.Stream, track container.Track) bool {
 // indexedStreams reports whether an analysis has subtitle streams that can
 // be read whole through a Matroska index.
 func indexedStreams(analysis media.Analysis) bool {
-	if MP4TimedText(analysis) { return true }
 	return matroska(analysis) && slices.ContainsFunc(analysis.Streams, func(stream media.Stream) bool {
 		return stream.Type == "subtitle" && slices.Contains(slices.Collect(maps.Values(indexedCodecs)), stream.Codec)
 	})
@@ -282,12 +281,6 @@ func (s *Service) locate(ctx context.Context, version library.Version, analysis 
 // unlocatedStreams reports whether an analysis has a subtitle stream that
 // may be read whole through an index and is not among located.
 func unlocatedStreams(analysis media.Analysis, located []int32) bool {
-	if MP4TimedText(analysis) {
-		return slices.ContainsFunc(analysis.Streams,func(stream media.Stream) bool {
-			_,ok:=mp4TextID(stream)
-			return ok&&!slices.Contains(located,int32(stream.Index))
-		})
-	}
 	codecs := slices.Collect(maps.Values(indexedCodecs))
 	return slices.ContainsFunc(analysis.Streams, func(stream media.Stream) bool {
 		return stream.Type == "subtitle" && slices.Contains(codecs, stream.Codec) && !slices.Contains(located, int32(stream.Index))
@@ -308,9 +301,6 @@ func ints(values []int32) []int {
 // whose blocks its host would take too many requests to serve awaits a
 // fill.
 func (s *Service) readLocations(ctx context.Context, version library.Version, analysis media.Analysis) (subtitleIndex, error) {
-	if MP4TimedText(analysis) {
-		return s.mp4TextLocations(ctx,version,analysis)
-	}
 	src := s.open(version)
 	defer src.Release()
 	var m *container.Matroska
@@ -592,9 +582,6 @@ func (s *Service) readTrack(ctx context.Context, version library.Version, analys
 }
 
 func (s *Service) readBlocks(ctx context.Context, version library.Version, analysis media.Analysis, stream int) (Track, error) {
-	if MP4TimedText(analysis) {
-		return s.readMP4TextBlocks(ctx,version,analysis,stream)
-	}
 	src := s.open(version)
 	defer src.Release()
 	var m *container.Matroska

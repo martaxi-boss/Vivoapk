@@ -30,13 +30,10 @@ const (
 // that may come, within p (see source.Source.Preload): its opening and
 // its end, or the whole file with whole. It reads in the background,
 // giving way to the playbacks reading the same host. A torrent's file is
-// never read: only playbacks join its swarm, and its pieces are not kept;
-// nor is a file that holds one of its source's connections (see Hold),
-// which only its play reads. The sealed commercial sources already have
-// a physical quota even before the native HoldsConnection flag is set.
+// never read: only playbacks join its swarm, and its pieces are not kept.
 // It returns the bytes fetched.
 func (s *Service) Preload(ctx context.Context, version library.Version, whole bool, p source.Preloading) (int64, error) {
-	if version.Torrent != nil || version.HoldsConnection || commercialSource(version) || s.Failed(version.ID) {
+	if version.Torrent != nil || s.Failed(version.ID) {
 		return 0, nil
 	}
 	src := s.open(version)
