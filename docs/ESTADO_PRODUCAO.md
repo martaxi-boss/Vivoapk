@@ -18,4 +18,18 @@ Investigação exclusivamente de leitura: [auditoria dos registos e índices](ht
 
 O teste aprovado utilizava media de seis segundos e 12 faixas; não representa a concorrência e os limites de leitura dos ficheiros reais. Hipóteses prioritárias: leitura síncrona do índice MP4 antes de PlaybackInfo, prefetch de faixa completa concorrente com vídeo na quota física, e novo Hold na preparação HLS. O MKV também apresentou espera; não atribuir toda a regressão ao MOV_TEXT sem prova. Próximo passo autorizado apenas de investigação: comparação de desempenho controlada b4e981e/45a83ac, cache fria/quente, MKV e MP4 longos, Range, quota 1, primeira imagem, pausas, seek, Stop e faixas; preservar login, segurança e mecanismos nativos. Qualquer alteração de execução ou reversão requer decisão explícita depois da investigação. Nenhum novo candidato nem instalação nesta auditoria. A prova comparativa de desempenho usa o mesmo fixture de longa duração, os perfis oficiais, quotas físicas de uma ligação, leituras Range individuais e pedidos concorrentes de vídeo/legendas. [Auditoria comparativa](../.github/workflows/streaming-regression-audit.yml) mede a versão de recuperação e a instalada em runners isolados; não é uma validação física nem autorização de publicação.
 
+### Comparação isolada concluída — 13/12/2026
+
+[Execução 49106685323](https://github.com/martaxi-boss/Vivoapk/actions/runs/49106685323), ambos os jobs concluídos: 12 medições, mesmas fixtures sintéticas longas (MKV 278.566.400 bytes/5.166 s; MP4 282.560.774 bytes/3.264 s), uma ligação física, resposta individual Range, perfil Android oficial, cache fria e repetição. Versões anteriores usadas apenas para medir, não para reinstalar.
+
+| Cenário frio | PlaybackInfo anterior/atual (ms) | Pedidos origem anterior/atual | Legendas externas atual (OK/falha) | Primeiros bytes vídeo anterior/atual (ms, após PlaybackInfo) |
+|---|---:|---:|---:|---:|
+| MKV selecionada | 309/446 | 5/5 | 0/0 | 11/8 |
+| MP4 desativada | 1628/1801 | 6/287 | 7/3 | 5/21 |
+| MP4 selecionada | 1620/1612 | 6/285 | 6/4 | 5/16 |
+
+Todas as respostas de vídeo foram 206 e os primeiros 2 MiB corresponderam ao original; pico de pedidos simultâneos no fornecedor simulado 1. Em MP4 a versão atual anunciou 10 legendas externas até com legendas desativadas. Pedidos concorrentes terminaram parcialmente no limite de diagnóstico de 35 s; repetição entregou 10/10 em cerca de 9 s, ainda com 72 pedidos. A sobrecarga é reproduzível; o bloqueio integral do leitor físico não foi reproduzido. Não atribuir causalidade exclusiva ao Hold HLS, nem afirmar que a VPS mediu estes tempos: foram runners isolados. A amostra de uma execução não certifica desempenho de produção.
+
+Decisão: correção incremental da integração MOV_TEXT e da concorrência/extração desnecessária, preservando o mecanismo nativo de vídeo, áudio, MKV, autenticação, quotas, catálogo, sessões e melhorias aprovadas. Provar a seleção e troca de legendas reais antes de limitar anúncios externos; não esconder faixas nem fabricar conteúdo. Não reverter o projeto. O teste de diagnóstico fica como prova de regressão a evoluir para gate de aceitação; não constitui ainda gate aprovado de desempenho.
+
 As provas sintéticas dos 50.007 títulos, 12 legendas por título, duas faixas de áudio e atualização/recuperação continuam válidas no seu âmbito. A aceitação física formal permanece por concluir, com regressão observada no Android. Consultar [paridade](PARIDADE_POLYFIN.md).
