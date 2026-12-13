@@ -454,43 +454,25 @@ func (s *Service) fill(ctx context.Context, version library.Version, analysis me
 	ctx = Background(ctx)
 	src := s.open(version)
 	defer src.Release()
-	// Both container readers feed the same native fill, request, disk and
-	// idle limits. No MP4-specific full-file job is introduced.
-	var spanFor func(int)(int64,int64,error)
-	var err error
-	if MP4TimedText(analysis) {
-		var m *container.MP4TextIndex
-		err=s.readSized(ctx,version,analysis,src,func(size int64) error {
-			var e error
-			m,e=container.OpenMP4TextIndex(ctx,src,size)
-			return e
-		})
-		if err!=nil {return 0,err}
-		spanFor=func(stream int)(int64,int64,error) {
-			track,e:=mp4TextTrack(m,analysis,stream)
-			if e!=nil {return 0,0,e}
-			start,end:=track.Span()
-			return start,end,nil
-		}
-	} else {
-		var m *container.Matroska
-		err=s.readSized(ctx,version,analysis,src,func(size int64)error {
-			var e error
-			m,e=container.OpenMatroska(ctx,src,size)
-			return e
-		})
-		if err!=nil {return 0,err}
-		tracks:=streamTracks(analysis,m.Tracks())
-		spanFor=func(stream int)(int64,int64,error){
-			track,ok:=tracks[stream]
-			if !ok {return 0,0,ErrNotLocated}
-			return m.SubtitleSpan(ctx,track.Number)
-		}
+	var m *container.Matroska
+	err := s.readSized(ctx, version, analysis, src, func(size int64) error {
+		var err error
+		m, err = container.OpenMatroska(ctx, src, size)
+		return err
+	})
+	if err != nil {
+		return 0, err
 	}
-	start,end:=int64(math.MaxInt64),int64(0)
+	tracks := streamTracks(analysis, m.Tracks())
+	start, end := int64(math.MaxInt64), int64(0)
 	var streams []int
-	for _,stream:=range index.awaiting {
-		from,to,err:=spanFor(stream)
+	for _, stream := range index.awaiting {
+		track, ok := tracks[stream]
+		if !ok {
+			s.place(ctx, version.ID, stream, false, false)
+			continue
+		}
+		from, to, err := m.SubtitleSpan(ctx, track.Number)
 		switch {
 		case lasting(err):
 			s.place(ctx, version.ID, stream, false, false)

@@ -79,11 +79,8 @@ func(h *Handler)stopSubscriptionPlayback(device accounts.SignedOutDevice){
  delete(h.titles.plays,device.ID)
  h.titles.mu.Unlock()
  if h.Playback!=nil{
-  ctx:=context.WithValue(context.Background(),callerKey{},caller{User:accounts.User{ID:device.UserID},Device:accounts.Device{ID:device.ID}})
-  for _,session:=range played.sessions{
-   if h.ownsPlaySession(ctx,session){h.Playback.StopRemux(session)}
-  }
-  if current,ok:=h.sessions.Playing(device.ID);ok&&current.PlaySessionID!=""&&h.ownsPlaySession(ctx,current.PlaySessionID){
+  for _,session:=range played.sessions{h.Playback.StopRemux(session)}
+  if current,ok:=h.sessions.Playing(device.ID);ok&&current.PlaySessionID!=""{
    h.Playback.StopRemux(current.PlaySessionID)
   }
  }
