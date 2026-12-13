@@ -14,12 +14,13 @@ import (
 // the native listing's sort fields. It contains no media addresses,
 // artwork, credentials, descriptions or full item records.
 type CommercialTitleOrder struct {
-	Face, Folded, SortName string
+	Face, Folded, SortName, Name string
 	ID accounts.ID
 	Kind Kind
 	Added, PremiereDate *time.Time
 	Year int
 	Rating float64
+	CriticRating *float64
 	Runtime time.Duration
 	Rank int32
 }
@@ -77,8 +78,8 @@ func (s *Service) CommercialOrderKeys(ctx context.Context, user accounts.User, p
 		for i,item := range s.overridden(items) {
 			if v.hidden.Hides(item) { continue }
 			keys = append(keys,CommercialTitleOrder{Face:faces[i], Folded:NameKey(item), SortName:item.SortName,
-				ID:item.ID, Kind:item.Kind, Added:item.Added, PremiereDate:item.PremiereDate,
-				Year:item.ProductionYear, Rating:item.CommunityRating, Runtime:item.Runtime, Rank:rank})
+				ID:item.ID, Kind:item.Kind, Name:item.Name, Added:item.Added, PremiereDate:item.PremiereDate,
+				Year:item.ProductionYear, Rating:item.CommunityRating, CriticRating:item.CriticRating, Runtime:item.Runtime, Rank:rank})
 			rank++
 		}
 		clear(items)

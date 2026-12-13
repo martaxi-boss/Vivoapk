@@ -96,6 +96,7 @@ jobs:
           done
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ci" --jq .head_sha)" = "$(jq -er '.ci_head_commit // .source_commit' docs/CANDIDATO.json)"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$smoke" --jq .head_sha)" = "$(jq -er .smoke_commit docs/CANDIDATO.json)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ci/jobs?per_page=100" | jq -e '(.jobs | length == 6 and all(.[]; .conclusion == "success"))' >/dev/null
           tag="$(jq -er .package.release_tag docs/CANDIDATO.json)"
           digest="$(jq -er .package.sha256 docs/CANDIDATO.json)"
           bytes="$(jq -er .package.zip_bytes docs/CANDIDATO.json)"
@@ -125,58 +126,52 @@ jobs:
           jq -e '.temporary_delivery_removed == true and .new_installation_authorized == false' "$receipt" >/dev/null
           jq -e '.hygiene.aliases == 0 and .hygiene.old_roots == 0 and .hygiene.staging == 0 and .hygiene.no_git_checkout == true' "$install" >/dev/null
           echo 'CROSS_RECEIPT_ALIGNMENT=PASS'
-          if ! jq -e 'has("post_install_vod_validation")' "$receipt" >/dev/null; then
-            echo 'POST_INSTALL_VOD_EVIDENCE=NOT_RECORDED'
-            exit 0
-          fi
-          jq -e '.post_install_vod_validation | .status == "PASS_SYNTHETIC_MEDIA_ONLY" and .physical_client_acceptance == "NOT_RUN" and .production_changed == false' "$receipt" >/dev/null
-          revision="$(jq -er .post_install_vod_validation.head_commit "$receipt")"
-          native="$(jq -er .post_install_vod_validation.native_tree "$receipt")"
-          fixture="$(jq -er .post_install_vod_validation.fixture_blob "$receipt")"
-          run="$(jq -er .post_install_vod_validation.run "$receipt")"
-          job="$(jq -er .post_install_vod_validation.job "$receipt")"
-          [[ "$revision" =~ ^[a-f0-9]{40}$ && "$native" =~ ^[a-f0-9]{40}$ && "$fixture" =~ ^[a-f0-9]{40}$ && "$run" =~ ^[0-9]+$ && "$job" =~ ^[0-9]+$ ]]
+          jq -e --slurpfile manifest "$manifest" '
+            .vod_validation as $v | $manifest[0] as $m |
+            ($v.status == "PASS_SYNTHETIC_MEDIA_ONLY" and $v.physical_client_acceptance == "NOT_RUN") and
+            ($v.source_commit == $m.source_commit and $v.native_tree == $m.native_tree and $v.ci_head_commit == $m.ci_head_commit and $v.run == $m.ci_run) and
+            ($v.subtitles_per_title == 12 and $v.audio_tracks_per_title == 2 and $v.android_external_tracks == 24 and $v.web_vtt_and_track_events == "PASS")
+          ' "$receipt" >/dev/null
+          source="$(jq -er .vod_validation.source_commit "$receipt")"
+          revision="$(jq -er .vod_validation.ci_head_commit "$receipt")"
+          native="$(jq -er .vod_validation.native_tree "$receipt")"
+          fixture="$(jq -er .vod_validation.fixture_blob "$receipt")"
+          run="$(jq -er .vod_validation.run "$receipt")"
+          job="$(jq -er .vod_validation.job "$receipt")"
+          [[ "$source" =~ ^[a-f0-9]{40}$ && "$revision" =~ ^[a-f0-9]{40}$ && "$native" =~ ^[a-f0-9]{40}$ && "$fixture" =~ ^[a-f0-9]{40}$ && "$run" =~ ^[0-9]+$ && "$job" =~ ^[0-9]+$ ]]
+          git merge-base --is-ancestor "$source" HEAD
           git merge-base --is-ancestor "$revision" HEAD
-          test "$(git rev-parse "$revision:third_party/polyfin-core")" = "$native"
-          test "$(git rev-parse "$revision:.github/tests/vod_multitrack_test.go")" = "$fixture"
-          test "$native" = "$(jq -er .native_tree "$manifest")"
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$native"
+          test "$(git rev-parse "$source:.github/tests/vod_multitrack_test.go")" = "$fixture"
+          test "$fixture" = "$(git rev-parse HEAD:.github/tests/vod_multitrack_test.go)"
+          test "$(git show "$revision:docs/PENDING_RELEASE.json" | jq -er .source_commit)" = "$source"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg rev "$revision" '.conclusion == "success" and .head_sha == $rev' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e --argjson job "$job" 'any(.jobs[]; .id == $job and .name == "postgres16" and .conclusion == "success" and any(.steps[]; .name == "Mandatory native VOD multi-track and subtitle delivery evidence" and .conclusion == "success"))' >/dev/null
-          echo 'POST_INSTALL_VOD_EVIDENCE=PASS_SYNTHETIC_MEDIA_ONLY'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e --argjson job "$job" 'any(.jobs[]; .id == $job and .name == "validate / postgres16" and .conclusion == "success" and any(.steps[]; .name == "Mandatory native VOD multi-track and subtitle delivery evidence" and .conclusion == "success"))' >/dev/null
+          echo 'INSTALLED_SOURCE_VOD_EVIDENCE=PASS_SYNTHETIC_MEDIA_ONLY'
           echo 'PHYSICAL_CLIENT_ACCEPTANCE=NOT_RUN'
 
-      - name: Verify recorded independent public Web evidence without substituting physical audit
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verify the recorded physical Web evidence against the exact installed source
         run: |
           set -euo pipefail
           receipt=docs/RECIBO_CONSOLIDACAO.json
           manifest=docs/CANDIDATO.json
           jq -e --slurpfile manifest "$manifest" '
-            .public_web_evidence as $p | $manifest[0] as $m |
-            ($p.schema == 1 and $p.status == "PASS" and $p.scope == "PUBLIC_HTTPS_ONLY") and
-            ($p.native_tree == $m.native_tree and $p.exact_bytes == true and $p.marker_count == 1) and
-            ($p.anchors_passed == 13 and $p.anchors_total == 13 and $p.obsolete_selector == false and $p.regression_tests_passed >= 14) and
-            ($p.local_vps == "NOT_RUN" and $p.physical_client_acceptance == "NOT_RUN") and
-            ($m.runtime.latest_public_web == {status:$p.status,scope:$p.scope,run:$p.run,job:$p.job,timestamp_utc:$p.timestamp_utc,receipt:"docs/RECIBO_CONSOLIDACAO.json"})
+            .latest_physical_audit as $a | $a.web as $w | $manifest[0] as $m |
+            ($a.source_commit == $m.source_commit and $a.native_tree == $m.native_tree and $a.pass == true) and
+            ($a.checks.native_web_exact_strict_anchors == true) and
+            ($w.local == "PASS" and $w.public == "PASS" and $w.anchors == 13 and $w.obsolete_selector == false)
           ' "$receipt" >/dev/null
-          rev="$(jq -er '.public_web_evidence.head_commit' "$receipt")"
-          run="$(jq -er '.public_web_evidence.run' "$receipt")"
-          job="$(jq -er '.public_web_evidence.job' "$receipt")"
-          blob="$(jq -er '.public_web_evidence.script_blob' "$receipt")"
-          digest="$(jq -er '.public_web_evidence.script_sha256' "$receipt")"
-          bytes="$(jq -er '.public_web_evidence.script_bytes' "$receipt")"
-          [[ "$rev" =~ ^[a-f0-9]{40}$ && "$blob" =~ ^[a-f0-9]{40}$ && "$digest" =~ ^[a-f0-9]{64}$ && "$run" =~ ^[0-9]+$ && "$job" =~ ^[0-9]+$ && "$bytes" =~ ^[0-9]+$ ]]
-          git merge-base --is-ancestor "$rev" HEAD
+          source="$(jq -er .source_commit "$manifest")"
+          blob="$(jq -er .latest_physical_audit.web.git_blob "$receipt")"
+          digest="$(jq -er .latest_physical_audit.web.sha256 "$receipt")"
+          bytes="$(jq -er .latest_physical_audit.web.bytes "$receipt")"
+          [[ "$blob" =~ ^[a-f0-9]{40}$ && "$digest" =~ ^[a-f0-9]{64}$ && "$bytes" =~ ^[0-9]+$ ]]
           file=third_party/polyfin-core/internal/server/vivoapk-channels-web.js
-          test "$(git rev-parse "$rev:third_party/polyfin-core")" = "$(jq -er .native_tree "$manifest")"
-          test "$(git rev-parse "$rev:$file")" = "$blob"
+          test "$(git rev-parse "$source:$file")" = "$blob"
           test "$(git rev-parse "HEAD:$file")" = "$blob"
           test "$(sha256sum "$file" | cut -d' ' -f1)" = "$digest"
           test "$(wc -c < "$file")" -eq "$bytes"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg rev "$rev" '.status == "completed" and .head_sha == $rev' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e --argjson job "$job" 'any(.jobs[]; .id == $job and .name == "verify-public-web" and .conclusion == "success" and any(.steps[]; .name == "Test exact-byte public Web contract locally" and .conclusion == "success") and any(.steps[]; .name == "Verify the exact public Web extension without authentication" and .conclusion == "success"))' >/dev/null
-          echo 'RECORDED_PUBLIC_WEB_EVIDENCE=PASS; LOCAL_VPS_RECHECK=NOT_RUN'
+          echo 'RECORDED_PHYSICAL_WEB_EVIDENCE=PASS'
 
       - name: Require latest recorded physical audit to pass, separately from source alignment
         run: |
@@ -197,6 +192,7 @@ jobs:
             ($a.timestamp_utc >= .hygiene_receipt.timestamp_utc) and
             ($a.checks | type == "object" and length > 0 and all(.[]; type == "boolean")) and
             ((["active_binary_exact","canonical_root","catalogue_and_pg_role_readonly","local_public_https_identity","native_web_exact_strict_anchors","nginx_active","no_git_checkout","no_old_paths_units_aliases_staging","old_pink_services_inactive","postgresql_active","resource_inventory","rollback_0452f6d","rollback_937214b","rollback_a5510e5","rollback_ad8e7e5","rollback_b4e981e","rollback_ca49164","rollback_e0e3826","rollback_e3bbd2a","vivoapk_active"] - ($a.checks | keys)) | length == 0) and
+            ($a.checks[("rollback_" + ($m.source_commit[0:7]))] == true) and
             ($a.checks_total == ($a.checks | length)) and
             ($a.checks_passed == ([$a.checks[] | select(. == true)] | length)) and
             ($a.process_exit_code | type == "number" and floor == .) and

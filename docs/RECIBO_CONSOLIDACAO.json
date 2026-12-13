@@ -1,24 +1,24 @@
 {
   "schema": 2,
-  "status": "INSTALLED_ACTIVE_MAIN_SOURCE_ALIGNED_PHYSICAL_AUDIT_FAIL",
-  "source_commit": "b4e981e29e9a9b410dda0d5bea100f3af646a748",
-  "native_tree": "6d9d4683d0a30c82b20a5a2251421fda07db8f7f",
+  "status": "INSTALLED_ACTIVE_PHYSICAL_AUDIT_PASS",
+  "source_commit": "45a83aca707a16267cb8b24e49359f3dd31bc70b",
+  "native_tree": "ebcf3438569fc3419a8dd9dae2f1b868cc38515c",
   "canonical_branch": "main",
-  "package_sha256": "f83691acf52346a3ea702ee1cb2ca82bd430e78baf36e8fbf525f2948b2b2ed7",
-  "binary_sha256": "fd9aca1b49d82c610f8aa338674fa0cb8e084c451dd1e77073cb02a72b89511d",
-  "release_tag": "vivoapk-acceptance-b4e981e",
-  "ci_run": 48978426147,
-  "smoke_run": 48978426147,
-  "delivery_run": 48978426147,
+  "package_sha256": "2851516d5e2cfe640f20151c812188b18b52152f5804517382b4e140bba52c49",
+  "binary_sha256": "6124eab3a717bab2c02990cde807d4f2e7f11827095f9e6467dc67ae4b973e59",
+  "release_tag": "vivoapk-acceptance-45a83ac",
+  "ci_run": 49098523705,
+  "smoke_run": 49098523705,
+  "delivery_run": 49098523705,
   "installation_receipt": "RECIBO_INSTALACAO.json",
   "manifest": "CANDIDATO.json",
-  "vps_update_run": 48982498720,
-  "vps_update_artifact": 16620820371,
+  "vps_update_run": 49102662017,
+  "vps_update_artifact": 16671497516,
   "update_checks_passed": 19,
   "update_checks_total": 19,
   "temporary_delivery_removed": true,
   "independent_hygiene_current": "PASS",
-  "recovery_receipt": "archive/e3bbd2a/RECIBO_CONSOLIDACAO.json",
+  "recovery_receipt": "archive/b4e981e/RECIBO_CONSOLIDACAO.json",
   "real_client_acceptance": "NOT_RUN",
   "new_installation_authorized": false,
   "installation_hygiene": {
@@ -27,125 +27,13 @@
     "staging": 0,
     "no_git_checkout": true
   },
-  "hygiene_run": 48982678990,
+  "hygiene_run": 49102822473,
   "hygiene_receipt": {
-    "run": 48982678990,
-    "artifact": 16619689005,
-    "timestamp_utc": "2026-12-12T13:58:55.937791+00:00",
+    "run": 49102822473,
+    "artifact": 16671277511,
+    "timestamp_utc": "2026-12-13T11:17:00.047152+00:00",
     "checks_passed": 21,
     "checks_total": 21,
-    "checks": {
-      "canonical_root": true,
-      "active_binary_matches_manifest": true,
-      "vivoapk_active": true,
-      "postgresql_active": true,
-      "nginx_active": true,
-      "local_public_https_identity": true,
-      "no_git_checkout": true,
-      "no_delivery_staging": true,
-      "old_pink_services_inactive": true,
-      "recovery_preserved": true,
-      "current_recovery_preserved": true,
-      "no_old_aliases_or_roots": true,
-      "old_dropins_absent": true,
-      "catalogue_readonly": true,
-      "new_immediate_recovery_preserved": true,
-      "latest_immediate_recovery_preserved": true,
-      "ad8e7e5_immediate_recovery_preserved": true,
-      "0452f6d_immediate_recovery_preserved": true,
-      "e3bbd2a_immediate_recovery_preserved": true,
-      "b4e981e_immediate_recovery_preserved": true,
-      "native_channels_web_local_and_public": true
-    },
-    "pass": true,
-    "supplemental_verification": {
-      "note": "The redundant textual condition in the historical audit request used a permissive conjunction; exact mandatory Git blob hash verification on both local and public Web was unaffected. Independently checked exact source blob for all 14 required markers and absence of obsolete :has selector; strict install check also passed. Do not replay historical request.",
-      "exact_web_blob": "b3850e04ae7313c72d7c33ce0df24f77d2d26494",
-      "all_14_anchors": true,
-      "obsolete_selector_absent": true
-    }
-  },
-  "alignment_run": 48982773236,
-  "alignment_commit": "6cb6d739b38a8dffc8913948234c1143821e5d6b",
-  "vps_cleanup_commit": "4e9cca4414367179797872fdb612b54cece3d0ae",
-  "post_install_vod_validation": {
-    "status": "PASS_SYNTHETIC_MEDIA_ONLY",
-    "run": 49033978623,
-    "head_commit": "4aa2a927e46e6291622be4b3a717f3b0d84c9f70",
-    "job": 150824325606,
-    "completed_at": "2026-12-12T22:49:36Z",
-    "native_tree": "6d9d4683d0a30c82b20a5a2251421fda07db8f7f",
-    "fixture_blob": "4148ef4e9655df0763ad2156e300fe073ec020a3",
-    "subtitles_per_title": 12,
-    "audio_tracks_per_title": 2,
-    "formats": [
-      "MKV/SUBRIP",
-      "MP4/MOV_TEXT"
-    ],
-    "original_tests": [
-      "TestATrackSwitchStaysOnTheVersionPlayed",
-      "TestPlayersGetSubtitleFilesAtTheAddressPlaybackInfoGave",
-      "TestEmbeddedStreamSubtitlesFollowTheDescription",
-      "TestWholeExtractedTracksAreExternalSubtitles"
-    ],
-    "physical_client_acceptance": "NOT_RUN",
-    "production_changed": false,
-    "vod_gate_completed_at": "2026-12-12T22:36:15.2095801Z",
-    "android_integrated_fixture": {
-      "status": "PASS_SYNTHETIC_MEDIA_ONLY",
-      "embedded_choices_passed": 6,
-      "profiles": [
-        "jellyfin-android-2.7.3-integrated"
-      ]
-    },
-    "web_mkv_fixture": {
-      "status": "PASS_SYNTHETIC_CUES_ONLY",
-      "profile": "jellyfin-web-12.4-chrome",
-      "external_choices_passed": 3,
-      "vtt_http_200": 3,
-      "track_events_http_200": 3,
-      "selected_indices": [
-        13,
-        3,
-        13
-      ]
-    },
-    "web_mp4_initial_fixture": {
-      "status": "UNAVAILABLE_UPSTREAM",
-      "delivery_method": "Drop",
-      "selected_indices": [
-        13,
-        3,
-        13
-      ],
-      "direct_play": [
-        false,
-        true,
-        false
-      ],
-      "supports_transcoding": [
-        true,
-        true,
-        true
-      ],
-      "external_choices_passed": 0
-    },
-    "previous_evidence": {
-      "run": 48994357697,
-      "head_commit": "2fa7371b23e043c296aec7759a7d167a7514a1f1",
-      "receipt_at_commit": "4aa2a927e46e6291622be4b3a717f3b0d84c9f70"
-    }
-  },
-  "latest_physical_audit": {
-    "schema": 1,
-    "source_commit": "b4e981e29e9a9b410dda0d5bea100f3af646a748",
-    "native_tree": "6d9d4683d0a30c82b20a5a2251421fda07db8f7f",
-    "binary_sha256": "fd9aca1b49d82c610f8aa338674fa0cb8e084c451dd1e77073cb02a72b89511d",
-    "run": 49056356060,
-    "artifact": 16651362410,
-    "request_commit": "3332e80fcb39c7fa0d425ab5e874da53ef39cef0",
-    "artifact_sha256": "a99e3d112fa1b773e85d4b88ba8c116850cf7fff5b56a797da31d82275ad3d07",
-    "timestamp_utc": "2026-12-13T02:26:55.544993+00:00",
     "checks": {
       "canonical_root": true,
       "active_binary_exact": true,
@@ -165,51 +53,151 @@
       "rollback_0452f6d": true,
       "rollback_e3bbd2a": true,
       "rollback_b4e981e": true,
+      "rollback_45a83ac": true,
       "native_web_exact_strict_anchors": true,
       "resource_inventory": true
     },
-    "checks_total": 20,
-    "checks_passed": 20,
+    "pass": true
+  },
+  "vps_cleanup_commit": "754a78514bcee00a7acb482d2c5997df5103d386",
+  "vod_validation": {
+    "status": "PASS_SYNTHETIC_MEDIA_ONLY",
+    "source_commit": "45a83aca707a16267cb8b24e49359f3dd31bc70b",
+    "native_tree": "ebcf3438569fc3419a8dd9dae2f1b868cc38515c",
+    "ci_head_commit": "b21fb97db0ce9e84670efe08a8a2504eeb1b40a8",
+    "run": 49098523705,
+    "job": 151031116810,
+    "fixture_blob": "a87af8e26d313c4e793d8ea643575e514c29555f",
+    "subtitles_per_title": 12,
+    "audio_tracks_per_title": 2,
+    "formats": [
+      "MKV/SUBRIP",
+      "MP4/MOV_TEXT"
+    ],
+    "mp4_titles": [
+      "movie",
+      "episode"
+    ],
+    "android_external_tracks": 24,
+    "web_vtt_and_track_events": "PASS",
+    "commercial_complete_order": {
+      "titles": 50007,
+      "new_records": 6
+    },
+    "required_tests": [
+      "TestMP4SubtitleIndex",
+      "TestMP4SubtitleEditAndEncoding",
+      "TestMP4SubtitleRangeBudget",
+      "TestMP4TimedTextStableIDs",
+      "TestVivoAPKCommercialVODMultiTrackParity",
+      "TestATrackSwitchStaysOnTheVersionPlayed",
+      "TestPlayersGetSubtitleFilesAtTheAddressPlaybackInfoGave",
+      "TestEmbeddedStreamSubtitlesFollowTheDescription",
+      "TestWholeExtractedTracksAreExternalSubtitles",
+      "TestAnotherMembersPlaySessionLeavesTheirSessionAsItWas",
+      "TestAnotherMembersPlaySessionIsNotStopped",
+      "TestAnAPIKeyStopsThePlaySessionItWasGiven",
+      "TestWhoOwnsAPlaySession",
+      "TestVivoAPKSealedPlaySessionOwnership",
+      "TestVivoAPKRevocationStopsMeteredCachedBytes",
+      "TestAStopOfWhatTheDeviceDoesNotPlayIsToldOnce",
+      "TestALateStopOfTheTitleBeforeEndsNothing",
+      "TestAStopAfterTheSweepIsNotToldAgain",
+      "TestAProgressTrailingItsStopStartsNothing",
+      "TestAProgressAfterTheSweepStartsAgain",
+      "TestEndedPlaybacksAreForgotten",
+      "TestVivoAPKCountedSourcesDoNotPreload",
+      "TestVivoAPKUnchangedLineupWritesNothing",
+      "TestVivoAPKUnchangedSealedLineupWritesNothing",
+      "TestVivoAPKCommercialCompleteOrder",
+      "TestVivoAPKCompactNameOrderMatchesNative",
+      "TestVivoAPKCompactStateSortMatchesNative",
+      "TestSubscriptionDeviceSourcesNativePostgres"
+    ],
+    "physical_client_acceptance": "NOT_RUN"
+  },
+  "latest_physical_audit": {
+    "schema": 1,
+    "source_commit": "45a83aca707a16267cb8b24e49359f3dd31bc70b",
+    "native_tree": "ebcf3438569fc3419a8dd9dae2f1b868cc38515c",
+    "binary_sha256": "6124eab3a717bab2c02990cde807d4f2e7f11827095f9e6467dc67ae4b973e59",
+    "run": 49102822473,
+    "artifact": 16671277511,
+    "request_commit": "1fbb25450da8d82536c335ed719eb2946615f4f8",
+    "artifact_sha256": "93d4094ba7c3826bf66051ebb731d494f26c46e1bd8368a894391058c5b4e2f7",
+    "inner_zip_sha256": "b1eb4fa43f541fea6059b2b5bc20a915d8d6efa77697ee9b21ad6b3b51d73720",
+    "timestamp_utc": "2026-12-13T11:17:00.047152+00:00",
+    "checks": {
+      "canonical_root": true,
+      "active_binary_exact": true,
+      "vivoapk_active": true,
+      "postgresql_active": true,
+      "nginx_active": true,
+      "local_public_https_identity": true,
+      "no_git_checkout": true,
+      "no_old_paths_units_aliases_staging": true,
+      "old_pink_services_inactive": true,
+      "catalogue_and_pg_role_readonly": true,
+      "rollback_e0e3826": true,
+      "rollback_937214b": true,
+      "rollback_ca49164": true,
+      "rollback_a5510e5": true,
+      "rollback_ad8e7e5": true,
+      "rollback_0452f6d": true,
+      "rollback_e3bbd2a": true,
+      "rollback_b4e981e": true,
+      "rollback_45a83ac": true,
+      "native_web_exact_strict_anchors": true,
+      "resource_inventory": true
+    },
+    "checks_total": 21,
+    "checks_passed": 21,
     "process_exit_code": 0,
     "process_signal": 0,
     "process_exit_reason": "exited",
     "transport_conclusion": "success",
     "pass": true,
     "status": "PASS",
-    "diagnostic": {
-      "previous_run": 49055615645,
-      "previous_artifact": 16651681209,
-      "cause": "Diagnostic anchor 7 contained a transcription error. Canonical 13 anchors derived from check_public_web.py and verified in the exact installed JS blob before dispatch. No application or VPS runtime modifications.",
-      "inner_zip_sha256": "bb8d8942c89719a81d307fd18b3381f21437366b327d92d337bcd970af73c98c",
-      "web": {
-        "local": "PASS",
-        "public": "PASS",
-        "bytes": 30309,
-        "sha256": "b6f63b6f00895e634d3227f0f551fe9a6019dff8922f1575bc349359a14f87b9",
-        "git_blob": "b3850e04ae7313c72d7c33ce0df24f77d2d26494",
-        "anchors": 13
+    "web": {
+      "local": "PASS",
+      "public": "PASS",
+      "bytes": 30309,
+      "sha256": "b6f63b6f00895e634d3227f0f551fe9a6019dff8922f1575bc349359a14f87b9",
+      "git_blob": "b3850e04ae7313c72d7c33ce0df24f77d2d26494",
+      "anchors": 13,
+      "obsolete_selector": false
+    },
+    "metrics": {
+      "database": {
+        "users": 2,
+        "devices": 4,
+        "movies": 214048,
+        "series": 77793,
+        "channels": 40205,
+        "programmes": 0,
+        "migrations": 8,
+        "read_only": true,
+        "superuser": false,
+        "schema_ok": true,
+        "database_bytes": 941431831,
+        "schema_relation_bytes": 725893120,
+        "autovacuum": "on",
+        "server_version": "160016"
+      },
+      "filesystem_free_bytes": 29093117952,
+      "service": {
+        "NRestarts": 0,
+        "MemoryCurrent": 41533440,
+        "TasksCurrent": 9,
+        "MemoryMax": 2147483648,
+        "WorkingDirectory": "/srv/projects/Vivoapk"
       }
+    },
+    "findings": {
+      "aliases": [],
+      "old_roots": [],
+      "old_units": [],
+      "delivery_staging": []
     }
-  },
-  "public_web_evidence": {
-    "schema": 1,
-    "scope": "PUBLIC_HTTPS_ONLY",
-    "status": "PASS",
-    "run": 49022495600,
-    "job": 150787225579,
-    "head_commit": "5a5115337ed820b76b1777c2ed22467d5423002e",
-    "timestamp_utc": "2026-12-12T20:29:10.4603980Z",
-    "native_tree": "6d9d4683d0a30c82b20a5a2251421fda07db8f7f",
-    "script_blob": "b3850e04ae7313c72d7c33ce0df24f77d2d26494",
-    "script_sha256": "b6f63b6f00895e634d3227f0f551fe9a6019dff8922f1575bc349359a14f87b9",
-    "script_bytes": 30309,
-    "marker_count": 1,
-    "anchors_passed": 13,
-    "anchors_total": 13,
-    "obsolete_selector": false,
-    "exact_bytes": true,
-    "regression_tests_passed": 14,
-    "local_vps": "NOT_RUN",
-    "physical_client_acceptance": "NOT_RUN"
   }
 }

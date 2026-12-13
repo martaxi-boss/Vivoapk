@@ -5,7 +5,6 @@ Projeto comercial de filmes, séries e TV ao vivo, baseado no núcleo original P
 - [Estado efetivo e validação vigente](docs/ESTADO_PRODUCAO.md)
 - [Contrato operacional](BOOTSTRAP.md)
 - [Manifesto da versão instalada](docs/CANDIDATO.json)
-- [Último candidato aprovado](docs/VALIDATED_RELEASE.json)
 - [Paridade com Polyfin](docs/PARIDADE_POLYFIN.md)
 - [Recuperação](docs/ARQUIVO.md)
 
