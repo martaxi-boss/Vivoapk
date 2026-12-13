@@ -107,9 +107,11 @@ func (s *Service) Warm(version library.Version, start time.Duration) {
 // allow, told how many of those bytes the source cache lacks, allows
 // them; else it reads nothing more and returns ErrWarmDeclined. It reads
 // in the background, giving way to playbacks, and returns once done. A
-// version warmed lately from start costs nothing.
+// version warmed lately from start costs nothing. A file that holds one
+// of its source's connections (see Hold), including a sealed commercial
+// version, is read by its play alone.
 func (s *Service) WarmAhead(ctx context.Context, version library.Version, start time.Duration, allow func(missing int64) bool) error {
-	if s.ReadsInput(version) {
+	if version.HoldsConnection || commercialSource(version) || s.ReadsInput(version) {
 		return nil
 	}
 	if warmed, ok := s.warmed.Get(version.ID); ok && warmed == start {
@@ -130,6 +132,13 @@ func (s *Service) runWarm(ctx context.Context, cancel func(), version library.Ve
 	started := time.Now()
 	err := func() (err error) {
 		defer s.panicked(&err, "Reading a version's first bytes ahead ended on a panic", "addon", version.AddonLog)
+		// Native #1724: the warm of the chosen version shares its
+		// playback's connection hold, released on every outcome.
+		release, err := s.Hold(ctx, version)
+		if err != nil {
+			return err
+		}
+		defer release()
 		return s.warmFrom(ctx, version, start, nil)
 	}()
 	s.warmMu.Lock()
