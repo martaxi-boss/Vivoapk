@@ -1,11 +1,5 @@
 name: VivoAPK - consolidated native candidate validation
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'third_party/polyfin-core/**'
-      - '.github/workflows/polyfin-native-ci.yml'
-      - '.github/tests/vod_multitrack_test.go'
   workflow_call:
     inputs:
       revision:
@@ -36,6 +30,7 @@ jobs:
           expected="$(git rev-parse --verify "${EXPECTED_REVISION}^{commit}")"
           test "$(git rev-parse HEAD)" = "$expected"
           printf 'VALIDATED_SOURCE_REVISION=%s\n' "$expected"
+          python3 -I -B "$GITHUB_WORKSPACE/.github/scripts/verify_candidate_contract.py" --repo "$GITHUB_WORKSPACE" --candidate "$expected"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: third_party/polyfin-core/go.mod
@@ -96,6 +91,7 @@ jobs:
           expected="$(git rev-parse --verify "${EXPECTED_REVISION}^{commit}")"
           test "$(git rev-parse HEAD)" = "$expected"
           printf 'VALIDATED_SOURCE_REVISION=%s\n' "$expected"
+          python3 -I -B "$GITHUB_WORKSPACE/.github/scripts/verify_candidate_contract.py" --repo "$GITHUB_WORKSPACE" --candidate "$expected"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: third_party/polyfin-core/go.mod
@@ -288,6 +284,7 @@ jobs:
           test -x "$POLYFIN_TEST_FFMPEG"
           fixture=internal/jellyfin/vivoapk_ci_vod_multitrack_test.go
           test ! -e "$fixture"
+          python3 -I -B "$GITHUB_WORKSPACE/.github/scripts/verify_candidate_contract.py" --repo "$GITHUB_WORKSPACE" --candidate HEAD
           cp "$GITHUB_WORKSPACE/.github/tests/vod_multitrack_test.go" "$fixture"
           trap 'rm -f -- "$fixture"' EXIT
           gofmt -w "$fixture"
@@ -297,31 +294,23 @@ jobs:
           grep -F 'COMMERCIAL_VOD_MULTITRACK_PARITY=PASS kind=movie codec=subrip subtitles=12 audio=2' "$log"
           grep -F 'COMMERCIAL_VOD_MULTITRACK_PARITY=PASS kind=episode codec=mov_text subtitles=12 audio=2' "$log"
           test "$(grep -Fc 'COMMERCIAL_WEB_SUBTITLE_CUES=PASS kind=movie' "$log")" -eq 3
-          if grep -Fxq '// VIVOAPK_TEST_EXPECT_MP4_EXTERNAL=1' "$fixture"; then
-            test -f internal/playback/mp4text.go
-            grep -F 'COMMERCIAL_VOD_MULTITRACK_PARITY=PASS kind=mp4movie codec=mov_text subtitles=12 audio=2' "$log"
-            grep -F 'COMMERCIAL_ANDROID_MP4_EXTERNAL=PASS kind=mp4movie tracks=12' "$log"
-            grep -F 'COMMERCIAL_ANDROID_MP4_EXTERNAL=PASS kind=episode tracks=12' "$log"
-            test "$(grep -Fc 'COMMERCIAL_WEB_SUBTITLE_CUES=PASS kind=mp4movie' "$log")" -eq 3
-            test "$(grep -Fc 'COMMERCIAL_WEB_SUBTITLE_CUES=PASS kind=episode' "$log")" -eq 3
-            ! grep -Fq 'UNAVAILABLE_UPSTREAM kind=' "$log"
-            for test in TestMP4SubtitleIndex TestMP4SubtitleEditAndEncoding TestMP4SubtitleRangeBudget; do
-              unit="$RUNNER_TEMP/$test.log"
-              go test -mod=readonly -race -v -count=1 -timeout=4m ./internal/container -run "^$test$" | tee "$unit"
-              grep -F -- "--- PASS: $test (" "$unit"
-            done
-            unit="$RUNNER_TEMP/TestMP4TimedTextStableIDs.log"
-            go test -mod=readonly -race -v -count=1 -timeout=4m ./internal/playback -run '^TestMP4TimedTextStableIDs$' | tee "$unit"
-            grep -F -- '--- PASS: TestMP4TimedTextStableIDs (' "$unit"
-            mp4_status=EXTERNAL_CUES_PASS
-          else
-            # The exact installed historical tree retains its negative
-            # baseline. A candidate with the new implementation cannot
-            # silently fall back to the older expectation.
-            test ! -f internal/playback/mp4text.go
-            test "$(grep -Fc 'COMMERCIAL_WEB_MP4_INITIAL_EXTERNAL=UNAVAILABLE_UPSTREAM kind=episode' "$log")" -eq 3
-            mp4_status=UNAVAILABLE_UPSTREAM
-          fi
+          grep -Fxq '// VIVOAPK_TEST_EXPECT_MP4_EXTERNAL=1' "$fixture"
+          test -f internal/playback/mp4text.go
+          grep -F 'COMMERCIAL_VOD_MULTITRACK_PARITY=PASS kind=mp4movie codec=mov_text subtitles=12 audio=2' "$log"
+          grep -F 'COMMERCIAL_ANDROID_MP4_EXTERNAL=PASS kind=mp4movie tracks=12' "$log"
+          grep -F 'COMMERCIAL_ANDROID_MP4_EXTERNAL=PASS kind=episode tracks=12' "$log"
+          test "$(grep -Fc 'COMMERCIAL_WEB_SUBTITLE_CUES=PASS kind=mp4movie' "$log")" -eq 3
+          test "$(grep -Fc 'COMMERCIAL_WEB_SUBTITLE_CUES=PASS kind=episode' "$log")" -eq 3
+          ! grep -Fq 'UNAVAILABLE_UPSTREAM kind=' "$log"
+          for test in TestMP4SubtitleIndex TestMP4SubtitleEditAndEncoding TestMP4SubtitleRangeBudget; do
+            unit="$RUNNER_TEMP/$test.log"
+            go test -mod=readonly -race -v -count=1 -timeout=4m ./internal/container -run "^$test$" | tee "$unit"
+            grep -F -- "--- PASS: $test (" "$unit"
+          done
+          unit="$RUNNER_TEMP/TestMP4TimedTextStableIDs.log"
+          go test -mod=readonly -race -v -count=1 -timeout=4m ./internal/playback -run '^TestMP4TimedTextStableIDs$' | tee "$unit"
+          grep -F -- '--- PASS: TestMP4TimedTextStableIDs (' "$unit"
+          mp4_status=EXTERNAL_CUES_PASS
           rm -- "$fixture"
           trap - EXIT
           git diff --exit-code -- .
@@ -370,6 +359,7 @@ jobs:
           expected="$(git rev-parse --verify "${EXPECTED_REVISION}^{commit}")"
           test "$(git rev-parse HEAD)" = "$expected"
           printf 'VALIDATED_SOURCE_REVISION=%s\n' "$expected"
+          python3 -I -B "$GITHUB_WORKSPACE/.github/scripts/verify_candidate_contract.py" --repo "$GITHUB_WORKSPACE" --candidate "$expected"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: third_party/polyfin-core/go.mod

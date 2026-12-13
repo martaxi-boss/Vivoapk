@@ -1,11 +1,23 @@
 {
-  "schema": 2,
+  "schema": 1,
   "project": "VivoAPK",
-  "status": "VALIDATE_AND_PUBLISH",
+  "status": "APPROVED_NOT_INSTALLED",
   "deploy": false,
   "source_commit": "45a83aca707a16267cb8b24e49359f3dd31bc70b",
   "native_tree": "ebcf3438569fc3419a8dd9dae2f1b868cc38515c",
-  "reason": "Retry cumulative catalogue-state candidate after correcting stale test-fixture association. Exact native tree unchanged from c106e60; recover full MOV_TEXT positive fixture a87af8e from successful candidate 85cb65a. Preserve prior corrections, existing login, installed tree, rollback and all mandatory gates. No deployment.",
+  "ci_run": 49098523705,
+  "ci_head_commit": "b21fb97db0ce9e84670efe08a8a2504eeb1b40a8",
+  "smoke_run": 49098523705,
+  "delivery_run": 49098523705,
+  "artifact_id": 16670184868,
+  "zip_sha256": "2851516d5e2cfe640f20151c812188b18b52152f5804517382b4e140bba52c49",
+  "zip_bytes": 22573298,
+  "binary_sha256": "6124eab3a717bab2c02990cde807d4f2e7f11827095f9e6467dc67ae4b973e59",
+  "binary_bytes": 63226016,
+  "release_tag": "vivoapk-acceptance-45a83ac",
+  "fixture_blob": "a87af8e26d313c4e793d8ea643575e514c29555f",
+  "deployment": "NOT_INSTALLED",
+  "real_client_acceptance": "NOT_RUN",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",
@@ -41,14 +53,5 @@
     "Selected upstream changes only; no full upstream merge or migration.",
     "Commercial stored-library state filtering adapted only for supported homogeneous movie/series libraries and explicit supported query shape. Other listing shapes, remote catalogue #1710, Next Up and performance remain to be compared.",
     "Physical VPS audit 20/20 for installed b4e981e only; does not certify the new candidate. Production tree and recovery unchanged."
-  ],
-  "fixture_evidence": {
-    "path": ".github/tests/vod_multitrack_test.go",
-    "git_blob": "a87af8e26d313c4e793d8ea643575e514c29555f",
-    "approved_source": "85cb65a18a046710c262ffbf807d0a196dfda828",
-    "approved_run": 49052313815,
-    "failed_source": "c106e60dc97c51f9d3242fcb045c10e12fbfa156",
-    "failed_run": 49056518548,
-    "failed_fixture_blob": "4148ef4e9655df0763ad2156e300fe073ec020a3"
-  }
+  ]
 }

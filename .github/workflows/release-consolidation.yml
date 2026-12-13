@@ -9,7 +9,9 @@ on:
       - 'docs/RECIBO_INSTALACAO.json'
       - '.github/workflows/polyfin-native-ci.yml'
       - '.github/tests/**'
-      - '.github/scripts/check_public_web.py'
+      - '.github/scripts/**'
+      - '.github/workflows/candidate-release.yml'
+      - 'docs/VALIDATED_RELEASE.json'
       - 'third_party/polyfin-core/**'
       - 'cmd/**'
       - 'internal/**'
@@ -28,6 +30,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Reject obsolete candidate tests and verify positive and negative guard cases
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s .github/tests -p test_candidate_contract.py -v
+          python3 -I -B .github/scripts/verify_candidate_contract.py --reference HEAD
       - name: Verify the exact installed source and reject historical bridge
         run: |
           set -euo pipefail
@@ -48,6 +55,32 @@ jobs:
           test "$(jq -er .recovery.source_commit docs/CANDIDATO.json)" = "$(jq -er .source_commit "docs/$recovery")"
           test "$(jq -er .recovery.binary_sha256 docs/CANDIDATO.json)" = "$(jq -er .package.binary_sha256 "docs/$recovery")"
           echo 'EXACT_NATIVE_TREE_ALIGNMENT=PASS'
+      - name: Verify latest approved candidate receipt without replay or deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          receipt=docs/VALIDATED_RELEASE.json
+          if test ! -f "$receipt"; then exit 0; fi
+          jq -e '.status == "APPROVED_NOT_INSTALLED" and .deploy == false and .deployment == "NOT_INSTALLED"' "$receipt" >/dev/null
+          source="$(jq -er .source_commit "$receipt")"
+          native="$(jq -er .native_tree "$receipt")"
+          fixture="$(jq -er .fixture_blob "$receipt")"
+          tag="$(jq -er .release_tag "$receipt")"
+          digest="$(jq -er .zip_sha256 "$receipt")"
+          bytes="$(jq -er .zip_bytes "$receipt")"
+          run="$(jq -er .ci_run "$receipt")"
+          [[ "$source" =~ ^[a-f0-9]{40}$ && "$native" =~ ^[a-f0-9]{40}$ && "$fixture" =~ ^[a-f0-9]{40}$ && "$tag" =~ ^vivoapk-acceptance-[a-f0-9]{7}$ && "$digest" =~ ^[a-f0-9]{64}$ && "$bytes" =~ ^[0-9]+$ && "$run" =~ ^[0-9]+$ ]]
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$native"
+          test "$(git rev-parse "$source:.github/tests/vod_multitrack_test.go")" = "$fixture"
+          test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$source"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$(jq -er .ci_head_commit "$receipt")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e '(.jobs | length == 6 and all(.[]; .conclusion == "success"))' >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .digest')" = "sha256:$digest"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name=="candidate.zip") | .size')" = "$bytes"
+          echo 'VALIDATED_CANDIDATE_RECEIPT=PASS; DEPLOYMENT=NOT_AUTHORIZED'
       - name: Verify CI, smoke, delivery and published immutable-by-hash package
         env:
           GH_TOKEN: ${{ github.token }}

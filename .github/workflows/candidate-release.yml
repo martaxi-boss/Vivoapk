@@ -45,7 +45,8 @@ jobs:
           git merge-base --is-ancestor "$source" HEAD
           test "$(git rev-parse "$source:third_party/polyfin-core")" = "$native"
           test "$(git rev-parse HEAD:third_party/polyfin-core)" = "$(jq -er .native_tree "$installed")"
-          git diff --exit-code "$source" HEAD -- .github/workflows
+          python3 -I -B .github/scripts/verify_candidate_contract.py --reference HEAD --candidate "$source"
+          git diff --exit-code "$source" HEAD -- .github
           test "$native" != "$(jq -er .native_tree "$installed")"
           echo "requested=true" >> "$GITHUB_OUTPUT"
           echo "source=$source" >> "$GITHUB_OUTPUT"
@@ -207,7 +208,8 @@ jobs:
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$PACKAGE_SHA256" =~ ^[a-f0-9]{64}$ && "$PACKAGE_BYTES" =~ ^[0-9]+$ ]]
           git fetch origin main
           git merge-base --is-ancestor "$SOURCE" FETCH_HEAD
-          git diff --exit-code "$SOURCE" FETCH_HEAD -- .github/workflows
+          python3 -I -B .github/scripts/verify_candidate_contract.py --reference FETCH_HEAD --candidate "$SOURCE"
+          git diff --exit-code "$SOURCE" FETCH_HEAD -- .github
           test "$(git rev-parse "$SOURCE:third_party/polyfin-core")" = "$NATIVE_TREE"
           test "$(git rev-parse FETCH_HEAD:third_party/polyfin-core)" = "$(jq -er .native_tree docs/CANDIDATO.json)"
           test "$(git show FETCH_HEAD:docs/PENDING_RELEASE.json | jq -er .source_commit)" = "$SOURCE"

@@ -20,7 +20,7 @@ Consultar [estado efetivo](ESTADO_PRODUCAO.md) para revisão instalada, candidat
 
 ## Critérios ainda em aberto
 
-- Resultado integral do candidato atual, sem skips de provas obrigatórias; instalação só autorizada e por hash.
+- Candidato 45a83ac aprovado 6/6; instalação só autorizada e por hash. Gate de associação de fixtures obrigatório para futuros candidatos.
 - Histórico/Next Up, pesquisa e outras listagens, escala, memória, WAL e concorrência. Comparar origens e mecanismos antes de mudar.
 - Reprodução real MP4 e MKV em Android, iOS, Windows/macOS e TV; texto das legendas, áudio, qualidade, Range e quota. Orientação conforme [contrato](../BOOTSTRAP.md), sem ensaio ativo não autorizado.
 - Comparação final por blobs da versão instalada e justificação de cada divergência residual. Não declarar paridade integral antes da prova.
