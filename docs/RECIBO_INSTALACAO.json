@@ -1,17 +1,17 @@
 {
   "schema": 2,
-  "source_commit": "45a83aca707a16267cb8b24e49359f3dd31bc70b",
-  "native_tree": "ebcf3438569fc3419a8dd9dae2f1b868cc38515c",
-  "release_run": 49098523705,
-  "release_receipt_artifact": 16670786784,
+  "source_commit": "039d9e31388a29b8d139bc7366ad04f523e2a898",
+  "native_tree": "0c00fe83f71ce84d82f511ed91963c03418d7e12",
+  "release_run": 49108205960,
+  "release_receipt_artifact": 16674941485,
   "install_method": "OWNER_AUTHORIZED_FERRARI_REA",
   "install_date": "2026-12-13",
-  "installed_at": "2026-12-13T11:15:27.986044+00:00",
-  "vps_update_run": 49102662017,
-  "vps_update_artifact": 16671497516,
-  "vps_update_request_commit": "b65fa4ebb7861e7676c85d95943052ffb66c8553",
-  "artifact_sha256": "9637e0ed9417d05618b5d086968a041a885d8dc25cbcaf96a679e991b13d64b4",
-  "inner_zip_sha256": "6d1c44b0b36155c222596027028786b1e6ddc6eefb821a50fe154f2f892436fa",
+  "installed_at": "2026-12-13T13:11:59.795815+00:00",
+  "vps_update_run": 49113752826,
+  "vps_update_artifact": 16675858850,
+  "vps_update_request_commit": "1829cd21169a1b0c912822bc0d0c49d1729864bb",
+  "artifact_sha256": "638a80006d94e679b032b9f00ba754ea23b87bda59e610fe6ef0816b555229e4",
+  "inner_zip_sha256": "eeb178ed4e421109b0f0fa2850424246eefec9fb87b8a99ae7607fce371f3385",
   "checks": {
     "baseline_and_recovery": true,
     "exact_candidate_verified": true,
@@ -39,7 +39,7 @@
     "users": 2,
     "devices": 4,
     "movies": 214048,
-    "series": 77793,
+    "series": 77796,
     "channels": 40205,
     "programmes": 0,
     "migrations": 8
@@ -48,14 +48,14 @@
     "users": 2,
     "devices": 4,
     "movies": 214048,
-    "series": 77793,
+    "series": 77796,
     "channels": 40205,
     "programmes": 0,
     "migrations": 8
   },
   "catalogue_counts_equal": true,
   "temporary_delivery_removed": true,
-  "free_disk_bytes_after": 29093543936,
+  "free_disk_bytes_after": 29092831232,
   "rollback": "previous_executable_available",
   "hygiene": {
     "aliases": 0,
@@ -65,16 +65,16 @@
   },
   "independent_hygiene": "PASS",
   "real_client_acceptance": "NOT_RUN",
-  "scope": "Cumulative native MOV_TEXT/SRT and WebVTT, session ownership/revocation, late playback events, provider quota, official dependency updates, differential catalogue writes and compact commercial state filtering/order. No login, configuration or schema change.",
-  "previous_version_receipt": "archive/b4e981e/RECIBO_INSTALACAO.json",
-  "independent_hygiene_run": 49102822473,
-  "independent_hygiene_artifact": 16671277511,
+  "scope": "Incremental Android integrated 2.7.3 Media3 native MOV_TEXT/TX3G delivery for verified compatible MP4 layouts, preserving external SRT fallback and WebVTT/TrackEvents, video/audio, authorization, quotas, native sessions, catalogue and login. Long-media explicit track choice, exact first bytes and seek verified in CI. No configuration or schema change.",
+  "previous_version_receipt": "archive/45a83ac/RECIBO_INSTALACAO.json",
+  "independent_hygiene_run": 49114045676,
+  "independent_hygiene_artifact": 16676116638,
   "independent_hygiene_receipt": {
-    "run": 49102822473,
-    "artifact": 16671277511,
-    "timestamp_utc": "2026-12-13T11:17:00.047152+00:00",
-    "checks_passed": 21,
-    "checks_total": 21,
+    "run": 49114045676,
+    "artifact": 16676116638,
+    "timestamp_utc": "2026-12-13T13:14:49.170386+00:00",
+    "checks_passed": 22,
+    "checks_total": 22,
     "checks": {
       "canonical_root": true,
       "active_binary_exact": true,
@@ -96,9 +96,10 @@
       "rollback_b4e981e": true,
       "rollback_45a83ac": true,
       "native_web_exact_strict_anchors": true,
-      "resource_inventory": true
+      "resource_inventory": true,
+      "rollback_039d9e3": true
     },
     "pass": true
   },
-  "vps_cleanup_commit": "754a78514bcee00a7acb482d2c5997df5103d386"
+  "vps_cleanup_commit": "703820aeb718b3d6255ed8e62d94d207488ce9f6"
 }

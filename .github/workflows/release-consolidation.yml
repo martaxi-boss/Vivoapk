@@ -130,7 +130,8 @@ jobs:
             .vod_validation as $v | $manifest[0] as $m |
             ($v.status == "PASS_SYNTHETIC_MEDIA_ONLY" and $v.physical_client_acceptance == "NOT_RUN") and
             ($v.source_commit == $m.source_commit and $v.native_tree == $m.native_tree and $v.ci_head_commit == $m.ci_head_commit and $v.run == $m.ci_run) and
-            ($v.subtitles_per_title == 12 and $v.audio_tracks_per_title == 2 and $v.android_external_tracks == 24 and $v.web_vtt_and_track_events == "PASS")
+            ($v.subtitles_per_title == 12 and $v.audio_tracks_per_title == 2 and $v.android_external_tracks == 24 and $v.android_embedded_tracks == 24 and $v.web_vtt_and_track_events == "PASS") and
+            ($v.long_media.status == "PASS_SYNTHETIC_MEDIA_ONLY" and $v.long_media.scenarios == 6 and $v.long_media.mp4_embedded_tracks == 30 and $v.long_media.mp4_external_tracks == 0 and $v.long_media.origin_peak == 1 and $v.long_media.video_exact == true and $v.long_media.seek_exact == true and $v.long_media.physical_client_acceptance == "NOT_RUN")
           ' "$receipt" >/dev/null
           source="$(jq -er .vod_validation.source_commit "$receipt")"
           revision="$(jq -er .vod_validation.ci_head_commit "$receipt")"
@@ -144,9 +145,12 @@ jobs:
           test "$(git rev-parse "$source:third_party/polyfin-core")" = "$native"
           test "$(git rev-parse "$source:.github/tests/vod_multitrack_test.go")" = "$fixture"
           test "$fixture" = "$(git show "$revision:docs/PENDING_RELEASE.json" | jq -er .fixture_evidence.git_blob)"
+          long_fixture="$(jq -er .vod_validation.long_media.fixture_blob "$receipt")"
+          test "$long_fixture" = "$(git rev-parse "$source:.github/tests/vod_startup_regression_test.go")"
+          test "$long_fixture" = "$(git show "$revision:docs/PENDING_RELEASE.json" | jq -er .fixture_evidence.long_fixture.git_blob)"
           test "$(git show "$revision:docs/PENDING_RELEASE.json" | jq -er .source_commit)" = "$source"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg rev "$revision" '.conclusion == "success" and .head_sha == $rev' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e --argjson job "$job" 'any(.jobs[]; .id == $job and .name == "validate / postgres16" and .conclusion == "success" and any(.steps[]; .name == "Mandatory native VOD multi-track and subtitle delivery evidence" and .conclusion == "success"))' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" | jq -e --argjson job "$job" 'any(.jobs[]; .id == $job and .name == "validate / postgres16" and .conclusion == "success" and any(.steps[]; .name == "Mandatory native VOD multi-track and subtitle delivery evidence" and .conclusion == "success") and any(.steps[]; .name == "Mandatory long-media Android startup and single-connection regression" and .conclusion == "success"))' >/dev/null
           echo 'INSTALLED_SOURCE_VOD_EVIDENCE=PASS_SYNTHETIC_MEDIA_ONLY'
           echo 'PHYSICAL_CLIENT_ACCEPTANCE=NOT_RUN'
 
