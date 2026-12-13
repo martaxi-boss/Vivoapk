@@ -18,6 +18,10 @@ Consultar [estado efetivo](ESTADO_PRODUCAO.md) para revisão instalada, candidat
 | Apresentação | Três bibliotecas únicas, canais sem EPG, imagens e histórico conforme contrato; não modificar cliente original. #1713 trata HLS/HDR, não o catálogo: investigar aplicabilidade. |
 | VPS | Processo nativo, HTTPS, PostgreSQL dedicado e recuperação. Instalação 19/19 e auditoria física independente 21/21 da versão instalada. |
 
+## Incidente de desempenho — 13/12/2026
+
+A aceitação Android não foi aprovada após a instalação 45a83ac. A investigação atual está consolidada em [estado efetivo](ESTADO_PRODUCAO.md), incluindo as provas e limitações. O leitor MOV_TEXT é uma extensão comercial do mecanismo nativo indexado: na base v0.101.1 e na referência v0.116.0, indexedStreams exige Matroska. A nova chamada síncrona SubtitlesLocated e o prefetch de uma faixa inteira podem competir com a leitura de vídeo; a quota física e o relay são iguais à revisão anterior. O novo Hold em runWarm provém da correção upstream de quota. A causa de cada pausa ainda não está comprovada. Não alterar o núcleo, permissões ou quotas sem reprodução comparativa e medição de latência. Preservar a diferença entre as provas sintéticas e a aceitação real.
+
 ## Critérios ainda em aberto
 
 - Versão 45a83ac aprovada 6/6 e instalada por hash, com recuperação verificada. Gate de associação de fixtures obrigatório para futuros candidatos.
