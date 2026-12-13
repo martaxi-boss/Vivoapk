@@ -71,8 +71,10 @@ func (h *Handler) preferCommercialAndroidMP4Text(r *http.Request, request playba
 
 // nativeAndroidMP4Text limits the profile correction to the original
 // Jellyfin 2.7.3 / Media3 1.8.0 implementation that was inspected.
-// Android selects groups by embedded index. Do not guess positions for
-// pictures/data, attachments, non-TX3G subtitles or noncontiguous tracks.
+// Android selects groups by embedded index. Reject layouts whose type
+// order differs from Media3 renderer order, as well as pictures/data,
+// attachments, non-TX3G subtitles or noncontiguous tracks. This is a
+// necessary guard, not a proof of renderer support on a real device.
 func nativeAndroidMP4Text(r *http.Request, request playbackInfoRequest, analysis media.Analysis, streams []playback.MediaStream) bool {
 	if request.DeviceProfile==nil||request.DeviceProfile.Name!=androidApp||readCredentials(r,true).Version!="2.7.3"||analysis.Duration<=0 {return false}
 	integrated,_:=integratedPlayer(r,request)
@@ -82,9 +84,14 @@ func nativeAndroidMP4Text(r *http.Request, request playbackInfoRequest, analysis
 		if track.Index!=i||track.AttachedPicture {return false}
 		switch track.Type {
 		case "video":
+			// Media3 groups tracks by renderer (video, audio, text), not
+			// by a global FFprobe ordinal. Reject interleaved types.
+			if i != 0 || video != 0 {return false}
 			video++
 		case "audio":
+			if video != 1 || text != 0 {return false}
 		case "subtitle":
+			if video != 1 {return false}
 			if !strings.EqualFold(track.Codec,"mov_text")||!strings.EqualFold(track.CodecTag,"tx3g") {return false}
 			text++
 		default:

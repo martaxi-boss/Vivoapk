@@ -59,6 +59,22 @@ func TestVivoAPKAndroidNativeTX3G(t *testing.T) {
         {"wrong tag",func(a *media.Analysis){a.Streams[3].CodecTag="text"}},
         {"noncontiguous",func(a *media.Analysis){a.Streams[3].Index=9}},
         {"data",func(a *media.Analysis){a.Streams[1].Type="data"}},
+        // FFmpeg can legally write video, subtitle, audio, subtitle.
+        // Media3's TrackSelectionUtil builds groups by renderer instead.
+        // The indices are contiguous, but the first subtitle would point
+        // at the audio group. Do not advertise this layout as verified.
+        {"interleaved audio",func(a *media.Analysis){
+            a.Streams[1],a.Streams[2]=a.Streams[2],a.Streams[1]
+            for i:=range a.Streams {a.Streams[i].Index=i}
+        }},
+        {"audio before video",func(a *media.Analysis){
+            a.Streams[0],a.Streams[1]=a.Streams[1],a.Streams[0]
+            for i:=range a.Streams {a.Streams[i].Index=i}
+        }},
+        {"subtitle before video",func(a *media.Analysis){
+            a.Streams[0],a.Streams[2]=a.Streams[2],a.Streams[0]
+            for i:=range a.Streams {a.Streams[i].Index=i}
+        }},
     }{
         t.Run(test.name,func(t *testing.T){
             changed:=analysis
