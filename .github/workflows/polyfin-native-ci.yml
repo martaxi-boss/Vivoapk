@@ -195,6 +195,28 @@ jobs:
           check ./internal/megaott TestVivoAPKAuthRetry
           check ./cmd/polyfin TestVivoAPKNativeSchemaIsolation
           check ./internal/backup TestVivoAPKSharedDatabaseBackupGuard
+          # The installed baseline does not yet contain the parity backports.
+          # Once any parity fixture is present, all fifteen proofs are mandatory.
+          if test -f internal/jellyfin/playsessionowners_test.go || test -f internal/plays/stops_test.go || test -f internal/iptv/unchanged_lineup_test.go; then
+            test -f internal/jellyfin/playsessionowners_test.go
+            test -f internal/plays/stops_test.go
+            test -f internal/iptv/unchanged_lineup_test.go
+            check ./internal/jellyfin TestAnotherMembersPlaySessionLeavesTheirSessionAsItWas
+            check ./internal/jellyfin TestAnotherMembersPlaySessionIsNotStopped
+            check ./internal/jellyfin TestAnAPIKeyStopsThePlaySessionItWasGiven
+            check ./internal/jellyfin TestWhoOwnsAPlaySession
+            check ./internal/jellyfin TestVivoAPKSealedPlaySessionOwnership
+            check ./internal/jellyfin TestVivoAPKRevocationStopsMeteredCachedBytes
+            check ./internal/plays TestAStopOfWhatTheDeviceDoesNotPlayIsToldOnce
+            check ./internal/plays TestALateStopOfTheTitleBeforeEndsNothing
+            check ./internal/plays TestAStopAfterTheSweepIsNotToldAgain
+            check ./internal/plays TestAProgressTrailingItsStopStartsNothing
+            check ./internal/plays TestAProgressAfterTheSweepStartsAgain
+            check ./internal/plays TestEndedPlaybacksAreForgotten
+            check ./internal/playback TestVivoAPKCountedSourcesDoNotPreload
+            check ./internal/iptv TestVivoAPKUnchangedLineupWritesNothing
+            check ./internal/iptv TestVivoAPKUnchangedSealedLineupWritesNothing
+          fi
           {
             printf '### Commercial integration checks\n\n'
             printf 'Passed: %s; failed: %s\n\n' "$passed" "${#failures[@]}"
