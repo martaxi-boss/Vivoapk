@@ -55,6 +55,13 @@ class CandidateContractTests(unittest.TestCase):
         with self.assertRaises(contract.ContractError):
             self.verify(self.commit())
 
+    def test_old_external_only_contract_rejected_even_with_matching_hash(self):
+        self.write(contract.FIXTURE, b"package jellyfin\n" + contract.OLD_MARKER + b"\n")
+        rev = self.commit()
+        actual = self.git("rev-parse", "HEAD:" + contract.FIXTURE)
+        with self.assertRaises(contract.ContractError):
+            contract.verify_fixture(self.repo, rev, actual)
+
     def test_marker_alone_cannot_bypass_exact_hash(self):
         self.write(contract.FIXTURE, contract.MARKER + b"\nweakened test\n")
         with self.assertRaises(contract.ContractError):

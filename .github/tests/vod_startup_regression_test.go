@@ -26,7 +26,6 @@ import (
     "github.com/moodiness/polyfin/internal/iptv"
     "github.com/moodiness/polyfin/internal/secrets"
     "github.com/moodiness/polyfin/internal/stremio/reachtest"
-    "github.com/moodiness/polyfin/internal/subtitles"
 )
 
 type startupAuditCounters struct {
@@ -94,14 +93,44 @@ func startupAuditMedia(t *testing.T,ffmpeg,dir string) map[string]string{
 }
 
 type startupAuditResponse struct {
-    kind string
     status int
-    firstMS,totalMS int64
+    firstMS,totalMS,maxGapMS int64
     bytes int
     ok bool
 }
 
-func TestVivoAPKStreamingStartupAudit(t *testing.T){
+// Read an exact byte range with a finite deadline, measuring every
+// 64 KiB chunk rather than merely the HTTP response headers. This proves
+// transport continuity, not rendering or the player's actual buffer.
+func startupAuditRange(ctx context.Context,address,auth string,offset int64,want []byte) (row startupAuditResponse) {
+    started:=time.Now()
+    defer func(){row.totalMS=time.Since(started).Milliseconds()}()
+    r,e:=http.NewRequestWithContext(ctx,http.MethodGet,address,nil);if e!=nil{return}
+    r.Header.Set("Authorization",auth)
+    r.Header.Set("Range",fmt.Sprintf("bytes=%d-%d",offset,offset+int64(len(want))-1))
+    response,e:=testClient.Do(r);if e!=nil{return}
+    defer response.Body.Close()
+    row.status=response.StatusCode
+    var first [1]byte
+    n,e:=io.ReadFull(response.Body,first[:]);row.firstMS=time.Since(started).Milliseconds()
+    if e!=nil||n!=1||len(want)==0||first[0]!=want[0]{return}
+    row.bytes=1
+    buffer:=make([]byte,64<<10)
+    for row.bytes<len(want){
+        at:=time.Now()
+        size:=min(len(buffer),len(want)-row.bytes)
+        n,e:=io.ReadFull(response.Body,buffer[:size])
+        row.maxGapMS=max(row.maxGapMS,time.Since(at).Milliseconds())
+        if e!=nil||n!=size||!bytes.Equal(buffer[:n],want[row.bytes:row.bytes+n]){return}
+        row.bytes+=n
+    }
+    var extra [1]byte
+    n,e=response.Body.Read(extra[:])
+    row.ok=row.status==http.StatusPartialContent&&n==0&&e==io.EOF
+    return
+}
+
+func TestVivoAPKStreamingStartupRegression(t *testing.T){
     ffmpeg:=os.Getenv("POLYFIN_TEST_FFMPEG")
     if ffmpeg==""{t.Fatal("official FFmpeg required for this audit")}
     ctx:=t.Context()
@@ -250,102 +279,52 @@ func TestVivoAPKStreamingStartupAudit(t *testing.T){
                 }
                 data["selected_subtitle"]=selected
                 data["direct"]=source.SupportsDirectPlay;data["protocol"]=source.Protocol
-                var external []string
-                totalSub,embedded:=0,0
+                external,totalSub,embedded:=0,0,0
                 for _,stream:=range source.MediaStreams{
                     if stream.Type!="Subtitle"{continue};totalSub++
                     if stream.DeliveryMethod=="Embed"&&!stream.IsExternal&&stream.DeliveryUrl==""&&((tc.kind=="mkv_selected"&&stream.Codec=="subrip")||(tc.kind!="mkv_selected"&&stream.Codec=="mov_text")){embedded++}
-                    if stream.DeliveryMethod=="External"&&(stream.Codec=="subrip"||stream.Codec=="srt"||stream.Codec=="webvtt")&&stream.DeliveryUrl!=""{
-                        u,e:=url.Parse(stream.DeliveryUrl);if e!=nil{phaseCancel();t.Fatal(e)}
-                        external=append(external,s.url+u.RequestURI())
-                    }
+                    if stream.DeliveryMethod=="External"||stream.DeliveryUrl!=""{external++}
                 }
-                data["subtitle_tracks"]=totalSub;data["external_tracks"]=len(external);data["embedded_tracks"]=embedded
+                data["subtitle_tracks"]=totalSub;data["external_tracks"]=external;data["embedded_tracks"]=embedded
                 wantTracks:=30
                 if tc.kind=="mkv_selected"{wantTracks=27}
-                if totalSub!=wantTracks||embedded!=wantTracks||len(external)!=0{
+                if totalSub!=wantTracks||embedded!=wantTracks||external!=0{
                     phaseCancel()
-                    t.Fatalf("long native track contract %s %s: total=%d embed=%d external=%d",tc.kind,phase,totalSub,embedded,len(external))
+                    t.Fatalf("long native track contract %s %s: total=%d embed=%d external=%d",tc.kind,phase,totalSub,embedded,external)
                 }
                 q:=url.Values{"static":{"true"},"mediaSourceId":{source.Id},"playSessionId":{info.PlaySessionId},"deviceId":{"phone-id"}}
-                addresses:=append([]string{s.url+"/Videos/"+tc.id+"/stream?"+q.Encode()},external...)
-                gate:=make(chan struct{})
-                results:=make(chan startupAuditResponse,len(addresses))
-                mediaCtx,stopMedia:=context.WithTimeout(phaseCtx,35*time.Second)
-                for i,address:=range addresses{
-                    go func(i int,address string){
-                        <-gate
-                        row:=startupAuditResponse{kind:"subtitle"}
-                        if i==0{row.kind="video"}
-                        begun:=time.Now()
-                        defer func(){row.totalMS=time.Since(begun).Milliseconds();results<-row}()
-                        r,e:=http.NewRequestWithContext(mediaCtx,http.MethodGet,address,nil);if e!=nil{return}
-                        if i==0{r.Header.Set("Authorization",auth);r.Header.Set("Range","bytes=0-2097151")}
-                        response,e:=testClient.Do(r);if e!=nil{return}
-                        defer response.Body.Close()
-                        row.status=response.StatusCode
-                        var first [1]byte
-                        n,e:=io.ReadFull(response.Body,first[:]);row.firstMS=time.Since(begun).Milliseconds()
-                        if e!=nil||n!=1{return}
-                        limit:=int64(1<<20)
-                        if i==0{limit=(2<<20)-1}
-                        rest,e:=io.ReadAll(io.LimitReader(response.Body,limit));if e!=nil{return}
-                        body:=append(first[:],rest...)
-                        row.bytes=len(body)
-                        if i==0{
-                            row.ok=(row.status==200||row.status==206)&&bytes.Equal(body,expected)
-                        }else{
-                            cues,e:=subtitles.Parse(body);row.ok=row.status==200&&e==nil&&len(cues)>0
-                        }
-                    }(i,address)
-                }
-                close(gate)
-                subtitleOK,subtitleFail:=0,0
-                var video startupAuditResponse
-                var maxSubtitleMS int64
-                for range addresses{
-                    row:=<-results
-                    if row.kind=="video"{video=row;continue}
-                    if row.ok{subtitleOK++}else{subtitleFail++}
-                    maxSubtitleMS=max(maxSubtitleMS,row.totalMS)
-                }
+                address:=s.url+"/Videos/"+tc.id+"/stream?"+q.Encode()
+                mediaCtx,stopMedia:=context.WithTimeout(phaseCtx,8*time.Second)
+                video:=startupAuditRange(mediaCtx,address,auth,0,expected)
                 stopMedia()
-                data["video_status"]=video.status;data["video_first_byte_ms"]=video.firstMS;data["video_read_2mib_ms"]=video.totalMS;data["video_bytes"]=video.bytes;data["video_exact"]=video.ok
-                data["external_ok"]=subtitleOK;data["external_failed"]=subtitleFail;data["external_max_ms"]=maxSubtitleMS
+                data["video_status"]=video.status;data["video_first_byte_ms"]=video.firstMS;data["video_read_2mib_ms"]=video.totalMS;data["video_bytes"]=video.bytes;data["video_exact"]=video.ok;data["video_max_gap_ms"]=video.maxGapMS
                 data["origin_calls_total"]=count.calls.Load()-beforeCalls;data["origin_bytes_total"]=count.bytes.Load()-beforeBytes
                 data["origin_multirange_attempts"]=count.multi.Load()-beforeMulti;data["origin_handler_peak"]=count.peak.Load()
                 data["quota_checks"]=quotaChecks.Load()
-                data["outcome"]="MEASURED"
-                if !video.ok{data["outcome"]="VIDEO_FAILED"}
-                // The budgets leave ample margin over the previous
-                // measured 5–6 calls, 0.3–1.8 s negotiation and <0.4 s
-                // video read; 285+ unnecessary Range calls must fail.
-                if !video.ok||video.status!=http.StatusPartialContent||video.firstMS>3000||video.totalMS>6000||infoMS>8000||count.calls.Load()-beforeCalls>16||count.multi.Load()-beforeMulti!=0||count.peak.Load()!=1||subtitleFail!=0 {
+                // The budgets leave ample margin over measured 5–6
+                // calls and 0.3–1.8 s negotiation. A sidecar storm of
+                // 285+ requests must fail the mandatory gate.
+                if !source.SupportsDirectPlay||source.Protocol!="File"||!video.ok||video.firstMS>3000||video.totalMS>6000||video.maxGapMS>2000||infoMS>8000||count.calls.Load()-beforeCalls>16||count.multi.Load()-beforeMulti!=0||count.peak.Load()!=1{
                     phaseCancel()
                     encoded,_:=json.Marshal(data);t.Fatalf("STREAMING_AUDIT_RESULT %s: startup regression budget failed",encoded)
                 }
-                // Compare a seek halfway into the same long original
-                // file using the same authorized native play session.
+                // Seek into the same original, then read 16 MiB
+                // continuously. Check exact bytes, all chunk gaps, and
+                // the one-connection limit through the same session.
                 seekFile,e:=os.Open(media[tc.path]);if e!=nil{phaseCancel();t.Fatal(e)}
                 st,e:=seekFile.Stat();if e!=nil{seekFile.Close();phaseCancel();t.Fatal(e)}
                 offset:=st.Size()/2
-                seekExpected:=make([]byte,256<<10)
+                seekExpected:=make([]byte,16<<20)
                 _,e=seekFile.ReadAt(seekExpected,offset);seekFile.Close();if e!=nil{phaseCancel();t.Fatal(e)}
-                seekCtx,stopSeek:=context.WithTimeout(phaseCtx,8*time.Second)
-                seekReq,e:=http.NewRequestWithContext(seekCtx,http.MethodGet,addresses[0],nil);if e!=nil{stopSeek();phaseCancel();t.Fatal(e)}
-                seekReq.Header.Set("Authorization",auth)
-                seekReq.Header.Set("Range",fmt.Sprintf("bytes=%d-%d",offset,offset+int64(len(seekExpected))-1))
-                seekResp,e:=testClient.Do(seekReq)
-                seekOK:=false
-                if e==nil{
-                    got,readErr:=io.ReadAll(io.LimitReader(seekResp.Body,int64(len(seekExpected))+1))
-                    seekResp.Body.Close()
-                    seekOK=readErr==nil&&seekResp.StatusCode==http.StatusPartialContent&&bytes.Equal(got,seekExpected)
-                }
+                seekCtx,stopSeek:=context.WithTimeout(phaseCtx,15*time.Second)
+                seek:=startupAuditRange(seekCtx,address,auth,offset,seekExpected)
                 stopSeek();phaseCancel()
-                data["seek_exact"]=seekOK
+                data["seek_exact"]=seek.ok;data["seek_first_byte_ms"]=seek.firstMS;data["seek_16mib_ms"]=seek.totalMS;data["seek_max_gap_ms"]=seek.maxGapMS
+                data["origin_peak_after_seek"]=count.peak.Load()
                 encoded,_:=json.Marshal(data);t.Logf("STREAMING_AUDIT_RESULT %s",encoded)
-                if !seekOK{t.Fatal("long media seek failed")}
+                if !seek.ok||seek.firstMS>5000||seek.totalMS>12000||seek.maxGapMS>3000||count.peak.Load()!=1{
+                    t.Fatal("long media seek/continuity or physical quota failed")
+                }
                 report:=map[string]any{"ItemId":tc.id,"MediaSourceId":source.Id,"PlaySessionId":info.PlaySessionId,"PlayMethod":"DirectPlay"}
                 if code,_:=s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report);code!=http.StatusNoContent{t.Errorf("stop report HTTP %d",code)}
             }

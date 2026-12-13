@@ -5,8 +5,9 @@ from pathlib import Path
 
 FIXTURE = ".github/tests/vod_multitrack_test.go"
 IMPLEMENTATION = "third_party/polyfin-core/internal/playback/mp4text.go"
-APPROVED_BLOB = "a87af8e26d313c4e793d8ea643575e514c29555f"
-MARKER = b"// VIVOAPK_TEST_EXPECT_MP4_EXTERNAL=1"
+APPROVED_BLOB = "879747a6839d0ae93c7e37ac61ea3660b5b2edee"
+MARKER = b"// VIVOAPK_TEST_EXPECT_MP4_EMBED_AND_EXTERNAL_FALLBACK=1"
+OLD_MARKER = b"// VIVOAPK_TEST_EXPECT_MP4_EXTERNAL=1"
 NEGATIVE = b"COMMERCIAL_WEB_MP4_INITIAL_EXTERNAL=UNAVAILABLE_UPSTREAM"
 
 
@@ -34,7 +35,7 @@ def verify_fixture(repo, revision, expected=APPROVED_BLOB):
     if actual != expected:
         raise ContractError("MOV_TEXT fixture differs from the approved positive blob")
     data = git(repo, "cat-file", "blob", actual)
-    if data.splitlines().count(MARKER) != 1 or NEGATIVE in data:
+    if data.splitlines().count(MARKER) != 1 or OLD_MARKER in data or NEGATIVE in data:
         raise ContractError("obsolete or ambiguous MOV_TEXT fixture")
     return actual
 
