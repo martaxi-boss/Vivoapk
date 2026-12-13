@@ -1142,6 +1142,7 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 			streamed = false
 		}
 	}
+	h.preferCommercialAndroidMP4Text(r,request,version,analysis,streams,&decision)
 	h.logPlay(r, p.item.ID, version, decision, streamed)
 	h.queueTextCopies(r.Context(), p, decision, streams, version, analysis)
 	if h.deliverable(r.Context(), decision, streams, version, analysis, streamed) {
@@ -1205,6 +1206,25 @@ func (h *Handler) deliverSubtitles(r *http.Request, item, id, version accounts.I
 			source := id
 			if stream.Later != nil || stream.CopyOf != nil {
 				source = version
+			}
+			// MOV_TEXT delivered as a real converted text file must describe
+			// the output MIME codec. Keep the original IsExternal flag and
+			// stream index: the file still contains the original tx3g track.
+			if !stream.IsExternal && strings.EqualFold(stream.Codec,"mov_text") {
+				switch strings.ToLower(delivery.Format) {
+				case "srt","subrip":
+					stream.Codec="subrip"
+				case "vtt","webvtt":
+					stream.Codec="webvtt"
+				}
+				if !strings.EqualFold(stream.Codec,"mov_text") {
+					source=version
+					stream.CodecTag=""
+					stream.TimeBase="1/1000"
+					if strings.HasSuffix(stream.DisplayTitle,"MOV_TEXT") {
+						stream.DisplayTitle=strings.TrimSuffix(stream.DisplayTitle,"MOV_TEXT")+strings.ToUpper(stream.Codec)
+					}
+				}
 			}
 			stream.DeliveryUrl = h.subtitleURL(r, item, source, stream.Index, delivery.Format)
 			stream.IsExternalUrl = new(false)
