@@ -436,9 +436,10 @@ func (s *Service) keptText(ctx context.Context, track pictureTrack) ([]subtitles
 
 // QueueTextCopies queues the reading of a version's picture subtitles, as
 // an app that cannot draw them plays it: the one of index chosen first,
-// among its streams; -1 for none. It returns at once.
+// among its streams; -1 for none. It returns at once. A file that holds
+// one of its source's connections is read by its play alone (see Hold).
 func (s *Service) QueueTextCopies(ctx context.Context, version library.Version, analysis media.Analysis, files []library.ExternalSubtitle, chosen int) {
-	if s.ocrMode() == "off" || !hasPictures(analysis, files) {
+	if version.HoldsConnection || commercialSource(version) || s.ocrMode() == "off" || !hasPictures(analysis, files) {
 		return
 	}
 	files = slices.Clone(files)
