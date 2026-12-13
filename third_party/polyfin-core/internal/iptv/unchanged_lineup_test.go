@@ -48,7 +48,7 @@ func TestVivoAPKUnchangedLineupWritesNothing(t *testing.T){
 	list:=newPlaylistServer(t,body)
 	source:=must(e.service.Add(ctx,scope,NewSource{Name:"Fixture",Account:Account{Kind:addons.KindM3U,URL:list.url}},false)).ID
 	alpha:=byName(e.lineup(source),"Alpha")
-	if alpha.ID==""{t.Fatal("missing fixture channel")}
+	if alpha.ID==(accounts.ID{}){t.Fatal("missing fixture channel")}
 	must(e.service.UpdateChannel(ctx,scope,source,alpha.ID,ChannelChanges{Name:&Nullable[string]{Value:new("Alpha custom")},Enabled:new(false)}))
 	before:=lineupTupleVersions(t,e,source)
 	if err:=e.service.Refresh(ctx,scope,source,false);err!=nil{t.Fatal(err)}
@@ -60,7 +60,7 @@ func TestVivoAPKUnchangedLineupWritesNothing(t *testing.T){
 	if err:=e.service.Refresh(ctx,scope,source,false);err!=nil{t.Fatal(err)}
 	var logo string
 	var enabled bool
-	if err:=e.service.db.QueryRow(ctx,"SELECT provider_logo,enabled FROM iptv_lineup WHERE addon_id=$1 AND id=$2",source,alpha.ID).Scan(&logo,&enabled);err!=nil||logo!="https://logos.example/new.png"||enabled{
+	if err:=e.service.db.QueryRow(ctx,"SELECT provider_logo,enabled FROM iptv_lineup WHERE addon_id=$1 AND item_id=$2",source,alpha.ID).Scan(&logo,&enabled);err!=nil||logo!="https://logos.example/new.png"||enabled{
 		t.Fatalf("changed provider row or override not retained: %v",err)
 	}
 	after:=lineupTupleVersions(t,e,source)
