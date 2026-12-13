@@ -738,7 +738,9 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if filter, ok := stateFilterOf(r); ok {
-		h.stateListing(w, r, user, filter, parent, hasParent, start, limit)
+		if !hasParent || !h.commercialStateListing(w, r, user, filter, parent, start, limit) {
+			h.stateListing(w, r, user, filter, parent, hasParent, start, limit)
+		}
 		return
 	}
 	if !hasParent {
@@ -789,6 +791,15 @@ func (h *Handler) items(w http.ResponseWriter, r *http.Request) {
 	if sort, ok := storedSortOf(r); ok && (h.storedListing(w, r, user, parent, genre, rating, sort, fields, keep, start, limit) ||
 		h.catalogListing(w, r, user, parent, genre, rating, sort, fields, keep, start, limit)) {
 		return
+	}
+	if commercialStateSorted(r) {
+		whole := limit
+		if wholeListing(r) {
+			whole = library.WholeListing
+		}
+		if h.commercialStateListing(w, r, user, stateFilter{}, parent, start, whole) {
+			return
+		}
 	}
 	asked := time.Now()
 	ctx := listingContext(r, keep)
