@@ -70,12 +70,12 @@
   "vps_cleanup_commit": "4e9cca4414367179797872fdb612b54cece3d0ae",
   "post_install_vod_validation": {
     "status": "PASS_SYNTHETIC_MEDIA_ONLY",
-    "run": 48994357697,
-    "head_commit": "2fa7371b23e043c296aec7759a7d167a7514a1f1",
-    "job": 150695943204,
-    "completed_at": "2026-12-12T16:21:29Z",
+    "run": 49033978623,
+    "head_commit": "4aa2a927e46e6291622be4b3a717f3b0d84c9f70",
+    "job": 150824325606,
+    "completed_at": "2026-12-12T22:49:36Z",
     "native_tree": "6d9d4683d0a30c82b20a5a2251421fda07db8f7f",
-    "fixture_blob": "3f8cc821b1ca74319fef7889f1eb0d5686989d4c",
+    "fixture_blob": "4148ef4e9655df0763ad2156e300fe073ec020a3",
     "subtitles_per_title": 12,
     "audio_tracks_per_title": 2,
     "formats": [
@@ -85,10 +85,56 @@
     "original_tests": [
       "TestATrackSwitchStaysOnTheVersionPlayed",
       "TestPlayersGetSubtitleFilesAtTheAddressPlaybackInfoGave",
-      "TestEmbeddedStreamSubtitlesFollowTheDescription"
+      "TestEmbeddedStreamSubtitlesFollowTheDescription",
+      "TestWholeExtractedTracksAreExternalSubtitles"
     ],
     "physical_client_acceptance": "NOT_RUN",
-    "production_changed": false
+    "production_changed": false,
+    "vod_gate_completed_at": "2026-12-12T22:36:15.2095801Z",
+    "android_integrated_fixture": {
+      "status": "PASS_SYNTHETIC_MEDIA_ONLY",
+      "embedded_choices_passed": 6,
+      "profiles": [
+        "jellyfin-android-2.7.3-integrated"
+      ]
+    },
+    "web_mkv_fixture": {
+      "status": "PASS_SYNTHETIC_CUES_ONLY",
+      "profile": "jellyfin-web-12.4-chrome",
+      "external_choices_passed": 3,
+      "vtt_http_200": 3,
+      "track_events_http_200": 3,
+      "selected_indices": [
+        13,
+        3,
+        13
+      ]
+    },
+    "web_mp4_initial_fixture": {
+      "status": "UNAVAILABLE_UPSTREAM",
+      "delivery_method": "Drop",
+      "selected_indices": [
+        13,
+        3,
+        13
+      ],
+      "direct_play": [
+        false,
+        true,
+        false
+      ],
+      "supports_transcoding": [
+        true,
+        true,
+        true
+      ],
+      "external_choices_passed": 0
+    },
+    "previous_evidence": {
+      "run": 48994357697,
+      "head_commit": "2fa7371b23e043c296aec7759a7d167a7514a1f1",
+      "receipt_at_commit": "4aa2a927e46e6291622be4b3a717f3b0d84c9f70"
+    }
   },
   "latest_physical_audit": {
     "schema": 1,
