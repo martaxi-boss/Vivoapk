@@ -1,5 +1,7 @@
 package jellyfin
 
+// VIVOAPK_TEST_EXPECT_MP4_EXTERNAL=1
+
 import (
 	"bytes"
 	"context"
@@ -36,7 +38,7 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 	dir := t.TempDir()
 	languages := []string{"eng", "spa", "fra", "deu", "ita", "nld", "swe", "dan", "nor", "fin", "por", "pol"}
 	captions := make([]string,len(languages))
-	for i, lang := range languages { captions[i]=fmt.Sprintf("VIVOAPK FIXTURE %02d %s",i,lang) }
+	for i, lang := range languages { captions[i]=fmt.Sprintf("VIVOAPK FIXTURE %02d %s — tradução çã",i,lang) }
 	for i, caption := range captions {
 		data := "1\n00:00:01,000 --> 00:00:04,000\n" + caption + "\n"
 		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("sub%d.srt", i)), []byte(data), 0600); err != nil {
@@ -68,6 +70,7 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 		if err != nil { t.Fatal(err) }
 		media[format.path] = data
 	}
+	media["/movie/user/secret/14.mp4"]=media["/series/user/secret/13.mp4"]
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if data, ok := media[r.URL.Path]; ok {
 			http.ServeContent(w, r, filepath.Base(r.URL.Path), time.Time{}, bytes.NewReader(data))
@@ -83,11 +86,15 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 		case "get_vod_categories", "get_series_categories":
 			v = []map[string]any{{"category_id":"1","category_name":"Fixture"}}
 		case "get_vod_streams":
-			v = []map[string]any{{"stream_id":11,"name":"Fixture Movie","category_id":"1","container_extension":"mkv"}}
+			v = []map[string]any{{"stream_id":11,"name":"Fixture Movie","category_id":"1","container_extension":"mkv"},{"stream_id":14,"name":"Fixture MP4 Movie","category_id":"1","container_extension":"mp4"}}
 		case "get_series":
 			v = []map[string]any{{"series_id":12,"name":"Fixture Series","category_id":"1"}}
 		case "get_vod_info":
-			v = map[string]any{"info":map[string]any{},"movie_data":map[string]any{"stream_id":11,"name":"Fixture Movie","container_extension":"mkv"}}
+			if r.URL.Query().Get("vod_id")=="14" {
+				v=map[string]any{"info":map[string]any{},"movie_data":map[string]any{"stream_id":14,"name":"Fixture MP4 Movie","container_extension":"mp4"}}
+			} else {
+				v=map[string]any{"info":map[string]any{},"movie_data":map[string]any{"stream_id":11,"name":"Fixture Movie","container_extension":"mkv"}}
+			}
 		case "get_series_info":
 			v = map[string]any{"info":map[string]any{},"episodes":map[string]any{"1":[]map[string]any{{"id":"13","episode_num":1,"title":"Fixture Episode","container_extension":"mp4","info":map[string]any{"duration_secs":6}}}}}
 		default:
@@ -126,7 +133,12 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 	auth := strings.Replace(strings.Replace(app("phone",token),"Test App","Jellyfin for Android",1),"1.0.0","2.7.3",1)
 	views := s.viewsByType(t,token)
 	var movies, series, episodes QueryResult
-	if code:=s.get(t,"/Items?ParentId="+views["movies"]+"&Limit=10",token,&movies); code!=http.StatusOK || len(movies.Items)!=1 { t.Fatalf("movie listing: %d / %d",code,len(movies.Items)) }
+	if code:=s.get(t,"/Items?ParentId="+views["movies"]+"&Limit=10",token,&movies); code!=http.StatusOK || len(movies.Items)!=2 { t.Fatalf("movie listing: %d / %d",code,len(movies.Items)) }
+	movieID,mp4MovieID:="",""
+	for _,item:=range movies.Items {
+		if strings.Contains(item.Name,"MP4") {mp4MovieID=item.Id} else {movieID=item.Id}
+	}
+	if movieID==""||mp4MovieID==""||movieID==mp4MovieID {t.Fatal("missing separate MKV and MP4 movies")}
 	if code:=s.get(t,"/Items?ParentId="+views["tvshows"]+"&Limit=10",token,&series); code!=http.StatusOK || len(series.Items)!=1 { t.Fatalf("series listing: %d / %d",code,len(series.Items)) }
 	if code:=s.get(t,"/Shows/"+series.Items[0].Id+"/Episodes",token,&episodes); code!=http.StatusOK || len(episodes.Items)!=1 { t.Fatalf("episode listing: %d / %d",code,len(episodes.Items)) }
 	profile := playbackSetup{testServer:s}.profile(t,"jellyfin-android-2.7.3-integrated")
@@ -137,7 +149,8 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 	webToken := s.signIn("fixture-vod","browser")
 	webAuth := strings.Replace(strings.Replace(app("browser",webToken),"Test App","Jellyfin Web",1),"1.0.0","12.4.0",1)
 	for _, tc := range []struct{ kind, id, codec, ext, origin string }{
-		{"movie",movies.Items[0].Id,"subrip","mkv","/movie/user/secret/11.mkv"},
+		{"movie",movieID,"subrip","mkv","/movie/user/secret/11.mkv"},
+		{"mp4movie",mp4MovieID,"mov_text","mp4","/movie/user/secret/14.mp4"},
 		{"episode",episodes.Items[0].Id,"mov_text","mp4","/series/user/secret/13.mp4"},
 	} {
 		t.Run(tc.kind,func(t *testing.T){
@@ -151,7 +164,12 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 			audio := map[string]int{}
 			for i, stream := range source.MediaStreams {
 				if stream.Index != i { t.Fatalf("native media index mismatch: position=%d index=%d",i,stream.Index) }
-				if stream.Type=="Subtitle" && stream.Codec==tc.codec { indices[stream.Language]=stream.Index }
+				if stream.Type=="Subtitle" {
+					want:=tc.codec
+					if tc.codec=="mov_text" {want="subrip"}
+					if stream.Codec!=want {t.Fatalf("Android subtitle MIME codec index=%d got=%q want=%q",stream.Index,stream.Codec,want)}
+					indices[stream.Language]=stream.Index
+				}
 				if stream.Type=="Audio" { audio[stream.Language]=stream.Index }
 			}
 			if len(indices)!=len(languages) || len(audio)!=2 { t.Fatalf("native track metadata: subtitles=%d audio=%d",len(indices),len(audio)) }
@@ -163,6 +181,36 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 			ptAudio,enAudio:=find(audio,"por","pt"),find(audio,"eng","en")
 			if pt<10 || en==pt || ptAudio==enAudio { t.Fatal("fixture did not exercise high track indices") }
 			sourceID:=source.Id
+			if tc.codec=="mov_text" {
+				// Verify each subtitle that the official Android queue
+				// attaches before playback, not merely its menu entry.
+				checked:=0
+				for _,stream:=range source.MediaStreams {
+					if stream.Type!="Subtitle" {continue}
+					captionIndex:=stream.Index-3
+					if captionIndex<0||captionIndex>=len(captions)||stream.Codec!="subrip"||stream.DeliveryMethod!="External"||stream.IsExternal||stream.DeliveryUrl==""||stream.TimeBase!="1/1000" {
+						t.Fatalf("incorrect Android external subtitle metadata index=%d codec=%q method=%q",stream.Index,stream.Codec,stream.DeliveryMethod)
+					}
+					address,err:=url.Parse(stream.DeliveryUrl)
+					if err!=nil||!strings.HasSuffix(address.Path,"/Stream.srt")||strings.Contains(stream.DeliveryUrl,token) {t.Fatalf("invalid Android SRT URL for index=%d",stream.Index)}
+					status,captionText:=s.subtitleText(t,stream.DeliveryUrl)
+					cues,err:=subtitles.Parse([]byte(captionText))
+					if status!=http.StatusOK||err!=nil||len(cues)!=1 {t.Fatalf("Android SRT missing: index=%d HTTP=%d cues=%d err=%v",stream.Index,status,len(cues),err)}
+					cue:=cues[0]
+					if strings.Join(cue.Lines,"\n")!=captions[captionIndex]||cue.Start<990*time.Millisecond||cue.Start>1010*time.Millisecond||cue.End<3990*time.Millisecond||cue.End>4010*time.Millisecond {t.Fatalf("wrong Android SRT text/time: index=%d %+v",stream.Index,cue)}
+					if checked==0 {
+						req,err:=http.NewRequestWithContext(ctx,http.MethodGet,s.url+address.Path,nil)
+						if err!=nil {t.Fatal(err)}
+						resp,err:=testClient.Do(req)
+						if err!=nil {t.Fatal(err)}
+						resp.Body.Close()
+						if resp.StatusCode>=200&&resp.StatusCode<300 {t.Fatal("unauthorized subtitle delivered")}
+					}
+					checked++
+				}
+				if checked!=len(captions) {t.Fatalf("Android verified %d/%d captions",checked,len(captions))}
+				t.Logf("COMMERCIAL_ANDROID_MP4_EXTERNAL=PASS kind=%s tracks=%d",tc.kind,checked)
+			}
 			for _,choice:=range []struct{sub,aud,caption int}{{pt,ptAudio,10},{en,enAudio,0},{-1,enAudio,-1},{pt,ptAudio,10}} {
 				status,body=s.call(http.MethodPost,"/Items/"+tc.id+"/PlaybackInfo",auth,map[string]any{"DeviceProfile":profile,"IsPlayback":true,"MediaSourceId":sourceID,"SubtitleStreamIndex":choice.sub,"AudioStreamIndex":choice.aud})
 				info=playbackInfoResponse{}
@@ -175,10 +223,11 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 					if stream.Index!=choice.sub || stream.Type!="Subtitle" {continue}
 					matched=true
 					t.Logf("ANDROID_SUBTITLE_DELIVERY kind=%s codec=%s index=%d method=%s",tc.kind,tc.codec,choice.sub,stream.DeliveryMethod)
-					if stream.DeliveryMethod=="External" {
+					if tc.codec=="mov_text" {
+						if stream.DeliveryMethod!="External"||stream.Codec!="subrip"||stream.IsExternal||stream.DeliveryUrl=="" {t.Fatalf("selected Android MOV_TEXT not converted: %q",stream.DeliveryMethod)}
 						status,subtitle:=s.subtitleText(t,stream.DeliveryUrl)
 						if status!=http.StatusOK || !strings.Contains(subtitle,captions[choice.caption]) {t.Fatalf("native external subtitle text unavailable: %d",status)}
-					} else if stream.DeliveryMethod!="Embed" { t.Fatalf("native selected subtitle delivery: %q",stream.DeliveryMethod) }
+					} else if stream.DeliveryMethod!="Embed"||stream.Codec!="subrip"||stream.DeliveryUrl!="" {t.Fatalf("SUBRIP embedded control changed: %q",stream.DeliveryMethod)}
 				}
 				if !matched { t.Fatal("selected subtitle disappeared") }
 			}
@@ -211,16 +260,9 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 			}
 			report:=map[string]any{"ItemId":tc.id,"MediaSourceId":source.Id,"PlaySessionId":info.PlaySessionId,"PlayMethod":"DirectPlay"}
 			if code,_:=s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report);code!=http.StatusNoContent{t.Fatal("native stop report",code)}
-			// The original Jellyfin Web asks for a WebVTT track, then can
-			// read the same native track as TrackEvents JSON (.js), as in
-			// upstream TestBrowsersGetTheTracksInsideFilesWithTheirFonts.
-			// For indexed Matroska, require both formats through the sealed
-			// commercial source. In the original Polyfin v0.101.1, a fresh
-			// MP4 has no Matroska subtitle index and direct play does not
-			// create a whole extracted track: deliverable must not advertise
-			// an unavailable External URL (Drop). This is an explicitly
-			// recorded feature limitation, not Web subtitle acceptance.
-			// No real media, real accounts or production changes.
+			// Original Web profile: both Matroska and the new MP4 index
+			// must deliver actual WebVTT and TrackEvents, with no remux
+			// or pre-seeded extracted rows to manufacture the result.
 			for _,choice:=range []struct{sub,aud,caption int}{{pt,ptAudio,10},{en,enAudio,0},{pt,ptAudio,10}} {
 				status,body=s.call(http.MethodPost,"/Items/"+tc.id+"/PlaybackInfo",webAuth,map[string]any{"DeviceProfile":webProfile,"IsPlayback":true,"MediaSourceId":sourceID,"SubtitleStreamIndex":choice.sub,"AudioStreamIndex":choice.aud})
 				var webInfo playbackInfoResponse
@@ -236,21 +278,7 @@ func TestVivoAPKCommercialVODMultiTrackParity(t *testing.T) {
 					if stream.Type!="Subtitle" || stream.Index!=choice.sub {continue}
 					matched=true
 					t.Logf("WEB_SUBTITLE_DELIVERY kind=%s codec=%s index=%d method=%s direct=%t transcode=%t",tc.kind,tc.codec,choice.sub,stream.DeliveryMethod,ws.SupportsDirectPlay,ws.SupportsTranscoding)
-					if tc.codec=="mov_text" {
-						// No remux or synthetic extracted rows have been created.
-						// indexedStreams in the original indexed.go admits
-						// Matroska only. Require the exact observed contract,
-						// not a Skip and not success for external MP4 subtitles.
-						// DirectPlay is an independent decision: the captured Web
-						// profile refuses secondary audio and can choose HLS.
-						// Neither decision can create a completed extraction merely
-						// by returning PlaybackInfo. Only check subtitle delivery here.
-						if stream.DeliveryMethod!="Drop" || stream.DeliveryUrl!="" {
-							t.Fatalf("unexpected initial native MP4 Web contract: index=%d direct=%v method=%q",choice.sub,ws.SupportsDirectPlay,stream.DeliveryMethod)
-						}
-						t.Logf("COMMERCIAL_WEB_MP4_INITIAL_EXTERNAL=UNAVAILABLE_UPSTREAM kind=%s index=%d method=Drop direct=%t transcode=%t",tc.kind,choice.sub,ws.SupportsDirectPlay,ws.SupportsTranscoding)
-						continue
-					}
+					if tc.codec=="mov_text"&&(stream.Codec!="webvtt"||stream.IsExternal) {t.Fatalf("Web MP4 output MIME/index metadata incorrect: %q",stream.Codec)}
 					if stream.DeliveryMethod!="External" || stream.DeliveryUrl=="" {
 						t.Fatalf("Web selected text track not external: index=%d method=%q",choice.sub,stream.DeliveryMethod)
 					}
