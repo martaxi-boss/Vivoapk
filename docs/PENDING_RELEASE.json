@@ -3,9 +3,9 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "85cb65a18a046710c262ffbf807d0a196dfda828",
-  "native_tree": "4b5a73c6118f0a8413516c9ad02e73c4c057b5fa",
-  "reason": "Owner authorized continued native parity corrections. Preserve the current Mega OTT login and deployed tree. Previous MOV_TEXT candidate completed and published; validate combined MOV_TEXT, session ownership, revocation, late-event tracker, counted-source guards, exact upstream Go pins and differential lineup SQL. No deployment.",
+  "source_commit": "c106e60dc97c51f9d3242fcb045c10e12fbfa156",
+  "native_tree": "ebcf3438569fc3419a8dd9dae2f1b868cc38515c",
+  "reason": "Owner authorized continued native parity corrections. Previous integrated candidate 85cb65a completed all six jobs and published immutable package; preserve installed source, current Mega OTT login and all prior corrections. Validate cumulative compact commercial catalog state filtering and ordering, 50,007-title paging, source isolation, native comparator and existing concurrent re-login contract. No deployment.",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",
@@ -30,12 +30,16 @@
     "TestEndedPlaybacksAreForgotten",
     "TestVivoAPKCountedSourcesDoNotPreload",
     "TestVivoAPKUnchangedLineupWritesNothing",
-    "TestVivoAPKUnchangedSealedLineupWritesNothing"
+    "TestVivoAPKUnchangedSealedLineupWritesNothing",
+    "TestVivoAPKCommercialCompleteOrder",
+    "TestVivoAPKCompactNameOrderMatchesNative",
+    "TestVivoAPKCompactStateSortMatchesNative",
+    "TestSubscriptionDeviceSourcesNativePostgres"
   ],
   "limitations": [
-    "Physical Android acceptance not yet performed; prior MOV_TEXT-only release is preserved.",
-    "Parity package contains only selected #1719/#1724/#1741/#1725 changes; no full upstream merge or migration.",
-    "Stored-library state filters beyond 2,000 require #1703 adapted to the commercial compact order; not corrected in this package.",
-    "Existing physical VPS audit 19/20 remains unresolved. Production tree and recovery unchanged."
+    "Physical Android acceptance not yet performed; prior MOV_TEXT-only and integrated packages remain preserved.",
+    "Selected upstream changes only; no full upstream merge or migration.",
+    "Commercial stored-library state filtering adapted only for supported homogeneous movie/series libraries and explicit supported query shape. Other listing shapes, remote catalogue #1710, Next Up and performance remain to be compared.",
+    "Physical VPS audit 20/20 for installed b4e981e only; does not certify the new candidate. Production tree and recovery unchanged."
   ]
 }

@@ -857,9 +857,8 @@ func (h *Handler) remuxError(w http.ResponseWriter, r *http.Request, remux playb
 
 // stopEncodings answers DELETE /Videos/ActiveEncodings, which apps send
 // when they leave a remux, for instance to play another audio track.
-// Another user's play session is left alone (see ownsPlaySession).
 func (h *Handler) stopEncodings(w http.ResponseWriter, r *http.Request) {
-	if session := query(r, "playSessionId"); session != "" && h.ownsPlaySession(r.Context(), session) {
+	if session := query(r, "playSessionId"); session != "" {
 		h.Playback.StopRemux(session)
 	}
 	w.WriteHeader(http.StatusNoContent)

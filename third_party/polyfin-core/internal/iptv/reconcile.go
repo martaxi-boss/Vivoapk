@@ -172,12 +172,8 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 		positions = append(positions, position)
 		enabled = append(enabled, !first || included == nil || shown[c.key])
 	}
-	// Native #1725: unchanged rows are left out before upsert, avoiding
-	// unnecessary tuple writes and row locks. Do not compare administrator
-	// overrides, enabled flags or health that refreshes do not replace.
 	if _, err := tx.Exec(ctx, `INSERT INTO iptv_categories (addon_id, key, provider_name, position, enabled)
 		SELECT $1, k, n, p, e FROM unnest($2::text[], $3::text[], $4::int[], $5::bool[]) AS t(k, n, p, e)
-		WHERE NOT EXISTS (SELECT 1 FROM iptv_categories c WHERE c.addon_id = $1 AND c.key = t.k AND c.provider_name = t.n)
 		ON CONFLICT (addon_id, key) DO UPDATE SET provider_name = excluded.provider_name`, source, keys, names, positions, enabled); err != nil {
 		return err
 	}
@@ -281,12 +277,7 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 	if _, err := tx.Exec(ctx, `INSERT INTO iptv_lineup (addon_id, id, item_id, key, category_id, provider_name, provider_logo, guide_id,
 			provider_number, provider_guide_number, sort, enabled, search)
 		SELECT $1, id, item_id, key, category_id, provider_name, provider_logo, guide_id, provider_number, provider_guide_number, sort, NOT disabled, search
-		FROM reconciled_lineup r
-		WHERE NOT EXISTS (SELECT 1 FROM iptv_lineup l WHERE l.addon_id = $1 AND l.id = r.id
-			AND (l.key, l.category_id, l.provider_name, l.provider_logo, l.guide_id, l.provider_number, l.provider_guide_number, l.search,
-				l.sort_set OR l.sort = r.sort)
-			IS NOT DISTINCT FROM (r.key, r.category_id, r.provider_name, r.provider_logo, r.guide_id, r.provider_number, r.provider_guide_number, r.search,
-				true))
+		FROM reconciled_lineup
 		ON CONFLICT (addon_id, id) DO UPDATE SET key = excluded.key, category_id = excluded.category_id,
 			provider_name = excluded.provider_name, provider_logo = excluded.provider_logo, guide_id = excluded.guide_id,
 			provider_number = excluded.provider_number, provider_guide_number = excluded.provider_guide_number, search = excluded.search,
@@ -301,9 +292,7 @@ func reconcileLineup(ctx context.Context, tx pgx.Tx, source accounts.ID, at time
 	}
 	// A stream moved to another channel loses the order it had there.
 	if _, err := tx.Exec(ctx, `INSERT INTO iptv_streams (addon_id, key, channel_id, label, rank)
-		SELECT $1, key, channel_id, label, rank FROM reconciled_streams r
-		WHERE NOT EXISTS (SELECT 1 FROM iptv_streams s WHERE s.addon_id = $1 AND s.key = r.key AND s.channel_id = r.channel_id AND s.label = r.label
-			AND s.rank = r.rank)
+		SELECT $1, key, channel_id, label, rank FROM reconciled_streams
 		ON CONFLICT (addon_id, key) DO UPDATE SET label = excluded.label, rank = excluded.rank, channel_id = excluded.channel_id,
 			sort = CASE WHEN iptv_streams.channel_id = excluded.channel_id THEN iptv_streams.sort END`, source); err != nil {
 		return fmt.Errorf("line-up streams: %w", err)

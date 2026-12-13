@@ -118,15 +118,6 @@ func (w *meteredWriter) WriteHeader(status int) {
 }
 
 func (w *meteredWriter) Write(p []byte) (int, error) {
-	// Like upstream #1719, stop sending even cached file bytes once
-	// access ends. The commercial lease already cancels this request
-	// on native sign-out or its subscription deadline; ServeContent
-	// itself does not observe that context.
-	if w.r != nil {
-		if err := w.r.Context().Err(); err != nil {
-			return 0, err
-		}
-	}
 	w.start(http.StatusOK)
 	n, err := w.ResponseWriter.Write(p)
 	if w.meter != nil {

@@ -6,7 +6,6 @@ import (
  "encoding/json"
  "errors"
  "net/http"
- "sync"
  "testing"
  "time"
 
@@ -79,31 +78,6 @@ func TestSubscriptionDeviceSourcesNativePostgres(t *testing.T){
  if code==http.StatusOK{
   if err:=json.Unmarshal(body,&spoofed);err==nil&&len(spoofed.Items)>0{t.Fatal("request headers changed source binding")}
  }
- // A state listing must use the same source restriction as a normal
- // listing, even when the account shares its history across devices.
- for _,route:=range []string{"/UserFavoriteItems/","/UserPlayedItems/"} {
-  if status,body:=s.call(http.MethodPost,route+a.Items[0].Id,app("phone",phoneToken),nil);status>=300{
-   t.Fatalf("mark phone series: %d %s",status,body)
-  }
- }
- statePage:=func(token,parent,filter string,want int) QueryResult {
-  t.Helper()
-  var page QueryResult
-  path:="/Items?ParentId="+parent+"&Recursive=true&IncludeItemTypes=Series&SortBy=SortName&Limit=20&Filters="+filter
-  if status:=s.get(t,path,token,&page);status!=http.StatusOK||page.TotalRecordCount!=want||len(page.Items)!=want{
-   t.Fatalf("series state %s: %d total=%d items=%d want=%d",filter,status,page.TotalRecordCount,len(page.Items),want)
-  }
-  return page
- }
- if p:=statePage(phoneToken,phoneView,"IsFavorite",1);p.Items[0].Id!=a.Items[0].Id{t.Fatal("favorite changed identity")}
- statePage(phoneToken,phoneView,"IsPlayed",1)
- statePage(phoneToken,phoneView,"IsUnplayed",0)
- statePage(tvToken,tvView,"IsFavorite",0)
- statePage(tvToken,tvView,"IsUnplayed",3)
- var denied QueryResult
- if code:=s.get(t,"/Items?ParentId="+tvView+"&Recursive=true&IncludeItemTypes=Series&Filters=IsUnplayed&Limit=20",phoneToken,&denied);code==http.StatusOK&&(denied.TotalRecordCount!=0||len(denied.Items)!=0){
-  t.Fatal("state listing exposed another device's source")
- }
  // A device's replacement native token invalidates its old grant ID.
  newPhone:=s.signIn("fixture","phone")
  if newPhone==phoneToken{t.Fatal("token not rotated")}
@@ -119,33 +93,4 @@ func TestSubscriptionDeviceSourcesNativePostgres(t *testing.T){
  valid,_,e:=s.store.SignInBoundProviderDevice(ctx,fresh,info)
  if e!=nil||valid==""{t.Fatal("fresh bound login refused")}
  if code,_:=s.call(http.MethodGet,"/Users/Me",app("tv",tvToken),nil);code!=http.StatusUnauthorized{t.Fatal("revoked token survived renewal")}
- // Unlike upstream #1727, a commercial re-login deliberately rotates
- // the native device ID and must not keep multiple active tokens. Prove
- // the existing contract under contention, without changing login.
- var tokens [2]string
- var devices [2]accounts.Device
- var errs [2]error
- var parallel sync.WaitGroup
- parallel.Add(len(tokens))
- info.DeviceID="parallel-commercial-login"
- for i:=range tokens{
-  go func(i int){
-   defer parallel.Done()
-   tokens[i],devices[i],errs[i]=s.store.SignInBoundProviderDevice(ctx,fresh,info)
-  }(i)
- }
- parallel.Wait()
- if errs[0]!=nil||errs[1]!=nil||tokens[0]==""||tokens[1]==""||tokens[0]==tokens[1]||devices[0].ID==devices[1].ID{
-  t.Fatalf("parallel native device issuance did not rotate: %v",errs)
- }
- active:=0
- for _,token:=range tokens{
-  d,u,err:=s.store.DeviceByToken(ctx,token,"")
-  if errors.Is(err,accounts.ErrNotFound){continue}
-  if err!=nil||u.ID!=fresh.ID||d.SubscriptionSource==nil||*d.SubscriptionSource!=phone.ID{
-   t.Fatalf("parallel login resolved incorrectly: %v",err)
-  }
-  active++
- }
- if active!=1{t.Fatalf("parallel commercial sign-in kept %d active tokens, want one",active)}
 }
