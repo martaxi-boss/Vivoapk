@@ -1,0 +1,41 @@
+{
+  "schema": 2,
+  "project": "VivoAPK",
+  "status": "VALIDATE_AND_PUBLISH",
+  "deploy": false,
+  "source_commit": "85cb65a18a046710c262ffbf807d0a196dfda828",
+  "native_tree": "4b5a73c6118f0a8413516c9ad02e73c4c057b5fa",
+  "reason": "Owner authorized continued native parity corrections. Preserve the current Mega OTT login and deployed tree. Previous MOV_TEXT candidate completed and published; validate combined MOV_TEXT, session ownership, revocation, late-event tracker, counted-source guards, exact upstream Go pins and differential lineup SQL. No deployment.",
+  "required_tests": [
+    "TestMP4SubtitleIndex",
+    "TestMP4SubtitleEditAndEncoding",
+    "TestMP4SubtitleRangeBudget",
+    "TestMP4TimedTextStableIDs",
+    "TestVivoAPKCommercialVODMultiTrackParity",
+    "TestATrackSwitchStaysOnTheVersionPlayed",
+    "TestPlayersGetSubtitleFilesAtTheAddressPlaybackInfoGave",
+    "TestEmbeddedStreamSubtitlesFollowTheDescription",
+    "TestWholeExtractedTracksAreExternalSubtitles",
+    "TestAnotherMembersPlaySessionLeavesTheirSessionAsItWas",
+    "TestAnotherMembersPlaySessionIsNotStopped",
+    "TestAnAPIKeyStopsThePlaySessionItWasGiven",
+    "TestWhoOwnsAPlaySession",
+    "TestVivoAPKSealedPlaySessionOwnership",
+    "TestVivoAPKRevocationStopsMeteredCachedBytes",
+    "TestAStopOfWhatTheDeviceDoesNotPlayIsToldOnce",
+    "TestALateStopOfTheTitleBeforeEndsNothing",
+    "TestAStopAfterTheSweepIsNotToldAgain",
+    "TestAProgressTrailingItsStopStartsNothing",
+    "TestAProgressAfterTheSweepStartsAgain",
+    "TestEndedPlaybacksAreForgotten",
+    "TestVivoAPKCountedSourcesDoNotPreload",
+    "TestVivoAPKUnchangedLineupWritesNothing",
+    "TestVivoAPKUnchangedSealedLineupWritesNothing"
+  ],
+  "limitations": [
+    "Physical Android acceptance not yet performed; prior MOV_TEXT-only release is preserved.",
+    "Parity package contains only selected #1719/#1724/#1741/#1725 changes; no full upstream merge or migration.",
+    "Stored-library state filters beyond 2,000 require #1703 adapted to the commercial compact order; not corrected in this package.",
+    "Existing physical VPS audit 19/20 remains unresolved. Production tree and recovery unchanged."
+  ]
+}
