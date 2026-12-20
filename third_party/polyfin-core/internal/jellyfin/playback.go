@@ -1334,7 +1334,12 @@ func (h *Handler) fastStart(r *http.Request, version library.Version, decision p
 // plays after (see playback.Service.FillSubtitles).
 func (h *Handler) deliverable(ctx context.Context, decision playback.Decision, streams []playback.MediaStream, version library.Version, analysis media.Analysis, streamed bool) (awaited bool) {
 	files := subtitleFiles(streams)
-	whole := h.Playback.SubtitlesExtracted(ctx, version.ID, analysis.Duration)
+	// Direct playback, including embedded tracks, must not wait for an
+	// extraction it does not use. Check the cache only for an embedded
+	// text track that needs to be delivered as a separate file.
+	whole := sync.OnceValue(func() bool {
+		return h.Playback.SubtitlesExtracted(ctx, version.ID, analysis.Duration)
+	})
 	// The index is read only when an embedded track would go out as a file.
 	var located map[int]bool
 	locate := func(stream int) bool {
@@ -1355,7 +1360,7 @@ func (h *Handler) deliverable(ctx context.Context, decision playback.Decision, s
 		pgs := !stream.IsExternal && playback.PGSSubtitle(analysis, stream.Index-files)
 		switch {
 		case delivery.Method == "Embed" && !stream.IsExternal && decision.DirectPlay:
-		case delivery.Method == "External" && (stream.IsExternal || (extractable && (whole || locate(stream.Index-files))) ||
+		case delivery.Method == "External" && (stream.IsExternal || (extractable && (whole() || locate(stream.Index-files))) ||
 			(pgs && locate(stream.Index-files))):
 		case delivery.Method == "Hls" && streamed && (stream.IsExternal || extractable):
 		case delivery.Method == "Encode" && streamed && decision.Video != nil && stream.Index == decision.SubtitleStreamIndex &&
