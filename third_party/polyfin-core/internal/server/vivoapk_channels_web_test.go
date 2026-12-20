@@ -428,6 +428,80 @@ async function checkVOD(kind,parent) {
 	}
 	t.Log(strings.TrimSpace(string(out)))
 
+
+	// Use the original Jellyfin Web 12.4 OSD trigger and actionSheet DOM:
+	// labels are visual only and must not change the selector's data-id.
+	t.Run("subtitleDuplicateLabels", func(t *testing.T) {
+		const subtitleHarness = `
+const assert=require('node:assert/strict')
+const vm=require('node:vm')
+const script=require('node:fs').readFileSync(0,'utf8')
+const events={}, observers=[], timers=[]
+const html={removeAttribute(){}}
+function element(tag, classes) {
+  return {nodeType:1, tagName:tag.toUpperCase(), parentNode:null, textContent:'',
+    classList:{contains:c=>classes.indexOf(c)>=0}}
+}
+const body=element('body',[])
+const doc={body,documentElement:html,querySelector:()=>null,
+  addEventListener:(name, fn)=>{(events[name]||=[]).push(fn)}}
+const win={MutationObserver:class {
+  constructor(fn){this.fn=fn;this.closed=false;observers.push(this)}
+  observe(target,opts){assert.equal(target,body);assert.equal(opts.childList,true)}
+  disconnect(){this.closed=true}
+}}
+vm.runInNewContext(script,{window:win,document:doc,location:{hash:'#/videoosd'},
+  addEventListener:(name,fn)=>{(events[name]||=[]).push(fn)},
+  setTimeout(fn){timers.push(fn);return timers.length}, clearTimeout(){}})
+function click(kind, isVideo=true){
+  const button=element('button',[kind]);button.closest=s=>isVideo && s==='#videoOsdPage'?element('div',[]):null
+  const icon=element('span',[]);icon.parentNode=button
+  for(const fn of events.click||[])fn({target:icon})
+}
+function dialog(entries){
+  const rows=entries.map(([id,text])=>{
+    const row=element('button',['actionSheetMenuItem']); const label=element('div',['actionSheetItemText']);label.textContent=text
+    row.label=label;row.getAttribute=key=>key==='data-id'?String(id):null
+    row.querySelector=s=>s==='.actionSheetItemText'?label:null
+    return row
+  })
+  const dlg=element('div',['actionSheet']);dlg.querySelectorAll=()=>rows
+  const wrapper=element('div',['dialogContainer']);wrapper.querySelector=s=>s==='.actionSheet'?dlg:null
+  return {dlg,rows,wrapper,labels:()=>rows.map(r=>r.label.textContent),ids:()=>rows.map(r=>r.getAttribute('data-id'))}
+}
+function inserted(where){for(const o of observers.slice())if(!o.closed)o.fn([{addedNodes:[where]}])}
+const tracks=[[-1,'Off'],['secondarysubtitle','Secondary Subtitles'],[2,'Portuguese - MOV_TEXT'],[4,'Portuguese - MOV_TEXT'],[7,'Portuguese - MOV_TEXT'],[8,'Portuguese (Brazil) - MOV_TEXT'],[9,'English - Default - MOV_TEXT']]
+const unchanged=dialog(tracks)
+click('btnAudio');inserted(unchanged.wrapper)
+click('btnSubtitles',false);inserted(unchanged.wrapper)
+assert.deepEqual(unchanged.labels(),tracks.map(x=>x[1]))
+const live=dialog(tracks)
+click('btnSubtitles');
+const unrelated=dialog([[1,'English'],[2,'English']])
+inserted(unrelated.wrapper);assert.deepEqual(unrelated.labels(),['English','English'])
+inserted(live.wrapper)
+assert.deepEqual(live.labels(),['Off','Secondary Subtitles','Portuguese - MOV_TEXT (#2)','Portuguese - MOV_TEXT (#4)','Portuguese - MOV_TEXT (#7)','Portuguese (Brazil) - MOV_TEXT','English - Default - MOV_TEXT'])
+assert.deepEqual(live.ids(),tracks.map(x=>String(x[0])))
+assert.equal(observers.filter(o=>!o.closed).length,0)
+const reopened=dialog(tracks)
+click('btnSubtitles');inserted(reopened.wrapper)
+assert.deepEqual(reopened.labels(),live.labels())
+const identicalIDs=dialog([[-1,'Off'],[2,'Portuguese'],[2,'Portuguese']])
+click('btnSubtitles');inserted(identicalIDs.wrapper)
+assert.deepEqual(identicalIDs.labels(),['Off','Portuguese','Portuguese'])
+timers.at(-1)()
+assert.equal(observers.filter(o=>!o.closed).length,0)
+console.log('VIVOAPK_WEB_SUBTITLE_LABELS_ONLY=PASS')
+`
+		check := exec.CommandContext(t.Context(), node, "-e", subtitleHarness)
+		check.Stdin = strings.NewReader(string(vivoapkChannelsOnlyScript))
+		out, err := check.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "VIVOAPK_WEB_SUBTITLE_LABELS_ONLY=PASS") {
+			t.Fatalf("subtitle label-only fallback: %v: %s", err, out)
+		}
+		t.Log(strings.TrimSpace(string(out)))
+	})
+
 	// A real Chromium DOM using the official v12.4 libraryTiles/cardBuilder
 	// structure; render the home only after the extension is already
 	// running, and finish the lazy image after the page event. Computed
