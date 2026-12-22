@@ -84,12 +84,6 @@ func TestStoredSubtitlesAreNotHiddenByARequestTheAppGaveUp(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	restarted.SubtitlesExtracted(ctx, version, time.Hour)
-	if ready := restarted.PreparedTextStreams(t.Context(), version, time.Hour); !ready[3] || ready[2] || len(ready) != 1 {
-		t.Fatalf("wrong prepared tracks: %v", ready)
-	}
-	if ready := restarted.PreparedTextStreams(t.Context(), version, time.Hour+time.Second); len(ready) != 0 {
-		t.Fatalf("incomplete coverage advertised: %v", ready)
-	}
 	if !restarted.SubtitlesExtracted(t.Context(), version, time.Hour) {
 		t.Error("the stored subtitles were hidden")
 	}

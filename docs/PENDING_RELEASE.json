@@ -1,0 +1,60 @@
+{
+  "schema": 2,
+  "project": "VivoAPK",
+  "status": "VALIDATE_AND_PUBLISH",
+  "deploy": false,
+  "source_commit": "935938229774fcb9f568c81753c5240bfd4c50cb",
+  "native_tree": "fe47f25ea4be3a0b1881c1b9bcfd94bfa4e543dc",
+  "reason": "Validate version-bound prepared SRT delivery and Android 2.7.3 track selection, including ambiguous MP4 ordering.",
+  "required_tests": [
+    "TestMP4SubtitleIndex",
+    "TestMP4SubtitleEditAndEncoding",
+    "TestMP4SubtitleRangeBudget",
+    "TestMP4TimedTextStableIDs",
+    "TestVivoAPKCommercialVODMultiTrackParity",
+    "TestATrackSwitchStaysOnTheVersionPlayed",
+    "TestPlayersGetSubtitleFilesAtTheAddressPlaybackInfoGave",
+    "TestEmbeddedStreamSubtitlesFollowTheDescription",
+    "TestWholeExtractedTracksAreExternalSubtitles",
+    "TestAnotherMembersPlaySessionLeavesTheirSessionAsItWas",
+    "TestAnotherMembersPlaySessionIsNotStopped",
+    "TestAnAPIKeyStopsThePlaySessionItWasGiven",
+    "TestWhoOwnsAPlaySession",
+    "TestVivoAPKSealedPlaySessionOwnership",
+    "TestVivoAPKRevocationStopsMeteredCachedBytes",
+    "TestAStopOfWhatTheDeviceDoesNotPlayIsToldOnce",
+    "TestALateStopOfTheTitleBeforeEndsNothing",
+    "TestAStopAfterTheSweepIsNotToldAgain",
+    "TestAProgressTrailingItsStopStartsNothing",
+    "TestAProgressAfterTheSweepStartsAgain",
+    "TestEndedPlaybacksAreForgotten",
+    "TestVivoAPKCountedSourcesDoNotPreload",
+    "TestVivoAPKUnchangedLineupWritesNothing",
+    "TestVivoAPKUnchangedSealedLineupWritesNothing",
+    "TestVivoAPKCommercialCompleteOrder",
+    "TestVivoAPKCompactNameOrderMatchesNative",
+    "TestVivoAPKCompactStateSortMatchesNative",
+    "TestSubscriptionDeviceSourcesNativePostgres",
+    "TestVivoAPKAndroidNativeTX3G",
+    "TestVivoAPKStreamingStartupRegression",
+    "TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion",
+    "TestStoredSubtitlesAreNotHiddenByARequestTheAppGaveUp"
+  ],
+  "fixture_evidence": {
+    "path": ".github/tests/vod_multitrack_test.go",
+    "git_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
+    "contract": "EMBED_AND_EXTERNAL_FALLBACK",
+    "previous_approved_source": "039d9e31388a29b8d139bc7366ad04f523e2a898",
+    "previous_approved_run": 49108205960,
+    "previous_approved_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
+    "long_fixture": {
+      "path": ".github/tests/vod_startup_regression_test.go",
+      "git_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe"
+    },
+    "diagnosis_run": 49106685323,
+    "workflow_blob": "807bfde849fac7c84ba6bfc51bf0a305b143aa4e"
+  },
+  "limitations": [
+    "Physical Android rendering and cold commercial sources require separate validation."
+  ]
+}

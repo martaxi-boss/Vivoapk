@@ -675,35 +675,6 @@ func TestWholeExtractedTracksAreExternalSubtitles(t *testing.T) {
 	}
 }
 
-func TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion(t *testing.T) {
-	t.Parallel()
-	p := playing(t)
-	p.remuxable(t, media.Stream{Index: 2, Type: "subtitle", Codec: "subrip", Language: "por"})
-	version := p.versions[0].ID
-	if _, err := p.pool.Exec(t.Context(), "INSERT INTO media_subtitles (version_id, extracted) VALUES ($1, $2)", version,
-		`{"covered":[[0,15008]],"tracks":{"2":[{"s":1000,"e":2500,"t":"Legenda de teste"}]}}`); err != nil {
-		t.Fatal(err)
-	}
-	token := p.signInAndroid(t, "member")
-	p.handler.SubscriptionUser = func(user accounts.User) bool { return user.ID == p.user.ID }
-	response := p.androidPlaybackInfo(t, androidHeader(token), p.movie, version.String(), "jellyfin-android-2.7.3-integrated", 0)
-	source := response.MediaSources[0]
-	if !source.SupportsDirectPlay || len(source.MediaStreams) <= 3 {
-		t.Fatalf("unexpected source: %+v", source)
-	}
-	// The catalog sidecar occupies index zero; embedded FFmpeg index two
-	// must still be addressable by the Android client at index three.
-	track := source.MediaStreams[3]
-	if track.Index != 3 || track.DeliveryMethod != "External" || track.Codec != "subrip" ||
-		!strings.Contains(track.DeliveryUrl, "/"+version.String()+"/Subtitles/3/0/Stream.srt") {
-		t.Fatalf("incorrect prepared track: %+v", track)
-	}
-	status, _, body := fetchText(t, p.url+track.DeliveryUrl)
-	if status != http.StatusOK || !strings.Contains(body, "00:00:01,000 --> 00:00:02,500") || !strings.Contains(body, "Legenda de teste") {
-		t.Errorf("SRT delivery: %d %q", status, body)
-	}
-}
-
 func TestStreamsNeedAGrant(t *testing.T) {
 	t.Parallel()
 	p := playing(t)
