@@ -3,8 +3,8 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "935938229774fcb9f568c81753c5240bfd4c50cb",
-  "native_tree": "fe47f25ea4be3a0b1881c1b9bcfd94bfa4e543dc",
+  "source_commit": "82fcd73bcf0aeb9f586f22d9ced0bd08b3941b2b",
+  "native_tree": "47f19d784ba59fd7e8ac8c8234026b9380a0c143",
   "reason": "Validate version-bound prepared SRT delivery and Android 2.7.3 track selection, including ambiguous MP4 ordering.",
   "required_tests": [
     "TestMP4SubtitleIndex",
