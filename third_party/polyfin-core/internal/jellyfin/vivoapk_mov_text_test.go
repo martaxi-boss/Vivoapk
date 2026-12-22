@@ -53,6 +53,7 @@ func TestVivoAPKAndroidNativeTX3G(t *testing.T) {
         })
     }
     for _,test:=range []struct{name string;change func(*media.Analysis)}{
+        {"subtitle before audio",func(a *media.Analysis){a.Streams[1],a.Streams[2]=a.Streams[2],a.Streams[1];a.Streams[1].Index=1;a.Streams[2].Index=2}},
         {"cover",func(a *media.Analysis){a.Streams[0].AttachedPicture=true}},
         {"wrong container",func(a *media.Analysis){a.Format="matroska"}},
         {"unsupported text",func(a *media.Analysis){a.Streams[3].Codec="ass"}},

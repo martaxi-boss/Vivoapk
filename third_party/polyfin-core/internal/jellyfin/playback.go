@@ -1154,6 +1154,7 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 		}
 	}
 	h.preferCommercialAndroidMP4Text(r,request,version,analysis,streams,&decision)
+	h.preferPreparedAndroidText(r, request, version, analysis, streams, &decision)
 	h.logPlay(r, p.item.ID, version, decision, streamed)
 	h.queueTextCopies(r.Context(), p, decision, streams, version, analysis)
 	if h.deliverable(r.Context(), decision, streams, version, analysis, streamed) {
@@ -1215,7 +1216,7 @@ func (h *Handler) deliverSubtitles(r *http.Request, item, id, version accounts.I
 		stream.DeliveryMethod = delivery.Method
 		if delivery.Method == "External" {
 			source := id
-			if stream.Later != nil || stream.CopyOf != nil {
+			if stream.Later != nil || stream.CopyOf != nil || (!stream.IsExternal && stream.Codec == "subrip") {
 				source = version
 			}
 			// MOV_TEXT delivered as a real converted text file must describe
@@ -2104,6 +2105,16 @@ func (h *Handler) embeddedTrack(r *http.Request, item accounts.ID, stream int) (
 	analysis, ok := h.Playback.Analyzed(r.Context(), version.ID)
 	if !ok || !playback.ExtractableSubtitle(analysis, stream) {
 		return subtitleText{}, false
+	}
+	// A complete plain-text extraction is already sufficient for these codecs.
+	// An indexed read first can occupy the same input connection as the video.
+	for _, track := range analysis.Streams {
+		if track.Index == stream && (track.Codec == "subrip" || track.Codec == "mov_text") {
+			if cues, complete := h.Playback.ExtractedTrack(r.Context(), version.ID, analysis.Duration, stream); complete && len(cues) > 0 {
+				return subtitleText{cues: cues}, true
+			}
+			break
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), trackWait)
 	defer cancel()
