@@ -537,6 +537,71 @@
     if(root) markHomeTiles(root)
   }
 
+
+  // Jellyfin Web 12.4 renders the OSD subtitles as an actionSheet with
+  // the source's native Stream.Index in data-id. Only decorate duplicate
+  // button text here: PlaybackManager still uses the original DisplayTitle
+  // to choose equivalent tracks across episodes, and the same index to play.
+  var subtitleSheetWatch=null
+  function stopSubtitleSheetWatch(watch) {
+    if (!watch || subtitleSheetWatch!==watch) return
+    subtitleSheetWatch=null
+    watch.observer.disconnect()
+    clearTimeout(watch.timer)
+  }
+  function subtitleLabelKey(text) { return text.trim().toLowerCase() }
+  function labelSubtitleSheet(sheet) {
+    if (!sheet) return false
+    var rows=sheet.querySelectorAll('button.actionSheetMenuItem[data-id]')
+    var off=false, ids=Object.create(null), names=Object.create(null), tracks=[]
+    for (var i=0;i<rows.length;i++) {
+      var id=rows[i].getAttribute('data-id')
+      if (id==='-1') {off=true;continue}
+      if (id==='secondarysubtitle') continue
+      if (!/^(0|[1-9][0-9]*)$/.test(id || '') || ids[id]) return false
+      var label=rows[i].querySelector('.actionSheetItemText')
+      if (!label || !subtitleLabelKey(label.textContent)) return false
+      ids[id]=true
+      var key=subtitleLabelKey(label.textContent)
+      names[key]=(names[key] || 0)+1
+      tracks.push({label:label,key:key,id:id})
+    }
+    if (!off || !tracks.length) return false
+    tracks.forEach(function(track) {
+      if (names[track.key]<=1) return
+      var text=track.label.textContent
+      do {text+=' (#'+track.id+')'} while (names[subtitleLabelKey(text)])
+      names[subtitleLabelKey(text)]=1
+      track.label.textContent=text
+    })
+    return true
+  }
+  function watchSubtitleSheet(event) {
+    if (typeof window==='undefined' || typeof window.MutationObserver!=='function' || !document.body) return
+    var button=event.target
+    while (button && button!==document && (!button.classList || !button.classList.contains('btnSubtitles'))) button=button.parentNode
+    if (!button || button.tagName!=='BUTTON' || !button.closest) return
+    var view=button.closest('#videoOsdPage')
+    if (!view) return
+    stopSubtitleSheetWatch(subtitleSheetWatch)
+    var watch={}
+    watch.observer=new window.MutationObserver(function(records) {
+      if (view.isConnected===false || view.classList && view.classList.contains('hide')) return stopSubtitleSheetWatch(watch)
+      for (var r=0;r<records.length;r++) {
+        var added=records[r].addedNodes
+        for (var i=0;i<added.length;i++) {
+          var el=added[i]
+          if (!el.classList) continue
+          var sheet=el.classList.contains('actionSheet') ? el : el.classList.contains('dialogContainer') && el.querySelector('.actionSheet')
+          if (labelSubtitleSheet(sheet)) return stopSubtitleSheetWatch(watch)
+        }
+      }
+    })
+    subtitleSheetWatch=watch
+    watch.observer.observe(document.body,{childList:true,subtree:true})
+    watch.timer=setTimeout(function(){stopSubtitleSheetWatch(watch)},5000)
+  }
+
   function follow() {
     observeHome()
     refreshFollow()
@@ -584,6 +649,7 @@
   addEventListener('touchstart', rewrite, true)
   addEventListener('click', rewrite, true)
   addEventListener('click', preventMenu, true)
+  document.addEventListener('click', watchSubtitleSheet, true)
   addEventListener('keydown', preventMenu, true)
   addEventListener('hashchange', follow)
   addEventListener('popstate', follow)
