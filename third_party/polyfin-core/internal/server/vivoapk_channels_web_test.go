@@ -168,8 +168,10 @@ function element(tag,attrs={}) {
     click(){for(const fn of events.click||[])fn({target:this})}}
 }
 const channelId='1'.repeat(32), otherId='2'.repeat(32)
-const groupA={Id:'g:country A',Name:'EU | PORTUGAL GERAL',Count:101}
+const groupA={Id:'g:country A',Name:'Provider account label (synthetic)',Count:101}
 const groupB={Id:'g:country B',Name:'EU | FRANCE SPORTS <fixture>',Count:1}
+const groupC={Id:'g:large lineup',Name:'Large synthetic sports group',Count:20000}
+const fullTotal=groupA.Count+groupB.Count+groupC.Count
 const modernDrawer='ul[aria-labelledby="libraries-subheader"]',legacyDrawer='.mainDrawer .libraryMenuOptions'
 function drawerFixture(legacy) {
   const drawer=element(legacy?'div':'ul')
@@ -204,11 +206,15 @@ function fixture(legacy=false) {
       assert.equal(path,'LiveTv/Channels')
       requests.push({...args})
       if(rejectNext){rejectNext=false;return Promise.reject(new Error('fixture failure'))}
-      if(args.VivoAPKGroups)return Promise.resolve({Groups:reduced?[groupB]:[groupA,groupB],TotalRecordCount:reduced?1:102})
+      if(args.VivoAPKGroups)return Promise.resolve({Groups:reduced?[groupB]:[groupA,groupB,groupC],TotalRecordCount:reduced?1:fullTotal})
       const b=reduced||args.VivoAPKGroup===groupB.Id
-      return Promise.resolve({TotalRecordCount:args.IsFavorite?0:b?1:101,Items:args.IsFavorite?[]:[{
-        Id:b?otherId:channelId,Type:'TvChannel',Name:b?'Fixture B':'Fixture A',ImageTags:{Primary:'signed-fixture-tag'}
-      }]})
+      const total=args.IsFavorite?0:b?1:args.VivoAPKGroup?groupA.Count:fullTotal
+      assert.equal(args.Limit,100)
+      const count=Math.max(0,Math.min(args.Limit,total-args.StartIndex))
+      return Promise.resolve({TotalRecordCount:total,Items:Array.from({length:count},(_,i)=>({
+        Id:b?otherId:args.StartIndex+i===0?channelId:(args.StartIndex+i).toString(16).padStart(32,'0'),
+        Type:'TvChannel',Name:b?'Fixture B':'Fixture A',ImageTags:{Primary:'signed-fixture-tag'}
+      }))})
     }}
   const window={ApiClient:api}
   const emit=()=>{for(const fn of docEvents.polyfinpagechange||[])fn()}
@@ -334,9 +340,17 @@ async function checkVOD(kind,parent) {
   assert.equal(s.host.getAttribute('data-vivoapk-grouped'),'1')
   assert.equal(s.host.children.length,2)
   assert.equal(s.toolbar.getAttribute('data-vivoapk-group-toolbar'),'1')
-  assert.equal(s.requests[0].VivoAPKGroups,true)
-  assert.equal(s.requests[1].VivoAPKGroup,groupA.Id)
+  assert.equal(s.requests.length,2) // group summary and exactly one bounded page
+  assert.deepEqual(s.requests[0],{VivoAPKGroups:true,AddCurrentProgram:false})
+  assert.equal(s.requests[1].VivoAPKGroup,undefined)
+  assert.equal(s.requests[1].StartIndex,0)
+  assert.equal(s.requests[1].Limit,100)
   const panel=s.host.children[1],nav=panel.children[0],main=panel.children[1],grid=main.children[1]
+  assert.equal(nav.children[0].textContent,'Todos ('+fullTotal+')')
+  assert.equal(grid.children.length,100)
+  assert.equal(nav.children[4].textContent,groupC.Name+' ('+groupC.Count+')')
+  assert.equal(nav.children[0].getAttribute('aria-pressed'),'true')
+  assert.equal(nav.children[2].getAttribute('aria-pressed'),'false')
   assert.equal(nav.children[2].textContent,groupA.Name+' (101)')
   assert.equal(nav.children[3].textContent,groupB.Name+' (1)')
   assert.equal(grid.children[0].getAttribute('data-action'),'play')
@@ -344,6 +358,18 @@ async function checkVOD(kind,parent) {
   assert.equal(grid.children[0].getAttribute('data-serverid'),'server')
   assert.equal(grid.children[0].getAttribute('data-type'),'TvChannel')
   assert.equal(grid.children[0].children[0].src.args.tag,'signed-fixture-tag')
+  main.children[0].children[1].children[1].click()
+  await settle()
+  assert.equal(s.requests.at(-1).VivoAPKGroup,undefined)
+  assert.equal(s.requests.at(-1).StartIndex,100)
+  assert.equal(s.requests.length,3)
+  assert.equal(grid.children.length,100)
+  assert.equal(nav.children[0].getAttribute('aria-pressed'),'true')
+  nav.children[2].click()
+  await settle()
+  assert.equal(s.requests.at(-1).VivoAPKGroup,groupA.Id)
+  assert.equal(nav.children[2].getAttribute('aria-pressed'),'true')
+  assert.equal(nav.children[0].getAttribute('aria-pressed'),'false')
   nav.children[3].click()
   await settle()
   assert.equal(s.requests.at(-1).VivoAPKGroup,groupB.Id)
@@ -363,6 +389,8 @@ async function checkVOD(kind,parent) {
   s.change('#/livetv?tab=2')
   await settle()
   assert.equal(s.host.children.length,2)
+  assert.equal(s.requests.at(-1).VivoAPKGroup,undefined)
+  assert.equal(s.host.children[1].children[0].children[0].getAttribute('aria-pressed'),'true')
   s.setViewer('second')
   s.emit()
   await settle()
@@ -420,13 +448,15 @@ async function checkVOD(kind,parent) {
   console.log('VIVOAPK_WEB_NATIVE_REFRESH_BUTTON=PASS')
 })().catch(err=>{console.error(err);process.exitCode=1})
 `
-	grouped := exec.CommandContext(t.Context(), node, "-e", groupHarness)
-	grouped.Stdin = strings.NewReader(string(vivoapkChannelsOnlyScript))
-	out, err = grouped.CombinedOutput()
-	if err != nil || !strings.Contains(string(out),"VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS") || !strings.Contains(string(out),"VIVOAPK_WEB_SINGLE_VOD_PANELS=PASS") || !strings.Contains(string(out),"VIVOAPK_WEB_SINGLE_DRAWER_REFRESH=PASS") {
-		t.Fatalf("customer group panel: %v: %s",err,out)
-	}
-	t.Log(strings.TrimSpace(string(out)))
+	t.Run("providerGroupPanel", func(t *testing.T) {
+		grouped := exec.CommandContext(t.Context(), node, "-e", groupHarness)
+		grouped.Stdin = strings.NewReader(string(vivoapkChannelsOnlyScript))
+		out, err := grouped.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "VIVOAPK_WEB_PROVIDER_GROUP_PANEL=PASS") || !strings.Contains(string(out), "VIVOAPK_WEB_SINGLE_VOD_PANELS=PASS") || !strings.Contains(string(out), "VIVOAPK_WEB_SINGLE_DRAWER_REFRESH=PASS") {
+			t.Fatalf("customer group panel: %v: %s", err, out)
+		}
+		t.Log(strings.TrimSpace(string(out)))
+	})
 
 	// A real Chromium DOM using the official v12.4 libraryTiles/cardBuilder
 	// structure; render the home only after the extension is already

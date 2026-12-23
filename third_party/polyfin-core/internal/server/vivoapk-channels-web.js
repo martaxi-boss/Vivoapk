@@ -445,7 +445,9 @@
       if (r.kind==='live') ui.groups[0].Count=total
       else ui.groups=ui.groups.concat([{Name:'Recentemente adicionados',Special:'recent'},{Name:'Continuar a ver',Special:'resume'}])
       ui.groups=ui.groups.concat(groups)
-      groupPage(ui,ui.afterRefresh || !groups.length ? ui.groups[0] : groups[0],0)
+      // Live TV opens its complete paginated list, not a provider-selected category.
+      var startWithAll=r.kind==='live' || ui.afterRefresh || !groups.length
+      groupPage(ui,startWithAll ? ui.groups[0] : groups[0],0)
     }
     if (r.kind==='live') {
       groupRequest(ui,{VivoAPKGroups:true,AddCurrentProgram:false}).then(function(data){
