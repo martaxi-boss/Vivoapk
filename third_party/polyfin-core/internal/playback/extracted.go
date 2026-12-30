@@ -305,3 +305,21 @@ func (s *Service) ExtractedTrack(ctx context.Context, versionID accounts.ID, dur
 func (s *Service) SubtitlesExtracted(ctx context.Context, versionID accounts.ID, duration time.Duration) bool {
 	return duration > 0 && s.extractedOf(ctx, versionID).Covers(0, duration)
 }
+
+// PreparedTextStreams lists the non-empty tracks already extracted across the
+// complete version. Negotiating delivery never reads the media or copies cues.
+func (s *Service) PreparedTextStreams(ctx context.Context, version accounts.ID, duration time.Duration) map[int]bool {
+	x := s.extractedOf(ctx, version)
+	if duration <= 0 || !x.Covers(0, duration) {
+		return nil
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	ready := make(map[int]bool, len(x.tracks))
+	for stream, cues := range x.tracks {
+		if len(cues) > 0 {
+			ready[stream] = true
+		}
+	}
+	return ready
+}

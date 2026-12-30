@@ -1,6 +1,6 @@
 # BOOTSTRAP — contrato operacional único
 
-Vigente em 13/12/2026. O estado atual encontra-se exclusivamente em [ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md). Os JSON de produção e validação são a fonte de verdade; não copiar instruções de commits, pedidos ou relatórios históricos.
+Vigente em 30/12/2026. O estado atual encontra-se exclusivamente em [ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md). Os JSON de produção e validação são a fonte de verdade; não copiar instruções de commits, pedidos ou relatórios históricos.
 
 ## Arquitetura e limites
 

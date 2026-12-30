@@ -82,8 +82,10 @@ func nativeAndroidMP4Text(r *http.Request, request playbackInfoRequest, analysis
 		if track.Index!=i||track.AttachedPicture {return false}
 		switch track.Type {
 		case "video":
+			if i != 0 { return false }
 			video++
 		case "audio":
+			if text != 0 { return false }
 		case "subtitle":
 			if !strings.EqualFold(track.Codec,"mov_text")||!strings.EqualFold(track.CodecTag,"tx3g") {return false}
 			text++
@@ -101,4 +103,35 @@ func nativeAndroidMP4Text(r *http.Request, request playbackInfoRequest, analysis
 		embedded++
 	}
 	return video==1&&text>0&&embedded==len(analysis.Streams)
+}
+
+// A prepared SubRip file is selected by its stable external ID in the
+// integrated player, even when Media3 groups differ from container order.
+func (h *Handler) preferPreparedAndroidText(r *http.Request, request playbackInfoRequest, version library.Version, analysis media.Analysis, streams []playback.MediaStream, decision *playback.Decision) {
+	if !decision.DirectPlay || h.SubscriptionUser == nil || !h.SubscriptionUser(request.viewer) {
+		return
+	}
+	integrated, _ := integratedPlayer(r, request)
+	if !integrated || readCredentials(r, true).Version != "2.7.3" {
+		return
+	}
+	for _, profile := range request.DeviceProfile.SubtitleProfiles {
+		if profile.Method != "External" || profile.Language != "" || profile.Container != "" ||
+			(profile.Format != "srt" && profile.Format != "subrip") {
+			continue
+		}
+		ready := h.Playback.PreparedTextStreams(r.Context(), version.ID, analysis.Duration)
+		offset := subtitleFiles(streams)
+		for _, track := range streams {
+			if track.Type != "Subtitle" || track.IsExternal || !ready[track.Index-offset] ||
+				(track.Codec != "subrip" && track.Codec != "mov_text") {
+				continue
+			}
+			if decision.Subtitles == nil {
+				decision.Subtitles = make(map[int]playback.SubtitleDelivery)
+			}
+			decision.Subtitles[track.Index] = playback.SubtitleDelivery{Method: "External", Format: "srt"}
+		}
+		return
+	}
 }
