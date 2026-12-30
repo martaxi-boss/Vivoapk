@@ -2,7 +2,7 @@ name: VivoAPK - Jellyfin Android 2.7.3 stock playback
 on:
   pull_request:
     branches: [main]
-    paths: ['.github/tests/stock/**', '.github/workflows/vivoapk-stock.yml']
+    paths: ['docs/PENDING_RELEASE.json', '.github/tests/stock/**', '.github/workflows/vivoapk-stock.yml']
 permissions:
   contents: read
 jobs:
@@ -12,8 +12,6 @@ jobs:
     timeout-minutes: 22
     env:
       GOTOOLCHAIN: local
-      CANDIDATE: 1f1503ec5d6cfddc35e35b1f82c412f8f89b5380
-      CONTROL: 915c62f2cca2687ec4c76859f76fccbda7407373
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -23,17 +21,16 @@ jobs:
         with:
           go-version-file: third_party/polyfin-core/go.mod
           cache: false
-      - name: Verify the exact revision and frozen public test harness
+      - name: Select the exact reviewed candidate or active server from the manifest
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor "$CANDIDATE" HEAD
-          test "$(git rev-parse "$CANDIDATE:third_party/polyfin-core")" = 8ebc4d82ba602310beef945a3b8a7ebd0d00fceb
-          git worktree add --detach "$RUNNER_TEMP/candidate" "$CANDIDATE"
-          if ! git cat-file -e "$CONTROL^{commit}" 2>/dev/null; then
-            git fetch --no-tags --depth=1 https://github.com/martaxi-boss/Vivoapk.git "$CONTROL"
-          fi
-          test "$(git rev-parse "$CONTROL:proof-android")" = 7ac5359250a681dcee2b7a069cd564b92cf57fd4
-          git archive "$CONTROL" proof-android | tar x -C "$RUNNER_TEMP"
+          manifest=docs/CANDIDATO.json
+          if test -f docs/PENDING_RELEASE.json; then manifest=docs/PENDING_RELEASE.json; fi
+          source=$(jq -er .source_commit "$manifest")
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree "$manifest")"
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$source"
           cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
           go mod download
           go mod verify
@@ -61,8 +58,8 @@ jobs:
           grep -Eq "^package: name='org\.jellyfin\.mobile\.debug'.*versionName='2\.7\.3'" baseline.badging
           export PATH="$RUNNER_TEMP/tool/bin:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
           /usr/bin/python3 -c 'import numpy, PIL'
-          python3 "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/proof-android" "$RUNNER_TEMP/media"
-          python3 -m py_compile proof-android/android_ui.py
+          python3 "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/media"
+          python3 -m py_compile "$GITHUB_WORKSPACE/.github/tests/stock/ui.py"
       - name: Sign in with an ephemeral synthetic user and verify Portuguese on the player surface
         shell: bash
         run: |
@@ -91,14 +88,16 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell settings put global transition_animation_scale 0
+          adb shell wm density 240
           adb install -t "$RUNNER_TEMP/baseline.apk"
           export GO_BIN="$(command -v go)" PG_BIN=/usr/lib/postgresql/16/bin ANDROID_SERIAL=emulator-5554
-          export VIVOAPK_TEST_UI="$RUNNER_TEMP/proof-android/android_ui.py" VIVOAPK_REPO="$RUNNER_TEMP/candidate"
+          export VIVOAPK_TEST_UI="$GITHUB_WORKSPACE/.github/tests/stock/ui.py" VIVOAPK_REPO="$RUNNER_TEMP/candidate"
           export VIVOAPK_STAGE_FIXTURES="$RUNNER_TEMP/media" VIVOAPK_STAGE_WEB="$RUNNER_TEMP/web/web"
           export POLYFIN_TEST_FFMPEG="$RUNNER_TEMP/tool/bin/ffmpeg" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
           export PATH="$RUNNER_TEMP/tool/bin:/usr/bin:$PATH"
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
-          bash "$RUNNER_TEMP/proof-android/run-local.sh" | tee "$RUNNER_TEMP/stock.log"
+          bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+          bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/stock.log"
           grep -q 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$RUNNER_TEMP/stock.log"
           grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$RUNNER_TEMP/stock.log" | grep -q '21:T:tx3g:embed'
           grep -q 'STOCK_DIRECT_TX3G_VISIBLE=PASS' "$RUNNER_TEMP/stock.log"
