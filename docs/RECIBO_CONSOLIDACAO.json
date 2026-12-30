@@ -373,5 +373,19 @@
     "tracks_per_title": 12,
     "hardware_acceptance": "NOT_RUN"
   },
-  "targeted_server_check": 163605445992
+  "targeted_server_check": 163605445992,
+  "review_closure": {
+    "date": "2026-12-30",
+    "scope": "Android 2.7.3 Matroska SubRip track selection",
+    "status": "CLOSED",
+    "source_commit": "4be1635cd256b323b5ccc556b6c14789792e51b9",
+    "user_feedback": "Subtitles appear corrected",
+    "physical_client_matrix_confirmed": false,
+    "alignment_run": 52860600812,
+    "merged_branch_cleanup_runs": {
+      "Vivoapk": 52860600929,
+      "VPS": 52858460294
+    },
+    "deployment_requested": false
+  }
 }

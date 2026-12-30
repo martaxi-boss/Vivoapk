@@ -7,6 +7,12 @@ A revisão [4be1635](https://github.com/martaxi-boss/Vivoapk/commit/4be1635cd256
 - A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/52858214362) passou 28 verificações, incluindo executável ativo, catálogo, serviço Web local e público, recuperação e limpeza.
 - [Manifesto ativo](CANDIDATO.json), [recibo de instalação](RECIBO_INSTALACAO.json), [provas técnicas](RECIBO_CONSOLIDACAO.json) e [comparação com Polyfin](PARIDADE_POLYFIN.md).
 
+## Fecho da revisão em 30 de dezembro de 2026
+
+O utilizador indicou que as legendas parecem corrigidas e pediu o fecho desta revisão. A versão `4be1635` fica como referência para a próxima intervenção. O fecho mantém o executável instalado, o login Mega OTT, as configurações e as cópias de recuperação.
+
+A [verificação do código e dos recibos](https://github.com/martaxi-boss/Vivoapk/actions/runs/52860600812) confirmou o alinhamento com a VPS. A limpeza retirou [dois ramos do VivoAPK](https://github.com/martaxi-boss/Vivoapk/actions/runs/52860600929) e [cinco ramos da VPS](https://github.com/martaxi-boss/VPS/actions/runs/52858460294) depois de confirmar as integrações.
+
 ## Porque aparecia outro idioma
 
 No MKV de 1 h 20 min 06 s, o servidor encontrou uma faixa H.264, um áudio E-AC-3, 29 legendas SubRip e um vídeo PNG com etiqueta MPNG no fim. A [verificação das amostras guardadas](https://github.com/martaxi-boss/VPS/actions/runs/52846980113) confirmou polaco, português e romeno nos fluxos 21, 22 e 23, respetivamente. A [segunda consulta](https://github.com/martaxi-boss/VPS/actions/runs/52847711282) confirmou o tipo de vídeo adicional. Ambas usaram a base de dados em modo de leitura.
@@ -55,4 +61,4 @@ As seis leituras preservaram os bytes do vídeo e os intervalos pedidos após av
 
 ## Limites
 
-A reprodução do título comercial após a atualização ainda precisa de confirmação em equipamento físico. O ensaio no emulador valida o tipo de ficheiro e o comportamento da aplicação, sem carregar o filme do cliente. Esta correção não altera etiquetas incorretas que possam existir noutros ficheiros da origem.
+O retorno do utilizador é favorável. Não há confirmação individual de cada idioma, título e dispositivo físico após a instalação. O ensaio no emulador valida o tipo de ficheiro e o comportamento da aplicação, sem carregar o filme do cliente. Esta correção não altera etiquetas incorretas que possam existir noutros ficheiros da origem.
