@@ -1,16 +1,16 @@
 {
   "schema": 2,
-  "source_commit": "67d0f24fd4fca4c3eb8dd0570fe667c16289a495",
-  "native_tree": "46c5fc995802043bee29d09a6099925a2f75fe5f",
-  "release_run": 52828147686,
+  "source_commit": "4be1635cd256b323b5ccc556b6c14789792e51b9",
+  "native_tree": "2b1e8aabc381658559fa0b967dd4e813fe475370",
+  "release_run": 52851557211,
   "install_date": "2026-12-30",
-  "vps_update_run": 52833240001,
-  "vps_update_request_commit": "eaac11dda09a56d1893b17774e20abddf3aee622",
+  "vps_update_run": 52857929271,
+  "vps_update_request_commit": "d71244a4596bccb2f8c546ccd169d50b3740a600",
   "transport_conclusion": "success",
-  "original_artifact": 18274442139,
-  "artifact_sha256": "63163719c097adef5c95a5f295831e61b516b6fe5fb26fead6a5c5e41e51031d",
+  "original_artifact": 18285147816,
+  "artifact_sha256": "0a10b4c3bf7308605379e0c1a7da5d808b03204ec0e795dacfde7d38ded82c19",
   "evidence": "Verified update and independent audit of the running executable",
-  "timestamp_utc": "2026-12-30T20:25:54.162329+00:00",
+  "timestamp_utc": "2026-12-30T23:00:53.880236+00:00",
   "checks": {
     "baseline_and_recovery": true,
     "exact_candidate_verified": true,
@@ -36,7 +36,7 @@
   },
   "before": {
     "users": 2,
-    "devices": 1,
+    "devices": 2,
     "movies": 25135,
     "series": 5960,
     "channels": 6055,
@@ -44,7 +44,7 @@
   },
   "after": {
     "users": 2,
-    "devices": 1,
+    "devices": 2,
     "movies": 25135,
     "series": 5960,
     "channels": 6055,
@@ -58,12 +58,12 @@
     "no_git_checkout": true
   },
   "independent_hygiene_receipt": {
-    "run": 52833600331,
-    "artifact": 18274773483,
-    "timestamp_utc": "2026-12-30T20:28:00.253286+00:00",
+    "run": 52858214362,
+    "artifact": 18284703041,
+    "timestamp_utc": "2026-12-30T23:02:31.775199+00:00",
     "status": "PASS",
     "receipt": "docs/RECIBO_CONSOLIDACAO.json"
   },
   "real_client_acceptance": "NOT_RUN",
-  "previous_version_receipt": "archive/82fcd73/RECIBO_INSTALACAO.json"
+  "previous_version_receipt": "archive/67d0f24/RECIBO_INSTALACAO.json"
 }

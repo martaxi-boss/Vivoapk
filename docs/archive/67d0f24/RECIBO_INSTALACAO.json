@@ -1,0 +1,69 @@
+{
+  "schema": 2,
+  "source_commit": "67d0f24fd4fca4c3eb8dd0570fe667c16289a495",
+  "native_tree": "46c5fc995802043bee29d09a6099925a2f75fe5f",
+  "release_run": 52828147686,
+  "install_date": "2026-12-30",
+  "vps_update_run": 52833240001,
+  "vps_update_request_commit": "eaac11dda09a56d1893b17774e20abddf3aee622",
+  "transport_conclusion": "success",
+  "original_artifact": 18274442139,
+  "artifact_sha256": "63163719c097adef5c95a5f295831e61b516b6fe5fb26fead6a5c5e41e51031d",
+  "evidence": "Verified update and independent audit of the running executable",
+  "timestamp_utc": "2026-12-30T20:25:54.162329+00:00",
+  "checks": {
+    "baseline_and_recovery": true,
+    "exact_candidate_verified": true,
+    "no_sustained_media_transfer_detected": true,
+    "old_native_executable_preserved": true,
+    "native_web_channels_presentation": true,
+    "exact_three_panel_web_extension": true,
+    "prior_approved_drawer_and_artwork_script": true,
+    "exact_visual_refresh_and_branded_tile_extension": true,
+    "corrected_async_home_extension": true,
+    "active_exact_binary": true,
+    "public_https_identity_preserved": true,
+    "schema_ledger_preserved": true,
+    "catalogue_and_accounts_present": true,
+    "configuration_state_preserved": true,
+    "shared_services_preserved": true,
+    "older_recovery_preserved": true,
+    "no_delivery_staging": true,
+    "no_old_aliases_or_roots": true,
+    "old_dropins_absent": true,
+    "old_pink_services_inactive": true,
+    "no_git_checkout": true
+  },
+  "before": {
+    "users": 2,
+    "devices": 1,
+    "movies": 25135,
+    "series": 5960,
+    "channels": 6055,
+    "programmes": 0
+  },
+  "after": {
+    "users": 2,
+    "devices": 1,
+    "movies": 25135,
+    "series": 5960,
+    "channels": 6055,
+    "programmes": 0
+  },
+  "rollback": "previous_executable_available",
+  "hygiene": {
+    "aliases": 0,
+    "old_roots": 0,
+    "staging": 0,
+    "no_git_checkout": true
+  },
+  "independent_hygiene_receipt": {
+    "run": 52833600331,
+    "artifact": 18274773483,
+    "timestamp_utc": "2026-12-30T20:28:00.253286+00:00",
+    "status": "PASS",
+    "receipt": "docs/RECIBO_CONSOLIDACAO.json"
+  },
+  "real_client_acceptance": "NOT_RUN",
+  "previous_version_receipt": "archive/82fcd73/RECIBO_INSTALACAO.json"
+}

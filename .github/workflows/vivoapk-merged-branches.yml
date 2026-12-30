@@ -32,7 +32,7 @@ jobs:
           [[ "$main" =~ ^[0-9a-f]{40}$ ]]
           # A new batch needs reviewed PR numbers in this exact workflow.
           # An empty batch checks and retires only the current maintenance PR.
-          prs=(19 20 21 22 23 24 25 26)
+          prs=(28)
           if test "$GITHUB_EVENT_NAME" = push; then
             test "$GITHUB_SHA" = "$main"
             own=$(gh api "$repo/commits/$main/pulls" | jq -er --arg sha "$main" --arg repo "$GITHUB_REPOSITORY" '
@@ -80,24 +80,6 @@ jobs:
             echo "INTEGRATION_VERIFIED=$pr method=$kind"
             printf '%s %s %s\n' "$pr" "$head" "$branch" >> "$plan"
           done
-          # Archived proposals are deliberately excluded from production.
-          # Require the exact closed PR, branch, revision and retained GitHub PR ref.
-          while read -r pr head branch; do
-            row=$(gh api "$repo/pulls/$pr")
-            jq -e --arg repo "$GITHUB_REPOSITORY" --arg head "$head" --arg branch "$branch" '
-              .state=="closed" and .merged==false and .base.ref=="main" and
-              .head.repo.full_name==$repo and .head.ref==$branch and .head.sha==$head' <<< "$row" >/dev/null
-            actual=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
-            if test -z "$actual"; then continue; fi
-            test "$actual" = "$head"
-            test "$(git ls-remote origin "refs/pull/$pr/head" | cut -f1)" = "$head"
-            echo "ARCHIVED_PR_VERIFIED=$pr"
-            printf '%s %s %s\n' "$pr" "$head" "$branch" >> "$plan"
-          done <<'ARCHIVED'
-          16 71e7902ee3a6bc8d56bf4b5f5579da297853d937 review/vivoapk-web-live-default-20261220
-          17 48df218553ade647577b795399699a9ce8979994 review/vivoapk-web-subtitle-labels-20261220
-          18 5ea528810c78110292b8dc97ec2f79c6426d8243 review/vivoapk-direct-play-skip-irrelevant-subtitle-read-20261220
-          ARCHIVED
           active=$(gh api --paginate "$repo/pulls?state=open&per_page=100" --jq '.[] | .head.ref,.base.ref')
           test "$(gh api "$repo/branches/main" --jq '.commit.sha')" = "$main"
           leases=()

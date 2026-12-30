@@ -4,7 +4,7 @@ O cliente oficial Jellyfin liga-se à interface compatível do Polyfin no VivoAP
 
 ## Diferenças medidas em 30 de dezembro de 2026
 
-A [base Polyfin v0.101.1](https://github.com/moodiness/polyfin/tree/0d5f5adbf1f13b9355c74187268a9356531df80e) tem 3 643 caminhos. A versão 67d0f24 tem 3 720 dentro de `third_party/polyfin-core`. Comparando a identidade dos objetos Git por caminho, 3 548 mantêm o conteúdo original, 95 mudaram, 77 foram acrescentados e nenhum foi removido. Dos 172 ficheiros diferentes, 52 são testes Go.
+A [base Polyfin v0.101.1](https://github.com/moodiness/polyfin/tree/0d5f5adbf1f13b9355c74187268a9356531df80e) tem 3 643 caminhos. A versão 4be1635 tem 3 722 dentro de `third_party/polyfin-core`. Comparando a identidade dos objetos Git por caminho, 3 546 mantêm o conteúdo original, 97 mudaram, 79 foram acrescentados e nenhum foi removido. Dos 176 ficheiros diferentes, 53 são testes Go.
 
 | Área | Diferença em relação à base | Efeito prático |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ A [base Polyfin v0.101.1](https://github.com/moodiness/polyfin/tree/0d5f5adbf1f1
 | Decisão de reprodução | Os ficheiros `internal/playback/decide.go`, `internal/playback/profile.go` e `internal/jellyfin/androidplayer.go` coincidem com a base e com [v0.116.0](https://github.com/moodiness/polyfin/tree/550759144106c1fe8145ea2c757306de6dd5dd13). A integração comercial envolve a decisão original. | A revisão atual mantém a decisão sobre bitrate, permissões e conversão. |
 | Legendas remotas | O [índice original](https://github.com/moodiness/polyfin/blob/0d5f5adbf1f13b9355c74187268a9356531df80e/internal/playback/indexed.go) verifica Matroska. O mesmo ficheiro permanece em [e7989b6](https://github.com/moodiness/polyfin/blob/e7989b65e009a782e552e55d8763e3e3247aa2c8/internal/playback/indexed.go). O VivoAPK também lida com TX3G em MP4 e extração parcial. | Uma entrada de índice ou uma frase extraída não garantem que exista um SRT completo. |
 
-A revisão e7989b6 também introduz diferenças na gestão de pedidos Range e na omissão de legendas quando a negociação falha. A atualização integral dessa revisão alteraria 1 108 ficheiros comuns ao VivoAPK. O ensaio atual incide sobre a base instalada e a [alteração incremental](https://github.com/martaxi-boss/Vivoapk/compare/82fcd73...67d0f24) de seis ficheiros de execução e quatro de teste no núcleo.
+A revisão e7989b6 também introduz diferenças na gestão de pedidos Range e na omissão de legendas quando a negociação falha. A atualização integral dessa revisão alteraria 1 108 ficheiros comuns ao VivoAPK. A revisão anterior está [documentada no arquivo](archive/67d0f24/PARIDADE_POLYFIN.md). A [alteração atual](https://github.com/martaxi-boss/Vivoapk/compare/67d0f24...4be1635) abrange cinco ficheiros de execução e um de teste no núcleo.
 
 ## O formato e a entrega são decisões diferentes
 
@@ -42,6 +42,22 @@ A versão 67d0f24 separa duas decisões. A pessoa pode começar com o texto desl
 
 A opção [FastStart do Polyfin](https://github.com/moodiness/polyfin/blob/0d5f5adbf1f13b9355c74187268a9356531df80e/internal/playback/faststart.go) continua independente da seleção das legendas. No MP4 de teste de 70 s, o arranque em MPEG-TS usa cinco segmentos a 720p antes de retomar 1080p aos 10,417 s. O manifesto sinaliza a transição com `EXT-X-DISCONTINUITY`. O FFmpeg local 7.1.6 interrompeu a leitura contínua em modo estrito nesse ponto. A inspeção dos segmentos em separado confirmou os 1 680 fotogramas com todos os tempos de apresentação. Há dois pacotes de áudio E-AC-3 repetidos nessa fronteira, com os mesmos dados e tempos, num total de 64 ms. A versão fMP4 começou a 1080p e manteve 2 187 instantes de áudio distintos, sem essa sobreposição. Convém escutar a transição no dispositivo real.
 
-O [novo teste](https://github.com/martaxi-boss/Vivoapk/actions/runs/52827745557) verifica a lista principal, as 12 pistas, o segmento WebVTT com a frase correta e a ausência de uma pista ativa por imposição do servidor. Abrange os modos MPEG-TS e fMP4. O Swiftfin com reprodução direta preserva as faixas incorporadas quando o seu perfil as aceita.
+O [teste anterior](https://github.com/martaxi-boss/Vivoapk/actions/runs/52827745557) verifica a lista principal, as 12 pistas, o segmento WebVTT com a frase correta e a ausência de uma pista ativa por imposição do servidor. Abrange os modos MPEG-TS e fMP4. O Swiftfin com reprodução direta preserva as faixas incorporadas quando o seu perfil as aceita.
 
 Consultar o [estado medido](ESTADO_PRODUCAO.md) para distinguir validação do servidor, emulador e equipamento físico.
+
+## Seleção de idioma em Matroska na versão 4be1635
+
+Na análise do ficheiro a ordem dos fluxos do FFmpeg é a ordem física. Esta continua a ser a referência para a extração, as ligações dos ficheiros de legenda e a transcodificação. O formato de uma legenda e o idioma que contém são propriedades separadas.
+
+A APK Jellyfin para Android 2.7.3 usa [a posição entre os fluxos internos](https://github.com/jellyfin/jellyfin-android/blob/v2.7.3/app/src/main/java/org/jellyfin/mobile/player/source/JellyfinMediaSource.kt) para selecionar texto incorporado. No [ensaio sobre 67d0f24](https://github.com/martaxi-boss/Vivoapk/actions/runs/52849044973) observou-se a deslocação de uma posição num ficheiro com vídeo H.264, áudio E-AC-3, 29 legendas SubRip e um vídeo MPNG no fim. O FFmpeg identifica esse último vídeo sem a marca de capa. O Android conta-o antes do texto.
+
+O [adaptador](../third_party/polyfin-core/internal/jellyfin/android_mkv_order.go) copia a lista ao preparar a resposta para esse leitor. Mantém o áudio no mesmo índice, põe o vídeo adicional antes do texto e trata a seleção explícita no sentido inverso. Aplica a mesma ordem aos detalhes e à escolha memorizada quando o perfil integrado do dispositivo é conhecido. A marca de legenda desligada permanece em vigor. As ligações de entrega de texto preparado conservam o identificador físico.
+
+A guarda exige o perfil e versão verificados, a conta comercial e uma disposição contínua de H.264, um áudio E-AC-3, SubRip e MPNG final sem a marca de capa. Ficam de fora as capas de MP4, ficheiros externos adicionais, disposições mistas e clientes de outras famílias. A contagem de faixas e o idioma são livres. O [teste corrigido](https://github.com/martaxi-boss/Vivoapk/actions/runs/52850140067) observa o texto nos fotogramas após as escolhas, com um marcador distinto por idioma. O [teste de servidor](https://github.com/martaxi-boss/Vivoapk/actions/runs/52850140245) também verifica a seleção guardada e o ficheiro SRT preparado.
+
+### Onde as implementações divergem
+
+O [Polyfin de referência](https://github.com/moodiness/polyfin/blob/0d5f5adbf1f13b9355c74187268a9356531df80e/internal/playback/streams.go) usa a marca AttachedPicture na lista de faixas. O [normalizador do Jellyfin Server](https://github.com/jellyfin/jellyfin/blob/87d40a82b2402a64824b85ad9d39b263f57bfc9e/MediaBrowser.MediaEncoding/Probing/ProbeResultNormalizer.cs) classifica PNG como EmbeddedImage e conserva o índice da análise. O [código da resposta de reprodução](https://github.com/jellyfin/jellyfin/blob/87d40a82b2402a64824b85ad9d39b263f57bfc9e/Jellyfin.Api/Helpers/MediaInfoHelper.cs) associa cada método de entrega ao índice do fluxo.
+
+A [seleção no leitor](https://github.com/jellyfin/jellyfin-android/blob/9a5f9be6a76da47ca07733b982a12dbd0f75539b/app/src/main/java/org/jellyfin/mobile/player/TrackSelectionHelper.kt) depende da posição real do grupo para texto incorporado e do identificador para texto externo. Apenas mudar a classe atribuída ao PNG no servidor deixaria a posição do grupo de texto intacta. A correção preserva a classe e a ordem física do Polyfin e ajusta a ordem na resposta específica do leitor.
