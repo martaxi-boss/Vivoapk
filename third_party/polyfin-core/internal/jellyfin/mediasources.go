@@ -414,9 +414,6 @@ func (h *Handler) describedSource(r *http.Request, p playable, version library.V
 		source.Name = h.likelyName(r.Context(), n, p, version)
 	}
 	source.DefaultSubtitleStreamIndex = p.tracks.subtitle(source.MediaStreams, source.DefaultAudioStreamIndex)
-	if h.knownAndroidMKVPlayer(r.Context(), analysis, source.MediaStreams) {
-		projectAndroidMKV(&source)
-	}
 	return source
 }
 
