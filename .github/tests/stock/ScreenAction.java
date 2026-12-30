@@ -65,12 +65,14 @@ public final class ScreenAction extends Instrumentation {
   String s=norm(n.getText());if(s.isEmpty())s=norm(n.getContentDescription());
   if(s.equals("none")||s.equals("off")||s.equals("disabled"))return "off";
   if(s.contains("portugu")||s.matches("^(port|por|pt)([^a-z].*)?$"))return "pt";
+  if(s.contains("polish")||s.startsWith("pol "))return "pl";
+  if(s.contains("romanian")||s.startsWith("rum ")||s.startsWith("ron "))return "ro";
   if(s.contains("english")||s.contains("ingles")||s.matches("^(eng|en)([^a-z].*)?$"))return "en";
   return "";
  }
  String runTest(){
   String wanted=options.getString("select","");
-  if(!("pt".equals(wanted)||"en".equals(wanted)||"pt2".equals(wanted)||"off".equals(wanted)))return "invalid-selection";
+  if(!("pt".equals(wanted)||"en".equals(wanted)||"pl".equals(wanted)||"ro".equals(wanted)||"pt2".equals(wanted)||"off".equals(wanted)))return "invalid-selection";
   ui=getUiAutomation();AccessibilityServiceInfo ai=ui.getServiceInfo();
   ai.flags|=AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS|AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
   ui.setServiceInfo(ai);int x=Integer.parseInt(options.getString("x","0")),y=Integer.parseInt(options.getString("y","0"));
@@ -100,7 +102,7 @@ public final class ScreenAction extends Instrumentation {
     if(selected==null && (wanted.equals(k) || ("pt2".equals(wanted) && "pt".equals(k) && portuguese==2)))selected=n;}
    if(off && (pt||en))firstPage=true;
    if(selected!=null && (firstPage || list!=null)){click(selected);return "selected-"+wanted+"-via-native-popup";}
-   if(list!=null && scrolls<4 && (en||pt)){
+   if(list!=null && scrolls<6 && (en||pt||off)){
     list.performAction("off".equals(wanted)||"en".equals(wanted) ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
     scrolls++;sleep(380);
    }

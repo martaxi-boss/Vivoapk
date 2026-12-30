@@ -79,3 +79,24 @@ assert all(t['codec_name']=='mov_text' for t in info[6:36])
 assert all(info[i]['tags']['language']=='por' for i in [21,22,34])
 assert info[36]['codec_name']=='png' and info[36]['disposition']['attached_pic']==1
 print('MP4_1080P_HIGH_5X_EAC3_51_30_TX3G_PNG=PASS')
+
+# A second video (V_MS/VFW/FOURCC), distinct from the MP4 attached picture.
+langs = 'eng ara chi hrv cze dan dut fil fin fre ger gre hun ind ita jpn kor may nob pol por rum rus spa swe tha tur ukr vie'.split()
+mkv = fixtures / '03-MKV-SUBRIP-controlo.mkv'
+with tempfile.TemporaryDirectory() as scratch:
+    args = ['-i', str(seed), '-i', str(cover)]
+    maps = ['-map', '0:v:0', '-map', '0:a:1']
+    labels = {'pol': 'POLSKI POLSKI PL03', 'por': 'TESTE PORTUGUES PT01', 'rum': 'ROMANA ROMANA RO04'}
+    for i, lang in enumerate(langs):
+        path = Path(scratch) / f'{lang}.srt'
+        marker = labels.get(lang, f'CONTROL {lang.upper()} {i}')
+        path.write_text(f'1\n00:00:02,000 --> 00:01:07,000\n{marker}\n', encoding='utf-8')
+        args.extend(['-i', str(path)])
+        maps.extend(['-map', f'{i+2}:s:0', f'-metadata:s:s:{i}', f'language={lang}', f'-disposition:s:{i}', 'default'])
+    ff(*args, *maps, '-map', '1:v:0', '-c', 'copy', '-disposition:v:1', '0', '-metadata:s:a:0', 'language=eng', str(mkv))
+rows = json.loads(call(a.ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', str(mkv)]))['streams']
+assert [r['codec_name'] for r in rows] == ['h264','eac3'] + ['subrip']*29 + ['png']
+assert [r['tags']['language'] for r in rows[2:-1]] == langs
+assert all(r['disposition']['default'] for r in rows[2:-1])
+assert not rows[-1]['disposition']['attached_pic']
+print('MKV_SUBRIP_29_SECOND_VIDEO=PASS tag=' + rows[-1]['codec_tag_string'])
