@@ -31,7 +31,7 @@ import (
 // FastStartTicks last (see playback.Remux.FastStart): every request of
 // the play then cuts it the same way.
 func transcodingURL(r *http.Request, item, sourceID accounts.ID, version library.Version, analysis media.Analysis, streams []playback.MediaStream,
-	decision playback.Decision, limit int64, session string, fastStart *time.Duration) string {
+	decision playback.Decision, limit int64, session string, fastStart *time.Duration, offerTextMenu bool) string {
 	t := decision.Transcoding
 	var audio *playback.MediaStream
 	for i := range streams {
@@ -113,6 +113,10 @@ func transcodingURL(r *http.Request, item, sourceID accounts.ID, version library
 	switch {
 	case method == "Hls" || method == "Encode":
 		q.add("SubtitleMethod", method)
+	case offerTextMenu && decision.SubtitleStreamIndex < 0:
+		// No SubtitleStreamIndex here. AVPlayer can list every language
+		// without turning one on when the viewer chose Off.
+		q.add("SubtitleMethod", "Hls")
 	case decision.SubtitleStreamIndex < 0:
 		q.add("SubtitleMethod", "Encode")
 	}

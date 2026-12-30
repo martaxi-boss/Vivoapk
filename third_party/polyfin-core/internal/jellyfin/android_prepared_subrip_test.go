@@ -18,8 +18,8 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio/reachtest"
 )
 
-func TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion(t *testing.T) {
-	t.Parallel()
+func androidSubtitleMovie(t *testing.T, mediaPath string) (playbackSetup, string) {
+	t.Helper()
 	ctx := t.Context()
 	var user accounts.User
 	var origin addons.Addon
@@ -59,7 +59,13 @@ func TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider := newVODProvider(t, filepath.Join("..", "container", "testdata", "forced.mkv"), 0)
+	title := "Zeb"
+	if mediaPath == "" {
+		mediaPath = filepath.Join("..", "container", "testdata", "forced.mkv")
+	} else {
+		title = "Orb"
+	}
+	provider := newVODProvider(t, mediaPath, 0)
 	scope := addons.Personal(user.ID)
 	origin, err = s.iptv.Add(ctx, scope, iptv.NewSource{
 		Name: "Subtitle fixture", InitiallyDisabled: true, StableSubscription: true,
@@ -82,7 +88,7 @@ func TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion(t *testing.T) {
 	}
 	var movie string
 	for _, item := range movies.Items {
-		if strings.Contains(item.Name, "Zeb") {
+		if strings.Contains(item.Name, title) {
 			movie = item.Id
 		}
 	}
@@ -95,9 +101,15 @@ func TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion(t *testing.T) {
 		t.Fatalf("fixture versions: %d, %v", len(versions), err)
 	}
 	p := playbackSetup{testServer: s, user: user, movie: movie, versions: versions}
+	return p, token
+}
+
+func TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion(t *testing.T) {
+	t.Parallel()
+	p, token := androidSubtitleMovie(t, "")
 	p.remuxable(t, media.Stream{Index: 2, Type: "subtitle", Codec: "subrip", Language: "eng"},
 		media.Stream{Index: 3, Type: "subtitle", Codec: "subrip", Language: "por"})
-	version := versions[0].ID
+	version := p.versions[0].ID
 	if _, err := p.pool.Exec(t.Context(), "INSERT INTO media_subtitles (version_id, extracted) VALUES ($1, $2)", version,
 		`{"covered":[[0,15008]],"tracks":{"3":[{"s":1000,"e":2500,"t":"Legenda de teste"}]}}`); err != nil {
 		t.Fatal(err)
