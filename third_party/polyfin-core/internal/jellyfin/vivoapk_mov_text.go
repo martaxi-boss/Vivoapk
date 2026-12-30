@@ -72,22 +72,14 @@ func (h *Handler) preferCommercialAndroidMP4Text(r *http.Request, request playba
 // nativeAndroidMP4Text limits the profile correction to the original
 // Jellyfin 2.7.3 / Media3 1.8.0 implementation that was inspected.
 // Android selects groups by embedded index. Do not guess positions for
-// data, attachments, non-TX3G subtitles or noncontiguous tracks. A final
-// attached PNG is a cover (EmbeddedImage), not a second video. It cannot
-// shift the position of any preceding text group, even when ignored.
+// pictures/data, attachments, non-TX3G subtitles or noncontiguous tracks.
 func nativeAndroidMP4Text(r *http.Request, request playbackInfoRequest, analysis media.Analysis, streams []playback.MediaStream) bool {
 	if request.DeviceProfile==nil||request.DeviceProfile.Name!=androidApp||readCredentials(r,true).Version!="2.7.3"||analysis.Duration<=0 {return false}
 	integrated,_:=integratedPlayer(r,request)
 	if !integrated||!playback.MP4TimedText(analysis) {return false}
 	video,text:=0,0
 	for i,track:=range analysis.Streams {
-		if track.Index != i { return false }
-		if track.AttachedPicture {
-			if i != len(analysis.Streams)-1 || text == 0 || track.Type != "video" || track.Codec != "png" {
-				return false
-			}
-			continue
-		}
+		if track.Index!=i||track.AttachedPicture {return false}
 		switch track.Type {
 		case "video":
 			if i != 0 { return false }
@@ -107,9 +99,7 @@ func nativeAndroidMP4Text(r *http.Request, request playbackInfoRequest, analysis
 		if stream.IsExternal {continue}
 		if embedded>=len(analysis.Streams) {return false}
 		track:=analysis.Streams[embedded]
-		kind := track.Type
-		if track.AttachedPicture { kind = "EmbeddedImage" }
-		if !strings.EqualFold(stream.Type, kind) || !strings.EqualFold(stream.Codec, track.Codec) { return false }
+		if !strings.EqualFold(stream.Type,track.Type)||!strings.EqualFold(stream.Codec,track.Codec) {return false}
 		embedded++
 	}
 	return video==1&&text>0&&embedded==len(analysis.Streams)
@@ -130,18 +120,13 @@ func (h *Handler) preferPreparedAndroidText(r *http.Request, request playbackInf
 			(profile.Format != "srt" && profile.Format != "subrip") {
 			continue
 		}
-		var ready map[int]bool
+		ready := h.Playback.PreparedTextStreams(r.Context(), version.ID, analysis.Duration)
 		offset := subtitleFiles(streams)
 		for _, track := range streams {
-			if track.Type != "Subtitle" || track.IsExternal ||
+			if track.Type != "Subtitle" || track.IsExternal || !ready[track.Index-offset] ||
 				(track.Codec != "subrip" && track.Codec != "mov_text") {
 				continue
 			}
-			if ready == nil {
-				ready = h.Playback.PreparedTextStreams(r.Context(), version.ID, analysis.Duration)
-				if len(ready) == 0 { return }
-			}
-			if !ready[track.Index-offset] { continue }
 			if decision.Subtitles == nil {
 				decision.Subtitles = make(map[int]playback.SubtitleDelivery)
 			}
