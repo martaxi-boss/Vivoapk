@@ -29,11 +29,12 @@ jobs:
       - name: Fetch only this run's synthetic, query-free HLS
         env:
           GH_TOKEN: ${{ github.token }}
-          ID: ${{ inputs.outputs.sample_id }}
-          DIGEST: ${{ inputs.outputs.sample_digest }}
+          ID: ${{ inputs.sample_id }}
+          DIGEST: ${{ inputs.sample_digest }}
         run: |
           set -euo pipefail
-          [[ "$ID" =~ ^[0-9]+$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$ID" =~ ^[0-9]+$ ]] || exit 1
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]] || exit 1
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$RUNNER_TEMP/samples.zip"
           echo "$DIGEST  $RUNNER_TEMP/samples.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/samples.zip" -d "$RUNNER_TEMP/media"
