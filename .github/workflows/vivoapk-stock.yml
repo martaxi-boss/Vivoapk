@@ -37,6 +37,7 @@ jobs:
           cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
           go mod download
           go mod verify
+          go test -mod=readonly -run "^$" ./internal/jellyfin
       - name: Verify public APK, web and media tools, generate a fresh synthetic title
         run: |
           set -euo pipefail
@@ -96,6 +97,8 @@ jobs:
           export VIVOAPK_STAGE_FIXTURES="$RUNNER_TEMP/media" VIVOAPK_STAGE_WEB="$RUNNER_TEMP/web/web"
           export POLYFIN_TEST_FFMPEG="$RUNNER_TEMP/tool/bin/ffmpeg" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
           export PATH="$RUNNER_TEMP/tool/bin:/usr/bin:$PATH"
+          export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
           bash "$RUNNER_TEMP/proof-android/run-local.sh" | tee "$RUNNER_TEMP/stock.log"
+          grep -q 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$RUNNER_TEMP/stock.log"
           grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$RUNNER_TEMP/stock.log" | grep -q '21:T:tx3g:embed'
           grep -q 'STOCK_DIRECT_TX3G_VISIBLE=PASS' "$RUNNER_TEMP/stock.log"
