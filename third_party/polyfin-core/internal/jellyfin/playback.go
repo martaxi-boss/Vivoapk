@@ -905,10 +905,6 @@ func (h *Handler) decide(r *http.Request, p playable, index int, version library
 	}
 	source := h.baseSource(r, p, version, id, analysis, true, true)
 	request.DeviceProfile = h.androidMP4Profile(r, request, analysis, source.MediaStreams)
-	originalChoice := request.SubtitleStreamIndex
-	if named {
-		request = h.androidMKVChoice(r, request, analysis, source.MediaStreams)
-	}
 	decision, options, described := h.trackDecision(p, version, source.MediaStreams, analysis, request, allowed, named)
 	// Over HLS, a version is cut into segments: on its keyframes, or,
 	// for a file without an index such as MPEG-TS, every few seconds,
@@ -951,7 +947,6 @@ func (h *Handler) decide(r *http.Request, p playable, index int, version library
 	// HDR left to the processor for want of its mastering display, on an
 	// Intel GPU, has it learned once, and the version is decided again.
 	if learned, ok := h.Playback.LearnMasteringDisplay(r.Context(), version, analysis, decision.Video); ok {
-		request.SubtitleStreamIndex = originalChoice
 		return h.decide(r, p, index, version, id, learned, request, allowed, named)
 	}
 	if unplayable(request, analysis, decision, allowed) {
@@ -1211,9 +1206,6 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 	for i := range source.MediaAttachments {
 		attachment := &source.MediaAttachments[i]
 		attachment.DeliveryUrl = h.attachmentURL(r, p.item.ID, id, attachment.Index)
-	}
-	if h.androidMKVPlayer(r, request, analysis, source.MediaStreams) {
-		projectAndroidMKV(&source)
 	}
 	return source
 }

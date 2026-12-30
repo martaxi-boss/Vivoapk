@@ -196,14 +196,7 @@ func (h *Handler) reportedStreams(ctx context.Context, user accounts.User, item 
 	}
 	p := playable{item: item}
 	p.subtitles, _ = h.keptSubtitles(user, item.ID)
-	analysis, known, analyzed := h.knownAnalysis(ctx, version)
-	streams := h.sourceStreams(ctx, p, version, analysis, known, analyzed)
-	if h.knownAndroidMKVPlayer(ctx, analysis, streams) {
-		source := MediaSourceInfo{MediaStreams: streams}
-		projectAndroidMKV(&source)
-		streams = source.MediaStreams
-	}
-	return streams, true
+	return h.versionStreams(ctx, p, version), true
 }
 
 // chosen returns the track choice t remembers once the user plays audio
