@@ -1,0 +1,27 @@
+{
+  "schema": 2,
+  "source_commit": "82fcd73bcf0aeb9f586f22d9ced0bd08b3941b2b",
+  "native_tree": "47f19d784ba59fd7e8ac8c8234026b9380a0c143",
+  "release_run": 51191788914,
+  "install_date": "2026-12-23",
+  "vps_update_run": 51213802397,
+  "vps_update_request_commit": "f55094b8bfaadbf984baf12f9c5d2e0f8e1607a8",
+  "transport_conclusion": "success",
+  "original_artifact": "UNAVAILABLE",
+  "evidence": "Independent audit of running process and recovery on 2026-12-30",
+  "hygiene": {
+    "aliases": 0,
+    "old_roots": 0,
+    "staging": 0,
+    "no_git_checkout": true
+  },
+  "independent_hygiene_receipt": {
+    "run": 52818970572,
+    "artifact": 18269056627,
+    "timestamp_utc": "2026-12-30T19:02:09.507303+00:00",
+    "status": "PASS",
+    "receipt": "docs/RECIBO_CONSOLIDACAO.json"
+  },
+  "real_client_acceptance": "NOT_RUN",
+  "previous_version_receipt": "archive/039d9e3/RECIBO_INSTALACAO.json"
+}

@@ -4,28 +4,28 @@
   "status": "INSTALLED_ACTIVE",
   "canonical_branch": "main",
   "candidate_branch": "main",
-  "source_commit": "82fcd73bcf0aeb9f586f22d9ced0bd08b3941b2b",
-  "native_tree": "47f19d784ba59fd7e8ac8c8234026b9380a0c143",
+  "source_commit": "67d0f24fd4fca4c3eb8dd0570fe667c16289a495",
+  "native_tree": "46c5fc995802043bee29d09a6099925a2f75fe5f",
   "upstream": {
     "version": "v0.101.1",
     "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
     "license": "MIT"
   },
-  "ci_run": 51191788914,
-  "ci_head_commit": "2bb51509ff111cd573fd8596566715ce067725bb",
-  "smoke_commit": "2bb51509ff111cd573fd8596566715ce067725bb",
-  "smoke_run": 51191788914,
-  "delivery_commit": "2bb51509ff111cd573fd8596566715ce067725bb",
-  "delivery_run": 51191788914,
+  "ci_run": 52828147686,
+  "ci_head_commit": "35d05ce074206c36558d619231b414b6ef777275",
+  "smoke_commit": "35d05ce074206c36558d619231b414b6ef777275",
+  "smoke_run": 52828147686,
+  "delivery_commit": "35d05ce074206c36558d619231b414b6ef777275",
+  "delivery_run": 52828147686,
   "package": {
-    "artifact_id": 17605589033,
-    "sha256": "bc0696688f47972002530977eedcd82c09a72e5f6928c59f2dd2ee150ecdb0b9",
-    "zip_bytes": 22578554,
-    "binary_sha256": "82016142f7a7e46e12253c687f43dece9659a10a9d83eea0428c94a0b282fa30",
-    "binary_bytes": 63238304,
-    "release_tag": "vivoapk-acceptance-82fcd73",
+    "artifact_id": 18273693836,
+    "sha256": "5a00b1a2e60d2168be8607f499e8a0285a30c3d40bdc85fba1e80db14918278e",
+    "zip_bytes": 22583301,
+    "binary_sha256": "915ef36ec5ae4ec0842a0dea8c82f4ebece2539040eb6298caed84114486f2b0",
+    "binary_bytes": 63250592,
+    "release_tag": "vivoapk-acceptance-67d0f24",
     "asset": "candidate.zip",
-    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-82fcd73"
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-67d0f24"
   },
   "web": {
     "version": "12.4",
@@ -51,7 +51,7 @@
     "checkout_present": false,
     "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
     "installation_evidence": "docs/RECIBO_INSTALACAO.json",
-    "installation_date": "2026-12-23",
+    "installation_date": "2026-12-30",
     "independent_hygiene_current": "PASS",
     "catalogue": {
       "users": 2,
@@ -62,27 +62,27 @@
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2026-12-30T19:02:09.507303+00:00",
-    "hygiene_run": 52818970572,
+    "catalogue_snapshot_at": "2026-12-30T20:28:00.253286+00:00",
+    "hygiene_run": 52833600331,
     "temporary_delivery_removed": true,
-    "vps_update_run": 51213802397,
+    "vps_update_run": 52833240001,
     "latest_physical_audit": {
-      "run": 52818970572,
-      "artifact": 18269056627,
-      "timestamp_utc": "2026-12-30T19:02:09.507303+00:00",
+      "run": 52833600331,
+      "artifact": 18274773483,
+      "timestamp_utc": "2026-12-30T20:28:00.253286+00:00",
       "status": "PASS",
       "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
   },
   "recovery": {
-    "source_commit": "039d9e31388a29b8d139bc7366ad04f523e2a898",
-    "native_tree": "0c00fe83f71ce84d82f511ed91963c03418d7e12",
-    "binary_sha256": "f1f882844cea1106cf2a2ab7cc9672c42a469abe3de76b291581a6972bcd092c",
-    "manifest": "archive/039d9e3/CANDIDATO.json",
-    "preservation_receipt": "archive/039d9e3/RECIBO_CONSOLIDACAO.json",
-    "release_tag": "vivoapk-acceptance-039d9e3",
+    "source_commit": "82fcd73bcf0aeb9f586f22d9ced0bd08b3941b2b",
+    "native_tree": "47f19d784ba59fd7e8ac8c8234026b9380a0c143",
+    "binary_sha256": "82016142f7a7e46e12253c687f43dece9659a10a9d83eea0428c94a0b282fa30",
+    "manifest": "archive/82fcd73/CANDIDATO.json",
+    "preservation_receipt": "archive/82fcd73/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-82fcd73",
     "verified": true,
-    "verified_by": 52818970572
+    "verified_by": 52833600331
   },
   "real_client_acceptance": "NOT_RUN",
   "installation_request": "COMPLETED",
@@ -90,19 +90,19 @@
   "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
   "github_hygiene": {
     "completed_request_removed": true,
-    "vps_cleanup_commit": "7aa1744dd7d2eb35acfe84826061c05ccf37fd07",
+    "vps_cleanup_commit": "6b3f39cfb108c653923f1d2aaeb051990f8dc59e",
     "validated_release_consumed": true
   },
   "installed_correction": {
-    "source_commit": "82fcd73bcf0aeb9f586f22d9ced0bd08b3941b2b",
-    "native_tree": "47f19d784ba59fd7e8ac8c8234026b9380a0c143",
+    "source_commit": "67d0f24fd4fca4c3eb8dd0570fe667c16289a495",
+    "native_tree": "46c5fc995802043bee29d09a6099925a2f75fe5f",
     "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
-    "scope": "Android 2.7.3 prepared SubRip delivery and rejection of interleaved TX3G layouts.",
+    "scope": "Android 2.7.3 AVC and E-AC-3 with TX3G and trailing PNG. Expose iOS HLS renditions with captions initially off. Preserve prepared SubRip and reject unsafe interleaving.",
     "installed": true,
-    "validation_run": 51191788914,
-    "release_tag": "vivoapk-acceptance-82fcd73",
+    "validation_run": 52828147686,
+    "release_tag": "vivoapk-acceptance-67d0f24",
     "limitations": [
-      "The two full Portuguese MP4 tracks were awaiting extraction. Physical rendering remains unverified."
+      "Playback with live subscriber media on physical clients remains unverified."
     ]
   }
 }

@@ -1,7 +1,5 @@
-# Recuperação — não é uma ordem de execução
+# Recuperação e histórico
 
-Apenas `main` é operacional. [Manifesto instalado](CANDIDATO.json) contém a cadeia verificável de recuperação, pacote Web oficial e hashes. [Recibo de instalação](RECIBO_INSTALACAO.json) e [recibo de consolidação](RECIBO_CONSOLIDACAO.json) são as provas atuais.
+A versão ativa está no [manifesto](CANDIDATO.json). Os [dados da instalação](RECIBO_INSTALACAO.json) e o [resultado da verificação independente](RECIBO_CONSOLIDACAO.json) permitem conferir a publicação, o binário em execução e a versão anterior [82fcd73](archive/82fcd73/CANDIDATO.json).
 
-Os JSON em `archive/` são manifestos/recibos necessários à proveniência e recuperação; não são pedidos ativos. O executável anterior imediato é [039d9e3](archive/039d9e3/CANDIDATO.json), conforme manifesto. Preservar os binários, artefactos e licenças correspondentes. Não reexecutar pedidos históricos nem recriar ramos.
-
-Relatórios, textos e ensaios substituídos foram retirados da árvore atual. Permanecem apenas no histórico Git, sem instruções operacionais duplicadas. Não apagar evidência indispensável ou forçar reescrita do histórico.
+Os ficheiros de `archive/` documentam as versões recuperáveis. Apenas `main` define a configuração em vigor. As propostas Web [16](https://github.com/martaxi-boss/Vivoapk/pull/16) e [17](https://github.com/martaxi-boss/Vivoapk/pull/17) ficaram encerradas sem alterar a interface. A otimização proposta em [18](https://github.com/martaxi-boss/Vivoapk/pull/18) e o respetivo teste estão incluídos na versão 67d0f24. O histórico mantém os três trabalhos consultáveis.
