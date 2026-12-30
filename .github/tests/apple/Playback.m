@@ -98,6 +98,7 @@
 }
 - (void)legibleOutput:(AVPlayerItemLegibleOutput *)output didOutputAttributedStrings:(NSArray<NSAttributedString *> *)strings nativeSampleBuffers:(NSArray *)samples forItemTime:(CMTime)time {
     if (self.output != output) return;
+    self.seen = NO;
     for (NSAttributedString *line in strings) {
         if ([line.string containsString:self.cue]) self.seen = YES;
     }
@@ -106,7 +107,7 @@
     AVPlayerItem *item = self.player.currentItem;
     self.ticks++;
     AVMediaSelectionOption *selected = [item.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:self.group];
-    if (item.status == AVPlayerItemStatusFailed || self.ticks > 220) {
+    if (item.status == AVPlayerItemStatusFailed || self.ticks > 350) {
         [timer invalidate];
         [self log:[NSString stringWithFormat:@"FAIL status=%ld time=%.2f selected=%@ cue=%d error=%@ log=%@",(long)item.status,CMTimeGetSeconds(item.currentTime),selected.extendedLanguageTag,self.seen,item.error,item.errorLog.events.lastObject]];
         return;
@@ -118,11 +119,15 @@
         [item selectMediaOption:self.portuguese inMediaSelectionGroup:self.group];
         [self.player play];
     }
-    if (!self.seen || ![selected isEqual:self.portuguese] || CMTimeGetSeconds(item.currentTime)<1) return;
+    // The TS startup variant returns to the original 1080p rendition
+    // at 10.4167 seconds. Require the selected text to remain active beyond it.
+    double seconds = CMTimeGetSeconds(item.currentTime);
+    if (!self.seen || ![selected isEqual:self.portuguese] ||
+        !isfinite(seconds) || seconds < (self.expected == 30 ? 13 : 1)) return;
     [timer invalidate];
     [self.player pause];
     [item selectMediaOption:nil inMediaSelectionGroup:self.group];
-    [self log:[NSString stringWithFormat:@"IOS_AVPLAYER_CUE sample=%@ tracks=%ld off=true selected=%@ text=%@", self.samples[self.next], (long)self.expected, selected.extendedLanguageTag, self.cue]];
+    [self log:[NSString stringWithFormat:@"IOS_AVPLAYER_CUE sample=%@ tracks=%ld off=true selected=%@ seconds=%.2f text=%@", self.samples[self.next], (long)self.expected, selected.extendedLanguageTag, seconds, self.cue]];
     [self.player replaceCurrentItemWithPlayerItem:nil];
     self.player = nil;
     self.output = nil;
