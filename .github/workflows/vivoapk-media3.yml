@@ -1,0 +1,68 @@
+name: VivoAPK - Android Media3 MP4 compatibility
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/tests/tx3g/**', '.github/workflows/vivoapk-media3.yml']
+permissions:
+  contents: read
+jobs:
+  playback:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
+        working-directory: .github/tests/tx3g
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Generate the reported layout from local synthetic signals
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg; then sudo apt-get -qq update; sudo apt-get -qq install -y ffmpeg; fi
+          python3 fixture.py
+      - name: Build disposable decoder probe
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          curl -fLsS --retry 2 -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.14.3-bin.zip
+          digest=$(curl -fLsS --retry 2 https://services.gradle.org/distributions/gradle-8.14.3-bin.zip.sha256)
+          echo "$digest  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" --no-daemon assembleDebug
+      - name: Verify decoded audio, video, Portuguese cues, switch, off and seek
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          img='system-images;android-35;google_apis;x86_64'
+          sdkmanager "$img" > "$RUNNER_TEMP/sdk.log"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/user" ANDROID_EMULATOR_HOME="$RUNNER_TEMP/user" ANDROID_AVD_HOME="$RUNNER_TEMP/user/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force --name vivo --package "$img" --device pixel_2 --path "$ANDROID_AVD_HOME/vivo.avd"
+          test -s "$ANDROID_AVD_HOME/vivo.avd/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/vivo.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/vivo.avd" > "$ANDROID_AVD_HOME/vivo.ini"
+          fi
+          emulator -list-avds | grep -Fx vivo
+          adb start-server
+          emulator -avd vivo -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -memory 2048 -cores 2 -camera-front none -camera-back none >"$RUNNER_TEMP/emu.log" 2>&1 &
+          pid=$!
+          trap 'adb emu kill || true' EXIT
+          sleep 5
+          kill -0 "$pid" || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done' || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install -t "$(find build/outputs/apk/debug -name '*.apk' -print -quit)"
+          adb logcat -c
+          adb shell am start -W -n org.vivoapk.verification/.Proof
+          for i in {1..55}; do
+            result=$(adb logcat -d -s VivoProof:I AndroidRuntime:E)
+            if grep -qE 'PASS_EMULATOR_MEDIA3|FAIL|FATAL EXCEPTION' <<< "$result"; then break; fi
+            sleep 1
+          done
+          echo "$result"
+          grep -q PASS_EMULATOR_MEDIA3 <<< "$result"
