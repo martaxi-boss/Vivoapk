@@ -3,8 +3,13 @@ set -euo pipefail
 app="$RUNNER_TEMP/Probe.app"
 bundle=local.vivoapk.ApplePlaybackProbe
 mkdir -p "$app"
-test "$(find "$RUNNER_TEMP/media" -name master.m3u8 | wc -l)" -eq 6
-xcrun --sdk iphonesimulator clang -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+case "${1:?expected matrix or dual}" in
+  matrix) masters=6; cases=6; mode=-DMATRIX ;;
+  dual) masters=2; cases=4; mode=-DDUAL_PT ;;
+  *) exit 2 ;;
+esac
+test "$(find "$RUNNER_TEMP/media" -name master.m3u8 | wc -l)" -eq "$masters"
+xcrun --sdk iphonesimulator clang "$mode" -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
   -target "$(uname -m)-apple-ios16.0-simulator" -fobjc-arc -framework Foundation -framework UIKit -framework CoreMedia -framework AVFoundation \
   .github/tests/apple/Playback.m -o "$app/Probe"
 python3 - "$app/Info.plist" "$bundle" <<'PY'
@@ -45,4 +50,4 @@ done
 tail -24 "$RUNNER_TEMP/http.log"
 cat "$result"
 grep -q '^IOS_AVPLAYER_ALL_PASS' "$result"
-test "$(grep -c '^IOS_AVPLAYER_CUE ' "$result")" -eq 6
+test "$(grep -c '^IOS_AVPLAYER_CUE ' "$result")" -eq "$cases"

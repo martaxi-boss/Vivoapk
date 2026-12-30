@@ -2,7 +2,7 @@ name: VivoAPK - Subtitle delivery by captured Jellyfin client profile
 on:
   pull_request:
     branches: [main]
-    paths: ['docs/PENDING_RELEASE.json', '.github/tests/client_delivery_test.go', '.github/tests/apple/**', '.github/tests/client-profiles/**', '.github/workflows/vivoapk-client-matrix.yml']
+    paths: ['docs/PENDING_RELEASE.json', '.github/tests/client_delivery_test.go', '.github/tests/apple/**', '.github/workflows/vivoapk-apple.yml', '.github/tests/client-profiles/**', '.github/workflows/vivoapk-client-matrix.yml']
 permissions:
   contents: read
 jobs:
@@ -59,6 +59,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
           cp "$GITHUB_WORKSPACE"/.github/tests/client-profiles/*.json internal/jellyfin/testdata/jellyfin-12.4/playback/profiles/
+          cp "$GITHUB_WORKSPACE/.github/tests/apple/export_test.go" internal/jellyfin/
           cp "$GITHUB_WORKSPACE/.github/tests/client_delivery_test.go" internal/jellyfin/
           cp "$GITHUB_WORKSPACE/.github/tests/vod_multitrack_test.go" internal/jellyfin/matrix_fixture_test.go
           sed -i '/t.Logf("COMMERCIAL_VOD_MULTITRACK_PARITY=PASS/i clientDelivery(t, s, tc.id, sourceID, tc.kind, webToken, pt, captions[10])' internal/jellyfin/matrix_fixture_test.go
@@ -79,25 +80,11 @@ jobs:
       sample_digest: ${{ steps.samples.outputs.artifact-digest }}
   apple:
     needs: delivery
-    runs-on: macos-15
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Fetch only this run's synthetic, query-free HLS
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ID: ${{ needs.delivery.outputs.sample_id }}
-          DIGEST: ${{ needs.delivery.outputs.sample_digest }}
-        run: |
-          set -euo pipefail
-          [[ "$ID" =~ ^[0-9]+$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$RUNNER_TEMP/samples.zip"
-          echo "$DIGEST  $RUNNER_TEMP/samples.zip" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/samples.zip" -d "$RUNNER_TEMP/media"
-      - name: Check AVPlayer on the iPhone simulator with the two native HLS profiles
-        run: bash .github/tests/apple/run.sh
+    uses: ./.github/workflows/vivoapk-apple.yml
+    with:
+      sample_id: ${{ needs.delivery.outputs.sample_id }}
+      sample_digest: ${{ needs.delivery.outputs.sample_digest }}
+      fixture: matrix

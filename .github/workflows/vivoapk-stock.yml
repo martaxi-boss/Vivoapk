@@ -2,7 +2,7 @@ name: VivoAPK - Jellyfin Android 2.7.3 stock playback
 on:
   pull_request:
     branches: [main]
-    paths: ['docs/PENDING_RELEASE.json', '.github/tests/stock/**', '.github/workflows/vivoapk-stock.yml']
+    paths: ['docs/PENDING_RELEASE.json', '.github/tests/stock/**', '.github/tests/apple/**', '.github/workflows/vivoapk-apple.yml', '.github/workflows/vivoapk-stock.yml']
 permissions:
   contents: read
 jobs:
@@ -96,7 +96,29 @@ jobs:
           export PATH="$RUNNER_TEMP/tool/bin:/usr/bin:$PATH"
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
           bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+          export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
           bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/stock.log"
           grep -q 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$RUNNER_TEMP/stock.log"
           grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$RUNNER_TEMP/stock.log" | grep -q '21:T:tx3g:embed'
           grep -q 'STOCK_DIRECT_TX3G_VISIBLE=PASS' "$RUNNER_TEMP/stock.log"
+          test "$(grep -c 'AVPLAYER_SYNTHETIC sample=' "$RUNNER_TEMP/stock.log")" = 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: samples
+        with:
+          name: synthetic-dual-pt-hls
+          path: ${{ runner.temp }}/samples
+          if-no-files-found: error
+          retention-days: 1
+    outputs:
+      sample_id: ${{ steps.samples.outputs.artifact-id }}
+      sample_digest: ${{ steps.samples.outputs.artifact-digest }}
+  apple:
+    needs: integrated
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/vivoapk-apple.yml
+    with:
+      sample_id: ${{ needs.integrated.outputs.sample_id }}
+      sample_digest: ${{ needs.integrated.outputs.sample_digest }}
+      fixture: dual

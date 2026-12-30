@@ -1,4 +1,4 @@
-// An isolated iOS Simulator app. Only the six loopback test playlists are opened.
+// An isolated iOS Simulator app. Only the loopback test playlists are opened.
 // No Jellyfin installation, production account, network service or device is used.
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
@@ -15,6 +15,8 @@
 @property(nonatomic) NSUInteger next;
 @property(nonatomic) int ticks;
 @property(nonatomic) BOOL seen;
+@property(nonatomic) NSInteger expected;
+@property(nonatomic,strong) NSString *cue;
 @property(nonatomic) BOOL started;
 @end
 
@@ -30,11 +32,22 @@
     [self.window makeKeyAndVisible];
     self.report = [NSMutableString string];
     NSMutableArray *names = [NSMutableArray array];
+#ifdef DUAL_PT
+    self.expected = 30;
+    for (NSString *format in @[@"", @"-fmp4"]) {
+        NSString *name = [NSString stringWithFormat:@"long-jellyfin-expo-native%@",format];
+        // Open fresh, initially disabled sessions for each Portuguese option.
+        [names addObject:name];
+        [names addObject:name];
+    }
+#else
+    self.expected = 12;
     for (NSString *kind in @[@"movie", @"mp4movie", @"episode"]) {
         for (NSString *format in @[@"", @"-fmp4"]) {
             [names addObject:[NSString stringWithFormat:@"%@-jellyfin-expo-native%@",kind,format]];
         }
     }
+#endif
     self.samples = names;
     [self log:[NSString stringWithFormat:@"IOS_SIMULATOR version=%@",UIDevice.currentDevice.systemVersion]];
     [self startNext];
@@ -51,18 +64,22 @@
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
     [asset loadMediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible completionHandler:^(AVMediaSelectionGroup *group, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (group.options.count != 12 || !group.allowsEmptySelection) {
+            if (group.options.count != self.expected || !group.allowsEmptySelection) {
                 [self log:[NSString stringWithFormat:@"FAIL tracks=%lu off=%d error=%@",(unsigned long)group.options.count, group.allowsEmptySelection,error]];
                 return;
             }
             self.group = group;
+            NSMutableArray *options = [NSMutableArray array];
             for (AVMediaSelectionOption *option in group.options) {
                 if ([option.extendedLanguageTag hasPrefix:@"pt"] && option.isPlayable) {
-                    self.portuguese = option;
-                    break;
+                    [options addObject:option];
                 }
             }
-            if (!self.portuguese) { [self log:@"FAIL missing playable Portuguese option"]; return; }
+            NSUInteger index = (self.expected == 30 ? self.next % 2 : 0);
+            if (options.count <= index) { [self log:@"FAIL missing playable Portuguese option"]; return; }
+            self.portuguese = options[index];
+            self.cue = (self.expected == 12 ? @"FIXTURE 10 por — tradução çã" :
+                        (index == 0 ? @"TESTE PORTUGUES PT-01" : @"SEGUNDA LEGENDA BRASIL PT02"));
             AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
             self.output = [[AVPlayerItemLegibleOutput alloc] init];
             [self.output setDelegate:self queue:dispatch_get_main_queue()];
@@ -82,7 +99,7 @@
 - (void)legibleOutput:(AVPlayerItemLegibleOutput *)output didOutputAttributedStrings:(NSArray<NSAttributedString *> *)strings nativeSampleBuffers:(NSArray *)samples forItemTime:(CMTime)time {
     if (self.output != output) return;
     for (NSAttributedString *line in strings) {
-        if ([line.string containsString:@"FIXTURE 10 por"] && [line.string containsString:@"tradução"]) self.seen = YES;
+        if ([line.string containsString:self.cue]) self.seen = YES;
     }
 }
 - (void)check:(NSTimer *)timer {
@@ -105,7 +122,7 @@
     [timer invalidate];
     [self.player pause];
     [item selectMediaOption:nil inMediaSelectionGroup:self.group];
-    [self log:[NSString stringWithFormat:@"IOS_AVPLAYER_CUE sample=%@ tracks=12 off=true selected=%@ utf8=true", self.samples[self.next], selected.extendedLanguageTag]];
+    [self log:[NSString stringWithFormat:@"IOS_AVPLAYER_CUE sample=%@ tracks=%ld off=true selected=%@ text=%@", self.samples[self.next], (long)self.expected, selected.extendedLanguageTag, self.cue]];
     [self.player replaceCurrentItemWithPlayerItem:nil];
     self.player = nil;
     self.output = nil;

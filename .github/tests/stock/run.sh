@@ -40,9 +40,9 @@ postgres_running=yes
 export POLYFIN_TEST_DATABASE_URL="postgresql://polyfin@127.0.0.1:$port/polyfin?sslmode=disable"
 export VIVOAPK_STAGE_FIXTURES VIVOAPK_STAGE_WEB POLYFIN_TEST_FFMPEG
 cd "$repo/third_party/polyfin-core"
-python3 - "$work/overlay.json" "$runner/stage_test.go" <<'PY'
+python3 - "$work/overlay.json" "$runner/stage_test.go" "$runner/../apple/export_test.go" <<'PY'
 import json, os, sys
 with open(sys.argv[1], 'w', encoding='utf-8') as f:
-    json.dump({'Replace': {os.path.join(os.getcwd(), 'internal/jellyfin/vivoapk_external_stage_test.go'): sys.argv[2]}}, f)
+    json.dump({'Replace': {os.path.join(os.getcwd(), 'internal/jellyfin/vivoapk_external_stage_test.go'): sys.argv[2], os.path.join(os.getcwd(), 'internal/jellyfin/av_export_test.go'): os.path.abspath(sys.argv[3])}}, f)
 PY
 "$GO_BIN" test -mod=readonly -overlay="$work/overlay.json" -v -count=1 -timeout=9m ./internal/jellyfin -run '^(TestVivoAPKLocalSyntheticStage|TestAndroidCoveredMP4PlaybackInfo)$'

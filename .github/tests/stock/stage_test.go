@@ -323,7 +323,10 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 			if status!=200 || strings.Count(master,"TYPE=SUBTITLES")!=30 {
 				t.Fatalf("iOS master HTTP %d, subtitles=%d",status,strings.Count(master,"TYPE=SUBTITLES"))
 			}
-			for index, want := range map[int]string{21:"TESTE PORTUGUES PT-01",22:"SEGUNDA LEGENDA BRASIL PT02"} {
+			if os.Getenv("AV_SAMPLE_DIR") != "" {
+                archiveAppleTest(t,base,master,"long-"+profile)
+            }
+            for index, want := range map[int]string{21:"TESTE PORTUGUES PT-01",22:"SEGUNDA LEGENDA BRASIL PT02"} {
 				found := false
 				for _, line := range strings.Split(master,"\n") {
 					if !strings.Contains(line,fmt.Sprintf("subtitles%d/main.m3u8",index)) { continue }
