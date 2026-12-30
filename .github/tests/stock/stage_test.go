@@ -120,7 +120,7 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 			return u.ProviderOnly && u.ProviderIssuer == accounts.MegaOTTIssuer && !u.Refused(time.Now())
 		}
 		o.SubscriptionLogin = func(_ context.Context, name, password string, _ accounts.DeviceInfo, _ string) (accounts.User, error) {
-			
+
    if name != userName || password != userPass {
 				return accounts.User{}, accounts.ErrInvalidCredentials
 			}
@@ -156,7 +156,7 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	}
 	s.handler.Playback.LiveSources(s.iptv.Connections, nil)
 	webFiles := http.StripPrefix("/web/", http.FileServer(http.Dir(web)))
-	
+
  var uiAttempts atomic.Int64
  stage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
   if uiActive.Load() && r.Method=="POST" && strings.HasSuffix(strings.ToLower(r.URL.Path),"/playbackinfo") {

@@ -88,7 +88,6 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell settings put global transition_animation_scale 0
-          adb shell wm density 240
           adb install -t "$RUNNER_TEMP/baseline.apk"
           export GO_BIN="$(command -v go)" PG_BIN=/usr/lib/postgresql/16/bin ANDROID_SERIAL=emulator-5554
           export VIVOAPK_TEST_UI="$GITHUB_WORKSPACE/.github/tests/stock/ui.py" VIVOAPK_REPO="$RUNNER_TEMP/candidate"

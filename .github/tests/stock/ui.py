@@ -95,7 +95,7 @@ def auth():
  wv=re.search(r'Current WebView package[^\n]*?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)',raw)
  print('WEBVIEW_VERSION='+(wv.group(1) if wv else 'not reported'),flush=True)
  im=screenshot();print('INITIAL_VIEWPORT='+str(im.size),flush=True)
- until=time.monotonic()+145;did={'host':False,'pw':False};previous=None;relaunched=False
+ until=time.monotonic()+105;did={'host':False,'pw':False};previous=None;relaunched=False
  last=[]
  while time.monotonic()<until:
   last=tree()
