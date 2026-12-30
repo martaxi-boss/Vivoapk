@@ -165,7 +165,7 @@ def auth():
 def back_home():
  for _ in range(6):
   ns=tree()
-  if any(norm(label(n)).startswith(('my media','03 mkv')) for n in ns):return
+  if any(norm(label(n)).startswith('my media') for n in ns):return
   item=choose(ns,square(lambda s:s=='home'))
   if item is not None:tap(item)
   else:sh('input','keyevent','KEYCODE_BACK')
@@ -257,14 +257,16 @@ def verify_visible(code):
 
 auth()
 print("LOGIN_STOCK_OK",flush=True)
-open_item("ordered")
-time.sleep(3)
-for code in ('pt','pt2','off','en'):
- track("ordered",code)
- verify_visible(code)
-sh('input','keyevent','KEYCODE_BACK')
-time.sleep(1)
-print("STOCK_DIRECT_TX3G_VISIBLE=PASS",flush=True)
+if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
+ open_item("ordered")
+ time.sleep(3)
+ for code in ('pt','pt2','off','en'):
+  track("ordered",code)
+  verify_visible(code)
+ sh('input','keyevent','KEYCODE_BACK')
+ time.sleep(1)
+ print("STOCK_DIRECT_TX3G_VISIBLE=PASS",flush=True)
+ sys.exit(0)
 
 # Read the selected track on the decoded picture. A menu check alone missed
 # an adjacent-group error. Report only fixed labels, even on failure.
@@ -282,7 +284,6 @@ def observe_mkv(code):
  print(f'MKV_SCREEN selection={code} marker={last} consecutive={repeats}',flush=True)
  return repeats>=3 and last==('none' if code=='off' else code)
 
-back_home()
 open_item("mkv")
 time.sleep(3)
 checks=[]
