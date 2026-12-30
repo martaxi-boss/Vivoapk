@@ -79,13 +79,16 @@ def pixel_stats(im):
  def count(color):return int(((abs(arr-color).max(axis=2)<25)).sum())
  return count([236,57,129]),count([24,180,114])
 def rendered(im):return min(pixel_stats(im))>40
-def ocr(im):
+def ocr(im, mkv=False):
  # Full output is intentionally never logged, only presence/absence of fixed cues.
  small=im.crop((0,int(im.height*.26),im.width,im.height))
  x=ImageOps.grayscale(small);x=x.point(lambda p:255 if p>132 else 0)
  zz=io.BytesIO();x.save(zz,'PNG')
  out=sp.run(['tesseract','stdin','stdout','--psm','11'],input=zz.getvalue(),capture_output=True,timeout=7).stdout.decode(errors='replace').upper()
  simple=re.sub('[^A-Z0-9]','',out)
+ if mkv:
+  markers={'pl':('POLSKI','PL03'),'pt':('PORTUGUES','PT01'),'ro':('ROMANA','RO04'),'other':('CONTROL',)}
+  return ','.join(k for k,words in markers.items() if any(word in simple for word in words)) or 'none'
  return ('SEGUNDA' in simple or ('LEGENDA' in simple and 'BRASIL' in simple), 'PORTUGUES' in simple or ('TESTE' in simple and 'PT01' in simple),'ENGLISH' in simple or ('TEST' in simple and 'EN02' in simple))
 def auth():
  adb('reverse','tcp:28096','tcp:'+str(addr.port))
@@ -254,11 +257,38 @@ def verify_visible(code):
 
 auth()
 print("LOGIN_STOCK_OK",flush=True)
-open_item("ordered")
+if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
+ open_item("ordered")
+ time.sleep(3)
+ for code in ('pt','pt2','off','en'):
+  track("ordered",code)
+  verify_visible(code)
+ sh('input','keyevent','KEYCODE_BACK')
+ time.sleep(1)
+ print("STOCK_DIRECT_TX3G_VISIBLE=PASS",flush=True)
+ sys.exit(0)
+
+# Read the selected track on the decoded picture. A menu check alone missed
+# an adjacent-group error. Report only fixed labels, even on failure.
+def observe_mkv(code):
+ last=None
+ repeats=0
+ for _ in range(12):
+  im=screenshot()
+  if not rendered(im):continue
+  label=ocr(im.crop(PLAYER_BOUNDS),mkv=True)
+  repeats=repeats+1 if last==label else 1
+  last=label
+  if repeats>=3 and (label!='none' or code=='off'):break
+  time.sleep(.2)
+ print(f'MKV_SCREEN selection={code} marker={last} consecutive={repeats}',flush=True)
+ return repeats>=3 and last==('none' if code=='off' else code)
+
+open_item("mkv")
 time.sleep(3)
-for code in ('pt','pt2','off','en'):
- track("ordered",code)
- verify_visible(code)
-sh('input','keyevent','KEYCODE_BACK')
-time.sleep(1)
-print("STOCK_DIRECT_TX3G_VISIBLE=PASS",flush=True)
+checks=[]
+for code in ('pt','ro','pl','off'):
+ track("mkv",code)
+ checks.append(observe_mkv(code))
+if not all(checks):raise RuntimeError('MKV SubRip selection did not match the decoded picture')
+print('STOCK_MKV_SUBRIP_VISIBLE=PASS',flush=True)

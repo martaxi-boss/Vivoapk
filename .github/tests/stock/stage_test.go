@@ -44,6 +44,11 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	}
 	ctx := t.Context()
 	const userName = "fixture-vod"
+	mkvOnly := os.Getenv("VIVOAPK_STAGE_MKV") == "1"
+	expectedMovies := 2
+	if mkvOnly {
+		expectedMovies = 1
+	}
 	userPass := rand.Text() // generated in process; never printed or written to disk
 	const a, b, control = "/movie/fixture/fixture/14.mp4", "/series/fixture/fixture/13.mp4", "/movie/fixture/fixture/11.mkv"
 	fixtures := map[string]string{a: "01-MP4-video-audio-texto.mp4", b: "02-MP4-video-texto-audio.mp4", control: "03-MKV-SUBRIP-controlo.mkv"}
@@ -77,10 +82,11 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 		case "get_vod_categories", "get_series_categories":
 			v = []map[string]any{{"category_id": "1", "category_name": "Amostras sintéticas"}}
 		case "get_vod_streams":
-			v = []map[string]any{
+			movies := []map[string]any{
 				{"stream_id": 11, "name": "03 MKV SUBRIP controlo", "category_id": "1", "container_extension": "mkv"},
 				{"stream_id": 14, "name": "01 MP4 áudio antes do texto", "category_id": "1", "container_extension": "mp4"},
 			}
+			v = movies[:expectedMovies]
 		case "get_series":
 			v = []map[string]any{{"series_id": 12, "name": "02 Caso MP4 texto antes do áudio", "category_id": "1"}}
 		case "get_vod_info":
@@ -248,7 +254,7 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	t.Log("Disposable hidden non-admin account verified")
 	views := s.viewsByType(t, token)
 	var movies, shows, episodes QueryResult
-	if code := s.get(t, "/Items?ParentId="+views["movies"]+"&Limit=10", token, &movies); code != http.StatusOK || len(movies.Items) != 2 {
+	if code := s.get(t, "/Items?ParentId="+views["movies"]+"&Limit=10", token, &movies); code != http.StatusOK || len(movies.Items) != expectedMovies {
 		t.Fatalf("movie listing HTTP %d / %d", code, len(movies.Items))
 	}
 	if code := s.get(t, "/Items?ParentId="+views["tvshows"]+"&Limit=10", token, &shows); code != http.StatusOK || len(shows.Items) != 1 {
@@ -265,6 +271,9 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 		if strings.HasPrefix(movie.Name, "03") {
 			ids[control] = movie.Id
 		}
+	}
+	if mkvOnly {
+		ids[a] = ids[control]
 	}
 	for _, check := range []struct{ method, path string }{
 		{http.MethodGet, "/Items"},
@@ -291,6 +300,12 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
  t.Logf("SYNTHETIC_ORIGIN peak=%d ordered=%d interleaved=%d mkv=%d",originPeak.Load(),counts[a].Load(),counts[b].Load(),counts[control].Load())
  if originPeak.Load()!=1 {t.Errorf("synthetic single-connection contract: got %d",originPeak.Load())}
  if runErr!=nil {t.Fatalf("official Android acceptance: %v",runErr)}
+	if mkvOnly {
+		if counts[control].Load() == 0 || counts[a].Load() != 0 || counts[b].Load() != 0 {
+			t.Fatal("expected only MKV source reads")
+		}
+		return
+	}
 	// Exercise the iOS native menu on the same MP4 used by the stock Android APK.
 	// Ask explicitly for Off and read two independent, real WebVTT renditions.
 	for _, profile := range []string{"jellyfin-expo-native", "jellyfin-expo-native-fmp4"} {

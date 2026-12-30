@@ -97,6 +97,11 @@ jobs:
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
           bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
           export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
+          # Each scenario starts with an empty emulator app profile and a
+          # fresh database. Never resume the MP4 when testing Matroska.
+          VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/mkv.log"
+          grep -q 'STOCK_MKV_SUBRIP_VISIBLE=PASS' "$RUNNER_TEMP/mkv.log"
+          adb shell pm clear org.jellyfin.mobile.debug | grep -q Success
           bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/stock.log"
           grep -q 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$RUNNER_TEMP/stock.log"
           grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$RUNNER_TEMP/stock.log" | grep -q '21:T:tx3g:embed'
