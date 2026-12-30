@@ -1,0 +1,47 @@
+# O que muda entre Polyfin, VivoAPK e o cliente Jellyfin
+
+O cliente oficial Jellyfin liga-se à interface compatível do Polyfin no VivoAPK. A origem comercial é o Mega OTT. O servidor usado pela aplicação é o processo nativo do VivoAPK. O código do Jellyfin Server serve de referência para os formatos e para a API.
+
+## Diferenças medidas em 30 de dezembro de 2026
+
+A [base Polyfin v0.101.1](https://github.com/moodiness/polyfin/tree/0d5f5adbf1f13b9355c74187268a9356531df80e) tem 3 643 caminhos. A versão 67d0f24 tem 3 720 dentro de `third_party/polyfin-core`. Comparando a identidade dos objetos Git por caminho, 3 548 mantêm o conteúdo original, 95 mudaram, 77 foram acrescentados e nenhum foi removido. Dos 172 ficheiros diferentes, 52 são testes Go.
+
+| Área | Diferença em relação à base | Efeito prático |
+| --- | --- | --- |
+| Conta e acesso | Subscrição Mega OTT, permissões, associação da origem ao dispositivo, proteção dos dados de acesso e limite de ligações | Substituir esta camada pelo login original perderia a autorização comercial. |
+| Catálogo | Organização de canais, filmes e séries, armazenamento, paginação, partilha de catálogos equivalentes e personalização Web | Estas diferenças preexistem à correção. A nova versão mantém catálogo, interface e credenciais. |
+| Decisão de reprodução | Os ficheiros `internal/playback/decide.go`, `internal/playback/profile.go` e `internal/jellyfin/androidplayer.go` coincidem com a base e com [v0.116.0](https://github.com/moodiness/polyfin/tree/550759144106c1fe8145ea2c757306de6dd5dd13). A integração comercial envolve a decisão original. | A revisão atual mantém a decisão sobre bitrate, permissões e conversão. |
+| Legendas remotas | O [índice original](https://github.com/moodiness/polyfin/blob/0d5f5adbf1f13b9355c74187268a9356531df80e/internal/playback/indexed.go) verifica Matroska. O mesmo ficheiro permanece em [e7989b6](https://github.com/moodiness/polyfin/blob/e7989b65e009a782e552e55d8763e3e3247aa2c8/internal/playback/indexed.go). O VivoAPK também lida com TX3G em MP4 e extração parcial. | Uma entrada de índice ou uma frase extraída não garantem que exista um SRT completo. |
+
+A revisão e7989b6 também introduz diferenças na gestão de pedidos Range e na omissão de legendas quando a negociação falha. A atualização integral dessa revisão alteraria 1 108 ficheiros comuns ao VivoAPK. O ensaio atual incide sobre a base instalada e a [alteração incremental](https://github.com/martaxi-boss/Vivoapk/compare/82fcd73...67d0f24) de seis ficheiros de execução e quatro de teste no núcleo.
+
+## O formato e a entrega são decisões diferentes
+
+No MKV de controlo, a origem já continha SubRip. No episódio MP4 continha MOV_TEXT, identificado como TX3G. São formatos de texto temporizado que vêm dentro do vídeo. O nome mostrado no menu pode ser o do formato original mesmo quando o leitor recebe texto convertido. Os dois exemplos examinados não demonstram uma entrega de ficheiros simples com extensão `.txt`. O rótulo MOV_TEXT por si só também não indica tal conversão.
+
+O servidor deve usar a pista original quando o leitor a suporta ou entregar uma versão extraída compatível, como SRT ou WebVTT. Tentar extrair previamente 30 pistas completas do episódio remoto de 2,69 GB para o transformar todo em SRT implica mais leituras na origem e pode concorrer com a sessão de vídeo. A prova de entrega distingue as duas pistas pelo conteúdo das frases e confirma que a origem sintética respeita uma ligação simultânea.
+
+## Porque falhava a seleção no Android
+
+1. O [perfil Android 2.7.3](https://github.com/jellyfin/jellyfin-android/blob/9a5f9be6a76da47ca07733b982a12dbd0f75539b/app/src/main/java/org/jellyfin/mobile/player/deviceprofile/DeviceProfileBuilder.kt) inclui E-AC-3 em fMP4 e MKV, mas omite-o na entrada MP4. O [extrator do Media3 1.8.0](https://github.com/androidx/media/blob/b7bbc6e2bc3e45ff3ed99884c114c50f03bba5c9/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/BoxParser.java) reconhece ec-3 e tx3g. O teste de decisão prova que o perfil anterior recusava Direct Play para a combinação observada.
+2. Quando o servidor remultiplexa, deixa de poder contar com as pistas incorporadas do ficheiro original. A via externa precisa de uma pista acessível. O [Jellyfin Server](https://github.com/jellyfin/jellyfin/blob/87d40a82b2402a64824b85ad9d39b263f57bfc9e/MediaBrowser.MediaEncoding/Subtitles/SubtitleEncoder.cs) também separa o nome do codec, o formato de saída e a identidade da pista. Mudar um rótulo para SRT não fornece o texto em falta.
+3. Mesmo em reprodução direta, o filtro antigo excluía qualquer imagem. O exemplo real contém uma capa PNG no fim. A [seleção no Android](https://github.com/jellyfin/jellyfin-android/blob/9a5f9be6a76da47ca07733b982a12dbd0f75539b/app/src/main/java/org/jellyfin/mobile/player/TrackSelectionHelper.kt) depende da posição das pistas incorporadas e da identificação das externas. A imagem final mantém as posições anteriores. Uma imagem intercalada continua excluída.
+4. A correção considera apenas o leitor integrado 2.7.3 com as capacidades verificadas e o utilizador de subscrição. A alteração de áudio usa uma cópia temporária do perfil para AVC1 e E-AC-3. Respeita a tentativa seguinte com reprodução direta desativada, o limite de débito e os pedidos de conversão. O código de compatibilidade Android deixa os outros perfis inalterados. Quando existe SRT integral preparado, pode continuar a ser entregue pelo seu identificador. O servidor evita consultas à cache de extração que a reprodução direta dispensa.
+
+## Porque faltava a lista no iPhone e no iPad
+
+O [perfil do Jellyfin para iOS](https://github.com/jellyfin/jellyfin-expo/blob/78bc20a0a63aec2b0f96d7ed2eaea4a2f9f9d40f/utils/profiles/base.ts) pede legendas WebVTT na lista HLS. O [leitor nativo](https://github.com/jellyfin/jellyfin-expo/blob/78bc20a0a63aec2b0f96d7ed2eaea4a2f9f9d40f/components/VideoPlayer.js) abre o endereço que a aplicação lhe entrega.
+
+Na [configuração inicial do Jellyfin Mobile iOS 1.8.0.5](https://github.com/jellyfin/jellyfin-expo/blob/78bc20a0a63aec2b0f96d7ed2eaea4a2f9f9d40f/stores/SettingStore.ts) o leitor nativo está desligado por predefinição. O leitor Web incorporado e o nativo enviam perfis diferentes apesar de usarem o mesmo nome de aplicação. Para reproduzir o caminho verificado com AVPlayer, ativar [Usar reprodutor nativo e Preferir fMP4 em HLS](https://github.com/jellyfin/jellyfin-expo/blob/78bc20a0a63aec2b0f96d7ed2eaea4a2f9f9d40f/screens/SettingsScreen.js) nas definições de reprodução da aplicação e recarregá-la. Os [nomes em português](https://github.com/jellyfin/jellyfin-expo/blob/78bc20a0a63aec2b0f96d7ed2eaea4a2f9f9d40f/langs/pt_PT.json) podem variar com a versão e a região. O servidor respeita a preferência local do aparelho.
+
+Em Safari ou no leitor Web, a reprodução direta pode pedir um ficheiro WebVTT externo. A entrega depende da pista estar extraída ou poder ser lida na íntegra pelo índice. As faixas 21 e 22 deste episódio continuavam incompletas e em espera na inspeção. Nos perfis que só aceitam texto externo, a matriz com amostras curtas não comprova que o episódio longo já tem essas faixas disponíveis. Publicar texto incompleto como se estivesse pronto perderia parte da tradução.
+
+No [teste anterior](https://github.com/martaxi-boss/Vivoapk/actions/runs/52826889975), pedir a faixa portuguesa 13 produziu texto no MP4. Ao começar com a seleção desligada, o perfil recebeu `Drop` e reprodução direta, sem lista HLS. O teste inicial validava só a pista pedida. No MKV com HLS, o parâmetro `SubtitleMethod=Encode` na ausência de seleção também podia omitir a lista.
+
+A versão 67d0f24 separa duas decisões. A pessoa pode começar com o texto desligado e ter as línguas disponíveis. O servidor usa a lista de variantes WebVTT do Polyfin para os perfis nativos compatíveis. Se o MP4 direto perder todas as opções de texto, só troca a entrega para HLS quando pode copiar o vídeo e o áudio escolhidos, respeitar os limites e usar o índice de fotogramas. Se não cumprir essas condições, conserva a via de reprodução original. A seleção de língua e os canais em direto mantêm-se inalterados. A decisão de remultiplexar não exige recodificar o vídeo inteiro.
+
+A opção [FastStart do Polyfin](https://github.com/moodiness/polyfin/blob/0d5f5adbf1f13b9355c74187268a9356531df80e/internal/playback/faststart.go) continua independente da seleção das legendas. No MP4 de teste de 70 s, o arranque em MPEG-TS usa cinco segmentos a 720p antes de retomar 1080p aos 10,417 s. O manifesto sinaliza a transição com `EXT-X-DISCONTINUITY`. O FFmpeg local 7.1.6 interrompeu a leitura contínua em modo estrito nesse ponto. A inspeção dos segmentos em separado confirmou os 1 680 fotogramas com todos os tempos de apresentação. Há dois pacotes de áudio E-AC-3 repetidos nessa fronteira, com os mesmos dados e tempos, num total de 64 ms. A versão fMP4 começou a 1080p e manteve 2 187 instantes de áudio distintos, sem essa sobreposição. Convém escutar a transição no dispositivo real.
+
+O [novo teste](https://github.com/martaxi-boss/Vivoapk/actions/runs/52827745557) verifica a lista principal, as 12 pistas, o segmento WebVTT com a frase correta e a ausência de uma pista ativa por imposição do servidor. Abrange os modos MPEG-TS e fMP4. O Swiftfin com reprodução direta preserva as faixas incorporadas quando o seu perfil as aceita.
+
+Consultar o [estado medido](ESTADO_PRODUCAO.md) para distinguir validação do servidor, emulador e equipamento físico.
