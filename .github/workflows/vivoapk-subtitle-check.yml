@@ -1,0 +1,56 @@
+name: VivoAPK - candidate subtitle and audio check
+on:
+  pull_request:
+    branches: [main]
+    paths: ['docs/PENDING_RELEASE.json']
+permissions:
+  contents: read
+jobs:
+  episode:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GOTOOLCHAIN: local
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the release request points to the exact reviewed candidate
+        id: plan
+        run: |
+          set -euo pipefail
+          if test ! -f docs/PENDING_RELEASE.json; then echo "enabled=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          source=$(jq -er .source_commit docs/PENDING_RELEASE.json)
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree docs/PENDING_RELEASE.json)"
+          python3 -I -B .github/scripts/verify_candidate_contract.py --reference HEAD --candidate "$source"
+          git checkout --detach "$source"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        if: steps.plan.outputs.enabled == 'true'
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Test stock Android profile against real synthetic MP4 with PNG and partial extraction
+        if: steps.plan.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg; then sudo apt-get -qq update; sudo apt-get -qq install -y ffmpeg; fi
+          (cd "$RUNNER_TEMP"; python3 "$GITHUB_WORKSPACE/.github/tests/tx3g/fixture.py")
+          export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/src/main/assets/episode.mp4"
+          sudo pg_ctlcluster 16 main start || pg_isready -q
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
+          sudo -u postgres createdb -O polyfin polyfin
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
+          cd third_party/polyfin-core
+          go mod download
+          go mod verify
+          go test -mod=readonly -v -count=1 -timeout=5m ./internal/jellyfin -run '^(TestAndroidCoveredMP4ProfileGuards|TestAndroidCoveredMP4PlaybackInfo|TestVivoAPKAndroidNativeTX3G|TestDirectSubtitleDeliveryDoesNotWaitForRemuxSubtitleCache|TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion)$' | tee "$RUNNER_TEMP/play.log"
+          grep -F 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$RUNNER_TEMP/play.log"
+          test "$(grep -c '^--- PASS: Test' "$RUNNER_TEMP/play.log")" = 5
+          echo 'SYNTHETIC_ANDROID_PROFILE_PASS'
