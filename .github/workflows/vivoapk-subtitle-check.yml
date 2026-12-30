@@ -50,7 +50,7 @@ jobs:
           cd third_party/polyfin-core
           go mod download
           go mod verify
-          go test -mod=readonly -v -count=1 -timeout=5m ./internal/jellyfin -run '^(TestAndroidCoveredMP4ProfileGuards|TestAndroidCoveredMP4PlaybackInfo|TestVivoAPKAndroidNativeTX3G|TestDirectSubtitleDeliveryDoesNotWaitForRemuxSubtitleCache|TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion)$' | tee "$RUNNER_TEMP/play.log"
+          go test -mod=readonly -v -count=1 -timeout=5m ./internal/jellyfin -run '^(TestAppleNativeSubtitleMenu|TestAndroidCoveredMP4ProfileGuards|TestAndroidCoveredMP4PlaybackInfo|TestVivoAPKAndroidNativeTX3G|TestDirectSubtitleDeliveryDoesNotWaitForRemuxSubtitleCache|TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion)$' | tee "$RUNNER_TEMP/play.log"
           grep -F 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$RUNNER_TEMP/play.log"
-          test "$(grep -c '^--- PASS: Test' "$RUNNER_TEMP/play.log")" = 5
+          test "$(grep -c '^--- PASS: Test' "$RUNNER_TEMP/play.log")" = 6
           echo 'SYNTHETIC_ANDROID_PROFILE_PASS'
