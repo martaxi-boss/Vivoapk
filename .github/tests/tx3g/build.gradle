@@ -1,0 +1,14 @@
+// Disposable Media3 compatibility test. Nothing in this directory ships.
+plugins { id 'com.android.application' version '8.10.1' }
+android {
+    namespace 'org.vivoapk.verification'
+    compileSdk 36
+    defaultConfig {
+        minSdk 26
+        targetSdk 35
+    }
+}
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.8.0+1'
+}
