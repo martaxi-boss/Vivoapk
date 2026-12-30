@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Operate ONLY the fresh local Android emulator, using the official app UI.
+No UI dumps, credentials, device logs or screenshots are uploaded.
+"""
+import io, os, re, subprocess as sp, sys, time, unicodedata, xml.etree.ElementTree as ET
+from pathlib import Path
+from urllib.parse import urlsplit
+from PIL import Image,ImageOps
+BASE,USER=sys.argv[1:3]
+PW=sys.stdin.readline().rstrip('\n')
+addr=urlsplit(BASE)
+assert addr.hostname=='127.0.0.1' and addr.scheme=='http' and len(PW)>=20
+serial=os.environ['ANDROID_SERIAL'];assert re.fullmatch(r'emulator-\d+',serial)
+def adb(*args,timeout=12,check=True):
+ try:
+  r=sp.run(['adb','-s',serial,*map(str,args)],capture_output=True,timeout=timeout)
+ except sp.TimeoutExpired:raise RuntimeError("adb operation timed out") from None
+ if check and r.returncode:raise RuntimeError('adb command failed: '+str(args[0]))
+ return r.stdout
+def sh(*args):return adb('shell',*args)
+def norm(s):return ''.join(c for c in unicodedata.normalize('NFKD',s or '') if not unicodedata.combining(c)).casefold().strip()
+def tree():
+ # Dump on the disposable emulator only; never export a page with typed fields.
+ for _ in range(3):
+  r=adb('exec-out','uiautomator','dump','--compressed','/dev/tty',timeout=18,check=False)
+  i=r.find(b'<?xml');j=r.rfind(b'</hierarchy>')
+  if 0<=i<=j:
+   try:return list(ET.fromstring(r[i:j+len(b'</hierarchy>')]).iter('node'))
+   except ET.ParseError:pass
+  time.sleep(.25)
+ return []
+def label(n):return (n.get('text','')+' '+n.get('content-desc','')).strip()
+def bbox(n):
+ x=list(map(int,re.findall(r'\d+',n.get('bounds',''))))
+ if len(x)!=4:return None
+ return x
+def choose(nodes,where):
+ viable=[(n,bbox(n)) for n in nodes if where(n)]
+ viable=[(n,b) for n,b in viable if b and b[2]>b[0]+2 and b[3]>b[1]+2]
+ return min(viable,key=lambda row:(row[1][2]-row[1][0])*(row[1][3]-row[1][1]))[0] if viable else None
+def tap(n):
+ b=bbox(n);sh('input','tap',(b[0]+b[2])//2,(b[1]+b[3])//2)
+def square(f):return lambda n: bool(f(norm(label(n))))
+def byid(name):return lambda n:n.get('resource-id','').split('/')[-1]==name
+def screen_package(nodes):
+ packages={n.get('package','') for n in nodes}
+ names={'org.jellyfin.mobile.debug':'jellyfin','com.google.android.apps.nexuslauncher':'launcher','com.android.launcher3':'launcher','com.google.android.permissioncontroller':'permission','com.android.permissioncontroller':'permission','com.android.systemui':'system-ui','com.google.android.inputmethod.latin':'keyboard','com.android.settings':'settings','android':'android'}
+ return sorted({names.get(k,'other') for k in packages})
+def activity_summary():
+ raw=adb('shell','dumpsys','activity','exit-info','org.jellyfin.mobile.debug',check=False).decode(errors='ignore')
+ print('PROCESS_EXIT_REASON_CODES='+str(re.findall(r'reason=(\d+)\s*\(([A-Z_ -]{1,40})\)',raw)[:3]),flush=True)
+def sig(ns):
+ # All quantities in this report are fixed synthetic labels or generic UI controls; never log field contents.
+ known=['connect','connect to server','sign in','server','username','password','select server','home','movies','shows','series','play','resume','playback error','search','manual login','allow','none','portuguese','english','season','episodes','start','next','ok','got it','select language','unsupported','unable to reach','connection failure','cannot connect','manual','downloads','sign into','sign in manually','jellyfin','server address','my media','latest movies','latest shows','play store','wallpaper','app info','keeps stopping','notifications','use your location','error','invalid','local network','keyboard','got it','next','skip','virtual keyboard','finish','close app','retry','choose server','no servers','open settings','webview','app keeps stopping','app drawer','google','full screen','swipe','dismiss','use without an account','select a server','battery optimizations','media playback while the screen is off','my media','please sign in','name','enter username','connect to server','continue watching','enter credentials','sign in with','login','log in','incorrect username','webview outdated']
+ return {'titles':[k for k in ('01 mp4','02 caso','02 mp4','03 mkv','season 1','episode 1','s1:e1','s1 e1','play next','resume','play episode','play season','season','episodes') if any(k in norm(label(n)) for n in ns)],'actions':[s for s in ('play','resume','search') if any(s==norm(label(n)) for n in ns)],'package':screen_package(ns),'known':[k for k in known if any(k in norm(label(n)) for n in ns if n.get('class')!='android.widget.EditText')],
+  'controls':sorted(set(n.get('resource-id','').split('/')[-1][:48] for n in ns if n.get('resource-id','').startswith('org.jellyfin.mobile.debug:id/')))[:38],
+  'edit':sum(n.get('class')=='android.widget.EditText' for n in ns),'web':sum(n.get('class')=='android.webkit.WebView' for n in ns),'nodes':len(ns)}
+def find(where,deadline=12,why='control'):
+ until=time.monotonic()+deadline;last=[]
+ while time.monotonic()<until:
+  last=tree();n=choose(last,where)
+  if n is not None:return n
+  time.sleep(.2)
+ raise RuntimeError(f'{why} not visible: {sig(last)}')
+def click(where,deadline=12,why='control'):tap(find(where,deadline,why))
+def input_text(n,value):
+ assert re.fullmatch(r'[A-Za-z0-9:/.-]+',value)
+ tap(n);sh('input','keyevent','KEYCODE_MOVE_END');sh('input','text',value)
+def keyboard_showing():
+ raw=adb('shell','dumpsys','input_method',check=False).decode(errors='ignore')
+ return bool(re.search(r'(?:mInputShown|mIsInputViewShown)=true\b',raw))
+def signin_button(ns):
+ return choose(ns,lambda n: norm(label(n)) in ('sign in','iniciar sessao','log in') and (n.get('class')=='android.widget.Button' or n.get('clickable')=='true') and n.get('enabled','true')=='true')
+def screenshot():
+ return Image.open(io.BytesIO(adb('exec-out','screencap','-p'))).convert('RGB')
+def pixel_stats(im):
+ import numpy as np
+ arr=np.array(im.resize((300,180))).astype(int)
+ def count(color):return int(((abs(arr-color).max(axis=2)<25)).sum())
+ return count([236,57,129]),count([24,180,114])
+def rendered(im):return min(pixel_stats(im))>40
+def ocr(im):
+ # Full output is intentionally never logged, only presence/absence of fixed cues.
+ small=im.crop((0,int(im.height*.26),im.width,im.height))
+ x=ImageOps.grayscale(small);x=x.point(lambda p:255 if p>132 else 0)
+ zz=io.BytesIO();x.save(zz,'PNG')
+ out=sp.run(['tesseract','stdin','stdout','--psm','11'],input=zz.getvalue(),capture_output=True,timeout=7).stdout.decode(errors='replace').upper()
+ simple=re.sub('[^A-Z0-9]','',out)
+ return ('SEGUNDA' in simple or ('LEGENDA' in simple and 'BRASIL' in simple), 'PORTUGUES' in simple or ('TESTE' in simple and 'PT01' in simple),'ENGLISH' in simple or ('TEST' in simple and 'EN02' in simple))
+def auth():
+ adb('reverse','tcp:28096','tcp:'+str(addr.port))
+ sh('input','keyevent','KEYCODE_WAKEUP');sh('wm','dismiss-keyguard')
+ sh('am','start','-W','-n','org.jellyfin.mobile.debug/org.jellyfin.mobile.MainActivity')
+ raw=adb('shell','dumpsys','webviewupdate',check=False).decode(errors='ignore')
+ wv=re.search(r'Current WebView package[^\n]*?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)',raw)
+ print('WEBVIEW_VERSION='+(wv.group(1) if wv else 'not reported'),flush=True)
+ im=screenshot();print('INITIAL_VIEWPORT='+str(im.size),flush=True)
+ until=time.monotonic()+105;did={'host':False,'pw':False};previous=None;relaunched=False
+ last=[]
+ while time.monotonic()<until:
+  last=tree()
+  current=sig(last)
+  unique=(current['package'],current['known'],current['controls'],current['edit'],current['web'])
+  if previous!=unique:
+   print('OFFICIAL_AUTH_SCREEN='+str(current),flush=True);previous=unique
+  pkgs=current['package']
+  if pkgs and 'launcher' in pkgs and 'jellyfin' not in pkgs:
+   activity_summary()
+   if relaunched: raise RuntimeError('launcher returned twice; original app is not foreground')
+   sh('am','start','-W','-n','org.jellyfin.mobile.debug/org.jellyfin.mobile.MainActivity');relaunched=True;time.sleep(2);continue
+  # The Jellyfin foreground WebView has an optional, indefinite battery-optimisation
+  # Snackbar. Its OK opens system Settings; do not activate it or change power policy.
+  if 'permission' in pkgs and any('notification' in norm(label(n)) for n in last):
+   prompt=choose(last,square(lambda s:s in ("don't allow",'deny','not now')))
+   if prompt is not None:tap(prompt);time.sleep(.4);continue
+  if 'system-ui' in pkgs and any('full screen' in norm(label(n)) for n in last):
+   prompt=choose(last,square(lambda s:s=='got it'))
+   if prompt is not None:tap(prompt);time.sleep(.4);continue
+  if any(k in norm(label(n)) for n in last for k in ['my media','latest movies','latest shows','a minha biblioteca','filmes recentes','séries recentes','01 mp4','03 mkv','02 caso mp4']) or (any(norm(label(n))=='movies' for n in last) and not any(n.get('class')=='android.widget.EditText' for n in last)):return
+  fields=[n for n in last if n.get('class')=='android.widget.EditText' and bbox(n)]
+  pw=next((n for n in fields if n.get('password')=='true'),None)
+  if pw is not None and not did['pw']:
+   other=next((n for n in fields if n is not pw),None)
+   if other is None:raise RuntimeError('username field missing')
+   input_text(other,USER)
+   # Android resizes the WebView when the IME opens. Never use the old
+   # password bounds after typing in the user field.
+   # The Android UI itself must report that the secure input has focus.
+   # The keyboard's Next (Tab) works even if an on-screen bar overlays
+   # the password field. Never read or print its text.
+   sh('input','keyevent','KEYCODE_TAB');time.sleep(.35)
+   def password_field(n):return n.get('class')=='android.widget.EditText' and n.get('password')=='true'
+   def password_focused(n):return password_field(n) and n.get('focused')=='true'
+   if choose(tree(),password_focused) is None:
+    pw=find(password_field,why='current password field');box=bbox(pw)
+    sh('input','tap',box[0]+max(4,(box[2]-box[0])//5),(box[1]+box[3])//2)
+   find(password_focused,6,'focused secure password input')
+   print('PASSWORD_FIELD_FOCUS=confirmed',flush=True)
+   sh('input','text',PW);time.sleep(.3)
+   live=tree();user_filled=any(n.get('class')=='android.widget.EditText' and n.get('text')==USER for n in live if n.get('password')!='true')
+   if not user_filled:raise RuntimeError('username changed during typing; form not submitted')
+   print(f'FORM_FIELDS username_exact={user_filled} ime_open={keyboard_showing()}',flush=True)
+   if keyboard_showing():sh('input','keyevent','KEYCODE_BACK');time.sleep(.45)
+   live=tree();submit=signin_button(live)
+   if submit is not None:
+    print('FORM_SUBMIT=visible_button',flush=True);tap(submit)
+   else:
+    # IME Enter is a fallback only for this known disposable form.
+    print('FORM_SUBMIT=ime_enter',flush=True);pw=find(lambda n:n.get('class')=='android.widget.EditText' and n.get('password')=='true',why='password field for submit');tap(pw);sh('input','keyevent','KEYCODE_ENTER')
+   print('ENTERED_SYNTHETIC_LOGIN',flush=True);did['pw']=True;time.sleep(1);continue
+  if did['pw']:
+   if any('invalid' in norm(label(n)) for n in last): raise RuntimeError('disposable form rejected once; no retry')
+   time.sleep(.5);continue
+  submit=choose(last,square(lambda s:s in ('manual login','enter manually')))
+  if submit is not None and not fields:tap(submit);time.sleep(.8);continue
+  if fields and not did['host'] and pw is None:
+   input_text(fields[0],'http://127.0.0.1:28096');sh('input','keyevent','KEYCODE_ENTER');print('ENTERED_LOOPBACK_ADDRESS',flush=True);did['host']=True;time.sleep(.9);continue
+  connect=choose(last,square(lambda s:s in ('connect','add server','manual login','use a different server')))
+  if connect is not None and pw is None:tap(connect);time.sleep(.8);continue
+  time.sleep(.4)
+ raise RuntimeError('official app login did not reach synthetic catalogue: '+str(sig(last)))
+def back_home():
+ for _ in range(6):
+  ns=tree()
+  if any(norm(label(n)).startswith('my media') for n in ns):return
+  item=choose(ns,square(lambda s:s=='home'))
+  if item is not None:tap(item)
+  else:sh('input','keyevent','KEYCODE_BACK')
+  time.sleep(.5)
+PLAYER_BOUNDS=None
+VIDEO_BOUNDS=None
+def film_rect(im):
+ # Derive the fitted picture rectangle from the two fixed diagnostic colour bars.
+ import numpy as np
+ a=np.asarray(im).astype(int);m=(abs(a-[236,57,129]).max(axis=2)<25);g=(abs(a-[24,180,114]).max(axis=2)<25)
+ y,x=np.where(m);yg,xg=np.where(g)
+ if len(x)<20 or len(xg)<20:return None
+ xleft,xright=np.percentile(x,[.1,99.9]);ytop,ybottom=np.percentile(y,[.1,99.9]);scale=(xright-xleft)/119
+ if scale<=0 or abs(((np.median(xg)-np.median(x))/scale)-138)>12 or abs((ybottom-ytop)/scale-39)>6:return None
+ left=xleft-12*scale;top=ytop-12*scale
+ return (max(0,int(left)),max(0,int(top)),min(im.width,int(left+480*scale)),min(im.height,int(top+270*scale)))
+def is_play(s):
+ return s in ('play','resume','play from beginning','play from start') or any(s.startswith(word) for word in ('play from ','play s1','play next','play episode','play season','resume s1'))
+def open_item(tag):
+ global PLAYER_BOUNDS,VIDEO_BOUNDS
+ PLAYER_BOUNDS=None;VIDEO_BOUNDS=None
+ # Search within the official web app. Use library cards as a fallback.
+ num={'ordered':'01','interleaved':'02','mkv':'03'}[tag]
+ ns=tree();target=choose(ns,square(lambda s:s.startswith(num+' ') and (tag!='interleaved' or 'caso' in s or 'texto' in s)))
+ if tag=='interleaved' and target is None:
+  finder=choose(ns,square(lambda s:s=='search'))
+  if finder is not None:
+   tap(finder);field=find(lambda n:n.get('class')=='android.widget.EditText',why='search field');input_text(field,'Caso')
+   time.sleep(.6)
+   if keyboard_showing():sh('input','keyevent','KEYCODE_BACK');time.sleep(.4)
+   ns=tree();target=choose(ns,square(lambda s:'02 caso mp4' in s))
+ if target is None:
+  lib=choose(ns,square(lambda s:s in (('shows','tv shows','series') if tag=='interleaved' else ('movies','films'))))
+  if lib is not None:
+   tap(lib);time.sleep(.5);ns=tree();target=choose(ns,square(lambda s:s.startswith(num+' ')))
+ if target is None:
+  finder=choose(ns,square(lambda s:s=='search'))
+  if finder is None:raise RuntimeError('cannot locate synthetic title or search '+str(sig(ns)))
+  tap(finder);field=find(lambda n:n.get('class')=='android.widget.EditText',why='search field');input_text(field,num);sh('input','keyevent','KEYCODE_ENTER')
+  target=find(square(lambda s:s.startswith(num+' ')),15,'search result '+num)
+ tap(target);time.sleep(1.4)
+ if tag=='interleaved':
+  # If on the series page, "Play" is also a valid path to its only episode.
+  ns=tree()
+  print('EPISODE_NAV_STATE='+str(sig(ns)),flush=True)
+  if choose(ns,square(is_play)) is None:
+   season=choose(ns,square(lambda s:s.startswith('season 1')))
+   if season is not None:tap(season);time.sleep(.4)
+   ns=tree();ep=choose(ns,square(lambda s:('texto antes' in s or 'episode 1' in s) and 'caso' not in s))
+   if ep is not None:tap(ep)
+ play=find(square(is_play),15,'official Play')
+ start=time.monotonic();tap(play)
+ while time.monotonic()-start<40:
+  im=screenshot()
+  rect=film_rect(im)
+  if rect is not None:
+   observed=int(1000*(time.monotonic()-start));VIDEO_BOUNDS=rect
+   node=find(byid('player_view'),7,'official native player view for frame');PLAYER_BOUNDS=bbox(node)
+   print(f'PICTURE case={tag} video={tuple(VIDEO_BOUNDS)} native_view={tuple(PLAYER_BOUNDS)}',flush=True)
+   print(f'FIRST_COLOUR_FRAME case={tag} viewport={im.width}x{im.height} click_to_observed_frame_ms={observed} (sampling upper bound, digital emulator)',flush=True);return
+  time.sleep(.13)
+ raise RuntimeError('synthetic decoded picture missing '+str(sig(tree())))
+def track(tag,code):
+ if not VIDEO_BOUNDS:raise RuntimeError('missing checked picture bounds')
+ rect=VIDEO_BOUNDS;x=int(rect[0]+(rect[2]-rect[0])*.42);y=int(rect[1]+(rect[3]-rect[1])*.63)
+ raw=adb('shell','am','instrument','-w','-r','-e','select',code,'-e','x',x,'-e','y',y,'org.example.vivoapkscreenproof/.ScreenAction',timeout=25,check=False).decode(errors='ignore')
+ m=re.search(r'INSTRUMENTATION_RESULT: result=([a-z0-9-]+)',raw)
+ outcome=m.group(1) if m else 'no-test-result'
+ print(f'NATIVE_MENU case={tag} selection={code} outcome={outcome}',flush=True)
+ if outcome!='selected-'+code+'-via-native-popup':raise RuntimeError('selection not performed by original menu: '+outcome)
+
+ time.sleep(.65)
+
+def verify_visible(code):
+ matches=0
+ count=0
+ expected={'pt':(False,True,False),'pt2':(True,False,False),'en':(False,False,True),'off':(False,False,False)}[code]
+ for i in range(13):
+  im=screenshot()
+  if not rendered(im):continue
+  seen=ocr(im.crop(PLAYER_BOUNDS))
+  count+=1
+  if seen==expected:matches+=1
+  else:matches=0
+  if matches==3:break
+  time.sleep(.18)
+ print(f'SCREEN_OBSERVATIONS selection={code} samples={count} consecutive_matches={matches}',flush=True)
+ if matches<3:raise RuntimeError('No confirmed subtitle state for '+code)
+
+auth()
+print("LOGIN_STOCK_OK",flush=True)
+open_item("ordered")
+time.sleep(3)
+for code in ('pt','pt2','off','en'):
+ track("ordered",code)
+ verify_visible(code)
+sh('input','keyevent','KEYCODE_BACK')
+time.sleep(1)
+print("STOCK_DIRECT_TX3G_VISIBLE=PASS",flush=True)

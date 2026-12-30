@@ -1,0 +1,44 @@
+name: VivoAPK - Timed subtitles in AVPlayer
+on:
+  workflow_call:
+    inputs:
+      sample_id:
+        required: true
+        type: string
+      sample_digest:
+        required: true
+        type: string
+      fixture:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  apple:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    runs-on: macos-15
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch only this run's synthetic, query-free HLS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ inputs.sample_id }}
+          DIGEST: ${{ inputs.sample_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ID" =~ ^[0-9]+$ ]] || exit 1
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$RUNNER_TEMP/samples.zip"
+          echo "$DIGEST  $RUNNER_TEMP/samples.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/samples.zip" -d "$RUNNER_TEMP/media"
+      - name: Check AVPlayer on the iPhone simulator with the two native HLS profiles
+        env:
+          FIXTURE: ${{ inputs.fixture }}
+        run: bash .github/tests/apple/run.sh "$FIXTURE"

@@ -5,12 +5,13 @@ import (
  "fmt"
  "net/http"
  "net/url"
+ "os"
  "strings"
  "testing"
 )
 
 // Run after the multi-track test has checked content, order, bytes and decoding.
-// These are the Polyfin profiles as captured, without invented device capabilities.
+// Use the captured profiles and the documented client simulations, unchanged.
 func clientDelivery(t *testing.T, s testServer, item, source, kind, token string, pt int, caption string) {
  for _,c:=range []struct{profile, client string}{
   {"jellyfin-expo-native","Jellyfin iOS"},
@@ -20,6 +21,10 @@ func clientDelivery(t *testing.T, s testServer, item, source, kind, token string
   {"android-tv-exoplayer","Android TV"},
   {"androidtv","Jellyfin Android TV"},
   {"jellyfin-web-12.4-chrome","Jellyfin Web"},
+  {"desktop","Jellyfin Desktop"},
+  {"webos","Jellyfin WebOS"},
+  {"tizen","Jellyfin Tizen"},
+  {"safari","Jellyfin Web"},
  }{
   t.Run(c.profile,func(t *testing.T) {
    p:=playbackSetup{testServer:s}
@@ -56,6 +61,9 @@ func clientDelivery(t *testing.T, s testServer, item, source, kind, token string
       if err!=nil {t.Error("bad HLS URL");continue}
       code,_,master:=fetchText(t,base.String())
       if code!=200 || strings.Count(master,"TYPE=SUBTITLES")!=12 {t.Error("missing selectable HLS tracks");continue}
+      if index<0 && strings.HasPrefix(c.profile,"jellyfin-expo-native") && os.Getenv("AV_SAMPLE_DIR")!="" {
+       archiveAppleTest(t,base,master,kind+"-"+c.profile)
+      }
       for _,line:=range strings.Split(master,"\n"){
        if strings.Contains(line,"TYPE=SUBTITLES") && strings.Contains(line,"DEFAULT=YES") && index<0 {t.Error("forced a default track while off")}
       }
@@ -81,7 +89,7 @@ func clientDelivery(t *testing.T, s testServer, item, source, kind, token string
     if index<0 && (c.client=="Jellyfin iOS" || c.client=="Jellyfin iPadOS" || delivery=="Hls") && (delivery!="Hls" || !text) {
      t.Error("Apple HLS must keep the menu and actual cues available when initially disabled")
     }
-    if n!=12 || selected!=index || index>=0 && !text {t.Error("selected track not verifiable")}
+    if n!=12 || selected!=index || delivery=="" || delivery=="Drop" || index>=0 && !text {t.Error("selected track not verifiable")}
     report:=map[string]any{"ItemId":item,"MediaSourceId":m.Id,"PlaySessionId":result.PlaySessionId}
     if stop,_:=s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report);stop!=204 {t.Errorf("stop %d",stop)}
    }

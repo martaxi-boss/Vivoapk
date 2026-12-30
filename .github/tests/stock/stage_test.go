@@ -1,0 +1,353 @@
+package jellyfin
+
+// Loopback-only staging for synthetic TX3G/SUBRIP fixtures; the repository
+// is not modified (go -overlay). The actual HTML comes from the users' pinned
+// public official Jellyfin Web release. No login or media from production.
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+ "fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+ "sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/iptv"
+	"github.com/moodiness/polyfin/internal/secrets"
+	"github.com/moodiness/polyfin/internal/stremio"
+	"github.com/moodiness/polyfin/internal/stremio/reachtest"
+)
+
+// Only record the HTTP status of the disposable form, never the ID, username, headers or body.
+type uiLoginStatus struct { http.ResponseWriter; code int }
+func (w *uiLoginStatus) WriteHeader(code int) {w.code=code; w.ResponseWriter.WriteHeader(code)}
+
+func TestVivoAPKLocalSyntheticStage(t *testing.T) {
+	root, web, ffmpeg := os.Getenv("VIVOAPK_STAGE_FIXTURES"), os.Getenv("VIVOAPK_STAGE_WEB"), os.Getenv("POLYFIN_TEST_FFMPEG")
+	if root == "" || web == "" || ffmpeg == "" {
+		t.Fatal("stage requires explicit fixtures, web and FFmpeg")
+	}
+	ctx := t.Context()
+	const userName = "fixture-vod"
+	userPass := rand.Text() // generated in process; never printed or written to disk
+	const a, b, control = "/movie/fixture/fixture/14.mp4", "/series/fixture/fixture/13.mp4", "/movie/fixture/fixture/11.mkv"
+	fixtures := map[string]string{a: "01-MP4-video-audio-texto.mp4", b: "02-MP4-video-texto-audio.mp4", control: "03-MKV-SUBRIP-controlo.mkv"}
+	media := map[string][]byte{}
+	for key, file := range fixtures {
+		data, err := os.ReadFile(filepath.Join(root, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		media[key] = data
+	}
+	var originNow,originPeak atomic.Int64
+ counts := map[string]*atomic.Int64{a:{},b:{},control:{}}
+ provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if data, ok := media[r.URL.Path]; ok {
+ counts[r.URL.Path].Add(1)
+     n:=originNow.Add(1);defer originNow.Add(-1)
+     for top:=originPeak.Load();n>top && !originPeak.CompareAndSwap(top,n);top=originPeak.Load(){}
+			http.ServeContent(w, r, fixtures[r.URL.Path], time.Time{}, bytes.NewReader(data))
+			return
+		}
+		q := r.URL.Query()
+		if r.URL.Path != "/player_api.php" || q.Get("username") != "fixture" || q.Get("password") != "fixture" {
+			http.NotFound(w, r)
+			return
+		}
+		var v any
+		switch q.Get("action") {
+		case "":
+			v = map[string]any{"user_info": map[string]any{"auth": 1, "max_connections": "1", "allowed_output_formats": []string{"ts"}}}
+		case "get_vod_categories", "get_series_categories":
+			v = []map[string]any{{"category_id": "1", "category_name": "Amostras sintéticas"}}
+		case "get_vod_streams":
+			v = []map[string]any{
+				{"stream_id": 11, "name": "03 MKV SUBRIP controlo", "category_id": "1", "container_extension": "mkv"},
+				{"stream_id": 14, "name": "01 MP4 áudio antes do texto", "category_id": "1", "container_extension": "mp4"},
+			}
+		case "get_series":
+			v = []map[string]any{{"series_id": 12, "name": "02 Caso MP4 texto antes do áudio", "category_id": "1"}}
+		case "get_vod_info":
+			id, ext := 11, "mkv"
+			if q.Get("vod_id") == "14" {
+				id, ext = 14, "mp4"
+			}
+			v = map[string]any{"info": map[string]any{}, "movie_data": map[string]any{"stream_id": id, "container_extension": ext}}
+		case "get_series_info":
+			v = map[string]any{"info": map[string]any{}, "episodes": map[string]any{"1": []map[string]any{
+				{"id": "13", "episode_num": 1, "title": "02 MP4 texto antes do áudio", "container_extension": "mp4", "info": map[string]any{"duration_secs": 70}},
+			}}}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(v)
+	}))
+	t.Cleanup(provider.Close)
+	var user accounts.User
+	var origin addons.Addon
+	var network *reachtest.Network
+	box, err := secrets.New(func() []byte { key := make([]byte, secrets.KeySize); rand.Read(key); return key }())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uiActive atomic.Bool
+ s := newServerSealingAddons(t, 10, filepath.Join(filepath.Dir(ffmpeg), "ffprobe"), ffmpeg, nil, box, true, func(o *Options, _ *pgxpool.Pool) {
+		// Install a fail-closed fallback before the documented loopback
+		// fixture mapping: no non-fixture source or external DNS is used.
+		o.Stremio.WrapDials(func(_ func(netip.Addr) error, _ stremio.Dial) stremio.Dial {
+			return func(context.Context, string, string) (net.Conn, error) {
+				return nil, errors.New("non-fixture network disabled")
+			}
+		})
+		network = reachtest.New(o.Stremio)
+		o.SubscriptionUser = func(u accounts.User) bool {
+			return u.ProviderOnly && u.ProviderIssuer == accounts.MegaOTTIssuer && !u.Refused(time.Now())
+		}
+		o.SubscriptionLogin = func(_ context.Context, name, password string, _ accounts.DeviceInfo, _ string) (accounts.User, error) {
+
+   if name != userName || password != userPass {
+				return accounts.User{}, accounts.ErrInvalidCredentials
+			}
+			u := user
+			u.LoginSource = origin.ID
+			return u, nil
+		}
+	})
+	s.setting(t, func(settings *accounts.Settings) {
+		settings.PersonalAddons = true
+		settings.PreferDirectPlay = true
+		settings.QuickConnectEnabled = false
+	})
+	user, _, err = s.store.ProviderUser(ctx, accounts.ProviderIdentity{Issuer: accounts.MegaOTTIssuer, Subject: "fixture-android-stage", Name: userName, ExactSubjectOnly: true}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err = s.store.UpdateUser(ctx, user.ID, accounts.UserChanges{PersonalAddons: new(true), UseSharedAddons: new(false), IsHidden: new(true), RemoteAccess: new(true), MaxPlaybacks: new(1), EndsAt: new(time.Now().Add(20 * time.Minute))}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := addons.Personal(user.ID)
+	origin, err = s.iptv.Add(ctx, scope, iptv.NewSource{
+		Name: "Amostras sintéticas", Account: iptv.Account{Kind: addons.KindXtream, Server: network.Public(t, provider.URL), Username: "fixture", Password: "fixture"},
+		Options: &iptv.OptionsPatch{LiveTv: new(false), Movies: new(true), Series: new(true)}, InitiallyDisabled: true, StableSubscription: true,
+	}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin, err = s.addons.SetEnabled(ctx, scope, origin.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.handler.Playback.LiveSources(s.iptv.Connections, nil)
+	webFiles := http.StripPrefix("/web/", http.FileServer(http.Dir(web)))
+
+ var uiAttempts atomic.Int64
+ stage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+  if uiActive.Load() && r.Method=="POST" && strings.HasSuffix(strings.ToLower(r.URL.Path),"/playbackinfo") {
+   // Copy only the official stage response. Print track types, indices and delivery
+   // of a known fixture, never URLs, names, IDs, headers or authentication material.
+   requestBody,err:=io.ReadAll(io.LimitReader(r.Body,2<<20))
+   if err!=nil {http.Error(w,"test input",400);return}
+   r.Body=io.NopCloser(bytes.NewReader(requestBody))
+   var params struct {SubtitleStreamIndex *int;MediaSourceId string}
+   if json.Unmarshal(requestBody,&params)==nil {
+    idx:="missing"
+    if params.SubtitleStreamIndex!=nil {idx=fmt.Sprint(*params.SubtitleStreamIndex)}
+    t.Logf("CLIENT_SUBTITLE_REQUEST=%s named=%t",idx,params.MediaSourceId!="")
+   }
+   config,err:=s.handler.userConfiguration(r.Context(),user.ID)
+   if err==nil { t.Logf("TEST_PREFERENCES_ALWAYS_PT=%t",config.SubtitleMode=="Always" && config.SubtitleLanguagePreference=="por") }
+   rec:=httptest.NewRecorder();s.handler.ServeHTTP(rec,r)
+   for k,v:=range rec.Header(){for _,x:=range v{w.Header().Add(k,x)}}
+   if rec.Code==200 {var result struct{MediaSources []struct{SupportsDirectPlay bool; DefaultSubtitleStreamIndex *int; MediaStreams []struct{Index int;Type,Codec,DeliveryMethod string}}}
+    if json.Unmarshal(rec.Body.Bytes(),&result)==nil {for _,m:=range result.MediaSources {
+     if m.DefaultSubtitleStreamIndex!=nil {t.Logf("SERVER_DEFAULT_SUBTITLE=%d",*m.DefaultSubtitleStreamIndex)};var summary []string
+     for _,st:=range m.MediaStreams {typ:=map[string]string{"Video":"V","Audio":"A","Subtitle":"T"}[st.Type];if typ=="" {typ="?"}
+      codec:=map[string]string{"h264":"h264","aac":"aac","eac3":"eac3","mov_text":"tx3g","subrip":"srt","webvtt":"vtt"}[st.Codec];if codec==""{codec="other"}
+      dm:=map[string]string{"Embed":"embed","External":"external","Encode":"encode","":"-"}[st.DeliveryMethod];if dm==""{dm="other"}
+      summary=append(summary,fmt.Sprintf("%d:%s:%s:%s",st.Index,typ,codec,dm))
+     };t.Logf("SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=%t tracks=%s",m.SupportsDirectPlay,strings.Join(summary,","))
+    }}
+   };w.WriteHeader(rec.Code);_,_=w.Write(rec.Body.Bytes());return
+  }
+  if uiActive.Load() && r.Method=="POST" && strings.HasPrefix(strings.ToLower(r.URL.Path),"/sessions/playing") {
+   raw,e:=io.ReadAll(io.LimitReader(r.Body,1<<20));if e==nil {var state struct{PlayMethod string; SubtitleStreamIndex *int; AudioStreamIndex *int};if json.Unmarshal(raw,&state)==nil{
+    if state.SubtitleStreamIndex!=nil {t.Logf("APK_SUBTITLE_INDEX=%d",*state.SubtitleStreamIndex)} else {t.Log("APK_SUBTITLE_INDEX=none")};if state.AudioStreamIndex!=nil {t.Logf("APK_AUDIO_INDEX=%d",*state.AudioStreamIndex)};method:=map[string]string{"DirectPlay":"DirectPlay","DirectStream":"DirectStream","Transcode":"Transcode"}[state.PlayMethod];if method=="" {method="unreported"};t.Logf("SYNTHETIC_OFFICIAL_SESSION method=%s",method)
+   }};r.Body=io.NopCloser(bytes.NewReader(raw))
+  }
+  if uiActive.Load() && r.Method=="POST" && strings.EqualFold(r.URL.Path,"/Users/AuthenticateByName") {
+   rw:=&uiLoginStatus{ResponseWriter:w,code:200};s.handler.ServeHTTP(rw,r);uiAttempts.Add(1);t.Logf("OFFICIAL_FORM_HTTP_STATUS=%d",rw.code);return
+  }
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+		w.Header().Set("Cache-Control", "no-store")
+		switch {
+		case r.URL.Path == "/robots.txt":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = io.WriteString(w, "User-agent: *\nDisallow: /\n")
+		case r.URL.Path == "/" || r.URL.Path == "/web":
+			http.Redirect(w, r, "/web/", http.StatusFound)
+		case strings.HasPrefix(r.URL.Path, "/web/"):
+			webFiles.ServeHTTP(w, r)
+		default:
+			s.handler.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(stage.Close)
+	for _, path := range []string{"/web/", "/System/Info/Public", "/robots.txt"} {
+		res, err := stage.Client().Get(stage.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != http.StatusOK || len(data) == 0 {
+			t.Fatalf("stage %s HTTP %d: %v", path, res.StatusCode, err)
+		}
+		if !strings.Contains(res.Header.Get("X-Robots-Tag"), "noindex") || res.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("stage privacy headers absent")
+		}
+		if path == "/robots.txt" && !bytes.Contains(data, []byte("Disallow: /")) {
+			t.Fatal("crawler exclusion absent")
+		}
+		if path == "/web/" && !bytes.Contains(bytes.ToLower(data), []byte("<html")) {
+			t.Fatal("wrong Web index")
+		}
+		t.Logf("stage %s: HTTP %d", path, res.StatusCode)
+	}
+	s.url = stage.URL // test the same entry point that would be used by a consumer
+	if code, _ := s.call(http.MethodPost, "/Users/AuthenticateByName", app("wrong-password", ""), map[string]string{"Username": userName, "Pw": "deliberately-invalid"}); code != http.StatusUnauthorized {
+		t.Fatalf("invalid credential accepted or unexpected status: %d", code)
+	}
+	signInCode, signInBody := s.call(http.MethodPost, "/Users/AuthenticateByName", app("phone", ""), map[string]string{"Username": userName, "Pw": userPass})
+	var created AuthenticationResult
+	if signInCode != http.StatusOK || json.Unmarshal(signInBody, &created) != nil || created.AccessToken == "" || created.User.Policy.IsAdministrator || !created.User.Policy.IsHidden {
+		t.Fatalf("isolated user account contract: HTTP %d", signInCode)
+	}
+	token := created.AccessToken
+ if code,_:=s.call(http.MethodPost, "/Users/Configuration", app("phone",token), map[string]any{"SubtitleMode":"Always","SubtitleLanguagePreference":"por","PlayDefaultAudioTrack":true}); code!=204 {t.Fatalf("language preference %d",code)}
+	if code, _ := s.call(http.MethodPost, "/QuickConnect/Initiate", androidHeader(""), nil); code != http.StatusUnauthorized {
+		t.Fatalf("unexpected pairing availability HTTP %d", code)
+	}
+	t.Log("Disposable hidden non-admin account verified")
+	views := s.viewsByType(t, token)
+	var movies, shows, episodes QueryResult
+	if code := s.get(t, "/Items?ParentId="+views["movies"]+"&Limit=10", token, &movies); code != http.StatusOK || len(movies.Items) != 2 {
+		t.Fatalf("movie listing HTTP %d / %d", code, len(movies.Items))
+	}
+	if code := s.get(t, "/Items?ParentId="+views["tvshows"]+"&Limit=10", token, &shows); code != http.StatusOK || len(shows.Items) != 1 {
+		t.Fatalf("series listing HTTP %d / %d", code, len(shows.Items))
+	}
+	if code := s.get(t, "/Shows/"+shows.Items[0].Id+"/Episodes", token, &episodes); code != http.StatusOK || len(episodes.Items) != 1 {
+		t.Fatalf("episode listing HTTP %d / %d", code, len(episodes.Items))
+	}
+	ids := map[string]string{b: episodes.Items[0].Id}
+	for _, movie := range movies.Items {
+		if strings.HasPrefix(movie.Name, "01") {
+			ids[a] = movie.Id
+		}
+		if strings.HasPrefix(movie.Name, "03") {
+			ids[control] = movie.Id
+		}
+	}
+	for _, check := range []struct{ method, path string }{
+		{http.MethodGet, "/Items"},
+		{http.MethodGet, "/Videos/" + ids[a] + "/stream?static=true"},
+		{http.MethodPost, "/Items/" + ids[a] + "/PlaybackInfo"},
+	} {
+		if code, _ := s.call(check.method, check.path, "", nil); code != http.StatusUnauthorized {
+			t.Fatalf("anonymous authenticated route HTTP %d", code)
+		}
+	}
+	if code, _ := s.call(http.MethodGet, "/ScheduledTasks", app("phone", token), nil); code != http.StatusForbidden {
+		t.Fatalf("non-admin settings access HTTP %d", code)
+	}
+	t.Log("stage authorization: anonymous library, playback and byte stream blocked; admin inaccessible")
+	// The driver receives only a local fixture account/passphrase and loopback URL.
+	// Use a single unchanged official APK and its normal visible UI. No external server.
+	driver:=exec.CommandContext(t.Context(),"python3",os.Getenv("VIVOAPK_TEST_UI"),stage.URL,userName)
+	driver.Stdin=strings.NewReader(userPass+"\n")
+	driver.Stdout=os.Stdout
+	driver.Stderr=os.Stderr
+	uiActive.Store(true)
+ runErr:=driver.Run();uiActive.Store(false)
+ t.Logf("OFFICIAL_FORM_ATTEMPTS=%d",uiAttempts.Load())
+ t.Logf("SYNTHETIC_ORIGIN peak=%d ordered=%d interleaved=%d mkv=%d",originPeak.Load(),counts[a].Load(),counts[b].Load(),counts[control].Load())
+ if originPeak.Load()!=1 {t.Errorf("synthetic single-connection contract: got %d",originPeak.Load())}
+ if runErr!=nil {t.Fatalf("official Android acceptance: %v",runErr)}
+	// Exercise the iOS native menu on the same MP4 used by the stock Android APK.
+	// Ask explicitly for Off and read two independent, real WebVTT renditions.
+	for _, profile := range []string{"jellyfin-expo-native", "jellyfin-expo-native-fmp4"} {
+		t.Run(profile, func(t *testing.T) {
+			auth := strings.Replace(app("phone", token), "Test App", "Jellyfin iOS", 1)
+			params := map[string]any{"DeviceProfile": deviceProfile(t,profile), "IsPlayback": true, "SubtitleStreamIndex": -1}
+			var probe playbackInfoResponse
+			path := "/Items/" + ids[a] + "/PlaybackInfo"
+			code, body := s.call(http.MethodPost, path, auth, params)
+			if code != 200 || json.Unmarshal(body, &probe) != nil || len(probe.MediaSources) != 1 {
+				t.Fatalf("iOS discovery HTTP %d", code)
+			}
+			params["MediaSourceId"] = probe.MediaSources[0].Id
+			code, body = s.call(http.MethodPost, path, auth, params)
+			var info playbackInfoResponse
+			if code != 200 || json.Unmarshal(body, &info) != nil || len(info.MediaSources) != 1 {
+				t.Fatalf("iOS selection HTTP %d", code)
+			}
+			m := info.MediaSources[0]
+			defer func() {
+				report := map[string]any{"ItemId": ids[a], "MediaSourceId": m.Id, "PlaySessionId": info.PlaySessionId}
+				if stop,_ := s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report); stop!=204 { t.Errorf("stop %d",stop) }
+			}()
+			base, err := url.Parse(s.url + m.TranscodingUrl)
+			if err != nil || m.DefaultSubtitleStreamIndex == nil || *m.DefaultSubtitleStreamIndex != -1 ||
+				base.Query().Get("SubtitleMethod") != "Hls" || m.DefaultAudioStreamIndex == nil || *m.DefaultAudioStreamIndex != 2 {
+				t.Fatalf("Expected iOS HLS menu, off and audio 2, direct=%v hls=%t", m.SupportsDirectPlay, m.TranscodingSubProtocol=="hls")
+			}
+			status,_,master := fetchText(t,base.String())
+			if status!=200 || strings.Count(master,"TYPE=SUBTITLES")!=30 {
+				t.Fatalf("iOS master HTTP %d, subtitles=%d",status,strings.Count(master,"TYPE=SUBTITLES"))
+			}
+			if os.Getenv("AV_SAMPLE_DIR") != "" {
+                archiveAppleTest(t,base,master,"long-"+profile)
+            }
+            for index, want := range map[int]string{21:"TESTE PORTUGUES PT-01",22:"SEGUNDA LEGENDA BRASIL PT02"} {
+				found := false
+				for _, line := range strings.Split(master,"\n") {
+					if !strings.Contains(line,fmt.Sprintf("subtitles%d/main.m3u8",index)) { continue }
+					if !strings.Contains(line,"DEFAULT=NO") {t.Fatal("Off changed to default")}
+					_,part,_:=strings.Cut(line,"URI=\"")
+					path,_,_:=strings.Cut(part,"\"")
+					playlist,err:=base.Parse(path)
+					if err!=nil || playlist.Host!=base.Host {t.Fatal("invalid rendition")}
+					status,_,pl:=fetchText(t,playlist.String())
+					if status!=200 {t.Fatalf("iOS playlist HTTP %d",status)}
+					for _,v:=range strings.Split(pl,"\n") {
+						if strings.HasPrefix(v,"#") || !strings.Contains(v,".vtt") {continue}
+						segment,err:=playlist.Parse(v)
+						if err!=nil||segment.Host!=base.Host {t.Fatal("invalid segment")}
+						status,_,text:=fetchText(t,segment.String())
+						if status==200 && strings.Contains(text,"WEBVTT") && strings.Contains(text,want) { found=true; break }
+					}
+				}
+				if !found {t.Errorf("iOS Portuguese cue %d missing",index)} else {t.Logf("IOS_NATIVE_HLS_VISIBLE profile=%s index=%d tracks=30 off=true",profile,index)}
+			}
+		})
+	}
+	if originPeak.Load()!=1 { t.Errorf("origin concurrency with native iOS = %d",originPeak.Load()) }
+}

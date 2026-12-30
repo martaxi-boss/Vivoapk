@@ -1,0 +1,95 @@
+{
+  "Name": "Jellyfin Desktop",
+  "MaxStaticBitrate": 1000000000,
+  "MusicStreamingTranscodingBitrate": 1280000,
+  "TimelineOffsetSeconds": 5,
+  "TranscodingProfiles": [
+    {
+      "Type": "Audio"
+    },
+    {
+      "Container": "ts",
+      "Type": "Video",
+      "Protocol": "hls",
+      "AudioCodec": "aac,mp3,ac3,opus,vorbis",
+      "VideoCodec": "h264,mpeg4,mpeg2video",
+      "MaxAudioChannels": "2"
+    },
+    {
+      "Container": "jpeg",
+      "Type": "Photo"
+    }
+  ],
+  "DirectPlayProfiles": [
+    {
+      "Type": "Audio"
+    },
+    {
+      "Type": "Photo"
+    },
+    {
+      "Type": "Video"
+    }
+  ],
+  "ResponseProfiles": [],
+  "ContainerProfiles": [],
+  "CodecProfiles": [],
+  "SubtitleProfiles": [
+    {
+      "Format": "srt",
+      "Method": "External"
+    },
+    {
+      "Format": "srt",
+      "Method": "Embed"
+    },
+    {
+      "Format": "ass",
+      "Method": "External"
+    },
+    {
+      "Format": "ass",
+      "Method": "Embed"
+    },
+    {
+      "Format": "sub",
+      "Method": "Embed"
+    },
+    {
+      "Format": "sub",
+      "Method": "External"
+    },
+    {
+      "Format": "ssa",
+      "Method": "Embed"
+    },
+    {
+      "Format": "ssa",
+      "Method": "External"
+    },
+    {
+      "Format": "smi",
+      "Method": "Embed"
+    },
+    {
+      "Format": "smi",
+      "Method": "External"
+    },
+    {
+      "Format": "pgssub",
+      "Method": "Embed"
+    },
+    {
+      "Format": "dvdsub",
+      "Method": "Embed"
+    },
+    {
+      "Format": "dvbsub",
+      "Method": "Embed"
+    },
+    {
+      "Format": "pgs",
+      "Method": "Embed"
+    }
+  ]
+}

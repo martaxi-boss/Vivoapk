@@ -2,7 +2,7 @@ name: VivoAPK - Subtitle delivery by captured Jellyfin client profile
 on:
   pull_request:
     branches: [main]
-    paths: ['docs/PENDING_RELEASE.json', '.github/tests/client_delivery_test.go', '.github/workflows/vivoapk-client-matrix.yml']
+    paths: ['docs/PENDING_RELEASE.json', '.github/tests/client_delivery_test.go', '.github/tests/apple/**', '.github/workflows/vivoapk-apple.yml', '.github/tests/client-profiles/**', '.github/workflows/vivoapk-client-matrix.yml']
 permissions:
   contents: read
 jobs:
@@ -58,9 +58,33 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
+          cp "$GITHUB_WORKSPACE"/.github/tests/client-profiles/*.json internal/jellyfin/testdata/jellyfin-12.4/playback/profiles/
+          cp "$GITHUB_WORKSPACE/.github/tests/apple/export_test.go" internal/jellyfin/
           cp "$GITHUB_WORKSPACE/.github/tests/client_delivery_test.go" internal/jellyfin/
           cp "$GITHUB_WORKSPACE/.github/tests/vod_multitrack_test.go" internal/jellyfin/matrix_fixture_test.go
           sed -i '/t.Logf("COMMERCIAL_VOD_MULTITRACK_PARITY=PASS/i clientDelivery(t, s, tc.id, sourceID, tc.kind, webToken, pt, captions[10])' internal/jellyfin/matrix_fixture_test.go
           gofmt -w internal/jellyfin/{matrix_fixture,client_delivery}_test.go
+          export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
           go test -mod=readonly -v -count=1 -timeout=12m ./internal/jellyfin -run '^TestVivoAPKCommercialVODMultiTrackParity$' | tee "$RUNNER_TEMP/matrix.log"
-          test "$(grep -c 'CLIENT_MATRIX kind=' "$RUNNER_TEMP/matrix.log")" = 42
+          test "$(grep -c 'CLIENT_MATRIX kind=' "$RUNNER_TEMP/matrix.log")" = 66
+          test "$(grep -c 'AVPLAYER_SYNTHETIC sample=' "$RUNNER_TEMP/matrix.log")" = 6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: samples
+        with:
+          name: synthetic-apple-hls
+          path: ${{ runner.temp }}/samples
+          if-no-files-found: error
+          retention-days: 1
+    outputs:
+      sample_id: ${{ steps.samples.outputs.artifact-id }}
+      sample_digest: ${{ steps.samples.outputs.artifact-digest }}
+  apple:
+    needs: delivery
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/vivoapk-apple.yml
+    with:
+      sample_id: ${{ needs.delivery.outputs.sample_id }}
+      sample_digest: ${{ needs.delivery.outputs.sample_digest }}
+      fixture: matrix
