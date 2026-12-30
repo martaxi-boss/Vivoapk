@@ -156,7 +156,8 @@ type caller struct {
 	// X-Emby-Authorization header names, whatever the token signed in
 	// as: an app updated or set up again keeps its token. Empty when the
 	// headers name none.
-	Client string
+	Client        string
+	ClientVersion string
 }
 
 type callerKey struct{}
@@ -195,7 +196,8 @@ func (h *Handler) signedInCaller(r *http.Request) (c caller, ok bool, err error)
 	if h.SubscriptionUser != nil && (!h.SubscriptionUser(user)||!h.attachSubscriptionSource(r,user,device)) {
 		return caller{}, false, nil
 	}
-	return caller{User: user, Device: device, Token: credentials.Token, Client: readCredentials(r, true).Client}, true, nil
+	header := readCredentials(r, true)
+	return caller{User: user, Device: device, Token: credentials.Token, Client: header.Client, ClientVersion: header.Version}, true, nil
 }
 
 // keyCaller resolves an API key. Like Jellyfin, the request comes from the
