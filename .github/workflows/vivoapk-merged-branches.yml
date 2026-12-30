@@ -32,7 +32,7 @@ jobs:
           [[ "$main" =~ ^[0-9a-f]{40}$ ]]
           # A new batch needs reviewed PR numbers in this exact workflow.
           # An empty batch checks and retires only the current maintenance PR.
-          prs=(28)
+          prs=()
           if test "$GITHUB_EVENT_NAME" = push; then
             test "$GITHUB_SHA" = "$main"
             own=$(gh api "$repo/commits/$main/pulls" | jq -er --arg sha "$main" --arg repo "$GITHUB_REPOSITORY" '
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
-      - name: Retire unchanged merged heads and the three retained proposals
+      - name: Retire only verified merged branches
         env:
           GH_TOKEN: ${{ github.token }}
         run: *verify
