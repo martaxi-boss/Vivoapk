@@ -42,7 +42,7 @@ func clientDelivery(t *testing.T, s testServer, item, source, kind, token string
      if track.DeliveryMethod!="" {available++}
      if track.Index!=pt {continue}
      delivery=track.DeliveryMethod
-     if index<0 { continue }
+     if index<0 && delivery!="Hls" { continue }
      switch delivery {
      case "External":
       code,b:=s.subtitleText(t,track.DeliveryUrl)
@@ -55,7 +55,10 @@ func clientDelivery(t *testing.T, s testServer, item, source, kind, token string
       base,err:=url.Parse(s.url+m.TranscodingUrl)
       if err!=nil {t.Error("bad HLS URL");continue}
       code,_,master:=fetchText(t,base.String())
-      if code!=200 || !strings.Contains(master,"TYPE=SUBTITLES") {continue}
+      if code!=200 || strings.Count(master,"TYPE=SUBTITLES")!=12 {t.Error("missing selectable HLS tracks");continue}
+      for _,line:=range strings.Split(master,"\n"){
+       if strings.Contains(line,"TYPE=SUBTITLES") && strings.Contains(line,"DEFAULT=YES") && index<0 {t.Error("forced a default track while off")}
+      }
       for _,line:=range strings.Split(master,"\n") {
        if !strings.Contains(line,fmt.Sprintf("subtitles%d/main.m3u8",pt)){continue}
        _,part,_:=strings.Cut(line,"URI=\"")
@@ -75,6 +78,9 @@ func clientDelivery(t *testing.T, s testServer, item, source, kind, token string
      }
     }
     t.Logf("CLIENT_MATRIX kind=%s profile=%s request=%d selected=%d tracks=%d delivery=%d pt=%s direct=%t hls=%t cue=%t",kind,c.profile,index,selected,n,available,delivery,direct,hls,text)
+    if index<0 && (c.client=="Jellyfin iOS" || c.client=="Jellyfin iPadOS" || delivery=="Hls") && (delivery!="Hls" || !text) {
+     t.Error("Apple HLS must keep the menu and actual cues available when initially disabled")
+    }
     if n!=12 || selected!=index || index>=0 && !text {t.Error("selected track not verifiable")}
     report:=map[string]any{"ItemId":item,"MediaSourceId":m.Id,"PlaySessionId":result.PlaySessionId}
     if stop,_:=s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report);stop!=204 {t.Errorf("stop %d",stop)}

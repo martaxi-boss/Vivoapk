@@ -904,6 +904,7 @@ func (h *Handler) decide(r *http.Request, p playable, index int, version library
 		return decided{}, false
 	}
 	source := h.baseSource(r, p, version, id, analysis, true, true)
+	request.DeviceProfile = h.androidMP4Profile(r, request, analysis, source.MediaStreams)
 	decision, options, described := h.trackDecision(p, version, source.MediaStreams, analysis, request, allowed, named)
 	// Over HLS, a version is cut into segments: on its keyframes, or,
 	// for a file without an index such as MPEG-TS, every few seconds,
@@ -931,6 +932,15 @@ func (h *Handler) decide(r *http.Request, p playable, index int, version library
 			var ok bool
 			if decision, ok = gridDecision(request, described, options); !ok {
 				return decided{}, false
+			}
+		}
+	}
+	// An optional menu must never make a playable file fail. The same
+	// native keyframe plan must support stream copy, even on a cold play.
+	if decision.DirectPlay && decision.SubtitleStreamIndex < 0 && h.appleTextMenu(r, request) {
+		if remux, ok := appleMenuRemux(request.DeviceProfile, described, options, decision, analysis); ok {
+			if plan, err := h.Playback.Plan(r.Context(), version); err == nil && !plan.Grid() {
+				decision = remux
 			}
 		}
 	}
@@ -1299,7 +1309,7 @@ func (h *Handler) playURL(r *http.Request, p playable, d decided, request playba
 		limit = *request.DeviceProfile.MaxStreamingBitrate
 	}
 	return transcodingURL(r, p.item.ID, d.id, d.version, d.analysis, d.source.MediaStreams, d.decision, limit, session,
-		h.fastStart(r, d.version, d.decision, request))
+		h.fastStart(r, d.version, d.decision, request), hasHLSMenu(d.decision) && h.appleTextMenu(r, request))
 }
 
 // fastStart is where a play over HLS that starts with fast segments
@@ -1335,7 +1345,12 @@ func (h *Handler) fastStart(r *http.Request, version library.Version, decision p
 // plays after (see playback.Service.FillSubtitles).
 func (h *Handler) deliverable(ctx context.Context, decision playback.Decision, streams []playback.MediaStream, version library.Version, analysis media.Analysis, streamed bool) (awaited bool) {
 	files := subtitleFiles(streams)
-	whole := h.Playback.SubtitlesExtracted(ctx, version.ID, analysis.Duration)
+	// Direct playback, including embedded tracks, must not wait for an
+	// extraction it does not use. Check the cache only for an embedded
+	// text track that needs to be delivered as a separate file.
+	whole := sync.OnceValue(func() bool {
+		return h.Playback.SubtitlesExtracted(ctx, version.ID, analysis.Duration)
+	})
 	// The index is read only when an embedded track would go out as a file.
 	var located map[int]bool
 	locate := func(stream int) bool {
@@ -1356,7 +1371,7 @@ func (h *Handler) deliverable(ctx context.Context, decision playback.Decision, s
 		pgs := !stream.IsExternal && playback.PGSSubtitle(analysis, stream.Index-files)
 		switch {
 		case delivery.Method == "Embed" && !stream.IsExternal && decision.DirectPlay:
-		case delivery.Method == "External" && (stream.IsExternal || (extractable && (whole || locate(stream.Index-files))) ||
+		case delivery.Method == "External" && (stream.IsExternal || (extractable && (whole() || locate(stream.Index-files))) ||
 			(pgs && locate(stream.Index-files))):
 		case delivery.Method == "Hls" && streamed && (stream.IsExternal || extractable):
 		case delivery.Method == "Encode" && streamed && decision.Video != nil && stream.Index == decision.SubtitleStreamIndex &&
