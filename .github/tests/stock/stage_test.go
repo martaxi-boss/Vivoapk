@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -290,4 +291,60 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
  t.Logf("SYNTHETIC_ORIGIN peak=%d ordered=%d interleaved=%d mkv=%d",originPeak.Load(),counts[a].Load(),counts[b].Load(),counts[control].Load())
  if originPeak.Load()!=1 {t.Errorf("synthetic single-connection contract: got %d",originPeak.Load())}
  if runErr!=nil {t.Fatalf("official Android acceptance: %v",runErr)}
+	// Exercise the iOS native menu on the same MP4 used by the stock Android APK.
+	// Ask explicitly for Off and read two independent, real WebVTT renditions.
+	for _, profile := range []string{"jellyfin-expo-native", "jellyfin-expo-native-fmp4"} {
+		t.Run(profile, func(t *testing.T) {
+			auth := strings.Replace(app("phone", token), "Test App", "Jellyfin iOS", 1)
+			params := map[string]any{"DeviceProfile": deviceProfile(t,profile), "IsPlayback": true, "SubtitleStreamIndex": -1}
+			var probe playbackInfoResponse
+			path := "/Items/" + ids[a] + "/PlaybackInfo"
+			code, body := s.call(http.MethodPost, path, auth, params)
+			if code != 200 || json.Unmarshal(body, &probe) != nil || len(probe.MediaSources) != 1 {
+				t.Fatalf("iOS discovery HTTP %d", code)
+			}
+			params["MediaSourceId"] = probe.MediaSources[0].Id
+			code, body = s.call(http.MethodPost, path, auth, params)
+			var info playbackInfoResponse
+			if code != 200 || json.Unmarshal(body, &info) != nil || len(info.MediaSources) != 1 {
+				t.Fatalf("iOS selection HTTP %d", code)
+			}
+			m := info.MediaSources[0]
+			defer func() {
+				report := map[string]any{"ItemId": ids[a], "MediaSourceId": m.Id, "PlaySessionId": info.PlaySessionId}
+				if stop,_ := s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report); stop!=204 { t.Errorf("stop %d",stop) }
+			}()
+			base, err := url.Parse(s.url + m.TranscodingUrl)
+			if err != nil || m.DefaultSubtitleStreamIndex == nil || *m.DefaultSubtitleStreamIndex != -1 ||
+				base.Query().Get("SubtitleMethod") != "Hls" || m.DefaultAudioStreamIndex == nil || *m.DefaultAudioStreamIndex != 2 {
+				t.Fatalf("Expected iOS HLS menu, off and audio 2, direct=%v hls=%t", m.SupportsDirectPlay, m.TranscodingSubProtocol=="hls")
+			}
+			status,_,master := fetchText(t,base.String())
+			if status!=200 || strings.Count(master,"TYPE=SUBTITLES")!=30 {
+				t.Fatalf("iOS master HTTP %d, subtitles=%d",status,strings.Count(master,"TYPE=SUBTITLES"))
+			}
+			for index, want := range map[int]string{21:"TESTE PORTUGUES PT-01",22:"SEGUNDA LEGENDA BRASIL PT02"} {
+				found := false
+				for _, line := range strings.Split(master,"\n") {
+					if !strings.Contains(line,fmt.Sprintf("subtitles%d/main.m3u8",index)) { continue }
+					if !strings.Contains(line,"DEFAULT=NO") {t.Fatal("Off changed to default")}
+					_,part,_:=strings.Cut(line,"URI=\"")
+					path,_,_:=strings.Cut(part,"\"")
+					playlist,err:=base.Parse(path)
+					if err!=nil || playlist.Host!=base.Host {t.Fatal("invalid rendition")}
+					status,_,pl:=fetchText(t,playlist.String())
+					if status!=200 {t.Fatalf("iOS playlist HTTP %d",status)}
+					for _,v:=range strings.Split(pl,"\n") {
+						if strings.HasPrefix(v,"#") || !strings.Contains(v,".vtt") {continue}
+						segment,err:=playlist.Parse(v)
+						if err!=nil||segment.Host!=base.Host {t.Fatal("invalid segment")}
+						status,_,text:=fetchText(t,segment.String())
+						if status==200 && strings.Contains(text,"WEBVTT") && strings.Contains(text,want) { found=true; break }
+					}
+				}
+				if !found {t.Errorf("iOS Portuguese cue %d missing",index)} else {t.Logf("IOS_NATIVE_HLS_VISIBLE profile=%s index=%d tracks=30 off=true",profile,index)}
+			}
+		})
+	}
+	if originPeak.Load()!=1 { t.Errorf("origin concurrency with native iOS = %d",originPeak.Load()) }
 }
