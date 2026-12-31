@@ -71,27 +71,7 @@ async function connect(page,base,step) {
   return page.mainFrame()
 }
 
-// Select Jellyfin's playback preference only in the disposable Full HD
-// session. Never rewrite a device profile or a returned stream.
-async function preferFmp4(frame,page,step) {
-  step('tizen-fhd-playback-preferences')
-  await frame.evaluate(()=>{ location.hash='#/mypreferencesplayback' })
-  const form=frame.locator('form:visible').filter({has:frame.locator('.chkPreferFmp4HlsContainer')})
-  await form.waitFor()
-  await form.locator('.chkPlayDefaultAudioTrack:checked').waitFor({state:'attached'})
-  const control=form.locator('.chkPreferFmp4HlsContainer')
-  assert.equal(await control.isChecked(),false)
-  await form.locator('label:has(.chkPreferFmp4HlsContainer)').click()
-  assert(await control.isChecked())
-  const saved=page.waitForResponse(r=>r.request().method()==='POST' &&
-    /\/users\/(?:[^/]+\/)?configuration$/i.test(new URL(r.url()).pathname))
-  await form.locator('.btnSave').click()
-  assert((await saved).ok())
-  console.log('SAMSUNG_PREFERENCE preferFmp4HlsContainer=true')
-}
-
 module.exports={
-  configure:uhd?null:preferFmp4,
   name:'Tizen', tag:'SAMSUNG',
   client:/Jellyfin( |%20)for( |%20)tizen/i,
   userAgent:'Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/7.0 Chrome/108.0.5359.1 TV Safari/537.36',

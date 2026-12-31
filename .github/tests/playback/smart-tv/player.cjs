@@ -321,8 +321,11 @@ async function live(id) {
 async function run(){
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   const base='https://127.0.0.1:'+server.address().port
-  browser=await chromium.launch({channel:'chrome',headless:true,
+  const executablePath=path.join(process.env.RUNNER_TEMP,'chrome-linux64','chrome')
+  browser=await chromium.launch({executablePath,headless:true,
     args:['--ignore-certificate-errors-spki-list='+pin,'--autoplay-policy=no-user-gesture-required']})
+  assert.equal(browser.version(),process.env.TV_CHROME_VERSION)
+  report('BROWSER',browser.version())
   const ctx=await browser.newContext({locale:'en-US',serviceWorkers:'block',viewport:{width:1920,height:1080},
     userAgent:shell.userAgent})
   await ctx.route('**/*',r=>{
@@ -437,7 +440,6 @@ async function run(){
   step('catalogue-episodes')
   const ep=(await get('Shows/'+show.id+'/Episodes'))[0]
   await delay(850)
-  if(shell.configure)await shell.configure(frame,page,step)
   await play('movie',film.id)
   await play('episode',ep.id)
   await multi(longMenu.id)
