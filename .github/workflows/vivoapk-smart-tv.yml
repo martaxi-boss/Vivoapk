@@ -8,11 +8,12 @@ permissions:
 jobs:
   integrated:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
-    name: Jellyfin ${{ matrix.tv }} ${{ matrix.panel }} - playback and screen checks
+    name: Jellyfin ${{ matrix.tv }} ${{ matrix.panel }}${{ matrix.variant }} - playback and screen checks
     strategy:
       fail-fast: false
       matrix:
         include:
+          - {tv: tizen, panel: FHD, stock: '1', variant: '-stock'}
           - {tv: tizen, panel: FHD}
           - {tv: tizen, panel: UHD}
           - {tv: webos, panel: FHD}
@@ -24,6 +25,7 @@ jobs:
       TV_CHROME_VERSION: '161.0.8219.4'
       VIVOAPK_TEST_TV: ${{ matrix.tv }}
       VIVOAPK_TEST_PANEL: ${{ matrix.panel }}
+      VIVOAPK_TEST_STOCK: ${{ matrix.stock || '0' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -74,6 +76,23 @@ jobs:
               JELLYFIN_WEB_DIR="$RUNNER_TEMP/web/web" npm run build
               grep -Fq '../tizen.js' www/index.html
               grep -Fq '$WEBAPIS/webapis/webapis.js' www/index.html
+              if [[ "$VIVOAPK_TEST_STOCK" != 1 ]]; then
+                panel="$RUNNER_TEMP/candidate/third_party/polyfin-core/internal/server/vivoapk-channels-web.js"
+                test ! -e www/vivoapk-channels-web.js
+                cp "$panel" www/
+                sed -i 's|</head>|<script id="vivoapkLocalTV" src="vivoapk-channels-web.js"></script></head>|' www/index.html
+                grep -Fq 'id="vivoapkLocalTV"' www/index.html
+                cmp "$panel" www/vivoapk-channels-web.js
+                git diff --exit-code -- config.xml index.html tizen.js
+                # Preserve the reviewed, unsigned frontend before the test server starts.
+                if [[ "$VIVOAPK_TEST_PANEL" = FHD ]]; then
+                  mkdir "$RUNNER_TEMP/vivoapk-tizen"
+                  cp -R www config.xml index.html tizen.js icon.png "$RUNNER_TEMP/vivoapk-tizen/"
+                  for license in LICENSE* COPYING*; do
+                    if test -f "$license"; then cp "$license" "$RUNNER_TEMP/vivoapk-tizen/"; fi
+                  done
+                fi
+              fi
             )
           else
             test "$VIVOAPK_TEST_TV" = webos
@@ -135,9 +154,32 @@ jobs:
           fi
           grep -q 'OFFICIAL_FORM_HTTP_STATUS=200' "$RUNNER_TEMP/tv.log"
           grep -q 'SYNTHETIC_ORIGIN peak=1 ordered=[1-9].*interleaved=[1-9].*mkv=[1-9]' "$RUNNER_TEMP/tv.log"
+          grep -q "^${brand}_PANEL_ROUTES_OK home=1 libraries=3" "$RUNNER_TEMP/tv.log"
+          if [[ "$VIVOAPK_TEST_STOCK" != 1 ]]; then
+            test "$(grep -c "^${brand}_PANEL_KEYS " "$RUNNER_TEMP/tv.log")" = 3
+          fi
+          if [[ "$VIVOAPK_TEST_TV" = webos ]]; then
+            test "$(grep -c '^LG_WEB_PANEL ' "$RUNNER_TEMP/tv.log")" = 9
+          fi
+      - name: Keep the tested Tizen directory for local signing
+        if: success() && matrix.tv == 'tizen' && matrix.panel == 'FHD' && matrix.stock != '1'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: vivoapk-tizen-unsigned
+          path: ${{ runner.temp }}/vivoapk-tizen/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Save synthetic TV screens
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tv-menus-${{ matrix.tv }}-${{ matrix.panel }}${{ matrix.variant }}
+          path: ${{ runner.temp }}/tv-panels/*.png
+          retention-days: 7
+          if-no-files-found: warn
       - name: Remove temporary media and browser dependencies
         if: always()
         shell: bash
         run: |
           test -n "$RUNNER_TEMP"
-          rm -rf -- "$RUNNER_TEMP"/{media,signals,lg,tizen,web,driver,tool,tv.log,chrome-linux64,chrome.zip}
+          rm -rf -- "$RUNNER_TEMP"/{media,signals,lg,tizen,vivoapk-tizen,web,driver,tool,tv.log,chrome-linux64,chrome.zip}

@@ -348,7 +348,7 @@ async function run(){
     args:['--ignore-certificate-errors-spki-list='+pin,'--autoplay-policy=no-user-gesture-required']})
   assert.equal(browser.version(),process.env.TV_CHROME_VERSION)
   report('BROWSER',browser.version())
-  const ctx=await browser.newContext({locale:'en-US',serviceWorkers:'block',viewport:{width:1920,height:1080},
+  const ctx=await browser.newContext({locale:'pt-PT',serviceWorkers:'block',viewport:{width:1920,height:1080},
     userAgent:shell.userAgent})
   await ctx.route('**/*',r=>{
     const u=new URL(r.request().url())
@@ -443,6 +443,7 @@ async function run(){
       return result.Items.map(i=>({id:i.Id,kind:i.CollectionType,control:i.Name.startsWith('03')}))
     },{endpoint,query})
   }
+  await require('./panels.cjs')({page,frame,step,report,platform})
   step('catalogue-views')
   const views=await get('UserViews')
   const list=type=>get('Items',{ParentId:views.find(v=>v.kind===type).id,Limit:10})
@@ -463,10 +464,14 @@ async function run(){
   assert.equal(channels.length,1)
   await live(channels[0].id)
   assert(profileHits>=4 && subtitleReads>=9 && stopped>=4 && outsideMedia===0 && loginCount===1)
+  if(platform==='webos'){
+    await require('./layouts.cjs')({browser,base,login,password,step,report})
+    assert.equal(loginCount,4)
+  }
   report('UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
 }
 run().catch(async err=>{
-  report('FAILED',phase,err.name,err.stack?.match(/player\.cjs:(\d+)/)?.[1]||'unknown')
+  report('FAILED',phase,err.name,err.stack?.match(/(player|panels|layouts)\.cjs:\d+/)?.[0]||'unknown')
   await snapshot()
   process.exitCode=1
 }).finally(async()=>{

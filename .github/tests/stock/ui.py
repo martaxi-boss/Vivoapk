@@ -255,8 +255,38 @@ def verify_visible(code):
  print(f'SCREEN_OBSERVATIONS selection={code} samples={count} consecutive_matches={matches}',flush=True)
  if matches<3:raise RuntimeError('No confirmed subtitle state for '+code)
 
+# The fixture is a disposable copy of the official Web assets. Android
+# loads the server index in its own WebView. Use the reviewed sources.
+def hosted_menu():
+ web=Path(os.environ['VIVOAPK_STAGE_WEB'])
+ source=Path(os.environ['VIVOAPK_REPO'])/'third_party/polyfin-core/internal/server'
+ html=(web/'index.html').read_text()
+ scripts='<script src="polyfin.js"></script>'
+ for name,file in [('vivoapkChannelsOnly','vivoapk-channels-web.js'),('vivoapkWebText','vivoapk-text-web.js')]:
+  scripts+='<script id="'+name+'">'+(source/file).read_text()+'</script>'
+ if 'vivoapkChannelsOnly' not in html:
+  assert html.count('</head>')==1
+  (web/'polyfin.js').write_bytes((source/'webclient.min.js').read_bytes())
+  (web/'index.html').write_text(html.replace('</head>',scripts+'</head>'))
+ else:
+  assert html.count(scripts)==1
+def open_library(series):
+ names=('series','shows','tv shows') if series else ('filmes','movies','films')
+ card=find(square(lambda s:any(s==k or s.startswith(k+' ') for k in names)),12,'library card')
+ tap(card)
+ find(square(lambda s:'continuar a ver' in s),14,'resume filter')
+ nodes=tree()
+ assert any('favoritos' in norm(label(n)) for n in nodes)
+ assert not any(norm(label(n)) in ('collections','colecoes','tv networks','emissoras','suggestions','sugestoes') for n in nodes)
+ print('ANDROID_APP_PANEL_OK '+('tvshows' if series else 'movies'),flush=True)
+hosted_menu()
 auth()
 print("LOGIN_STOCK_OK",flush=True)
+if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
+ open_library(True)
+ sh('input','keyevent','KEYCODE_BACK')
+ time.sleep(.8)
+open_library(False)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  open_item("ordered")
  time.sleep(3)
