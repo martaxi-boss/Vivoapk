@@ -2,7 +2,7 @@
 """Operate ONLY the fresh local Android emulator, using the official app UI.
 No UI dumps, credentials, device logs or screenshots are uploaded.
 """
-import io, os, re, subprocess as sp, sys, time, unicodedata, xml.etree.ElementTree as ET
+import io, os, re, threading, subprocess as sp, sys, time, unicodedata, xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit
 from PIL import Image,ImageOps
@@ -153,8 +153,8 @@ def auth():
     sh('input','tap',box[0]+max(4,(box[2]-box[0])//5),(box[1]+box[3])//2)
    find(password_focused,6,'focused secure password input')
    before=screenshot()
-   assert before.width<before.height,'expected login in portrait on the phone emulator'
-   print('ANDROID_LOGIN_PORTRAIT='+str(before.size),flush=True)
+   assert before.width>before.height,'expected a landscape sign-in form'
+   print('ANDROID_LOGIN_LANDSCAPE='+str(before.size),flush=True)
    print('PASSWORD_FIELD_FOCUS=confirmed',flush=True)
    sh('input','text',PW);time.sleep(.3)
    live=tree();user_filled=any(n.get('class')=='android.widget.EditText' and n.get('text')==USER for n in live if n.get('password')!='true')
@@ -302,10 +302,34 @@ def confirm_landscape(where):
   time.sleep(.28)
  raise RuntimeError('No automatic landscape after login in '+where)
 
+def watch_back(where):
+ # Sample from *before* Back, including the transition. Keep only the
+ # dimensions. A native OS rotation is distinct from a settled details UI.
+ stop=threading.Event()
+ sizes=[screenshot().size]
+ assert sizes[0][0]>sizes[0][1],('not landscape before Back',where)
+ errors=[]
+ def sample():
+  try:
+   while not stop.is_set() and len(sizes)<80:
+    sizes.append(screenshot().size)
+    stop.wait(.035)
+  except Exception:errors.append(True)
+ observer=threading.Thread(target=sample,daemon=True)
+ observer.start()
+ try:
+  sh('input','keyevent','KEYCODE_BACK')
+  time.sleep(2.2)
+ finally:
+  stop.set();observer.join(14)
+ assert not observer.is_alive() and not errors and len(sizes)>=3,('screen sampling failed',where)
+ portrait=sum(h>=w for w,h in sizes)
+ print(f'ANDROID_BACK_TRANSITION {where} samples={len(sizes)} system_portrait={portrait}',flush=True)
+
 def back_from_player(tag):
  # One real Back. Require the previous details UI, with the player gone,
  # before measuring. Do not navigate to Home to recover orientation.
- sh('input','keyevent','KEYCODE_BACK')
+ watch_back('DETAILS_'+tag)
  deadline=time.monotonic()+18
  last=[]
  while time.monotonic()<deadline:
@@ -322,7 +346,7 @@ def back_from_player(tag):
     break
   time.sleep(.25)
  else:raise RuntimeError('No landscape details after one Back '+tag+' '+str(sig(last)))
- sh('input','keyevent','KEYCODE_BACK')
+ watch_back('LIBRARY_'+tag)
  find(square(lambda s:'continuar a ver' in s),14,'library after second Back')
  confirm_landscape('BACK_LIBRARY_'+tag)
 

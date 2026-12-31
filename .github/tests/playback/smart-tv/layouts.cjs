@@ -16,7 +16,25 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
       const page=await ctx.newPage()
       page.setDefaultTimeout(11000)
+      const wide=async(w,h)=>{
+        await page.setViewportSize({width:Math.max(w,h),height:Math.min(w,h)})
+        await page.waitForFunction(()=>getComputedStyle(document.body).visibility==='visible' &&
+          document.querySelector('#vivoapkRotate')?.getClientRects().length===0)
+      }
+      const guarded=async(w,h)=>{
+        await page.setViewportSize({width:w,height:h})
+        await page.waitForFunction(()=>{
+          const notice=document.querySelector('#vivoapkRotate')
+          return innerWidth<=innerHeight && getComputedStyle(document.body).visibility==='hidden' &&
+            notice?.getClientRects().length>0 && getComputedStyle(notice).visibility==='visible' &&
+            document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('#vivoapkRotate')===notice
+        })
+      }
       await page.goto(base+'/web/')
+      if(height>=width){
+        await guarded(width,height)
+        await wide(width,height)
+      }
       await page.locator('.btnManual:visible,#txtManualName:visible').first().waitFor()
       if(await page.locator('.btnManual:visible').count())await page.locator('.btnManual:visible').first().click()
       await page.locator('#txtManualName').fill(login)
@@ -33,18 +51,23 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
       // Measure the native links before clicking. A test that scrolls them
       // into view first would miss the original clipped row on the phone.
       if(ua||name==='portrait-display'){
-        for(const [w,h] of [[390,844],[844,390],[820,1180],[1180,820],[width,height]]){
-          await page.setViewportSize({width:w,height:h})
+        for(const [w,h] of [[390,844],[926,428],[820,1180],[1024,768],[width,height]]){
+          if(h>=w){
+            await guarded(w,h)
+            assert.equal(await tiles.count(),0)
+            report('PORTRAIT_GUARD',name,w+'x'+h,'hidden=3')
+          }
+          await wide(w,h)
           await page.waitForFunction(()=> {
             const row=document.querySelector('#indexPage:not(.hide) #homeTab [data-vivoapk-libraries="1"]')
             if(!row)return false
             const cards=[...row.querySelectorAll('.card .cardContent')].map(n=>n.getBoundingClientRect())
             if(cards.length!==3||!cards.every(b=>b.width>40&&b.height>30&&b.left>=-1&&b.right<=innerWidth+1&&Math.abs(b.width*9/16-b.height)<3))return false
             const [live,movie,series]=cards
-            return movie.right<=series.left+1&&Math.abs(movie.top-series.top)<2&&
-              (innerHeight>innerWidth||(live.right<=movie.left+1&&Math.abs(live.top-movie.top)<2))
+            return innerWidth>innerHeight&&movie.right<=series.left+1&&Math.abs(movie.top-series.top)<2&&
+              live.right<=movie.left+1&&Math.abs(live.top-movie.top)<2
           })
-          report(ua?'MOBILE_LIBRARY_FIT':'PORTRAIT_DISPLAY_FIT',name,w+'x'+h,'visible=3')
+          report(ua?'MOBILE_LIBRARY_FIT':'PORTRAIT_DISPLAY_FIT',name,Math.max(w,h)+'x'+Math.min(w,h),'visible=3')
         }
       }else assert.equal(await page.locator('[data-vivoapk-libraries]').count(),0)
       for(const type of ['movies','tvshows','livetv']){
@@ -62,6 +85,13 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
         report('WEB_PANEL',name,type,'items='+kinds.length,'panels=1')
         await page.goBack()
         await tiles.nth(2).waitFor()
+        if(ua||name==='portrait-display'){
+          await guarded(412,892)
+          assert.equal(await tiles.count(),0)
+          await wide(width,height)
+          await tiles.nth(2).waitFor()
+          report('LANDSCAPE_RETURN',name,type,'visible=3')
+        }
       }
     }finally{await ctx.close()}
   }
