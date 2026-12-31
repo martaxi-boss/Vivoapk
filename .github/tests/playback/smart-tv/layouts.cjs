@@ -32,9 +32,16 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
       }
       await page.goto(base+'/web/')
       await frame(width,height)
-      await page.locator('.btnManual:visible,#txtManualName:visible').first().waitFor()
-      if(await page.locator('.btnManual:visible').count())await page.locator('.btnManual:visible').first().click()
-      await page.locator('#txtManualName').fill(login)
+      // Jellyfin 12.4 renders the manual opener before getPublicUsers
+      // resolves. An empty public list opens the form and hides the opener.
+      // Only click it if Jellyfin actually rendered a visible user list.
+      const userField=page.locator('.manualLoginForm #txtManualName')
+      await page.locator('.manualLoginForm #txtManualName:visible,#divUsers .card:visible').first().waitFor()
+      if(!await userField.isVisible())await page.locator('.btnManual:visible').first().click()
+      await userField.waitFor({state:'visible'})
+      await page.locator('.manualLoginForm #txtManualPassword').waitFor({state:'visible'})
+      report('LOGIN_FORM_READY',name)
+      await userField.fill(login)
       await page.locator('#txtManualPassword').fill(password)
       const [auth]=await Promise.all([
         page.waitForResponse(r=>new URL(r.url()).pathname.toLowerCase()==='/users/authenticatebyname'&&r.request().method()==='POST'),
