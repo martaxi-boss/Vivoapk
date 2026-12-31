@@ -4,11 +4,18 @@ A [revisão 88ce303](https://github.com/martaxi-boss/Vivoapk/commit/88ce3038bf03
 
 ## Verificação do serviço
 
-A [validação e publicação](https://github.com/martaxi-boss/Vivoapk/actions/runs/52876493070) concluiu seis trabalhos. A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/52881433816) passou 22 verificações. Apenas o serviço VivoAPK reiniciou. A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/52882346192) passou 30 verificações. Confirmou o executável em memória, a resposta local e pública, a base de dados, a limpeza e a recuperação da revisão 4be1635.
+A [auditoria da VPS de 31 de dezembro de 2026 às 10h25 UTC](https://github.com/martaxi-boss/VPS/actions/runs/52947703872) passou as 36 verificações. A versão em memória corresponde ao binário publicado. As respostas Web local e pública coincidiram com os ficheiros esperados. O serviço registava zero reinícios automáticos. A auditoria não instalou nenhuma versão.
 
-O [manifesto](CANDIDATO.json), o [recibo de instalação](RECIBO_INSTALACAO.json) e as [provas por ambiente](RECIBO_CONSOLIDACAO.json) permitem verificar a origem da versão. A [comparação com Polyfin](PARIDADE_POLYFIN.md) explica a decisão de entrega.
+- **Catálogos.** As três fontes ativas tinham sido atualizadas nas últimas 13 horas e não indicavam erro. Em conjunto tinham 284 844 registos de filmes, 113 994 de séries e 41 732 de canais. Os valores somam as subscrições e podem incluir o mesmo título em contas distintas. A consulta não encontrou chaves sobrepostas entre as duas formas de armazenamento, conjuntos sem referência ou associações a um titular incorreto.
+- **Listagem de canais.** Nas oito horas anteriores, as três mensagens do serviço foram avisos de cancelamento ao listar o catálogo de TV. O [código da versão instalada](https://github.com/martaxi-boss/Vivoapk/blob/88ce3038bf03058860a62edc06155e26091b5d30/third_party/polyfin-core/internal/library/livetv.go#L145-L165) permite omitir uma lista que não conseguiu ler. Fica por determinar a origem dos cancelamentos e se algum cliente recebeu uma lista incompleta. Os avisos por si só não demonstram uma interrupção do vídeo.
+- **Espaço.** A [limpeza](https://github.com/martaxi-boss/VPS/actions/runs/52946072739) confirmou a eliminação de 87 cópias de transporte antigas, equivalentes a 1,16 MB de blocos. O disco tinha 26,01 GB livres às 10h25. A cache de leitura de 1,96 GB e os 1,21 GB dos 20 diretórios de recuperação foram preservados.
+- **Clientes.** O [novo ensaio](https://github.com/martaxi-boss/Vivoapk/actions/runs/52944988723) confirmou os 66 casos de negociação em 11 perfis, incluindo os 33 com português selecionado. Validou ainda 24 respostas dos perfis LG e Samsung, com 144 fotogramas e paragem HTTP 204 em cada uma, e seis amostras portuguesas no AVPlayer do simulador de iPhone. Os conteúdos foram gerados para teste.
+
+A [validação da versão](https://github.com/martaxi-boss/Vivoapk/actions/runs/52876493070) e a [instalação](https://github.com/martaxi-boss/VPS/actions/runs/52881433816) antecederam a auditoria. O [manifesto](CANDIDATO.json), o [recibo de instalação](RECIBO_INSTALACAO.json) e as [provas por ambiente](RECIBO_CONSOLIDACAO.json) permitem verificar a origem da versão. A [comparação com Polyfin e Jellyfin](PARIDADE_POLYFIN.md) explica a diferença de arranque entre os perfis de televisão.
 
 ## Reprodução autenticada no navegador
+
+Os resultados desta secção e da seguinte foram obtidos antes desta auditoria. A auditoria das 10h25 usou verificações públicas e contagens locais, sem abrir uma sessão de cliente.
 
 Antes da instalação, o Chrome mostrava a opção de português mas não carregava texto num MKV com 29 faixas SubRip. Num episódio MP4 de 55 min 04 s, a mudança entre duas pistas portuguesas MOV_TEXT deixou o leitor sem um endereço de legenda utilizável. Um MKV curto com o ficheiro já extraído forneceu 306 eventos.
 
@@ -45,6 +52,8 @@ Na [matriz das televisões](https://github.com/martaxi-boss/Vivoapk/actions/runs
 
 Nos três perfis, os títulos começaram com as legendas desligadas. A seleção de português foi manual no leitor. No filme MP4 com 30 legendas MOV_TEXT, a leitura do ecrã confirmou inglês nos índices 20 e 23, português no 21 e outro texto em português no 22. A seta do comando passou do 21 para o 22. Ao desligar, o texto desapareceu. Ao voltar ao 21, reapareceu a primeira frase portuguesa.
 
+Uma [segunda execução](https://github.com/martaxi-boss/Vivoapk/actions/runs/52942949086) mediu o som aos 3,097 s e o movimento aos 3,982 s no perfil Samsung Full HD. No Samsung UHD e no LG, voltou a medir 0,111 s e 0,332 s. O resultado repete a diferença no canal sintético de 320 × 180. Faltam medições com sinal comercial nos televisores físicos.
+
 O [Chrome 158](https://github.com/martaxi-boss/Vivoapk/actions/runs/52940442295/job/163905036522) falhou ao voltar a abrir a lista de segmentos do direto convertido. O ambiente agora usa o Chrome for Testing 161.0.8219.4, que inclui a [correção do Chromium](https://github.com/chromium/chromium/commit/c7a0e047344279300b2dd726ec763e41c21421d9). Os três perfis usam as definições de reprodução de origem. No filme de 30 legendas, o Jellyfin recuperou automaticamente de duas tentativas de abertura com erro 4 em cada perfil.
 
 Na Samsung Full HD, o perfil exige uma taxa de vídeo que o canal de teste não indica. O servidor converteu o canal. A partir do início da medição com o relógio do leitor em andamento, houve som aos 3,098 s e mudança de imagem aos 3,983 s. Na Samsung UHD e na LG, o servidor entregou o canal diretamente. Nos dois casos houve som aos 0,111 s e mudança de imagem aos 0,332 s. O teste separa o arranque, limitado a dez segundos de medição, de três intervalos seguidos com pelo menos 7,5 s de reprodução no total observado. Nos três perfis, as 68 leituras de áudio nesses intervalos confirmaram o tom esperado e houve movimento em cada intervalo.
@@ -59,27 +68,31 @@ Os ambientes ficam definidos no GitHub Actions e são recriados em máquinas tem
 | --- | --- |
 | [Jellyfin para Android 2.7.3 no emulador API 35](https://github.com/martaxi-boss/Vivoapk/actions/runs/52875725410) | MKV com vídeo PNG final, português, polaco, romeno e desligado. MP4 com 5 áudios E-AC-3 e 30 faixas TX3G, duas opções portuguesas, inglês e desligado. Três observações consecutivas por escolha. |
 | [AVPlayer no simulador de iPhone](https://github.com/martaxi-boss/Vivoapk/actions/runs/52875725410) | As duas faixas portuguesas do MP4 de 30 legendas chegaram por HLS em MPEG-TS e fMP4. |
-| [Matriz de clientes](https://github.com/martaxi-boss/Vivoapk/actions/runs/52875725513) | 11 perfis em 66 casos, incluindo Android TV, Desktop, Swiftfin, Safari, webOS e Tizen. Cada perfil recebeu um filme MKV, um filme MP4 e um episódio, com as legendas desligadas e com português escolhido. |
+| [Matriz de clientes](https://github.com/martaxi-boss/Vivoapk/actions/runs/52944988723) | 11 perfis em 66 casos, incluindo Android TV, Desktop, Swiftfin, Safari, webOS e Tizen. Cada perfil recebeu um filme MKV, um filme MP4 e um episódio, com as legendas desligadas e com português escolhido. |
 | [Endereços de legenda do Web](https://github.com/martaxi-boss/Vivoapk/actions/runs/52877856683) | Seis pedidos de reprodução autenticados e isolados. A leitura usou a autorização de reprodução na posição de 606 segundos e confirmou a pista física certa, a hora e a paragem de cada sessão. |
 | [Edge no Windows e Chrome em Linux e macOS](https://github.com/martaxi-boss/Vivoapk/actions/runs/52877856683) | O código da extensão foi testado em elementos HTML de vídeo reais com respostas sintéticas. Avanço, pedido repetido, regresso, desativação e remoção do perfil temporário. |
 
 ## Arranque e avanço com uma ligação
 
-O [ensaio de media longo](https://github.com/martaxi-boss/Vivoapk/actions/runs/52876493070/job/163694561254) manteve o limite de uma ligação à origem. O teste confirmou a integridade dos bytes iniciais e após o avanço. Os três tempos em milissegundos medem fases separadas de um servidor de ensaio. A reprodução num dispositivo com rede comercial inclui outros atrasos.
+O [ensaio de regressão](https://github.com/martaxi-boss/Vivoapk/actions/runs/52944988723/job/163920217269) usa o mesmo teste de ficheiros longos da [validação da versão instalada](https://github.com/martaxi-boss/Vivoapk/actions/runs/52876493070/job/163694561254). As seis reproduções sintéticas foram diretas. A leitura dos primeiros 2 MiB e a de 16 MiB depois de avançar coincidiram com os dados de origem. Houve no máximo uma ligação à origem em simultâneo.
 
-| Cenário | Execução | Informação de reprodução | Primeiro byte | Primeiro byte após avanço |
-| --- | --- | ---: | ---: | ---: |
-| MKV com legenda | Antes da reutilização | 309 | 13 | 274 |
-| MKV com legenda | Repetição | 8 | 7 | 8 |
-| MP4 com início sem legenda | Antes da reutilização | 1674 | 8 | 274 |
-| MP4 com início sem legenda | Repetição | 7 | 6 | 7 |
-| MP4 com legenda | Antes da reutilização | 1676 | 7 | 280 |
-| MP4 com legenda | Repetição | 6 | 7 | 8 |
+Os tempos estão em milissegundos. A preparação mede a resposta de `PlaybackInfo`. Cada primeiro byte é contado desde o pedido correspondente. A primeira imagem no televisor também depende da rede, do buffer e da descodificação.
+
+| Cenário | Execução | Preparação anterior | Preparação atual | Primeiro byte | Primeiro byte após avanço | Leitura de 16 MiB após avanço |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| MKV com legenda | Inicial | 309 | 335 | 15 | 274 | 1917 |
+| MKV com legenda | Repetição | 8 | 8 | 9 | 10 | 23 |
+| MP4 sem legenda no início | Inicial | 1674 | 1756 | 6 | 275 | 1916 |
+| MP4 sem legenda no início | Repetição | 7 | 6 | 7 | 8 | 21 |
+| MP4 com legenda | Inicial | 1676 | 1691 | 8 | 281 | 1921 |
+| MP4 com legenda | Repetição | 6 | 9 | 8 | 10 | 22 |
+
+O MP4 com 30 legendas exigiu aproximadamente 7,97 MB de leitura antes da primeira resposta de preparação, com ou sem legendas selecionadas. O MKV com 27 legendas exigiu aproximadamente 1,11 MB. A preparação do MP4 é o ponto mais demorado antes de pedir vídeo. Na repetição, o servidor reutilizou dados e a preparação demorou de 6 a 9 ms. Estas duas execuções medem a mesma versão em máquinas temporárias diferentes. A variação entre medições não demonstra uma mudança de desempenho do código.
 
 ## Limites de aceitação
 
-- Só usei a conta de produção no Chrome. Faltam a reprodução nos equipamentos físicos e a audição nas respetivas saídas de som. Falta testar a aplicação instalada com o comando físico nos televisores LG e Samsung. O Chrome executa os clientes Web com interfaces de hardware simuladas. Só um teste nas televisões pode confirmar a reprodução nos sistemas webOS e Tizen dos modelos utilizados.
+- A conta de produção foi usada apenas no Chrome durante os ensaios documentados. Faltam a reprodução nos equipamentos físicos e a audição nas respetivas saídas de som. Falta testar a aplicação instalada com o comando físico nos televisores LG e Samsung. O Chrome executa os clientes Web com interfaces de hardware simuladas. Só um teste nas televisões pode confirmar a reprodução nos sistemas webOS e Tizen dos modelos utilizados.
 - O episódio de 54 min 24 s com 30 pistas foi representado em ensaio sintético. O episódio reproduzido na conta tinha 55 min 04 s.
 - O leitor registou avisos HLS recuperáveis de carregamento. A reprodução retomou sem intervenção.
 
-A [versão anterior](archive/4be1635/ESTADO_PRODUCAO.md) conserva a análise da troca de idiomas no Android. A atualização não altera a ordem dessas legendas nem as preferências locais dos equipamentos.
+A [versão anterior](https://github.com/martaxi-boss/Vivoapk/blob/bdcdc9513cc128561c8bdf9c7ef591c6e28e1468/docs/archive/4be1635/ESTADO_PRODUCAO.md) conserva a análise da troca de idiomas no Android. A atualização não altera a ordem dessas legendas nem as preferências locais dos equipamentos.

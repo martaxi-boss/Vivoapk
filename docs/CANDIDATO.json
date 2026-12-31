@@ -54,22 +54,22 @@
     "installation_date": "2026-12-31",
     "independent_hygiene_current": "PASS",
     "catalogue": {
-      "users": 2,
+      "users": 3,
       "devices": 4,
-      "movies": 25141,
-      "series": 5962,
-      "channels": 6065,
+      "movies": 284844,
+      "series": 113994,
+      "channels": 41732,
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2026-12-31T01:56:09.697812+00:00",
-    "hygiene_run": 52882346192,
+    "catalogue_snapshot_at": "2026-12-31T10:25:45.644492+00:00",
+    "hygiene_run": 52947703872,
     "temporary_delivery_removed": true,
     "vps_update_run": 52881433816,
     "latest_physical_audit": {
-      "run": 52882346192,
-      "artifact": 18294678710,
-      "timestamp_utc": "2026-12-31T01:56:09.697812+00:00",
+      "run": 52947703872,
+      "artifact": 18322522177,
+      "timestamp_utc": "2026-12-31T10:25:45.644492+00:00",
       "status": "PASS",
       "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
@@ -82,7 +82,7 @@
     "preservation_receipt": "archive/4be1635/RECIBO_CONSOLIDACAO.json",
     "release_tag": "vivoapk-acceptance-4be1635",
     "verified": true,
-    "verified_by": 52882346192
+    "verified_by": 52947703872
   },
   "real_client_acceptance": "NOT_RUN",
   "installation_request": "COMPLETED",
@@ -90,7 +90,7 @@
   "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
   "github_hygiene": {
     "completed_request_removed": true,
-    "vps_cleanup_commit": "e464a8762ce8a94020aa1dfce97531f3faf4e85f",
+    "vps_cleanup_commit": "5a59fef2fcf2466d5637cd17f3248752929178fc",
     "validated_release_consumed": true
   },
   "installed_correction": {
@@ -102,7 +102,7 @@
     "validation_run": 52876493070,
     "release_tag": "vivoapk-acceptance-88ce303",
     "limitations": [
-      "Only hosted Chrome used production playback. Other clients used synthetic media. Desktop applications were controlled through libmpv. Android and Android TV used emulators and iPhone used a simulator. LG and Samsung used server profiles and an independent decoder. Physical devices and speaker output remain unverified.",
+      "Only hosted Chrome used production playback. Other clients used synthetic media. Desktop applications were controlled through libmpv. Android and Android TV used emulators and iPhone used a simulator. TV server profiles and the official LG and Samsung frontends were tested separately. The frontends ran in Chrome with simulated panel APIs and remote keys. Physical devices and speaker output remain unverified.",
       "The authenticated MP4 was 55m04s. The separate 54m24s layout was covered by a synthetic equivalent.",
       "Recoverable HLS buffering events occurred during the authenticated browser test."
     ]
