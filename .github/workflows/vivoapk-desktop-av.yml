@@ -1,0 +1,87 @@
+name: VivoAPK - running video and sound on desktop
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/vivoapk-desktop-av.yml', '.github/tests/playback/desktop/**', '.github/tests/playback/signals.py', '.github/tests/playback/live.py', 'docs/PENDING_RELEASE.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  media:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      id: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.upload.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Create local test media and select the reviewed Web extension
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg; then sudo apt-get -qq update; sudo apt-get -qq install -y ffmpeg; fi
+          manifest=docs/CANDIDATO.json
+          if test -f docs/PENDING_RELEASE.json; then manifest=docs/PENDING_RELEASE.json; fi
+          source=$(jq -er .source_commit "$manifest")
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree "$manifest")"
+          python3 .github/tests/playback/signals.py "$RUNNER_TEMP/signals"
+          python3 .github/tests/playback/desktop/package.py "$RUNNER_TEMP/signals"
+          git show "$source:third_party/polyfin-core/internal/server/vivoapk-text-web.js" > "$RUNNER_TEMP/signals/browser-extension.js"
+          echo "WEB_EXTENSION_SOURCE=$source"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload
+        with:
+          path: ${{ runner.temp }}/signals
+          name: isolated-av-signals
+          retention-days: 1
+          if-no-files-found: error
+  desktop:
+    needs: media
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/tests/playback
+      - name: Check signals from this run only
+        id: fixtures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ needs.media.outputs.id }}
+          DIGEST: ${{ needs.media.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ID" =~ ^[0-9]+$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > signals.zip
+          py=python3
+          if [ "$RUNNER_OS" = Windows ]; then py=python; fi
+          echo "AV_PY=$py" >> "$GITHUB_ENV"
+          "$py" - <<'PY'
+          from pathlib import Path
+          import os,hashlib,zipfile
+          assert hashlib.sha256(Path('signals.zip').read_bytes()).hexdigest()==os.environ['DIGEST']
+          with zipfile.ZipFile('signals.zip') as archive:
+              archive.extractall(Path(os.environ['RUNNER_TEMP'])/'signals')
+          PY
+      - name: Decode moving H264 video, read pixels and measure both tones with Web Audio
+        shell: bash
+        run: node .github/tests/playback/desktop/browser.cjs "$RUNNER_TEMP/signals/browser-extension.js" "$RUNNER_TEMP/signals"
+      - name: Exercise the native Jellyfin Media Player engine with synthetic files and rolling HLS
+        if: always() && steps.fixtures.outcome == 'success' && !cancelled()
+        shell: bash
+        run: $AV_PY .github/tests/playback/desktop/native.py
+      - name: Remove temporary media
+        if: always() && steps.fixtures.outcome == 'success'
+        shell: bash
+        run: $AV_PY -c "import shutil, os; shutil.rmtree(os.path.join(os.environ['RUNNER_TEMP'], 'signals'),ignore_errors=True)"
