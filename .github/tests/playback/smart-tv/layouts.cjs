@@ -38,7 +38,7 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
         assert.equal(await panel.count(),1)
         assert.equal(await panel.locator('.vivoapkGroupHeading:visible').count(),1)
         const kinds=await panel.locator('.vivoapkGroupCard:visible').evaluateAll(nodes=>nodes.map(n=>n.dataset.type))
-        assert.deepEqual(kinds,{movies:['Movie','Movie'],tvshows:['Series'],livetv:['TvChannel']}[type])
+        assert.deepEqual(kinds,{movies:['Movie','Movie','Movie'],tvshows:['Series'],livetv:['TvChannel']}[type])
         assert.equal(await panel.getByRole('button',{name:'Favoritos',exact:true}).count(),1)
         assert.equal(await panel.getByRole('button',{name:'Continuar a ver',exact:true}).count(),type==='livetv'?0:1)
         report('WEB_PANEL',name,type,'items='+kinds.length,'panels=1')
