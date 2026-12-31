@@ -12,14 +12,28 @@ local sources={root.."/movie.mkv",root.."/episode.mp4","http://127.0.0.1:28980/c
 local function prop(k) return mp.get_property(k,"-") end
 local function number(k) return mp.get_property_number(k,-1) end
 local snapshots,changes,prev=0,0,nil
+local hz,db,good=0,-200,0
+local function measure()
+    local data=mp.get_property_native("af-metadata/refaudio") or {}
+    db=tonumber(data["lavfi.astats.1.RMS_level"]) or -200
+    local rate=tonumber(data["lavfi.astats.1.Zero_crossings_rate"]) or 0
+    hz=math.floor(0.5+rate*number("audio-params/samplerate")/2)
+    local expected=(phase=="second" or phase=="off") and 880 or 440
+    if db > -48 and math.abs(hz-expected)<75 then
+        good=good+1
+    else
+        good=0
+    end
+end
 local function status()
     return names[index].." "..phase.." time="..prop("time-pos").." video="..prop("video-params/w")..
        " checked="..tostring(changes).." Hz="..prop("audio-params/samplerate")..
        " aid="..prop("aid").." sid="..prop("sid").." cue="..prop("sub-text")..
-       " pause="..prop("pause")
+       " pause="..prop("pause").." signal="..hz.." dB="..string.format("%.1f",db)
 end
 local function change(which)
     phase=which
+    good=0
     limit=mp.get_time()+22
     tick=mp.get_time()
     entry=number("time-pos")
@@ -47,6 +61,7 @@ mp.register_event("file-loaded",function()
     -- The isolated local file has no shell request, so choose the first tracks.
     if index>=1 and index<=3 then
         select("1",index==3 and "no" or "1")
+        mp.commandv("af","set","@refaudio:lavfi=[astats=metadata=1:reset=1]")
         mp.set_property("pause","no")
     end
 end)
@@ -79,7 +94,8 @@ local function step()
             prev=image.data
         end
     end
-    local ready=audio and video and changes>=2 and prop("paused-for-cache")~="yes"
+    measure()
+    local ready=audio and good>=3 and video and changes>=2 and prop("paused-for-cache")~="yes"
     if phase=="start" and ready and pos>=0.5 then
         report("DECODE "..status())
         if index==3 then change("channel")
