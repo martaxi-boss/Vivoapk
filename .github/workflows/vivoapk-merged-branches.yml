@@ -28,7 +28,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = martaxi-boss/Vivoapk
           repo="repos/$GITHUB_REPOSITORY"
-          main=$(gh api "$repo/branches/main" --jq '.commit.sha')
+          main=$(gh api "$repo/branches/main" --jq 'select(.protected) | .commit.sha')
           [[ "$main" =~ ^[0-9a-f]{40}$ ]]
           # A new batch needs reviewed PR numbers in this exact workflow.
           # An empty batch checks and retires only the current maintenance PR.
