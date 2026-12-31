@@ -1,21 +1,22 @@
 {
   "schema": 2,
-  "source_commit": "4be1635cd256b323b5ccc556b6c14789792e51b9",
-  "native_tree": "2b1e8aabc381658559fa0b967dd4e813fe475370",
-  "release_run": 52851557211,
-  "install_date": "2026-12-30",
-  "vps_update_run": 52857929271,
-  "vps_update_request_commit": "d71244a4596bccb2f8c546ccd169d50b3740a600",
+  "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+  "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+  "release_run": 52876493070,
+  "install_date": "2026-12-31",
+  "vps_update_run": 52881433816,
+  "vps_update_request_commit": "b7cbcadeae6387712ad17716383160d50c2a26a2",
   "transport_conclusion": "success",
-  "original_artifact": 18285147816,
-  "artifact_sha256": "0a10b4c3bf7308605379e0c1a7da5d808b03204ec0e795dacfde7d38ded82c19",
-  "evidence": "Verified update and independent audit of the running executable",
-  "timestamp_utc": "2026-12-30T23:00:53.880236+00:00",
+  "original_artifact": 18295775262,
+  "artifact_sha256": "471af5fab61c56b4e059a596e1fb140744460a2140e9d8b815b906686fae47ec",
+  "evidence": "Digest of live process, previous executable and public and local Web scripts independently verified",
+  "timestamp_utc": "2026-12-31T01:49:06.080904+00:00",
   "checks": {
     "baseline_and_recovery": true,
     "exact_candidate_verified": true,
     "no_sustained_media_transfer_detected": true,
     "old_native_executable_preserved": true,
+    "exact_web_text_local_public": true,
     "native_web_channels_presentation": true,
     "exact_three_panel_web_extension": true,
     "prior_approved_drawer_and_artwork_script": true,
@@ -36,18 +37,18 @@
   },
   "before": {
     "users": 2,
-    "devices": 2,
-    "movies": 25135,
-    "series": 5960,
-    "channels": 6055,
+    "devices": 4,
+    "movies": 25141,
+    "series": 5962,
+    "channels": 6065,
     "programmes": 0
   },
   "after": {
     "users": 2,
-    "devices": 2,
-    "movies": 25135,
-    "series": 5960,
-    "channels": 6055,
+    "devices": 4,
+    "movies": 25141,
+    "series": 5962,
+    "channels": 6065,
     "programmes": 0
   },
   "rollback": "previous_executable_available",
@@ -58,12 +59,12 @@
     "no_git_checkout": true
   },
   "independent_hygiene_receipt": {
-    "run": 52858214362,
-    "artifact": 18284703041,
-    "timestamp_utc": "2026-12-30T23:02:31.775199+00:00",
+    "run": 52882346192,
+    "artifact": 18294678710,
+    "timestamp_utc": "2026-12-31T01:56:09.697812+00:00",
     "status": "PASS",
     "receipt": "docs/RECIBO_CONSOLIDACAO.json"
   },
   "real_client_acceptance": "NOT_RUN",
-  "previous_version_receipt": "archive/67d0f24/RECIBO_INSTALACAO.json"
+  "previous_version_receipt": "archive/4be1635/RECIBO_INSTALACAO.json"
 }
