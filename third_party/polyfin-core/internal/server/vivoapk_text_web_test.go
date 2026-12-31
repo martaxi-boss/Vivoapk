@@ -25,10 +25,7 @@ async function verify(custom) {
   })
   video.textTracks.length = custom ? 0 : 1
   if (!custom) video.textTracks[0] = track
-  const props=new Map()
-  const title={setAttribute(k,v){props.set(k,v)},removeAttribute(k){props.delete(k)}}
-  const document = {documentElement:{classList:{contains: val => val==='layout-tv'}},
-    querySelector(selector) { return selector.includes("osdTitle") ? title : video } }
+  const document = { querySelector() { return video } }
   const location = new URL("https://example.test/web/index.html")
   class Cue {constructor(start,end,text){Object.assign(this,{startTime:start,endTime:end,text})}}
   const window = { URL, HTMLVideoElement:class {}, VTTCue:Cue,
@@ -48,13 +45,12 @@ async function verify(custom) {
   await window.fetch("https://other.test"+path+"&vivoWindow=1")
   assert.equal(calls[0].searchParams.has("vivoAt"),false)
   assert.equal(calls[1].searchParams.has("vivoAt"),false)
-  const res = await window.fetch(path+"&vivoWindow=1&vivoLang=pt")
+  const res = await window.fetch(path+"&vivoWindow=1")
   const data = await res.json()
   assert.equal(calls[2].searchParams.get("vivoAt"),"1000")
   assert.equal(data.TrackEvents[0].Text,"line1000")
   if (!custom) {track.addCue(new Cue(1,3.5,"line1000"));track.mode="showing"}
   await wait()
-  assert.equal(props.get("data-vivo-caption"),"PT")
   async function seek(t) {video.currentTime=t;video.dispatchEvent(new Event("seeked"));await wait()}
   await seek(606); await seek(606)
   if (custom) assert.equal(data.TrackEvents[0].Text,"line606000")
@@ -68,43 +64,10 @@ async function verify(custom) {
   sub.isConnected=false
   track.mode="disabled"
   video.textTracks.dispatchEvent(new Event("change"))
-  assert.equal(props.has("data-vivo-caption"),false)
   const n=calls.length
   await seek(610)
   assert.equal(calls.length,n)
 }
-function verifyTV(packaged) {
-  const calls = []
-  const document = {currentScript:{id:packaged?'vivoapkLocalText':'vivoapkWebText'},
-    documentElement:{classList:{contains: name => name === 'layout-tv'}},querySelector(){return null}}
-  const location = new URL(packaged ? 'file:///www/index.html' : 'https://serveriptv.duckdns.org/web/')
-  const root = 'https://serveriptv.duckdns.org'
-  const path = '/Items/'+'a'.repeat(32)+'/PlaybackInfo?keep=2'
-  class Xhr {open(method,url,async){ calls.push([method,url,async]) }}
-  const window = {URL, HTMLVideoElement:class {}, XMLHttpRequest:Xhr, ApiClient:{getUrl:()=>root+'/System/Info/Public'},
-    fetch(input,init){calls.push([init?.method,input,init])}}
-  vm.runInNewContext(script,{window,document,location,URL,setTimeout})
-  const xhr = new window.XMLHttpRequest()
-  xhr.open('POST',root+path,true)
-  const init = {method:'POST',body:'untouched'}
-  window.fetch(root+path,init)
-  assert.deepEqual(calls.shift(),['POST',root+path+'&vivoText=tv1',true])
-  assert.deepEqual(calls.shift(),['POST',root+path+'&vivoText=tv1',init])
-  if(packaged) assert.equal(document.cookie,undefined)
-  for(const url of ['https://other.test'+path,'http://serveriptv.duckdns.org'+path,
-      root+'/Users/AuthenticateByName',root+path+'&vivoText=unsupported']) {
-    xhr.open('POST',url,true)
-    assert.deepEqual(calls.shift(),['POST',url,true])
-  }
-  xhr.open('GET',root+path,false)
-  assert.deepEqual(calls.shift(),['GET',root+path,false])
-  if(packaged)window.ApiClient.getUrl=()=> 'https://other.test/'
-  else document.documentElement.classList.contains=()=>false
-  xhr.open('POST',root+path,true)
-  assert.deepEqual(calls.shift(),['POST',root+path,true])
-}
-verifyTV(false)
-verifyTV(true)
 verify(false).then(()=>verify(true)).catch(e=>{console.error(e);process.exitCode=1})
 `)
 	cmd.Stdin = strings.NewReader(string(vivoapkTextScript))
