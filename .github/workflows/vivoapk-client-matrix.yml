@@ -2,7 +2,7 @@ name: VivoAPK - Subtitle delivery by captured Jellyfin client profile
 on:
   pull_request:
     branches: [main]
-    paths: ['docs/PENDING_RELEASE.json', '.github/tests/client_delivery_test.go', '.github/tests/apple/**', '.github/workflows/vivoapk-apple.yml', '.github/tests/client-profiles/**', '.github/workflows/vivoapk-client-matrix.yml']
+    paths: ['docs/PENDING_RELEASE.json', '.github/tests/client_delivery_test.go', '.github/tests/playback/tv/**', '.github/tests/apple/**', '.github/workflows/vivoapk-apple.yml', '.github/tests/client-profiles/**', '.github/workflows/vivoapk-client-matrix.yml']
 permissions:
   contents: read
 jobs:
@@ -63,11 +63,14 @@ jobs:
           cp "$GITHUB_WORKSPACE/.github/tests/client_delivery_test.go" internal/jellyfin/
           cp "$GITHUB_WORKSPACE/.github/tests/vod_multitrack_test.go" internal/jellyfin/matrix_fixture_test.go
           sed -i '/t.Logf("COMMERCIAL_VOD_MULTITRACK_PARITY=PASS/i clientDelivery(t, s, tc.id, sourceID, tc.kind, webToken, pt, captions[10])' internal/jellyfin/matrix_fixture_test.go
-          gofmt -w internal/jellyfin/{matrix_fixture,client_delivery}_test.go
+          cp "$GITHUB_WORKSPACE/.github/tests/playback/tv/profiles_test.go" internal/jellyfin/vivo_tv_signals_test.go
+          sed -i '/t.Logf("COMMERCIAL_VOD_MULTITRACK_PARITY=PASS/i tvSignals(t, s, tc.id, sourceID, tc.kind, webToken, pt, en, ptAudio, enAudio, captions[10], captions[0], media[tc.origin], ffmpeg)' internal/jellyfin/matrix_fixture_test.go
+          gofmt -w internal/jellyfin/{matrix_fixture,client_delivery,vivo_tv_signals}_test.go
           export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
           go test -mod=readonly -v -count=1 -timeout=12m ./internal/jellyfin -run '^TestVivoAPKCommercialVODMultiTrackParity$' | tee "$RUNNER_TEMP/matrix.log"
+          test "$(grep -c 'TV_SIGNAL kind=' "$RUNNER_TEMP/matrix.log")" = 24
           test "$(grep -c 'CLIENT_MATRIX kind=' "$RUNNER_TEMP/matrix.log")" = 66
-          test "$(grep -c 'AVPLAYER_SYNTHETIC sample=' "$RUNNER_TEMP/matrix.log")" = 6
+          test "$(grep -c 'AVPLAYER_SYNTHETIC sample=.*jellyfin-expo-native' "$RUNNER_TEMP/matrix.log")" = 6
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: samples
         with:
