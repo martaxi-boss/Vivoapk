@@ -1,0 +1,268 @@
+// Real Jellyfin webOS frontend and hosted Web UI. The webOS hardware APIs
+// and remote input are simulated; Chrome does the actual decoding.
+'use strict'
+const { chromium } = require('playwright-core')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const http = require('node:http')
+const https = require('node:https')
+const crypto = require('node:crypto')
+const { execFileSync } = require('node:child_process')
+const assert = require('node:assert/strict')
+const temp = process.env.RUNNER_TEMP
+const lg = path.join(temp, 'lg/frontend')
+const root = new URL(process.argv[2])
+assert(root.protocol === 'http:' && root.hostname === '127.0.0.1' && root.port)
+const login = process.argv[3]
+const password = fs.readFileSync(0,'utf8').trim()
+assert(login === 'fixture-vod' && password.length >= 20)
+const work = fs.mkdtempSync(path.join(os.tmpdir(),'lg-ui-'))
+const key = path.join(work,'key.pem'), cert=path.join(work,'cert.pem')
+execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+  '-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1',
+  '-keyout',key,'-out',cert],{stdio:'ignore'})
+const leaf = new crypto.X509Certificate(fs.readFileSync(cert))
+const pin = crypto.createHash('sha256').update(leaf.publicKey.export({format:'der',type:'spki'})).digest('base64')
+const info = JSON.parse(fs.readFileSync(path.join(lg,'appinfo.json')))
+const bridge = 'window.webOS={deviceInfo:cb=>cb({screenWidth:1920,screenHeight:1080}),' +
+  'fetchAppInfo:cb=>cb({version:'+JSON.stringify(info.version)+'}),'+
+  'service:{request:()=>({cancel(){}})},platformBack(){window.platformExit=true}}'
+const assets = ['index.html','js/ajax.js','js/storage.js','js/index.js','js/webOS.js',
+  'assets/banner-dark.png','css/main.css','css/webOS.css']
+const ext = fs.readFileSync(path.join(process.env.VIVOAPK_REPO,'third_party/polyfin-core/internal/server/vivoapk-text-web.js'),'utf8')
+let stopped=0, loginCount=0, profileHits=0, subtitleReads=0, lgAuth=false
+const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()},(req,res)=>{
+  const u=new URL(req.url,'https://127.0.0.1')
+  if (u.pathname.startsWith('/lg/')) {
+    const name=u.pathname.slice(4)
+    if (name.startsWith('webOSTVjs-')) {
+      res.writeHead(200,{'Content-Type':'application/javascript'})
+      return res.end(name.endsWith('/webOSTV.js')?bridge:'')
+    }
+    if (!assets.includes(name)) { res.writeHead(404); return res.end() }
+    const mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.png':'image/png'}
+    res.writeHead(200,{'Content-Type':mime[path.extname(name)]})
+    return res.end(fs.readFileSync(path.join(lg,name)))
+  }
+  const route=u.pathname.toLowerCase()
+  if(route.endsWith('/playbackinfo') && req.method==='POST') profileHits++
+  const forward=http.request({hostname:'127.0.0.1',port:root.port,path:u.pathname+u.search,
+    method:req.method,headers:{...req.headers,host:root.host}},up=>{
+    if(route==='/users/authenticatebyname' && up.statusCode===200) {
+      loginCount++
+      lgAuth=/Jellyfin( |%20)for( |%20)webos/i.test(req.headers.authorization||req.headers['x-emby-authorization']||'')
+    }
+    if(route==='/sessions/playing/stopped' && up.statusCode===204) stopped++
+    if(route.includes('/subtitles/') && up.statusCode===200) subtitleReads++
+    res.writeHead(up.statusCode,up.headers)
+    up.pipe(res)
+  })
+  forward.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end()})
+  res.on('close',()=>forward.destroy())
+  req.pipe(forward)
+})
+const delay=ms=>new Promise(r=>setTimeout(r,ms))
+let phase='boot', browser,page,frame
+const step=s=>{phase=s; console.log('LG_STEP',s)}
+async function snapshot(){
+  if(!frame)return
+  const states=await frame.evaluate(()=>{
+    const v=document.querySelector('video')
+    const visible=x=>!!x.getClientRects().length
+    return {login:!!document.querySelector('#txtManualName'),ui:!!window.NativeShell,
+      layout:document.documentElement.classList.contains('layout-tv'),play:!!document.querySelector('.btnPlay'),
+      menu:[...document.querySelectorAll('.actionSheetMenuItem')].map(n=>n.dataset.id).filter(k=>/^-?\d+$/.test(k)),
+      playerr:v?.error?.code,seconds:v?.currentTime,paused:v?.paused,ready:v?.readyState,
+      tracks:v?[...v.textTracks].map(t=>[t.mode,t.cues?.length,t.activeCues?.length]):[],
+      buttons:[...document.querySelectorAll('button')].filter(visible).flatMap(n=>[...n.classList].filter(x=>/^btn[A-Z][a-zA-Z]{1,22}$/.test(x))).slice(0,20)}
+  }).catch(()=>({}))
+  console.log('LG_STATE',JSON.stringify(states))
+}
+async function remoteKey(keyCode,code) {
+  await frame.evaluate(({keyCode,code})=>{
+    const target=document.activeElement||document.body
+    for(const type of ['keydown','keyup'])target.dispatchEvent(new KeyboardEvent(type,
+      {bubbles:true,cancelable:true,keyCode,which:keyCode,code,key:code}))
+  },{keyCode,code})
+}
+async function enter(selector) {
+  const button=frame.locator(selector+':visible').first()
+  await button.waitFor({state:'visible'})
+  await button.focus()
+  await page.keyboard.press('Enter')
+}
+async function menu(button,id) {
+  await page.keyboard.press('ArrowDown')
+  await delay(280)
+  await enter(button)
+  const sel='.actionSheetMenuItem[data-id="'+id+'"]'
+  await frame.locator(sel+':visible').first().waitFor({state:'visible'})
+  await delay(240)
+  // Focus the target in the official action sheet and confirm with Enter.
+  await enter(sel)
+  await frame.locator(sel).first().waitFor({state:'hidden'})
+  await delay(350)
+}
+async function cue(marker) {
+  await frame.waitForFunction(marker=>{
+    const v=document.querySelector('video')
+    if(!v || v.paused || v.readyState<2)return false
+    const text=[...document.querySelectorAll('.videoSubtitlesInner')].filter(e=>e.getClientRects().length).map(e=>e.textContent)
+    for(const track of v.textTracks)if(track.mode==='showing'){
+      for(const c of track.activeCues||[])text.push(c.text)
+    }
+    if(!marker)return !text.some(t=>t && t.trim())
+    const t=Math.floor(v.currentTime/2)*2
+    return text.some(s=>s.includes(marker+String(t).padStart(2,'0')))
+  },marker,{timeout:8500})
+}
+async function sample(label,hz) {
+  const out=await frame.evaluate(async hz=>{
+    const v=document.querySelector('video')
+    if(!v.measure){
+      const ctx=new AudioContext(), node=ctx.createMediaElementSource(v), meter=ctx.createAnalyser()
+      meter.fftSize=4096
+      node.connect(meter)
+      meter.connect(ctx.destination)
+      v.measure={ctx,node,meter}
+    }
+    const {ctx,meter}=v.measure
+    await ctx.resume()
+    const samples=new Float32Array(meter.frequencyBinCount)
+    const canvas=document.createElement('canvas')
+    canvas.width=80;canvas.height=45
+    const gc=canvas.getContext('2d',{willReadFrequently:true})
+    let match=0,changed=0,prev=-1,peak=0
+    const start=v.currentTime, frames=v.getVideoPlaybackQuality().totalVideoFrames
+    for(let i=0;i<20;i++) {
+      await new Promise(resolve=>setTimeout(resolve,110))
+      meter.getFloatFrequencyData(samples)
+      const top=Math.max(...samples)
+      if(top>-65){
+        peak=Math.round(samples.indexOf(top)*ctx.sampleRate/meter.fftSize)
+        if(Math.abs(peak-hz)<20)match++
+      }
+      gc.drawImage(v,0,0,80,45)
+      const px=gc.getImageData(3,3,1,1).data[0]
+      if(prev>=0 && Math.abs(px-prev)>150)changed++
+      prev=px
+    }
+    return {match,changed,peak,elapsed:Math.round((v.currentTime-start)*1000),frames:v.getVideoPlaybackQuality().totalVideoFrames-frames}
+  },hz)
+  console.log('LG_DECODED',label,JSON.stringify(out))
+  assert(out.match>=15 && out.changed>=1 && out.frames>=20 && out.elapsed>=1500)
+}
+async function play(kind,id) {
+  step(kind+'-details')
+  assert(/^[a-zA-Z0-9_-]+$/.test(id))
+  const before=stopped
+  await frame.evaluate(id=>{location.hash='#/details?id='+id},id)
+  await enter('.btnPlay')
+  step(kind+'-video')
+  await frame.waitForFunction(()=>{const v=document.querySelector('video');return v && !v.paused && v.currentTime>0.6},null,{timeout:25000})
+  const sub=kind+'-A-'
+  step(kind+'-subtitles-a')
+  await menu('.btnSubtitles',3)
+  await cue(sub)
+  await sample(kind,440)
+  step(kind+'-pause-resume')
+  await remoteKey(19,'Pause')
+  await frame.waitForFunction(()=>document.querySelector('video').paused)
+  const clock=()=>frame.evaluate(()=>document.querySelector('video').currentTime)
+  const paused=await clock()
+  await delay(650)
+  assert(Math.abs(await clock()-paused)<0.14)
+  await remoteKey(415,'MediaPlay')
+  await frame.waitForFunction(t=>document.querySelector('video').currentTime>t+.45,paused)
+  step(kind+'-switch')
+  await menu('.btnSubtitles',4)
+  await cue(kind+'-B-')
+  step(kind+'-off')
+  await menu('.btnSubtitles',-1)
+  await cue(null)
+  await delay(1250)
+  await cue(null)
+  step(kind+'-reopen')
+  await menu('.btnSubtitles',3)
+  await cue(sub)
+  step(kind+'-seek')
+  await frame.evaluate(()=>{document.querySelector('video').currentTime=21})
+  await frame.waitForFunction(()=>document.querySelector('video').currentTime>=21.25)
+  await cue(sub)
+  await frame.evaluate(()=>{document.querySelector('video').currentTime=4})
+  await frame.waitForFunction(()=>{const t=document.querySelector('video').currentTime;return t>4.25 && t<8})
+  await cue(sub)
+  step(kind+'-stop')
+  await remoteKey(413,'MediaStop')
+  await frame.waitForFunction(()=>![...document.querySelectorAll('video')].some(v=>!v.paused && v.currentSrc))
+  for(let i=0;i<40 && stopped===before;++i)await delay(200)
+  assert(stopped>before)
+  console.log('LG_STOP',kind,'http=204')
+}
+async function run(){
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  const base='https://127.0.0.1:'+server.address().port
+  browser=await chromium.launch({channel:'chrome',headless:true,
+    args:['--ignore-certificate-errors-spki-list='+pin,'--autoplay-policy=no-user-gesture-required']})
+  const ctx=await browser.newContext({locale:'en-US',serviceWorkers:'block',viewport:{width:1920,height:1080},
+    userAgent:'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.215 Safari/537.36 WebAppManager'})
+  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
+  await ctx.addInitScript({content:ext})
+  page=await ctx.newPage()
+  page.setDefaultTimeout(10500)
+  page.on('pageerror',err=>console.log('LG_PAGE_ERROR',err.name,err.message.match(/reading '([a-zA-Z]{2,30})'/)?.[1]||'other'))
+  step('webos-connect')
+  await page.goto(base+'/lg/index.html')
+  await page.locator('#baseurl').fill(base)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  assert(await page.locator('#connect').evaluate(n=>n===document.activeElement))
+  await page.keyboard.press('Enter')
+  await page.locator('#contentFrame').waitFor({state:'visible'})
+  frame=page.frame({name:'contentFrame'})||page.frames().find(f=>f.parentFrame())
+  assert(frame)
+  step('webos-tvmode')
+  await frame.waitForFunction(()=>window.NativeShell?.AppHost?.getDefaultLayout()==='tv')
+  await frame.waitForFunction(()=>document.documentElement.classList.contains('layout-tv'))
+  step('login')
+  if(await frame.locator('.btnManual:visible').count())await enter('.btnManual')
+  await frame.locator('#txtManualName').fill(login)
+  await frame.locator('#txtManualPassword').fill(password)
+  const response=page.waitForResponse(r=>new URL(r.url()).pathname.toLowerCase()==='/users/authenticatebyname' && r.request().method()==='POST')
+  await enter('.manualLoginForm button[type=submit]')
+  const auth=await (await response).json()
+  assert(auth.AccessToken && loginCount===1 && lgAuth)
+  await frame.waitForFunction(()=>!document.querySelector('#txtManualName')?.getClientRects().length)
+  console.log('LG_AUTH tv=true app=webOS status=200')
+  step('catalogue')
+  const ids=await frame.evaluate(async token=>{
+    async function get(url) {
+      const result=await fetch(url,{headers:{'X-Emby-Token':token}})
+      if(!result.ok)throw Error('catalogue')
+      return (await result.json()).Items
+    }
+    const views=await get('/UserViews')
+    const list=async type=>get('/Items?ParentId='+views.find(v=>v.CollectionType===type).Id+'&Limit=10')
+    const film=(await list('movies')).find(x=>x.Name.startsWith('03'))
+    const show=(await list('tvshows'))[0]
+    const ep=(await get('/Shows/'+show.Id+'/Episodes'))[0]
+    return [film.Id,ep.Id]
+  },auth.AccessToken)
+  await delay(850)
+  await play('movie',ids[0])
+  await delay(800)
+  await play('episode',ids[1])
+  assert(profileHits>=2 && subtitleReads>=4)
+  console.log('LG_UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
+}
+run().catch(async err=>{
+  console.log('LG_FAILED',phase,err.name,err.stack?.match(/player\.cjs:(\d+)/)?.[1]||'unknown')
+  await snapshot()
+  process.exitCode=1
+}).finally(async()=>{
+  if(browser)await browser.close()
+  server.closeAllConnections()
+  server.close()
+  fs.rmSync(work,{force:true,recursive:true})
+})
