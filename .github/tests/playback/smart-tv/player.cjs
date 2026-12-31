@@ -41,9 +41,6 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
   const forward=http.request({hostname:'127.0.0.1',port:root.port,path:u.pathname+u.search,
     method:req.method,headers},up=>{
     if(route.includes('/live/') && /\.(ts|m4s)$/.test(route) && [200,206].includes(up.statusCode))liveSegments++
-    if(phase.startsWith('live-') && /\.(m3u8|ts|m4s|mp4)$/.test(route)){
-      report('MEDIA',path.extname(route),up.statusCode,Number(up.headers['content-length']||0))
-    }
     if(/\.m3u8$/.test(route) && phase.startsWith('live-')){
       // Record only the kind of response and status, never paths, tokens or headers.
       let first=''
@@ -156,7 +153,7 @@ async function sample(label,hz) {
     const v=document.querySelector('video')
     return v && !v.paused && !v.seeking && v.readyState>=3 && !v.muted && v.volume>0
   },null,{timeout:15000})
-  const out=await frame.evaluate(async hz=>{
+  const out=await frame.evaluate(async ({hz,label})=>{
     const v=document.querySelector('video')
     if(!v.measure){
       const ctx=new AudioContext(), node=ctx.createMediaElementSource(v), meter=ctx.createAnalyser()
@@ -171,27 +168,53 @@ async function sample(label,hz) {
     const canvas=document.createElement('canvas')
     canvas.width=80;canvas.height=45
     const gc=canvas.getContext('2d',{willReadFrequently:true})
-    let match=0,changed=0,prev=-1,peak=0
-    const start=v.currentTime, frames=v.getVideoPlaybackQuality().totalVideoFrames
-    for(let i=0;i<20;i++) {
+    const probe=async()=>{
       await new Promise(resolve=>setTimeout(resolve,110))
       meter.getFloatFrequencyData(samples)
       const top=Math.max(...samples)
-      if(top>-65){
-        peak=Math.round(samples.indexOf(top)*ctx.sampleRate/meter.fftSize)
-        if(Math.abs(peak-hz)<20)match++
-      }
+      const peak=top>-65?Math.round(samples.indexOf(top)*ctx.sampleRate/meter.fftSize):0
       gc.drawImage(v,0,0,80,45)
-      const px=gc.getImageData(3,3,1,1).data[0]
+      return {peak,px:gc.getImageData(3,3,1,1).data[0]}
+    }
+    // A live transcode can start its clock on a held frame. Measure the
+    // startup separately, then require sustained moving video AND sound.
+    let startup
+    if(label==='live-start'){
+      const from=performance.now()
+      let toneMs=null,motionMs=null,last=-1,wrong=0
+      while(performance.now()-from<10000){
+        const {peak,px}=await probe()
+        const ms=Math.round(performance.now()-from)
+        if(peak && Math.abs(peak-hz)>=20)wrong++
+        if(Math.abs(peak-hz)<20 && toneMs===null)toneMs=ms
+        if(last>=0 && Math.abs(px-last)>150 && motionMs===null)motionMs=ms
+        last=px
+        if(toneMs!==null && motionMs!==null)break
+      }
+      startup={toneMs,motionMs,wrong}
+    }
+    let match=0,changed=0,prev=-1,peak=0
+    const start=v.currentTime, frames=v.getVideoPlaybackQuality().totalVideoFrames
+    const count=label==='live-middle'?28:20
+    for(let i=0;i<count;i++) {
+      const reading=await probe()
+      const px=reading.px
+      peak=reading.peak
+      if(Math.abs(peak-hz)<20)match++
       if(prev>=0 && Math.abs(px-prev)>150)changed++
       prev=px
     }
-    return {match,changed,peak,red:prev,elapsed:Math.round((v.currentTime-start)*1000),frames:v.getVideoPlaybackQuality().totalVideoFrames-frames}
-  },hz)
+    return {startup,start,count,match,changed,peak,red:prev,elapsed:Math.round((v.currentTime-start)*1000),frames:v.getVideoPlaybackQuality().totalVideoFrames-frames}
+  },{hz,label})
   report('DECODED',label,JSON.stringify(out))
-  assert(out.match>=15 && out.frames>=20 && out.elapsed>=1500)
+  if(label==='live-start'){
+    assert(out.startup.toneMs>0 && out.startup.motionMs>0 && out.startup.wrong===0)
+    assert(Math.max(out.startup.toneMs,out.startup.motionMs)<=10000)
+  }
+  assert(out.match>=out.count*.75 && out.frames>=out.count && out.elapsed>=out.count*75)
   // The multitrack control is a fixed test card with a pink swatch.
   assert(label==='multitrack'?out.red>180:out.changed>=1)
+  return out
 }
 async function start(kind,id) {
   step(kind+'-details')
@@ -308,12 +331,11 @@ async function multi(id) {
 async function live(id) {
   const before=await start('live',id)
   const clock=()=>frame.evaluate(()=>document.querySelector('video').currentTime)
-  const initial=await clock()
-  await sample('live-start',440)
-  await frame.waitForFunction(t=>document.querySelector('video').currentTime>t+5,initial,{timeout:15000})
+  const first=await sample('live-start',440)
+  await sample('live-middle',440)
   await sample('live-end',440)
-  const ms=Math.round(((await clock())-initial)*1000)
-  assert(ms>=6500)
+  const ms=Math.round(((await clock())-first.start)*1000)
+  assert(ms>=6500 && liveSegments>=3)
   await stop('live',before)
   report('LIVE_OK elapsedMs='+ms,'relayedSegments='+liveSegments)
   assert.equal(outsideMedia,0)
@@ -340,18 +362,11 @@ async function run(){
   await shell.prepare(ctx)
   page=await ctx.newPage()
   const media=await ctx.newCDPSession(page)
+  // CDP media messages can include authenticated URLs. Keep only the
+  // numeric error chain for failures and automatic fallback attempts.
   media.on('Media.playerErrorsRaised',({errors})=>{
-    const codes=e=>[/^[A-Za-z0-9_]{1,60}$/.test(e.errorType||e.group)?e.errorType||e.group:'player',
-      e.code,...(e.stack||[]).map(f=>String(f.fileName||'').match(/[a-z_]+\.cc$/)?.[0]||'-'),...(e.cause||[]).map(codes)]
+    const codes=e=>[Number(e.code),...(e.cause||[]).map(codes)]
     report('DECODER',phase,JSON.stringify(errors.map(codes)))
-  })
-  media.on('Media.playerMessagesLogged',({messages})=>{
-    if(!phase.startsWith('live-'))return
-    const terms=/\b(?:hls|parse|unsupported|rendition|buffer|empty|duration|target|codec|playlist|segment|timestamp|stream|audio|video|failed|append|manifest|demuxer|invalid|error|decode|stall|insufficient|exhausted|aborted|unexpected|pipeline|PIPELINE_ERROR_[A-Z_]+|DEMUXER_ERROR_[A-Z_]+)\b/gi
-    for(const msg of messages){
-      const reason=msg.message.match(terms)
-      if(reason)report('PLAYER',msg.level,reason.slice(0,14).join(','))
-    }
   })
   await media.send('Media.enable')
   page.setDefaultTimeout(10500)
@@ -384,7 +399,7 @@ async function run(){
     for(const src of result?.MediaSources||[]){
       const params=new URL(src.TranscodingUrl||'/',base).searchParams
       report('FORMAT',stage,JSON.stringify({
-        direct:src.SupportsDirectPlay,container:safe(src.Container),max:profile?.MaxStreamingBitrate,
+        direct:src.SupportsDirectPlay,container:safe(src.Container),
         hls:profile?.DirectPlayProfiles?.filter(p=>p.Type==='Video'&&p.Container==='hls').length,
         output:safe(src.TranscodingContainer),video:safe(params.get('VideoCodec')),
         audio:safe(params.get('AudioCodec')),reason:safe(params.get('TranscodeReasons'))
@@ -447,7 +462,7 @@ async function run(){
   const channels=await get('LiveTv/Channels',{AddCurrentProgram:false})
   assert.equal(channels.length,1)
   await live(channels[0].id)
-  assert(profileHits>=4 && subtitleReads>=9 && stopped>=4 && outsideMedia===0)
+  assert(profileHits>=4 && subtitleReads>=9 && stopped>=4 && outsideMedia===0 && loginCount===1)
   report('UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
 }
 run().catch(async err=>{

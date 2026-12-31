@@ -86,7 +86,7 @@ jobs:
           fi
           curl -fsSL --retry 3 --retry-all-errors --max-time 180 -o chrome.zip \
             "https://storage.googleapis.com/chrome-for-testing-public/$TV_CHROME_VERSION/linux64/chrome-linux64.zip"
-          sha256sum chrome.zip
+          echo 'bab3d35844e4db61a3393fef2347fb6c8f41d2e8a5eaafb2aa87e4696684d859  chrome.zip' | sha256sum -c -
           unzip -q chrome.zip
           rm -- chrome.zip
           ./chrome-linux64/chrome --version | grep -F "$TV_CHROME_VERSION"
@@ -125,6 +125,7 @@ jobs:
           bash .github/tests/stock/run.sh | tee "$RUNNER_TEMP/tv.log"
           grep -q "^${brand}_UI_PLAYBACK_PASS" "$RUNNER_TEMP/tv.log"
           grep -q "^${brand}_LIVE_OK" "$RUNNER_TEMP/tv.log"
+          test "$(grep -c "^${brand}_DECODED live-" "$RUNNER_TEMP/tv.log")" = 3
           grep -q "^${brand}_TX3G_OK 22" "$RUNNER_TEMP/tv.log"
           test "$(grep -c "^${brand}_SCREEN " "$RUNNER_TEMP/tv.log")" = 6
           grep -q "^${brand}_REMOTE_PT_SWITCH " "$RUNNER_TEMP/tv.log"
