@@ -1,30 +1,30 @@
 {
   "schema": 2,
-  "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
-  "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
-  "package_sha256": "46a3638096e45110f162f1a643ccd1318df370eef2577d46da1892751ed363f4",
-  "binary_sha256": "54db95147ee118a38df7190fd0eab205196f55105e4596e571472ad11a2b3fbb",
-  "release_tag": "vivoapk-acceptance-fd0862b",
+  "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
+  "native_tree": "9eaa2e7fa61c84bc5c069170e8044eaea2273892",
+  "package_sha256": "7abaa9c1883cddbfddc81d02c89e718836d4388f603f84b638fe2d993d38e8e3",
+  "binary_sha256": "ac2ca6c1288768ce21d1d1baa08871f77f5b4dc7cdc0e69dd180345a05ab27a7",
+  "release_tag": "vivoapk-acceptance-ab7b0ae",
   "temporary_delivery_removed": true,
   "new_installation_authorized": false,
   "hygiene_receipt": {
-    "run": 53024056291,
-    "artifact": 18353614061,
-    "timestamp_utc": "2026-12-31T19:18:51.657142+00:00",
+    "run": 53044100614,
+    "artifact": 18362791587,
+    "timestamp_utc": "2026-12-31T21:52:29.347305+00:00",
     "status": "PASS",
     "receipt": "docs/RECIBO_CONSOLIDACAO.json"
   },
   "latest_physical_audit": {
-    "run": 53024056291,
-    "artifact": 18353614061,
-    "artifact_sha256": "b482c38bb896a65c26dedd1b4283fd49d55c4c172e5061a77c1da714ba799de0",
-    "request_commit": "0176e73074dca3681a5433372a3007d98038e356",
+    "run": 53044100614,
+    "artifact": 18362791587,
+    "artifact_sha256": "e1a46acc113a87c62a39040338db6c4c69d849fb1051b95fdbd780d6a88b7fad",
+    "request_commit": "7f46902f0ba1326ae3d03198ebcbc8e7a7e4d2e9",
     "transport_conclusion": "success",
-    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
-    "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
+    "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
+    "native_tree": "9eaa2e7fa61c84bc5c069170e8044eaea2273892",
     "schema": 1,
-    "binary_sha256": "54db95147ee118a38df7190fd0eab205196f55105e4596e571472ad11a2b3fbb",
-    "timestamp_utc": "2026-12-31T19:18:51.657142+00:00",
+    "binary_sha256": "ac2ca6c1288768ce21d1d1baa08871f77f5b4dc7cdc0e69dd180345a05ab27a7",
+    "timestamp_utc": "2026-12-31T21:52:29.347305+00:00",
     "checks": {
       "canonical_root": true,
       "active_binary_exact": true,
@@ -48,7 +48,9 @@
       "rollback_039d9e3": true,
       "rollback_82fcd73": true,
       "native_web_exact_strict_anchors": true,
+      "rollback_ab7b0ae": true,
       "rollback_fd0862b": true,
+      "landscape_only_local_public": true,
       "mobile_login_orientation_local_public": true,
       "rollback_debb9d1": true,
       "tv_branding_exact_local_public": true,
@@ -69,17 +71,17 @@
       "catalogue_integrity_measured_readonly": true,
       "service_log_classified_locally": true
     },
-    "checks_total": 42,
-    "checks_passed": 42,
+    "checks_total": 44,
+    "checks_passed": 44,
     "status": "PASS",
     "web": {
       "local": "PASS",
       "public": "PASS",
       "anchors": 13,
       "obsolete_selector": false,
-      "git_blob": "ad529ea1077aec73d2d8d829a4ffceb231b589c2",
-      "sha256": "07e3fe92c94242f362f5ce448ba2fdfa1a91e5caf2512ab4229e57b4a507e846",
-      "bytes": 49387,
+      "git_blob": "0f7d59005ec04f9408d9fd06f6f0c58333d7d8e2",
+      "sha256": "aa642a5097096cafcca416d74541dec9af1833262cea47f8332b4a6e7ff13627",
+      "bytes": 51032,
       "text_bytes": 8748,
       "text_sha256": "31e4c32475700ed58b9f8f06fe0fa79d51bae16035d48c669996178974c0d8a5",
       "tv_css_suffix_sha256": "0d8ef4a2df806e091c4fe055df1c90ca68d85c41552d653a064f049502ef7fef"
@@ -93,11 +95,11 @@
   "vod_validation": {
     "status": "PASS_SYNTHETIC_MEDIA_ONLY",
     "physical_client_acceptance": "NOT_RUN",
-    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
-    "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
-    "ci_head_commit": "a23ad04275041ac6a7fac905dc7e03da3259fd9c",
-    "run": 53019535219,
-    "job": 164169074283,
+    "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
+    "native_tree": "9eaa2e7fa61c84bc5c069170e8044eaea2273892",
+    "ci_head_commit": "c0c7f8f522cb664d4e37a332ce63d5e1f0d29a27",
+    "run": 53040169097,
+    "job": 164237484747,
     "fixture_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
     "subtitles_per_title": 12,
     "audio_tracks_per_title": 2,
@@ -128,21 +130,21 @@
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "cold",
-          "playback_info_ms": 298,
+          "playback_info_ms": 299,
           "playback_info_status": 200,
           "protocol": "File",
           "quota_checks": 13,
-          "seek_16mib_ms": 1899,
+          "seek_16mib_ms": 1947,
           "seek_exact": true,
-          "seek_first_byte_ms": 275,
-          "seek_max_gap_ms": 101,
+          "seek_first_byte_ms": 280,
+          "seek_max_gap_ms": 104,
           "selected_subtitle": 2,
           "subtitle_tracks": 27,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 9,
-          "video_max_gap_ms": 384,
-          "video_read_2mib_ms": 394,
+          "video_first_byte_ms": 4,
+          "video_max_gap_ms": 395,
+          "video_read_2mib_ms": 401,
           "video_status": 206
         },
         {
@@ -158,13 +160,13 @@
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "repeat",
-          "playback_info_ms": 5,
+          "playback_info_ms": 4,
           "playback_info_status": 200,
           "protocol": "File",
           "quota_checks": 17,
-          "seek_16mib_ms": 12,
+          "seek_16mib_ms": 10,
           "seek_exact": true,
-          "seek_first_byte_ms": 5,
+          "seek_first_byte_ms": 4,
           "seek_max_gap_ms": 0,
           "selected_subtitle": 28,
           "subtitle_tracks": 27,
@@ -172,7 +174,7 @@
           "video_exact": true,
           "video_first_byte_ms": 4,
           "video_max_gap_ms": 0,
-          "video_read_2mib_ms": 5,
+          "video_read_2mib_ms": 4,
           "video_status": 206
         },
         {
@@ -188,21 +190,21 @@
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "cold",
-          "playback_info_ms": 1497,
+          "playback_info_ms": 1640,
           "playback_info_status": 200,
           "protocol": "File",
           "quota_checks": 34,
-          "seek_16mib_ms": 1905,
+          "seek_16mib_ms": 1951,
           "seek_exact": true,
-          "seek_first_byte_ms": 275,
-          "seek_max_gap_ms": 106,
+          "seek_first_byte_ms": 282,
+          "seek_max_gap_ms": 104,
           "selected_subtitle": -1,
           "subtitle_tracks": 30,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 5,
-          "video_max_gap_ms": 160,
-          "video_read_2mib_ms": 167,
+          "video_first_byte_ms": 4,
+          "video_max_gap_ms": 170,
+          "video_read_2mib_ms": 175,
           "video_status": 206
         },
         {
@@ -211,28 +213,28 @@
           "external_tracks": 0,
           "kind": "mp4_disabled",
           "origin_bytes_before_info": 65536,
-          "origin_bytes_total": 98304,
+          "origin_bytes_total": 163840,
           "origin_calls_before_info": 0,
           "origin_calls_total": 0,
           "origin_handler_peak": 1,
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "repeat",
-          "playback_info_ms": 5,
+          "playback_info_ms": 4,
           "playback_info_status": 200,
           "protocol": "File",
           "quota_checks": 38,
-          "seek_16mib_ms": 12,
+          "seek_16mib_ms": 11,
           "seek_exact": true,
-          "seek_first_byte_ms": 5,
+          "seek_first_byte_ms": 6,
           "seek_max_gap_ms": 0,
           "selected_subtitle": 6,
           "subtitle_tracks": 30,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 4,
+          "video_first_byte_ms": 9,
           "video_max_gap_ms": 0,
-          "video_read_2mib_ms": 5,
+          "video_read_2mib_ms": 10,
           "video_status": 206
         },
         {
@@ -248,21 +250,21 @@
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "cold",
-          "playback_info_ms": 1486,
+          "playback_info_ms": 1640,
           "playback_info_status": 200,
           "protocol": "File",
-          "quota_checks": 54,
-          "seek_16mib_ms": 1909,
+          "quota_checks": 55,
+          "seek_16mib_ms": 1944,
           "seek_exact": true,
-          "seek_first_byte_ms": 280,
-          "seek_max_gap_ms": 103,
+          "seek_first_byte_ms": 283,
+          "seek_max_gap_ms": 104,
           "selected_subtitle": 6,
           "subtitle_tracks": 30,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 4,
-          "video_max_gap_ms": 167,
-          "video_read_2mib_ms": 171,
+          "video_first_byte_ms": 5,
+          "video_max_gap_ms": 168,
+          "video_read_2mib_ms": 174,
           "video_status": 206
         },
         {
@@ -270,7 +272,7 @@
           "embedded_tracks": 30,
           "external_tracks": 0,
           "kind": "mp4_selected",
-          "origin_bytes_before_info": 65536,
+          "origin_bytes_before_info": 32768,
           "origin_bytes_total": 98304,
           "origin_calls_before_info": 0,
           "origin_calls_total": 0,
@@ -281,8 +283,8 @@
           "playback_info_ms": 4,
           "playback_info_status": 200,
           "protocol": "File",
-          "quota_checks": 58,
-          "seek_16mib_ms": 12,
+          "quota_checks": 59,
+          "seek_16mib_ms": 10,
           "seek_exact": true,
           "seek_first_byte_ms": 5,
           "seek_max_gap_ms": 0,
@@ -292,149 +294,149 @@
           "video_exact": true,
           "video_first_byte_ms": 4,
           "video_max_gap_ms": 0,
-          "video_read_2mib_ms": 4,
+          "video_read_2mib_ms": 5,
           "video_status": 206
         }
       ]
     }
   },
   "client_verification": {
-    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
-    "test_pr": 51,
-    "test_pr_head": "d76c2d6921de2947cea0924a781abcab27aa70b7",
+    "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
+    "test_pr": 55,
+    "test_pr_head": "b2837f64be442ef4d1c8709cec7cd7e72c927f22",
     "hardware_acceptance": "NOT_RUN",
     "media": "synthetic",
     "workflows": [
       {
-        "file": "vivoapk-smart-tv.yml",
-        "run": 53015872211,
+        "file": "vivoapk-desktop-av.yml",
+        "run": 53037802612,
         "jobs": [
           {
-            "job": 164161771880,
-            "name": "Jellyfin tizen FHD - playback and screen checks",
+            "job": 164229607205,
+            "name": "media",
             "result": "success"
           },
           {
-            "job": 164161773516,
-            "name": "Jellyfin tizen UHD - playback and screen checks",
+            "job": 164229854640,
+            "name": "desktop (windows-2025)",
             "result": "success"
           },
           {
-            "job": 164161774322,
-            "name": "Jellyfin webos FHD - playback and screen checks",
+            "job": 164229854650,
+            "name": "desktop (ubuntu-24.04)",
             "result": "success"
           },
           {
-            "job": 164161845482,
-            "name": "Jellyfin tizen FHD-stock - playback and screen checks",
-            "result": "success"
-          }
-        ]
-      },
-      {
-        "file": "vivoapk-client-matrix.yml",
-        "run": 53015871714,
-        "jobs": [
-          {
-            "job": 164156805833,
-            "name": "delivery",
-            "result": "success"
-          },
-          {
-            "job": 164157965612,
-            "name": "apple / apple",
-            "result": "success"
-          }
-        ]
-      },
-      {
-        "file": "vivoapk-web-text.yml",
-        "run": 53015871608,
-        "jobs": [
-          {
-            "job": 164156805047,
-            "name": "route",
-            "result": "success"
-          },
-          {
-            "job": 164157584462,
-            "name": "browser (macos-15)",
-            "result": "success"
-          },
-          {
-            "job": 164157584463,
-            "name": "browser (ubuntu-24.04)",
-            "result": "success"
-          },
-          {
-            "job": 164157584597,
-            "name": "browser (windows-2025)",
+            "job": 164229854692,
+            "name": "desktop (macos-15)",
             "result": "success"
           }
         ]
       },
       {
         "file": "vivoapk-subtitle-check.yml",
-        "run": 53015871665,
+        "run": 53037802573,
         "jobs": [
           {
-            "job": 164156806467,
+            "job": 164229607436,
             "name": "episode",
             "result": "success"
           }
         ]
       },
       {
-        "file": "vivoapk-stock.yml",
-        "run": 53015871589,
+        "file": "vivoapk-client-matrix.yml",
+        "run": 53037802577,
         "jobs": [
           {
-            "job": 164156805267,
-            "name": "integrated",
+            "job": 164229607403,
+            "name": "delivery",
             "result": "success"
           },
           {
-            "job": 164160894931,
+            "job": 164230722392,
             "name": "apple / apple",
             "result": "success"
           }
         ]
       },
       {
-        "file": "vivoapk-desktop-av.yml",
-        "run": 53015871618,
+        "file": "vivoapk-stock.yml",
+        "run": 53037802786,
         "jobs": [
           {
-            "job": 164164353044,
-            "name": "desktop (macos-15)",
+            "job": 164232707491,
+            "name": "integrated",
             "result": "success"
           },
           {
-            "job": 164164354296,
-            "name": "media",
+            "job": 164236461466,
+            "name": "apple / apple",
+            "result": "success"
+          }
+        ]
+      },
+      {
+        "file": "vivoapk-smart-tv.yml",
+        "run": 53037802585,
+        "jobs": [
+          {
+            "job": 164231672870,
+            "name": "Jellyfin tizen FHD - playback and screen checks",
             "result": "success"
           },
           {
-            "job": 164164354743,
-            "name": "desktop (windows-2025)",
+            "job": 164231674062,
+            "name": "Jellyfin webos FHD - playback and screen checks",
             "result": "success"
           },
           {
-            "job": 164164413961,
-            "name": "desktop (ubuntu-24.04)",
+            "job": 164231675528,
+            "name": "Jellyfin tizen UHD - playback and screen checks",
+            "result": "success"
+          },
+          {
+            "job": 164231714568,
+            "name": "Jellyfin tizen FHD-stock - playback and screen checks",
+            "result": "success"
+          }
+        ]
+      },
+      {
+        "file": "vivoapk-web-text.yml",
+        "run": 53037802596,
+        "jobs": [
+          {
+            "job": 164229607424,
+            "name": "route",
+            "result": "success"
+          },
+          {
+            "job": 164230292648,
+            "name": "browser (macos-15)",
+            "result": "success"
+          },
+          {
+            "job": 164230292655,
+            "name": "browser (ubuntu-24.04)",
+            "result": "success"
+          },
+          {
+            "job": 164230292666,
+            "name": "browser (windows-2025)",
             "result": "success"
           }
         ]
       }
     ],
     "android": {
-      "run": 53015871589,
-      "job": 164156805267,
+      "run": 53037802786,
+      "job": 164232707491,
       "success": true,
       "apk": "2.7.3",
       "api": 35,
       "logins": 2,
-      "login": "1080x1920",
+      "login": "1920x1080",
       "home": "1920x1080",
       "panels": [
         "movies",
@@ -466,10 +468,63 @@
       },
       "second_back": {
         "library": "1920x1080"
-      }
+      },
+      "transitions": [
+        {
+          "step": "DETAILS_MKV",
+          "samples": 10,
+          "system_portrait": 1
+        },
+        {
+          "step": "LIBRARY_MKV",
+          "samples": 9,
+          "system_portrait": 1
+        },
+        {
+          "step": "DETAILS_MP4",
+          "samples": 10,
+          "system_portrait": 2
+        },
+        {
+          "step": "LIBRARY_MP4",
+          "samples": 8,
+          "system_portrait": 1
+        }
+      ],
+      "back_animation_scale": 1,
+      "webview_geometry": [
+        {
+          "step": "DETAILS_MKV",
+          "wide": 11,
+          "turned": 3,
+          "narrow": 0,
+          "clipped": 0
+        },
+        {
+          "step": "LIBRARY_MKV",
+          "wide": 8,
+          "turned": 1,
+          "narrow": 0,
+          "clipped": 0
+        },
+        {
+          "step": "DETAILS_MP4",
+          "wide": 9,
+          "turned": 2,
+          "narrow": 0,
+          "clipped": 0
+        },
+        {
+          "step": "LIBRARY_MP4",
+          "wide": 9,
+          "turned": 2,
+          "narrow": 0,
+          "clipped": 0
+        }
+      ]
     },
     "mobile_web": {
-      "job": 164161774322,
+      "job": 164229608060,
       "engine": "Chromium",
       "visible_native_links": 3,
       "scenarios": [
@@ -488,6 +543,22 @@
         [
           "android",
           "1180x820"
+        ],
+        [
+          "android",
+          "864x1920"
+        ],
+        [
+          "android",
+          "1920x864"
+        ],
+        [
+          "android",
+          "360x800"
+        ],
+        [
+          "android",
+          "800x360"
         ],
         [
           "android",
@@ -511,6 +582,22 @@
         ],
         [
           "iphone",
+          "864x1920"
+        ],
+        [
+          "iphone",
+          "1920x864"
+        ],
+        [
+          "iphone",
+          "360x800"
+        ],
+        [
+          "iphone",
+          "800x360"
+        ],
+        [
+          "iphone",
           "844x390"
         ]
       ],
@@ -519,71 +606,307 @@
         "844x390",
         "820x1180",
         "1180x820",
+        "864x1920",
+        "1920x864",
+        "360x800",
+        "800x360",
         "900x1440"
+      ],
+      "landscape_hit_testing": [
+        [
+          "portrait-display",
+          "390x844"
+        ],
+        [
+          "portrait-display",
+          "820x1180"
+        ],
+        [
+          "portrait-display",
+          "864x1920"
+        ],
+        [
+          "portrait-display",
+          "360x800"
+        ],
+        [
+          "portrait-display",
+          "900x1440"
+        ],
+        [
+          "android",
+          "390x844"
+        ],
+        [
+          "android",
+          "820x1180"
+        ],
+        [
+          "android",
+          "864x1920"
+        ],
+        [
+          "android",
+          "360x800"
+        ],
+        [
+          "android",
+          "412x892"
+        ],
+        [
+          "iphone",
+          "390x844"
+        ],
+        [
+          "iphone",
+          "820x1180"
+        ],
+        [
+          "iphone",
+          "864x1920"
+        ],
+        [
+          "iphone",
+          "360x800"
+        ]
+      ],
+      "back": [
+        [
+          "portrait-display",
+          "movies"
+        ],
+        [
+          "portrait-display",
+          "tvshows"
+        ],
+        [
+          "portrait-display",
+          "livetv"
+        ],
+        [
+          "android",
+          "movies"
+        ],
+        [
+          "android",
+          "tvshows"
+        ],
+        [
+          "android",
+          "livetv"
+        ],
+        [
+          "iphone",
+          "movies"
+        ],
+        [
+          "iphone",
+          "tvshows"
+        ],
+        [
+          "iphone",
+          "livetv"
+        ]
+      ],
+      "toolbar": [
+        {
+          "profile": "portrait-display",
+          "size": "390x844",
+          "height": 48,
+          "top": 48,
+          "content": 342
+        },
+        {
+          "profile": "portrait-display",
+          "size": "820x1180",
+          "height": 48,
+          "top": 48,
+          "content": 772
+        },
+        {
+          "profile": "portrait-display",
+          "size": "864x1920",
+          "height": 48,
+          "top": 48,
+          "content": 816
+        },
+        {
+          "profile": "portrait-display",
+          "size": "360x800",
+          "height": 48,
+          "top": 48,
+          "content": 312
+        },
+        {
+          "profile": "portrait-display",
+          "size": "900x1440",
+          "height": 48,
+          "top": 48,
+          "content": 852
+        },
+        {
+          "profile": "android",
+          "size": "390x844",
+          "height": 48,
+          "top": 48,
+          "content": 342
+        },
+        {
+          "profile": "android",
+          "size": "820x1180",
+          "height": 48,
+          "top": 48,
+          "content": 772
+        },
+        {
+          "profile": "android",
+          "size": "864x1920",
+          "height": 48,
+          "top": 48,
+          "content": 816
+        },
+        {
+          "profile": "android",
+          "size": "360x800",
+          "height": 48,
+          "top": 48,
+          "content": 312
+        },
+        {
+          "profile": "android",
+          "size": "412x892",
+          "height": 48,
+          "top": 48,
+          "content": 364
+        },
+        {
+          "profile": "iphone",
+          "size": "390x844",
+          "height": 48,
+          "top": 48,
+          "content": 342
+        },
+        {
+          "profile": "iphone",
+          "size": "820x1180",
+          "height": 48,
+          "top": 48,
+          "content": 772
+        },
+        {
+          "profile": "iphone",
+          "size": "864x1920",
+          "height": 48,
+          "top": 48,
+          "content": 816
+        },
+        {
+          "profile": "iphone",
+          "size": "360x800",
+          "height": 48,
+          "top": 48,
+          "content": 312
+        }
       ]
     },
     "iphone_simulator": [
       {
-        "run": 53015871714,
-        "job": 164157965612,
+        "run": 53037802577,
+        "job": 164230722392,
         "confirmed_portuguese_cues": 6,
         "simulator": "AVPlayer",
-        "synthetic": true
+        "synthetic": true,
+        "web_kit_landscape_windows": 5
       },
       {
-        "run": 53015871589,
-        "job": 164160894931,
+        "run": 53037802786,
+        "job": 164236461466,
         "confirmed_portuguese_cues": 4,
         "simulator": "AVPlayer",
-        "synthetic": true
+        "synthetic": true,
+        "web_kit_landscape_windows": 5
       }
     ],
-    "apple_orientation": "Tested with the official JS bridge and mocked OS. No physical orientation test. iPad does not expose the iPhone rotation-lock switch.",
+    "web_kit": {
+      "pass": true,
+      "windows": 5,
+      "simulator": "iPhone"
+    },
+    "apple_orientation": "The official JS bridge was exercised with mocked OS calls. The iPhone simulator used real WebKit with the candidate extension. Physical rotation was not tested.",
+    "bridge_tests": {
+      "sequences": 54,
+      "mocked_os": true
+    },
     "tv": {
-      "run": 53015872211,
+      "run": 53037802585,
       "synthetic": true,
       "hardware": "NOT_RUN",
       "profiles": [
         "Jellyfin tizen FHD - playback and screen checks",
-        "Jellyfin tizen UHD - playback and screen checks",
         "Jellyfin webos FHD - playback and screen checks",
+        "Jellyfin tizen UHD - playback and screen checks",
         "Jellyfin tizen FHD-stock - playback and screen checks"
       ]
     },
     "desktop": {
-      "run": 53015871618,
-      "hosted_web_run": 53015871608,
-      "macos_web_job": 164157584462
+      "run": 53037802612,
+      "hosted_web_run": 53037802596,
+      "macos_web_job": 164230292648,
+      "landscape": [
+        {
+          "system": "ubuntu-24.04",
+          "job": 164230292655,
+          "windows": 5,
+          "controls": true,
+          "subtitle_events": true,
+          "desktop_av_job": 164229854650
+        },
+        {
+          "system": "windows-2025",
+          "job": 164230292666,
+          "windows": 5,
+          "controls": true,
+          "subtitle_events": true,
+          "desktop_av_job": 164229854640
+        },
+        {
+          "system": "macos-15",
+          "job": 164230292648,
+          "windows": 5,
+          "controls": true,
+          "subtitle_events": true,
+          "desktop_av_job": 164229854692
+        }
+      ]
     },
     "retests": [
       {
-        "run": 53015872211,
+        "run": 53037802585,
         "jobs": [
-          164156807213,
-          164156807733
+          164229607346
         ],
-        "reason": "The first Tizen FHD run timed out waiting for a SubRip cue after seek. The webOS suite timed out opening the manual iPhone login. Both jobs were retried with unchanged code and checks."
+        "reason": "Tizen FHD timed out checking the exact SubRip cue after seeking to 29 seconds at player.cjs:142, after correctly recognizing Portuguese on screen before the seek. Repeat the same revision, timing limits and assertions to check reproducibility."
       },
       {
-        "run": 53015872211,
+        "run": 53037802786,
         "jobs": [
-          164159364841
+          164229607708
         ],
-        "reason": "The Tizen FHD check for a Portuguese SubRip cue after seek timed out a second time. The same native tree passed in job 164153590768. Retested the failed profile without changing the assertions."
-      },
-      {
-        "run": 53015871618,
-        "jobs": [
-          164157085787
-        ],
-        "reason": "macOS desktop job cancelled in the queue after 15 min with no runner and no steps started. Same test requested again."
+        "reason": "The unmodified Android native track chooser exposed Off and English but the test driver did not find Portuguese in the MKV popup before its timeout. Recheck all selections and both Back sequences in a fresh emulator with the identical APK, source and assertions."
       }
-    ]
+    ],
+    "superseded_test": {
+      "source": "fa5726ec46c67f406263eaf6dbb35a33a939cbdf",
+      "run": 53035864342,
+      "job": 164223230454,
+      "installed": false,
+      "reason": "The phone layout at 390x844 allocated 844 pixels for a header. The main panel collapsed to zero. A new measured regression was added before release."
+    }
   },
   "source_comparison": {
     "livetree": {
-      "previous": "debb9d188bacf103009787c62ef1704d92f60c31",
-      "candidate": "fd0862b6b51027b2a356427becfba6de3bca737d",
+      "previous": "fd0862b6b51027b2a356427becfba6de3bca737d",
+      "candidate": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
       "files": 3726,
       "unchanged": 3724,
       "added": 0,
@@ -614,9 +937,9 @@
   },
   "review_closure": {
     "date": "2026-12-31",
-    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
+    "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
     "physical_client_matrix_confirmed": false,
-    "vps_cleanup_commit": "352fbb4e1dfccabe333f04a2a084e7ddae9890c3",
-    "prior_authenticated_playback": "https://github.com/martaxi-boss/Vivoapk/blob/db22429f0a7af88388d8447e70c16d2922a5ab79/docs/ESTADO_PRODUCAO.md"
+    "vps_cleanup_commit": "cf61d14db3652869dedc6c8b7eee8d9875d9492a",
+    "prior_authenticated_playback": "https://github.com/martaxi-boss/Vivoapk/blob/d2e9355c496d5d9ab9cb59a8cc860aa06b501d09/docs/ESTADO_PRODUCAO.md"
   }
 }

@@ -4,28 +4,28 @@
   "status": "INSTALLED_ACTIVE",
   "canonical_branch": "main",
   "candidate_branch": "main",
-  "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
-  "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
+  "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
+  "native_tree": "9eaa2e7fa61c84bc5c069170e8044eaea2273892",
   "upstream": {
     "version": "v0.101.1",
     "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
     "license": "MIT"
   },
-  "ci_run": 53019535219,
-  "ci_head_commit": "a23ad04275041ac6a7fac905dc7e03da3259fd9c",
-  "smoke_commit": "a23ad04275041ac6a7fac905dc7e03da3259fd9c",
-  "smoke_run": 53019535219,
-  "delivery_commit": "a23ad04275041ac6a7fac905dc7e03da3259fd9c",
-  "delivery_run": 53019535219,
+  "ci_run": 53040169097,
+  "ci_head_commit": "c0c7f8f522cb664d4e37a332ce63d5e1f0d29a27",
+  "smoke_commit": "c0c7f8f522cb664d4e37a332ce63d5e1f0d29a27",
+  "smoke_run": 53040169097,
+  "delivery_commit": "c0c7f8f522cb664d4e37a332ce63d5e1f0d29a27",
+  "delivery_run": 53040169097,
   "package": {
-    "artifact_id": 18354695099,
-    "zip_bytes": 22599619,
-    "binary_sha256": "54db95147ee118a38df7190fd0eab205196f55105e4596e571472ad11a2b3fbb",
+    "artifact_id": 18361617579,
+    "zip_bytes": 22600217,
+    "binary_sha256": "ac2ca6c1288768ce21d1d1baa08871f77f5b4dc7cdc0e69dd180345a05ab27a7",
     "binary_bytes": 63312032,
-    "release_tag": "vivoapk-acceptance-fd0862b",
-    "sha256": "46a3638096e45110f162f1a643ccd1318df370eef2577d46da1892751ed363f4",
+    "release_tag": "vivoapk-acceptance-ab7b0ae",
+    "sha256": "7abaa9c1883cddbfddc81d02c89e718836d4388f603f84b638fe2d993d38e8e3",
     "asset": "candidate.zip",
-    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-fd0862b"
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-ab7b0ae"
   },
   "web": {
     "version": "12.4",
@@ -62,27 +62,27 @@
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2026-12-31T19:18:51.657142+00:00",
-    "hygiene_run": 53024056291,
+    "catalogue_snapshot_at": "2026-12-31T21:52:29.347305+00:00",
+    "hygiene_run": 53044100614,
     "temporary_delivery_removed": true,
-    "vps_update_run": 53023819018,
+    "vps_update_run": 53043867420,
     "latest_physical_audit": {
-      "run": 53024056291,
-      "artifact": 18353614061,
-      "timestamp_utc": "2026-12-31T19:18:51.657142+00:00",
+      "run": 53044100614,
+      "artifact": 18362791587,
+      "timestamp_utc": "2026-12-31T21:52:29.347305+00:00",
       "status": "PASS",
       "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
   },
   "recovery": {
-    "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
-    "native_tree": "384bbd94301627961c79a826ac152a805d7ea7d8",
-    "binary_sha256": "c3f100aac9c83f7f96f3532c4338932d6d9760ba1bd279ae5a02ee75b89c4f03",
-    "manifest": "archive/debb9d1/CANDIDATO.json",
-    "preservation_receipt": "archive/debb9d1/RECIBO_CONSOLIDACAO.json",
-    "release_tag": "vivoapk-acceptance-debb9d1",
+    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
+    "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
+    "binary_sha256": "54db95147ee118a38df7190fd0eab205196f55105e4596e571472ad11a2b3fbb",
+    "manifest": "archive/fd0862b/CANDIDATO.json",
+    "preservation_receipt": "archive/fd0862b/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-fd0862b",
     "verified": true,
-    "verified_by": 53024056291
+    "verified_by": 53044100614
   },
   "real_client_acceptance": "NOT_RUN",
   "installation_request": "COMPLETED",
@@ -90,20 +90,20 @@
   "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
   "github_hygiene": {
     "completed_request_removed": true,
-    "vps_cleanup_commit": "352fbb4e1dfccabe333f04a2a084e7ddae9890c3",
+    "vps_cleanup_commit": "cf61d14db3652869dedc6c8b7eee8d9875d9492a",
     "validated_release_consumed": true
   },
   "installed_correction": {
-    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
-    "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
+    "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
+    "native_tree": "9eaa2e7fa61c84bc5c069170e8044eaea2273892",
     "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
-    "scope": "Restore landscape on the first Back to signed-in details, including delayed portrait resizes, native player exits without route changes and resumed views. Use screen geometry and client capabilities across devices. Preserve the existing player, opt-out, login, library cards, remote controls and media delivery.",
+    "scope": "Keep the hosted sign-in page, catalogue, details, controls and video in landscape. Give the rotated Jellyfin toolbar its intrinsic height so its transformed width cannot push the three links off screen. Preserve native players, playback, subtitles, remote controls and account isolation.",
     "installed": true,
-    "validation_run": 53019535219,
-    "release_tag": "vivoapk-acceptance-fd0862b",
+    "validation_run": 53040169097,
+    "release_tag": "vivoapk-acceptance-ab7b0ae",
     "limitations": [
-      "Only clients loading the server extension can receive this request. Native settings, multitasking and OS or browser restrictions may prevent a rotation. The responsive layout remains available.",
-      "Android emulator checks include two Back presses after synthetic playback. Desktop, TV, iOS bridge and layout checks cannot establish rotation on every physical device."
+      "The stock Android player can briefly release the system orientation during destruction. The hosted page can only control its own layout. App setup, OS overlays and compositor animations remain native.",
+      "Android emulator and iPhone Simulator WebKit, desktop browsers and simulated TV profiles do not establish device-level acceptance with the live provider."
     ]
   }
 }

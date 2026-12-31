@@ -1,0 +1,109 @@
+{
+  "schema": 2,
+  "project": "VivoAPK",
+  "status": "INSTALLED_ACTIVE",
+  "canonical_branch": "main",
+  "candidate_branch": "main",
+  "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
+  "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
+  "upstream": {
+    "version": "v0.101.1",
+    "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+    "license": "MIT"
+  },
+  "ci_run": 53019535219,
+  "ci_head_commit": "a23ad04275041ac6a7fac905dc7e03da3259fd9c",
+  "smoke_commit": "a23ad04275041ac6a7fac905dc7e03da3259fd9c",
+  "smoke_run": 53019535219,
+  "delivery_commit": "a23ad04275041ac6a7fac905dc7e03da3259fd9c",
+  "delivery_run": 53019535219,
+  "package": {
+    "artifact_id": 18354695099,
+    "zip_bytes": 22599619,
+    "binary_sha256": "54db95147ee118a38df7190fd0eab205196f55105e4596e571472ad11a2b3fbb",
+    "binary_bytes": 63312032,
+    "release_tag": "vivoapk-acceptance-fd0862b",
+    "sha256": "46a3638096e45110f162f1a643ccd1318df370eef2577d46da1892751ed363f4",
+    "asset": "candidate.zip",
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-fd0862b"
+  },
+  "web": {
+    "version": "12.4",
+    "artifact_id": 15556704676,
+    "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0",
+    "original_expires_at": "2026-12-09T00:48:50Z",
+    "durable_release": {
+      "tag": "vivoapk-acceptance-164633f",
+      "asset": "official-web.zip",
+      "url": "https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-164633f/official-web.zip",
+      "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
+    }
+  },
+  "ffmpeg": {
+    "version": "9.1-7-gb19b76de55",
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz",
+    "sha256": "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+  },
+  "runtime": {
+    "service": "vivoapk-bridge.service",
+    "schema": "vivoapk_native",
+    "public_address": "https://serveriptv.duckdns.org",
+    "checkout_present": false,
+    "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
+    "installation_evidence": "docs/RECIBO_INSTALACAO.json",
+    "installation_date": "2026-12-31",
+    "independent_hygiene_current": "PASS",
+    "catalogue": {
+      "users": 3,
+      "devices": 5,
+      "movies": 284844,
+      "series": 113994,
+      "channels": 41732,
+      "programmes": 0,
+      "migrations": 8
+    },
+    "catalogue_snapshot_at": "2026-12-31T19:18:51.657142+00:00",
+    "hygiene_run": 53024056291,
+    "temporary_delivery_removed": true,
+    "vps_update_run": 53023819018,
+    "latest_physical_audit": {
+      "run": 53024056291,
+      "artifact": 18353614061,
+      "timestamp_utc": "2026-12-31T19:18:51.657142+00:00",
+      "status": "PASS",
+      "receipt": "docs/RECIBO_CONSOLIDACAO.json"
+    }
+  },
+  "recovery": {
+    "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
+    "native_tree": "384bbd94301627961c79a826ac152a805d7ea7d8",
+    "binary_sha256": "c3f100aac9c83f7f96f3532c4338932d6d9760ba1bd279ae5a02ee75b89c4f03",
+    "manifest": "archive/debb9d1/CANDIDATO.json",
+    "preservation_receipt": "archive/debb9d1/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-debb9d1",
+    "verified": true,
+    "verified_by": 53024056291
+  },
+  "real_client_acceptance": "NOT_RUN",
+  "installation_request": "COMPLETED",
+  "new_installation_authorized": false,
+  "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
+  "github_hygiene": {
+    "completed_request_removed": true,
+    "vps_cleanup_commit": "352fbb4e1dfccabe333f04a2a084e7ddae9890c3",
+    "validated_release_consumed": true
+  },
+  "installed_correction": {
+    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
+    "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
+    "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
+    "scope": "Restore landscape on the first Back to signed-in details, including delayed portrait resizes, native player exits without route changes and resumed views. Use screen geometry and client capabilities across devices. Preserve the existing player, opt-out, login, library cards, remote controls and media delivery.",
+    "installed": true,
+    "validation_run": 53019535219,
+    "release_tag": "vivoapk-acceptance-fd0862b",
+    "limitations": [
+      "Only clients loading the server extension can receive this request. Native settings, multitasking and OS or browser restrictions may prevent a rotation. The responsive layout remains available.",
+      "Android emulator checks include two Back presses after synthetic playback. Desktop, TV, iOS bridge and layout checks cannot establish rotation on every physical device."
+    ]
+  }
+}
