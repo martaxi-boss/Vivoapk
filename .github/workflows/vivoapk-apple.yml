@@ -17,6 +17,10 @@ permissions:
 jobs:
   apple:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     runs-on: macos-15
     permissions:
       contents: read
@@ -39,7 +43,8 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$RUNNER_TEMP/samples.zip"
           echo "$DIGEST  $RUNNER_TEMP/samples.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/samples.zip" -d "$RUNNER_TEMP/media"
-      - name: Check AVPlayer subtitles and WebKit landscape on the iPhone simulator
+      - name: Check WebKit landscape and the iPhone playback suite
         env:
           FIXTURE: ${{ inputs.fixture }}
-        run: bash .github/tests/apple/run.sh "$FIXTURE"
+          DEVICE: ${{ matrix.device }}
+        run: bash .github/tests/apple/run.sh "$FIXTURE" "$DEVICE"
