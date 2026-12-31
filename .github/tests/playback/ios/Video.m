@@ -53,7 +53,8 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,copy) NSString *seen;
 @property(nonatomic) int sample, phase, ticks, frames;
-@property(nonatomic) double pauseAt;
+@property(nonatomic) double pauseAt, nextChoice, firstFrameClock;
+@property(nonatomic) NSUInteger choice, trials;
 @end
 
 @implementation Playback
@@ -74,6 +75,8 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     if (self.sample==5) { [self write:@"IPHONE_AV_PASS"]; return; }
     self.seen=@"";
     self.phase=self.ticks=self.frames=0;
+    self.trials=0;
+    self.firstFrameClock=-1;
     NSString *name=@[@"movie0",@"movie1",@"episode0",@"episode1",@"live"][self.sample];
     BOOL live=self.sample==4;
     NSURL *url=live?[NSURL URLWithString:@"http://127.0.0.1:28980/channel.m3u8"]:
@@ -137,8 +140,12 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     if(item.status!=AVPlayerItemStatusReadyToPlay) return;
     if(self.phase==0) {
         if (!live) {
-            if (self.group.options.count!=2) { [self write:@"FAIL missing subtitle choices"]; [timer invalidate]; return; }
-            [item selectMediaOption:self.group.options[which] inMediaSelectionGroup:self.group];
+            if (self.group.options.count<2) { [self write:@"FAIL missing subtitle choices"]; [timer invalidate]; return; }
+            self.choice=which;
+            self.nextChoice=3.4;
+            for (AVMediaSelectionOption *o in self.group.options)
+                [self write:[NSString stringWithFormat:@"OPTION %@ %@ %@",o.mediaType,o.extendedLanguageTag,o.displayName]];
+            [item selectMediaOption:self.group.options[self.choice] inMediaSelectionGroup:self.group];
         }
         [self.player play];
         self.phase=1;
@@ -152,13 +159,29 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
         }
     }
     if (live) {
-        if (self.frames>=55 && isfinite(t) && t>7 && CMTIME_IS_INDEFINITE(item.duration)) [self close];
+        if (self.frames>0 && isfinite(t) && self.firstFrameClock<0) self.firstFrameClock=t;
+        if (self.frames>=55 && self.firstFrameClock>=0 && t-self.firstFrameClock>=7 && CMTIME_IS_INDEFINITE(item.duration)) {
+            [self write:[NSString stringWithFormat:@"LIVE advance=%.3f",t-self.firstFrameClock]];
+            [self close];
+        }
         return;
     }
     long pcm=which?atomic_load(&hits880):atomic_load(&hits440);
     NSString *prefix=[NSString stringWithFormat:@"%@-%@-",self.sample<2?@"movie":@"episode",which?@"B":@"A"];
     BOOL right=[self.seen containsString:prefix];
+    // AVFoundation may add legible options. Validate the specific text
+    // rendered by each selected track, then remember the matching choice.
+    if (self.phase==1 && !right && t>self.nextChoice && self.trials+1<self.group.options.count) {
+        [self write:[NSString stringWithFormat:@"TRY choice=%lu cue=%@",(unsigned long)self.choice,self.seen]];
+        self.trials++;
+        self.choice=(self.choice+1)%self.group.options.count;
+        self.nextChoice=t+3.4;
+        self.seen=@"";
+        [item selectMediaOption:self.group.options[self.choice] inMediaSelectionGroup:self.group];
+        return;
+    }
     if (self.phase==1 && t>1.3 && pcm>16000 && right && self.frames>=6) {
+        [self write:[NSString stringWithFormat:@"MATCH choice=%lu cue=%@",(unsigned long)self.choice,self.seen]];
         [self.player pause];
         [item selectMediaOption:nil inMediaSelectionGroup:self.group];
         self.phase=2;
@@ -169,7 +192,7 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
             [self write:@"FAIL pause/off"]; [timer invalidate]; return;
         }
         self.seen=@"";
-        [item selectMediaOption:self.group.options[which] inMediaSelectionGroup:self.group];
+        [item selectMediaOption:self.group.options[self.choice] inMediaSelectionGroup:self.group];
         [self.player seekToTime:CMTimeMake(18,1) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
         [self.player play];
         self.phase=3;
