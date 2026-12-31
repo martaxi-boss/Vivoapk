@@ -102,6 +102,57 @@ def wait_id(name):
   n=has(controls(),name)
   if n is not None:return n
  raise RuntimeError('Missing field '+name)
+def captions(language):
+ # The release app binds KEYCODE_CAPTIONS to a PopupMenu. Only operate
+ # on the named menu entries, never count tracks from a fixed position.
+ key("CAPTIONS")
+ time.sleep(.65)
+ def entry(n):
+  v=norm(label(n))
+  if language=="off":return v in ("none","off","no subtitles","nenhum","desligado")
+  return 'portugu' in v or v.startswith('por -') or v=='por'
+ for i in range(10):
+  ns=controls()
+  found=choose(ns,entry)
+  if found is not None:
+   print("TV_MENU",language,"found",flush=True)
+   tap(found)
+   return
+  rows=[n for n in ns if ident(n) in ("title","radio","content") or n.get("checkable")=="true"]
+  if not rows:
+   print("TV_MENU_STATE",note(ns),flush=True)
+   if i==0:
+    key("DPAD_UP")
+    time.sleep(.6)
+    key("CAPTIONS")
+    time.sleep(.6)
+    continue
+   button=choose(ns,square(lambda v:v in ('subtitles','subtitle track','closed captions')))
+   if button is not None:
+    activate(button)
+    time.sleep(.55)
+    continue
+   raise RuntimeError("Caption menu unavailable")
+  if language=="off":key("MOVE_HOME")
+  elif i==0:key("MOVE_END")
+  else:
+   sh('input','keyevent',*(['KEYCODE_DPAD_UP']*4))
+  time.sleep(.35)
+ raise RuntimeError("No matching caption row "+language)
+def check_picture(expected):
+ time.sleep(2.4)
+ consecutive=0
+ seen=[]
+ for i in range(12):
+  im=screenshot()
+  if rendered(im):
+   code=ocr(im,True)
+   seen.append(code)
+   consecutive=consecutive+1 if code==expected else 0
+   if consecutive>=3:break
+  time.sleep(.3)
+ print("TV_CAPTION_SAMPLES",expected,','.join(seen),flush=True)
+ if consecutive<3:raise RuntimeError('No confirmed frames for '+expected)
 def verify():
  assert 'android.software.leanback' in sh('pm','list','features').decode()
  adb('reverse','tcp:28096','tcp:'+str(addr.port))
@@ -116,13 +167,12 @@ def verify():
    im=screenshot()
    if rendered(im):
     print("TV_SCREEN_VIDEO=PASS",flush=True)
-    time.sleep(3)
-    marks=[]
-    for _ in range(5):
-     im=screenshot()
-     if rendered(im):marks.append(ocr(im,True))
-     time.sleep(.4)
-    print("TV_CAPTION_SAMPLES="+','.join(marks),flush=True)
+    check_picture("pt")
+    captions("off")
+    check_picture("none")
+    captions("pt")
+    check_picture("pt")
+    print("TV_NATIVE_CAPTIONS_PASS",flush=True)
     key("DPAD_CENTER")
     time.sleep(.65)
     key("BACK")
@@ -132,7 +182,6 @@ def verify():
     if rendered(screenshot()): key("BACK")
     time.sleep(1)
     if rendered(screenshot()):raise RuntimeError('TV failed to exit playback')
-    if len(marks)<3: raise RuntimeError('Insufficient repeated frames')
     print("TV_OFFICIAL_PLAY_AND_EXIT=PASS",flush=True)
     return
   ns=controls()
