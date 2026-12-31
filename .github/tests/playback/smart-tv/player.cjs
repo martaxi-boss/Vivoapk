@@ -551,7 +551,7 @@ async function run(){
   await live(channels[0].id)
   assert(profileHits>=5 && subtitleReads>=10 && stopped>=5 && outsideMedia===0 && loginCount===1)
   if(platform==='webos'){
-    await require('./layouts.cjs')({browser,base,login,password,step,report})
+    await require('./layouts.cjs')({browser,base,login,password,step,report,filmId:film.id})
     // TV, two desktop displays, two phones and two tablets.
     assert.equal(loginCount,7)
   }

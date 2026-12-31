@@ -2,7 +2,8 @@
 // Use independent logins against the same disposable HTTPS server.
 // These are Web layout checks, separate from the native player tests.
 const assert=require('node:assert/strict')
-module.exports=async function checkWeb({browser,base,login,password,step,report}){
+module.exports=async function checkWeb({browser,base,login,password,step,report,filmId}){
+  assert(/^[a-zA-Z0-9_-]+$/.test(filmId))
   for(const [name,ua,width,height] of [
     ['desktop','',1440,900],
     ['portrait-display','',900,1440],
@@ -162,11 +163,36 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
         // changes the route and must not drop the document's landscape layout.
         if(type==='movies'&&(ua||name==='portrait-display')){
           step('web-'+name+'-details-back')
-          const movie=panel.locator('.vivoapkGroupCard[data-type="Movie"]').first()
+          const movie=panel.locator('.vivoapkGroupCard[data-type="Movie"][data-id="'+filmId+'"]')
           if(ua)await movie.tap()
           else await movie.click()
           await page.locator('.btnPlay:visible').first().waitFor()
           await frame(Math.min(width,height),Math.max(width,height))
+          // Use the ordinary Web player and a verified moving control title.
+          // Exercise Back from an actual playback without changing native
+          // preferences. Count geometry through the return, not just at rest.
+          step('web-'+name+'-video')
+          const play=page.locator('.btnPlay:visible').first()
+          if(ua)await play.tap()
+          else await play.click()
+          await page.waitForFunction(()=>[...document.querySelectorAll('video')].some(
+            v=>!v.paused&&v.readyState>=2&&v.currentTime>0.6&&v.videoWidth>v.videoHeight),null,{timeout:25000})
+          await frame(Math.min(width,height),Math.max(width,height))
+          const video=await page.evaluate(()=>{
+            const v=[...document.querySelectorAll('video')].find(v=>!v.paused&&v.currentTime>0.6)
+            const b=v.getBoundingClientRect()
+            return {horizontal:v.clientWidth>v.clientHeight,rotated:b.height>b.width,
+              inside:b.left>=-2&&b.top>=-2&&b.right<=innerWidth+2&&b.bottom<=innerHeight+2}
+          })
+          report('WEB_VIDEO',name,JSON.stringify(video))
+          assert(video.horizontal&&video.rotated&&video.inside)
+          step('web-'+name+'-video-back')
+          const stopped=page.waitForResponse(r=>new URL(r.url()).pathname.toLowerCase()==='/sessions/playing/stopped'&&
+            r.request().method()==='POST').then(r=>r.status(),()=>0)
+          await returnTo(play,'video-to-details')
+          await page.waitForFunction(()=>![...document.querySelectorAll('video')].some(v=>!v.paused&&v.currentSrc))
+          assert.equal(await stopped,204)
+          step('web-'+name+'-details-back')
           await returnTo(panel.first(),'details-to-movies')
           assert.equal(await panel.count(),1)
         }
