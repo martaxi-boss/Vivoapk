@@ -53,8 +53,10 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,copy) NSString *seen;
 @property(nonatomic) int sample, phase, ticks, frames;
-@property(nonatomic) double pauseAt, nextChoice, firstFrameClock;
-@property(nonatomic) NSUInteger choice, trials;
+@property(nonatomic) double pauseAt, firstFrameClock;
+@property(nonatomic,strong) AVPlayerLayer *layer;
+@property(nonatomic,strong) NSArray<AVMediaSelectionOption *> *full;
+@property(nonatomic) NSUInteger choice;
 @end
 
 @implementation Playback
@@ -75,7 +77,6 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     if (self.sample==5) { [self write:@"IPHONE_AV_PASS"]; return; }
     self.seen=@"";
     self.phase=self.ticks=self.frames=0;
-    self.trials=0;
     self.firstFrameClock=-1;
     NSString *name=@[@"movie0",@"movie1",@"episode0",@"episode1",@"live"][self.sample];
     BOOL live=self.sample==4;
@@ -118,6 +119,10 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     [item addOutput:self.video];
     self.player=[AVPlayer playerWithPlayerItem:item];
     self.player.appliesMediaSelectionCriteriaAutomatically=NO;
+    self.layer=[AVPlayerLayer playerLayerWithPlayer:self.player];
+    UIView *view=self.window.rootViewController.view;
+    self.layer.frame=view.bounds;
+    [view.layer addSublayer:self.layer];
     self.player.automaticallyWaitsToMinimizeStalling=NO;
     [self write:[NSString stringWithFormat:@"OPEN %@ options=%lu",name,(unsigned long)self.group.options.count]];
     self.timer=[NSTimer scheduledTimerWithTimeInterval:0.09 target:self selector:@selector(check:) userInfo:nil repeats:YES];
@@ -140,15 +145,21 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     if(item.status!=AVPlayerItemStatusReadyToPlay) return;
     if(self.phase==0) {
         if (!live) {
-            if (self.group.options.count<2) { [self write:@"FAIL missing subtitle choices"]; [timer invalidate]; return; }
+            // AVPlayer can generate a second, forced-only variant for each
+            // tx3g track. Address the two normal renditions independently.
+            NSMutableArray *options=[NSMutableArray array];
+            for (AVMediaSelectionOption *o in self.group.options) {
+                BOOL forced=[o hasMediaCharacteristic:AVMediaCharacteristicContainsOnlyForcedSubtitles];
+                [self write:[NSString stringWithFormat:@"OPTION %@ forced=%d",o.displayName,forced]];
+                if (!forced) [options addObject:o];
+            }
+            if (options.count!=2) { [self write:@"FAIL missing subtitle choices"]; [timer invalidate]; return; }
+            self.full=options;
             self.choice=which;
-            self.nextChoice=3.4;
-            for (AVMediaSelectionOption *o in self.group.options)
-                [self write:[NSString stringWithFormat:@"OPTION %@ %@ %@",o.mediaType,o.extendedLanguageTag,o.displayName]];
-            [item selectMediaOption:self.group.options[self.choice] inMediaSelectionGroup:self.group];
+            [item selectMediaOption:nil inMediaSelectionGroup:self.group];
         }
         [self.player play];
-        self.phase=1;
+        self.phase=live?1:10;
         return;
     }
     if ([self.video hasNewPixelBufferForItemTime:item.currentTime]) {
@@ -169,15 +180,10 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     long pcm=which?atomic_load(&hits880):atomic_load(&hits440);
     NSString *prefix=[NSString stringWithFormat:@"%@-%@-",self.sample<2?@"movie":@"episode",which?@"B":@"A"];
     BOOL right=[self.seen containsString:prefix];
-    // AVFoundation may add legible options. Validate the specific text
-    // rendered by each selected track, then remember the matching choice.
-    if (self.phase==1 && !right && t>self.nextChoice && self.trials+1<self.group.options.count) {
-        [self write:[NSString stringWithFormat:@"TRY choice=%lu cue=%@",(unsigned long)self.choice,self.seen]];
-        self.trials++;
-        self.choice=(self.choice+1)%self.group.options.count;
-        self.nextChoice=t+3.4;
+    if (self.phase==10 && t>0.85 && self.frames>3) {
         self.seen=@"";
-        [item selectMediaOption:self.group.options[self.choice] inMediaSelectionGroup:self.group];
+        [item selectMediaOption:self.full[self.choice] inMediaSelectionGroup:self.group];
+        self.phase=1;
         return;
     }
     if (self.phase==1 && t>1.3 && pcm>16000 && right && self.frames>=6) {
@@ -192,15 +198,24 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
             [self write:@"FAIL pause/off"]; [timer invalidate]; return;
         }
         self.seen=@"";
-        [item selectMediaOption:self.group.options[self.choice] inMediaSelectionGroup:self.group];
-        [self.player seekToTime:CMTimeMake(18,1) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
         [self.player play];
-        self.phase=3;
-    } else if(self.phase==3 && t>=18.5 && right && [self.seen hasSuffix:@"18"]) {
+        self.phase=20;
+    } else if (self.phase==20 && t>self.pauseAt+1.15) {
+        if (self.seen.length) { [self write:@"FAIL text while disabled"]; [timer invalidate]; return; }
+        [self write:@"OFF confirmed after resume"];
+        [item selectMediaOption:self.full[self.choice] inMediaSelectionGroup:self.group];
+        self.phase=21;
+    } else if (self.phase==21 && right) {
+        [self write:[NSString stringWithFormat:@"REOPEN cue=%@",self.seen]];
         self.seen=@"";
+        [self.player seekToTime:CMTimeMake(18,1) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+        self.phase=3;
+    } else if(self.phase==3 && t>=18.5 && t<24 && right && [self.seen hasSuffix:[NSString stringWithFormat:@"%02d",2*(int)(t/2)]]) {
+        self.seen=@"";
+        [self write:[NSString stringWithFormat:@"FORWARD t=%.2f",t]];
         [self.player seekToTime:CMTimeMake(4,1) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
         self.phase=4;
-    } else if(self.phase==4 && t>=4.6 && t<6 && right && [self.seen hasSuffix:@"04"]) {
+    } else if(self.phase==4 && t>=4.6 && t<10 && right && [self.seen hasSuffix:[NSString stringWithFormat:@"%02d",2*(int)(t/2)]]) {
         [self close];
     }
 }
@@ -210,6 +225,7 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     [self write:[NSString stringWithFormat:@"STOP sample=%d frames=%d pcm440=%ld pcm880=%ld cue=%@",
         self.sample,self.frames,atomic_load(&hits440),atomic_load(&hits880),self.seen]];
     [self.player replaceCurrentItemWithPlayerItem:nil];
+    [self.layer removeFromSuperlayer]; self.layer=nil; self.full=nil;
     self.player=nil; self.sub=nil; self.group=nil; self.video=nil;
     self.sample++;
     [self open];
