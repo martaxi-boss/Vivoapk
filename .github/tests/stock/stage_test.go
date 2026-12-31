@@ -179,7 +179,7 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 			}
 		})
 		network = reachtest.New(o.Stremio)
-		if live && os.Getenv("VIVOAPK_TEST_TV") != "" {
+		if (live && os.Getenv("VIVOAPK_TEST_TV") != "") || strings.HasSuffix(os.Getenv("VIVOAPK_TEST_UI"), "/stock/ui.py") {
 			o.ChannelsOnly = true
 		}
 		o.SubscriptionUser = func(u accounts.User) bool {

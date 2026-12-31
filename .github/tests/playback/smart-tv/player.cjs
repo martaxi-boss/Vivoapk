@@ -348,7 +348,7 @@ async function run(){
     args:['--ignore-certificate-errors-spki-list='+pin,'--autoplay-policy=no-user-gesture-required']})
   assert.equal(browser.version(),process.env.TV_CHROME_VERSION)
   report('BROWSER',browser.version())
-  const ctx=await browser.newContext({locale:'en-US',serviceWorkers:'block',viewport:{width:1920,height:1080},
+  const ctx=await browser.newContext({locale:'pt-PT',serviceWorkers:'block',viewport:{width:1920,height:1080},
     userAgent:shell.userAgent})
   await ctx.route('**/*',r=>{
     const u=new URL(r.request().url())

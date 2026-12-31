@@ -5,6 +5,14 @@
 // panels, using the native Channels, Genres, Items and user-state APIs.
 // Jellyfin's original item shortcuts own details, playback and resume.
 ;(function () {
+  // A local TV bundle may connect to other Jellyfin servers as well.
+  var localTV=document.currentScript && document.currentScript.id==='vivoapkLocalTV'
+  function enabled() {
+    if (!localTV) return true
+    if (!television() || !window.ApiClient || !window.ApiClient.getUrl) return false
+    var url=window.ApiClient.getUrl('System/Info/Public')
+    return /^https:\/\/(?:serveriptv\.duckdns\.org(?::443)?|127\.0\.0\.1:\d+)\//i.test(url)
+  }
   var live = /^(#!?\/livetv)(?:\?([^#]*))?$/
   var vod = /^(#!?\/(movies|tv))(?:\?([^#]*))?$/
   var marker = 'data-vivoapk-live'
@@ -66,6 +74,7 @@
     return null
   }
   function rewrite(event) {
+    if (!enabled()) return
     var link = ancestor(event.target, 'A', 'href', null)
     if (!link) return
     var before = link.getAttribute('href')
@@ -111,11 +120,141 @@
   // existing ItemsContainer. Jellyfin's delegated play action owns playback.
   var groupUI = null
   var groupFailure = null
+
+  // Jellyfin 12.4 TV uses its legacy pages. Their tab order is stable, but
+  // a generic .itemsContainer may be a suggestion row or a cached grid.
+  function television() {
+    var classes=document.documentElement.classList
+    return !!(classes && classes.contains('layout-tv'))
+  }
+  var tvPages={
+    movies:['#moviesPage','#moviesTab'],
+    series:['#tvRecommendedPage','#seriesTab'],
+    live:['#liveTvSuggestedPage','#channelsTab']
+  }
+  var tvMode='data-vivoapk-panel-tv',tvWatch=null,tvRoot=null,tvFrame=0
+  function selectTV(r) {
+    var selectors=tvPages[r.kind]
+    r.tv=true
+    r.page=selectors[0]
+    r.host=r.page+' '+selectors[1]+' .itemsContainer'
+  }
+  function stopWatchingTV() {
+    if (tvWatch) tvWatch.disconnect()
+    tvWatch=tvRoot=null
+    if (tvFrame) window.cancelAnimationFrame(tvFrame)
+    tvFrame=0
+  }
+  function scheduleTV() {
+    if (!tvFrame) tvFrame=window.requestAnimationFrame(function(){
+      tvFrame=0
+      follow()
+    })
+  }
+  function watchTV(r) {
+    if (!r || r.valid===false || !television() || !window.MutationObserver) {
+      stopWatchingTV()
+      return
+    }
+    // Only observe discovery until this page is mounted. Jellyfin can
+    // replace its native descendants after a slower request completes.
+    var root=document.querySelector(r.page) || document.body || document.documentElement
+    if (tvRoot===root) return
+    stopWatchingTV()
+    tvRoot=root
+    tvWatch=new window.MutationObserver(function(){
+      var ui=groupUI
+      if (ui && ui.route.tv && ui.hash===location.hash && ui.panel &&
+          ui.panel.parentNode===ui.host && root.contains(ui.host)) return
+      scheduleTV()
+    })
+    tvWatch.observe(root,{childList:true,subtree:true})
+  }
+  function tvFocus(ui) {
+    if (!ui.route.tv || !ui.panel || !currentGroup(ui)) return
+    var prev=document.activeElement
+    if (prev && ui.panel.contains(prev)) return
+    if (prev && prev!==document.body && prev.getClientRects().length &&
+        !prev.closest('.headerTabs,.pageTabContent,.hide,#indexPage')) return
+    var target=ui.nav.querySelector('[aria-pressed="true"]') || ui.nav.firstChild
+    if (target && target.getClientRects().length) target.focus()
+  }
+  // Keep the native click, OK, Back and player shortcuts intact. Route
+  // only movement between this panel's category list and card grid.
+  function tvKeys(ui,e) {
+    if (!currentGroup(ui) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+    var key=e.keyCode,from=e.target,dest
+    if (key<37 || key>40) return
+    if (ui.nav.contains(from)) {
+      if (key===38) dest=from.previousElementSibling
+      if (key===40) dest=from.nextElementSibling
+      if (key===39) dest=ui.grid.querySelector('button') || ui.panel.querySelector('.vivoapkGroupHeading :enabled')
+    } else if (ui.grid.contains(from)) {
+      var cards=ui.grid.querySelectorAll('button')
+      var i=Array.prototype.indexOf.call(cards,from),cols=1
+      if (i<0) return
+      while (cols<cards.length && cards[cols].offsetTop===cards[0].offsetTop) cols++
+      if (key===37) dest=i%cols?cards[i-1]:ui.nav.querySelector('[aria-pressed="true"]')
+      if (key===39 && (i+1)%cols) dest=cards[i+1]
+      if (key===38) dest=i<cols?ui.panel.querySelector('.vivoapkGroupHeading button:enabled,.vivoapkGroupHeading select:enabled'):cards[i-cols]
+      if (key===40 && Math.floor(i/cols)<Math.floor((cards.length-1)/cols)) dest=cards[Math.min(i+cols,cards.length-1)]
+    }
+    if (!dest) return
+    e.preventDefault()
+    e.stopPropagation()
+    dest.focus()
+  }
+  function tvAttach(ui) {
+    if (!ui.route.tv || !ui.panel) return
+    if (ui.panel.parentNode!==ui.host) ui.host.appendChild(ui.panel)
+    if (ui.host.getAttribute('data-vivoapk-grouped')!=='1') ui.host.setAttribute('data-vivoapk-grouped','1')
+    if (document.documentElement.getAttribute(tvMode)!==ui.route.kind)
+      document.documentElement.setAttribute(tvMode,ui.route.kind)
+    tvFocus(ui)
+  }
+  function tvStyle() {
+    if (document.getElementById('vivoapkTVStyle')) return
+    var sheet=node('style'),prefix='html.layout-tv['+tvMode+'] '
+    sheet.id='vivoapkTVStyle'
+    var css='.layout-tv .skinHeader .headerSyncButton{display:none!important}'+prefix+'.skinHeader .headerTabs{display:none!important}'
+    for (var kind in tvPages) {
+      if (!Object.prototype.hasOwnProperty.call(tvPages,kind)) continue
+      var sel=tvPages[kind],page='html.layout-tv['+tvMode+'="'+kind+'"] '+sel[0]
+      var tab=page+' '+sel[1]
+      css+=page+' .pageTabContent:not('+sel[1]+'),'+tab+'>:not(.itemsContainer){display:none!important}'+
+        tab+'{display:block!important;visibility:visible!important;opacity:1!important;transform:none!important}'+
+        tab+'>.itemsContainer[data-vivoapk-grouped]{display:block!important;padding:0!important;margin:0!important;width:100%!important}'
+    }
+    sheet.textContent=css+
+      prefix+'.vivoapkGroupPanel{padding:1.2vh 3.2vw 2vh;gap:1.4vw;background:#111b2b;height:79vh;min-height:0;font-size:1.26vw;text-align:left}'+
+      prefix+'.vivoapkGroupNav{width:24%;min-width:0;max-width:none;max-height:100%;height:100%;padding:.4em;box-sizing:border-box;overflow-y:auto;scrollbar-width:thin}'+
+      prefix+'.vivoapkGroupNav button{padding:.76em .8em;border:0;border-radius:.32em;line-height:1.3;margin-bottom:.16em;white-space:normal;word-break:break-word}'+
+      prefix+'.vivoapkGroupNav button[aria-pressed=true]{color:white;background:#25496f}'+
+      prefix+'.vivoapkGroupMain{display:flex;flex-direction:column;min-height:0}'+
+      prefix+'.vivoapkGroupHeading{padding:.38em .42em .68em;flex:none}'+
+      prefix+'.vivoapkGroupHeading strong{font-size:1.05em;max-width:65%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}'+
+      prefix+'.vivoapkGroupHeading button,'+prefix+'.vivoapkGroupHeading select{font:inherit;background:#20354e;color:#fff;padding:.42em .68em;border:1px solid #495d73;border-radius:.3em;margin-left:.36em}'+
+      prefix+'.vivoapkGroupHeading :disabled{opacity:.42}'+
+      prefix+'.vivoapkGroupGrid{overflow-y:auto;overflow-x:hidden;min-height:0;flex:1;padding:.42em;align-items:stretch;gap:0;scrollbar-width:thin}'+
+      prefix+'.vivoapkGroupCard.card{position:relative;display:block;flex:0 0 18.6%;width:18.6%!important;max-width:none;min-width:0;margin:0 .7% 1.1em!important;padding:0!important;transform:none!important;background:#1a2c41;box-sizing:border-box;border-radius:.4em;overflow:hidden;font:inherit;color:#fff}'+
+      prefix+'.vivoapkGroupCard span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-height:0;overflow:hidden;font-size:.95em;line-height:1.24;height:2.48em;padding:0 .4em;margin:.55em 0;white-space:normal;word-break:break-word}'+
+      prefix+'.vivoapkGroupCard img{height:6.8vw;background:#162337}'+
+      prefix+'.vivoapkGroupCard .material-icons{height:6.8vw;display:flex;align-items:center;justify-content:center;font-size:3.3vw;color:#98c4de;background:#162337}'+
+      prefix+'.vivoapkGroupPanel[data-vivoapk-kind] .vivoapkGroupCard img,'+prefix+'.vivoapkGroupCard .vivoapkPosterPlaceholder{height:18.3vw;object-fit:contain;background:#162337}'+
+      prefix+'.vivoapkGroupPanel button:focus,'+prefix+'.vivoapkGroupPanel select:focus{background:#087981!important;color:white!important;outline:.17vw solid #72f6f1!important;outline-offset:-.18vw!important;box-shadow:none!important}'+
+      '.layout-tv .headerRight .vivoapkMenuRefreshEntry{padding:0 .5em;color:inherit;position:relative}'+
+      '.layout-tv .headerRight .vivoapkMenuRefresh{width:auto;border:0;padding:.3em .56em;border-radius:.32em;align-items:center;font-size:.85em}'+
+      '.layout-tv .headerRight .vivoapkMenuRefresh:focus{background:#087981;outline:2px solid #72f6f1}'+
+      '.layout-tv .headerRight .vivoapkMenuRefreshNote:not(:empty){position:absolute;top:100%;right:0;width:17em;background:#142b45;color:white;padding:.7em;border-radius:.3em}'
+    document.head.appendChild(sheet)
+  }
+
   function groupClear() {
     var ui=groupUI
     groupUI=null
     if (!ui) return
     ui.serial++
+    if (ui.route.tv) document.documentElement.removeAttribute(tvMode)
     if (ui.panel && ui.panel.parentNode) ui.panel.parentNode.removeChild(ui.panel)
     if (ui.host) ui.host.removeAttribute('data-vivoapk-grouped')
     if (ui.toolbar) ui.toolbar.removeAttribute('data-vivoapk-group-toolbar')
@@ -195,10 +334,11 @@
       refreshUI={api:api,user:user,server:server,busy:false,message:''}
     }
     var ui=refreshUI
-    // MainDrawerContent's native library List; legacy layouts use their
-    // existing libraryMenuOptions. Never insert into the content toolbar.
-    var host=document.querySelector('ul[aria-labelledby="libraries-subheader"]') ||
-      document.querySelector('.mainDrawer .libraryMenuOptions')
+    // TV has a remote-accessible home header instead of a library drawer.
+    var tv=television()
+    var host=tv ? (/^#!?\/home(?:[?]|$)/.test(location.hash) ? document.querySelector('.skinHeader .headerRight') : null) :
+      document.querySelector('ul[aria-labelledby="libraries-subheader"]') || document.querySelector('.mainDrawer .libraryMenuOptions')
+    if (tv && host) tvStyle()
     if (!host) {detachRefresh(ui);return}
     if (!ui.entry || ui.entry.parentNode!==host) {
       detachRefresh(ui)
@@ -305,7 +445,9 @@
       ui.total=page.TotalRecordCount
       if (!ui.panel) {
         groupStyle()
+        if (ui.route.tv) tvStyle()
         ui.panel=node('div','vivoapkGroupPanel')
+        if (ui.route.tv) ui.panel.addEventListener('keydown',function(e){tvKeys(ui,e)},true)
         if (!isLive) ui.panel.setAttribute('data-vivoapk-kind',ui.route.kind)
         ui.nav=node('nav','vivoapkGroupNav')
         ui.nav.setAttribute('aria-label','Categorias')
@@ -415,11 +557,19 @@
           img.src=ui.api.getUrl('Items/'+imageId+'/Images/Primary',{tag:imageTag,maxWidth:300})
           img.setAttribute('loading','lazy')
           button.appendChild(img)
+        } else if (ui.route.tv) {
+          var icon=node('div','material-icons '+(isLive?'live_tv':item.Type==='Series'?'tv':'movie')+(isLive?'':' vivoapkPosterPlaceholder'))
+          icon.setAttribute('aria-hidden','true')
+          button.appendChild(icon)
         } else if (!isLive) button.appendChild(node('div','vivoapkPosterPlaceholder'))
         button.appendChild(node('span','',label))
         ui.grid.appendChild(button)
       })
       if (!ui.grid.firstChild) ui.grid.appendChild(node('p','',isLive?'Nenhum canal nesta categoria.':'Nenhum título nesta categoria.'))
+      if (ui.route.tv) {
+        ui.grid.scrollTop=0
+        tvAttach(ui)
+      }
     },function(){if(serial===ui.serial)groupFail(ui)})
   }
   function groupsFollow(afterRefresh) {
@@ -428,9 +578,11 @@
     if (!r || r.valid===false || typeof api.getJSON!=='function' || typeof api.getUrl!=='function' ||
         typeof api.getCurrentUserId!=='function' || typeof api.serverId!=='function') {groupClear();return}
     var user=api.getCurrentUserId(),server=api.serverId()
+    if (television()) selectTV(r)
     var host=document.querySelector(r.host)
     if (!host || !user || !server) {groupClear();return}
-    if (groupUI && groupUI.host===host && currentGroup(groupUI) && (!groupUI.panel || groupUI.panel.parentNode===host)) {
+    if (groupUI && groupUI.host===host && currentGroup(groupUI) && (r.tv || !groupUI.panel || groupUI.panel.parentNode===host)) {
+      if (r.tv) tvAttach(groupUI)
       if (groupUI.panel && r.kind!=='live') lockMenu(r.title)
       return
     }
@@ -508,11 +660,13 @@
     }
   }
   function observeHome() {
+    if(!enabled()) return
     if(typeof window==='undefined' || typeof window.MutationObserver!=='function' || !document.head) return
     if(!document.getElementById('vivoapkHomeTilesStyle')) {
       var css=node('style')
       css.id='vivoapkHomeTilesStyle'
       css.textContent='#indexPage #homeTab .homeSectionsContainer .card[data-vivoapk-brand-loaded="1"] > .cardBox > .cardFooter{display:none!important}'
+      css.textContent+='.layout-tv #indexPage #homeTab .card[data-vivoapk-brand-loaded="1"] .cardText{display:none!important}'
       document.head.appendChild(css)
     }
     // A cached page may exist outside Home. Observe only the actual home
@@ -534,13 +688,29 @@
       if(root){options.attributes=true;options.attributeFilter=['style','data-src']}
       homeObserver.observe(target,options)
     }
-    if(root) markHomeTiles(root)
+    if(root) {
+      markHomeTiles(root)
+      if (television()) refreshFollow()
+    }
   }
 
   function follow() {
+    if (!enabled()) {
+      if (homeObserver) homeObserver.disconnect()
+      homeObserver=homeObserved=null
+      stopWatchingTV()
+      detachRefresh(refreshUI)
+      refreshUI=null
+      groupClear()
+      unlock()
+      document.documentElement.removeAttribute(marker)
+      return
+    }
     observeHome()
     refreshFollow()
     var current=location.hash,r=route(current)
+    if (r && television()) selectTV(r)
+    watchTV(r)
     if (!r || r.valid===false) {
       pending=null
       groupFailure=null
@@ -571,6 +741,7 @@
     groupsFollow()
   }
   function preventMenu(event) {
+    if (!enabled()) return
     if (!live.test(location.hash) && !(groupUI && groupUI.panel && currentGroup(groupUI) && groupUI.route.kind!=='live')) return
     if (!ancestor(event.target, 'BUTTON', 'aria-controls', menu)) return
     if (event.type === 'keydown' && event.keyCode !== 13 && event.keyCode !== 32 && event.key !== 'Enter' && event.key !== ' ') return
@@ -589,5 +760,6 @@
   addEventListener('popstate', follow)
   document.addEventListener('polyfinpagechange', follow)
   document.addEventListener('DOMContentLoaded', follow)
+  document.addEventListener('viewshow',function(){if(television()) scheduleTV()},true)
   follow()
 })()

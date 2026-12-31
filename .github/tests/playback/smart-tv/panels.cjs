@@ -21,7 +21,7 @@ module.exports=async function checkLibraries({page,frame,step,report,platform}){
         tab:all('.pageTabContent.is-active').map(x=>x.id).filter(x=>/^[a-zA-Z]+Tab$/.test(x)),
         panels:all('.vivoapkGroupPanel').length,items:all('.vivoapkGroupCard').length,
         grids:all('.pageTabContent .itemsContainer').length,old:all('.pageTabContent .paging,.pageTabContent .alphaPicker').length,
-        refresh:all('.vivoapkMenuRefresh').length,footers:all('#homeTab [data-vivoapk-brand-loaded] .cardText').length,
+        refresh:all('.vivoapkMenuRefresh').length,footers:all('#homeTab [data-collectiontype] .cardText').length,
         totalBars:all('.vivoapkGroupHeading').length, categories:all('.vivoapkGroupNav button').length,
         favorite:all('.vivoapkGroupNav button').some(n=>n.textContent==='Favoritos'),
         resume:all('.vivoapkGroupNav button').some(n=>n.textContent==='Continuar a ver'),
@@ -44,10 +44,11 @@ module.exports=async function checkLibraries({page,frame,step,report,platform}){
   assert.deepEqual(first.tiles,['livetv','movies','tvshows'])
   assert.deepEqual(first.tabs,['0','1'])
   assert.equal(first.sync,0)
+  assert.equal(first.search,1)
+  assert.equal(first.footers,0)
   assert.equal(first.quick,platform==='webos')
   if(!stock){
     assert.equal(first.emblems,3)
-    assert.equal(first.footers,0)
     assert.equal(first.refresh,1)
   }
   for(const [type,sel] of [['movies','#moviesPage'],['tvshows','#tvRecommendedPage'],['livetv','#liveTvSuggestedPage']]){
@@ -63,6 +64,7 @@ module.exports=async function checkLibraries({page,frame,step,report,platform}){
     assert.deepEqual(result.tab,[{movies:'moviesTab',tvshows:'seriesTab',livetv:'channelsTab'}[type]])
     assert.equal(result.grids,1)
     assert.equal(result.refresh,0)
+    assert.equal(result.search,1)
     const expected=type==='movies'?2:1
     if(stock) {
       assert.equal(result.panels,0)
@@ -78,7 +80,7 @@ module.exports=async function checkLibraries({page,frame,step,report,platform}){
       assert.equal(result.resume,type!=='livetv')
       const nav=frame.locator(sel+' .vivoapkGroupNav button[aria-pressed=true]:visible')
       assert.equal(await nav.count(),1)
-      await nav.focus()
+      assert(await nav.evaluate(n=>document.activeElement===n))
       await page.keyboard.press('ArrowRight')
       await visible(sel+' .vivoapkGroupCard.itemAction:focus')
       const action=await frame.locator(sel+' .vivoapkGroupCard:focus').getAttribute('data-action')
@@ -93,6 +95,17 @@ module.exports=async function checkLibraries({page,frame,step,report,platform}){
       await visible(sel+' .vivoapkGroupNav button:first-child[aria-pressed=true]')
       assert.equal(await frame.locator(sel+' .vivoapkGroupCard:visible').count(),expected)
       report('PANEL_KEYS',type,'category-grid-favorites-all=ok')
+      if(type!=='livetv'){
+        step('menu-details-'+type)
+        await page.keyboard.press('ArrowRight')
+        await visible(sel+' .vivoapkGroupCard.itemAction:focus')
+        const id=await frame.locator(sel+' .vivoapkGroupCard:focus').getAttribute('data-id')
+        await page.keyboard.press('Enter')
+        await frame.waitForFunction(id=>location.hash.includes('/details?')&&location.hash.toLowerCase().includes(id.toLowerCase()),id,{timeout:9000})
+        await visible('.btnPlay')
+        assert.equal(await frame.locator('.vivoapkGroupPanel:visible').count(),0)
+        report('PANEL_DETAILS_OK',type)
+      }
     }
     const back=frame.locator('.headerHomeButton:visible').first()
     if(await back.count()){await back.focus();await page.keyboard.press('Enter')}

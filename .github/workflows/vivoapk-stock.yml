@@ -105,6 +105,9 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/stock.log"
           grep -q 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$RUNNER_TEMP/stock.log"
           grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$RUNNER_TEMP/stock.log" | grep -q '21:T:tx3g:embed'
+          grep -q '^ANDROID_APP_PANEL_OK movies' "$RUNNER_TEMP/mkv.log"
+          grep -q '^ANDROID_APP_PANEL_OK movies' "$RUNNER_TEMP/stock.log"
+          grep -q '^ANDROID_APP_PANEL_OK tvshows' "$RUNNER_TEMP/stock.log"
           grep -q 'STOCK_DIRECT_TX3G_VISIBLE=PASS' "$RUNNER_TEMP/stock.log"
           test "$(grep -c 'AVPLAYER_SYNTHETIC sample=' "$RUNNER_TEMP/stock.log")" = 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
