@@ -317,6 +317,27 @@ def layout_counts():
   return [int(s) for s in data]
  finally:conn.close()
 
+def rotation_history():
+ # WindowManager retains the last eight changes, including changes between
+ # screenshots. Keep only the timestamp and rotations, never the device dump.
+ data=sh('dumpsys','window','displays').decode(errors='ignore')
+ return re.findall(r'(\d\d:\d\d:\d\d\.\d+) ROTATION_(0|90|180|270) to ROTATION_(0|90|180|270)',data)
+
+def web_lifecycle():
+ # This debug build forwards console messages to the WebView tag. Read only
+ # fixed event labels from the synthetic page, never URLs, fields or log lines.
+ raw=adb('shell',"logcat -d -b main -v epoch -s WebView:I | grep -F 'LAYOUT_PROBE '",check=False)
+ return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped) (\d{13})\b',raw)
+
+def navigation_evidence(where,history,signals):
+ after=rotation_history()
+ changes=[row for row in after if row not in history]
+ labels=[label.decode('ascii') for label,stamp in web_lifecycle() if (label,stamp) not in signals]
+ steps=','.join(a+'>'+b for _,a,b in changes)
+ print(f'ANDROID_WINDOW {where} history={len(history)}/{len(after)} rotations={steps or "-"} web={",".join(labels[:48]) or "-"}',flush=True)
+ if not history or not after or history[-1] not in after:return None
+ return any(b in ('0','180') for _,a,b in changes)
+
 def watch_back(where):
  # Sample from *before* Back, including the transition. Keep only the
  # dimensions. A native OS rotation is distinct from a settled details UI.
@@ -331,6 +352,8 @@ def watch_back(where):
     stop.wait(.035)
   except Exception:errors.append(True)
  observer=threading.Thread(target=sample,daemon=True)
+ history=rotation_history()
+ signals=web_lifecycle()
  before=layout_counts()
  observer.start()
  try:
@@ -344,6 +367,9 @@ def watch_back(where):
 
  wide,turned,narrow,clipped=[b-a for a,b in zip(before,layout_counts())]
  print(f'ANDROID_PAGE_TRANSITION {where} wide={wide} turned={turned} narrow={narrow} clipped={clipped}',flush=True)
+ changed=navigation_evidence(where,history,signals)
+ result='FAIL' if portrait or changed or turned or narrow or clipped else 'UNKNOWN' if changed is None or not wide else 'PASS'
+ print(f'ANDROID_UNINTERRUPTED_LANDSCAPE {where}={result}',flush=True)
  assert wide>=1 and narrow==clipped==0,('missing or incomplete landscape page',where)
 
 def back_from_player(tag):
@@ -383,6 +409,9 @@ def check_returns(tag):
  watch_back('LIBRARY_'+tag)
  find(square(lambda s:'continuar a ver' in s),14,'library after second Back')
  confirm_landscape('BACK_LIBRARY_'+tag)
+ watch_back('HOME_'+tag)
+ confirm_landscape('BACK_HOME_'+tag)
+ find(square(lambda s:s.startswith(('my media','o meu conteudo','a minha biblioteca'))),14,'home after third Back')
 
 def open_library(series):
  names=('series','shows','tv shows') if series else ('filmes','movies','films')
