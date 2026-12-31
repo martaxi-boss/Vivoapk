@@ -50,7 +50,10 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
       // Measure the native links before clicking. A test that scrolls them
       // into view first would miss the original clipped row on the phone.
       if(ua||name==='portrait-display'){
-        for(const [w,h] of [[390,844],[844,390],[820,1180],[1180,820],[width,height]]){
+        // Include the wide phone aspect ratio in both directions, at
+        // physical resolution and at its equivalent 360px CSS width.
+        for(const [w,h] of [[390,844],[844,390],[820,1180],[1180,820],
+          [864,1920],[1920,864],[360,800],[800,360],[width,height]]){
           step('web-'+name+'-fit-'+w+'x'+h)
           await frame(w,h)
           await page.waitForFunction(()=> {

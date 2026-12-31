@@ -242,7 +242,37 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	webFiles := http.StripPrefix("/web/", http.FileServer(http.Dir(web)))
 
  var uiAttempts atomic.Int64
+	// Only the emulator driver receives these counters from its own loopback
+	// fixture. The original handler and the production server have no probe.
+	androidUI := strings.HasSuffix(os.Getenv("VIVOAPK_TEST_UI"), "/stock/ui.py")
+	var wide, turned, narrow, clipped atomic.Int64
  stage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if androidUI && uiActive.Load() && strings.HasPrefix(r.URL.Path, "/__test_layout/") {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.Method == http.MethodGet && r.URL.Path == "/__test_layout/counts" {
+				fmt.Fprintln(w, wide.Load(), turned.Load(), narrow.Load(), clipped.Load())
+				return
+			}
+			if r.Method != http.MethodPost || r.ContentLength > 0 {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			switch r.URL.Path {
+			case "/__test_layout/wide":
+				wide.Add(1)
+			case "/__test_layout/turned":
+				turned.Add(1)
+			case "/__test_layout/narrow":
+				narrow.Add(1)
+			case "/__test_layout/clipped":
+				clipped.Add(1)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
   if uiActive.Load() && r.Method=="POST" && strings.HasSuffix(strings.ToLower(r.URL.Path),"/playbackinfo") {
    // Copy only the official stage response. Print track types, indices and delivery
    // of a known fixture, never URLs, names, IDs, headers or authentication material.
