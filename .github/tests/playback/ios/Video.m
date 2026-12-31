@@ -79,7 +79,8 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,copy) NSString *seen;
 @property(nonatomic) int sample, phase, ticks, frames;
-@property(nonatomic) double pauseAt, firstFrameClock;
+@property(nonatomic) double pauseAt, firstFrameClock, measureAt;
+@property(nonatomic) long baseHits, baseExamined;
 @property(nonatomic,strong) AVPlayerLayer *layer;
 @property(nonatomic,strong) NSArray<AVMediaSelectionOption *> *full;
 @property(nonatomic) NSUInteger choice;
@@ -212,6 +213,21 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
         return;
     }
     if (self.phase==1 && t>1.3 && pcm>16000 && right && self.frames>=6) {
+        self.measureAt=t;
+        self.baseExamined=atomic_load(&examined[self.sample]);
+        self.baseHits=pcm;
+        self.phase=11;
+        return;
+    }
+    // Require uninterrupted playback before testing the four transitions.
+    // Retain the separate whole-item checks, including intervals at seeks.
+    if (self.phase==11 && t-self.measureAt>=8.0 && right && self.frames>=50) {
+        long frames=atomic_load(&examined[self.sample])-self.baseExamined;
+        long correct=pcm-self.baseHits;
+        [self write:[NSString stringWithFormat:@"STEADY seconds=%.3f correct=%ld total=%ld",t-self.measureAt,correct,frames]];
+        if (frames<300000 || 100*correct<95*frames) {
+            [self write:@"FAIL missing steady signal"]; [timer invalidate]; return;
+        }
         [self write:[NSString stringWithFormat:@"MATCH choice=%lu cue=%@",(unsigned long)self.choice,self.seen]];
         [self.player pause];
         [item selectMediaOption:nil inMediaSelectionGroup:self.group];
