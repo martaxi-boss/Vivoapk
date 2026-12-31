@@ -1,26 +1,30 @@
 # VivoAPK em produção
 
-A [revisão debb9d1](https://github.com/martaxi-boss/Vivoapk/commit/debb9d188bacf103009787c62ef1704d92f60c31) está instalada. Fechar completamente a aplicação e voltar a abri-la para carregar os menus atualizados. Não é preciso instalar outro APK.
+A [revisão fd0862b](https://github.com/martaxi-boss/Vivoapk/commit/fd0862b6b51027b2a356427becfba6de3bca737d) está instalada. Fechar completamente a aplicação e reabri-la para receber a atualização dos menus. Pode manter-se o APK oficial.
 
-## Telemóveis e tablets
+## Orientação durante a sessão
 
-A orientação do formulário de entrada mantém-se. Ao abrir o Início com sessão iniciada e o aparelho na vertical, o VivoAPK pede a posição horizontal à aplicação. O menu lateral permite desligar ou voltar a ligar **Horizontal automático**. A escolha fica guardada neste dispositivo. Ao terminar a sessão, o VivoAPK liberta a orientação que pediu.
+A entrada conserva a orientação do aparelho. Com a sessão iniciada, o VivoAPK pede a horizontal ao abrir o Início num ecrã vertical. Quando se sai de um filme, episódio ou canal, o pedido volta a ser feito se o ecrã regressar à vertical. O primeiro «Voltar» deve mostrar a ficha na horizontal, sem ter de passar pelo Início.
 
-Na horizontal, TV ao vivo, Filmes e Séries aparecem na mesma linha, com a imagem inteira. Se o sistema mantiver o ecrã na vertical, em ecrãs estreitos a TV ao vivo ocupa a primeira linha e os outros dois cartões aparecem lado a lado na segunda. Os restantes carrosséis continuam a permitir deslocação.
+A mesma regra aplica-se a clientes compatíveis de qualquer marca que carreguem a extensão do servidor. O menu lateral guarda a escolha **Horizontal automático** no dispositivo. A aplicação liberta a orientação que pediu quando se termina a sessão. O leitor mantém os seus controlos.
 
-No iPhone, manter «Bloquear rotação» ativo nas definições do Jellyfin Mobile para o pedido nativo. O iPad, alguns tablets Android e os navegadores podem manter a orientação escolhida pelo sistema. A aplicação continua a controlar a reprodução.
+No iPhone, manter «Bloquear rotação» ativo nas definições do Jellyfin Mobile para permitir a mudança. O iPad, alguns tablets Android e os navegadores podem recusar o pedido. Os três cartões mantêm as imagens inteiras. Na horizontal ficam na mesma linha. Num ecrã vertical estreito, TV ao vivo fica por cima de Filmes e Séries.
 
-O [ensaio Android](https://github.com/martaxi-boss/Vivoapk/actions/runs/52993553789/job/164086243902) usou a aplicação oficial 2.7.3 em Android 15 emulado. Nos dois logins, passou de 1080 × 1920 para 1920 × 1080. Filmes, Séries e vídeo abriram na horizontal. Nos [dez ensaios de apresentação](https://github.com/martaxi-boss/Vivoapk/actions/runs/52993553464/job/164081910848) em Chromium, os três cartões ficaram visíveis. O teste da comunicação com o iOS simulou o sistema operativo. A rotação nos aparelhos físicos e a reprodução com o fornecedor aguardam confirmação.
+### Testes do regresso
+
+O [ensaio Android](https://github.com/martaxi-boss/Vivoapk/actions/runs/53015871589/job/164156805267) usou a aplicação oficial 2.7.3 no Android 15 emulado com dois logins e ficheiros de ensaio. O formulário apareceu a 1080 × 1920. O Início, Filmes, Séries e o vídeo abriram a 1920 × 1080. Após fechar o leitor de MKV e o de MP4, o teste encontrou a ficha a 1920 × 1080 em três amostras por formato. Ao voltar novamente, encontrou a biblioteca na horizontal.
+
+O [teste de apresentação](https://github.com/martaxi-boss/Vivoapk/actions/runs/53015872211/job/164161774322) mediu as imagens completas em dez combinações de tamanho e perfil de telemóvel e cinco de ecrã vertical em modo computador. O teste de comunicação com o iOS simulou o sistema operativo. A verificação física nos aparelhos com o fornecedor continua pendente.
 
 ## Verificação do servidor
 
-O [pacote testado](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-debb9d1) passou a [validação completa](https://github.com/martaxi-boss/Vivoapk/actions/runs/52998618350), incluindo PostgreSQL restrito, FFmpeg, escala, atualização e recuperação em ambiente isolado. A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/53004482485) passou 30 verificações. Seis amostras registaram zero ligações, processos auxiliares e dispositivos com atividade nos sete minutos anteriores. O instalador voltou a verificar a inatividade imediatamente antes de reiniciar apenas o VivoAPK. Preservou o executável c1c8fc7 e as contagens do catálogo.
+O [pacote testado](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-fd0862b) passou a [validação completa](https://github.com/martaxi-boss/Vivoapk/actions/runs/53019535219), incluindo PostgreSQL restrito, FFmpeg, escala, atualização e recuperação isolada. A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/53023819018) passou 32 verificações. O instalador verificou a inatividade dos dispositivos nos sete minutos anteriores, recolheu seis amostras sem ligações nem processos auxiliares e voltou a verificar a inatividade antes de reiniciar apenas o VivoAPK. Preservou o executável debb9d1 e as contagens do catálogo.
 
-A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/53005363631) passou 41 verificações. Às 17h07 UTC, o executável ativo correspondia ao testado, a cópia de recuperação estava disponível e os ficheiros temporários da entrega já tinham sido retirados. As respostas local e pública continham o mesmo código de menus, o mesmo código de legendas Web e a mesma apresentação de TV. O [recibo de consolidação](RECIBO_CONSOLIDACAO.json) e o [registo da instalação](RECIBO_INSTALACAO.json) identificam as provas e a versão de recuperação.
+A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/53024056291) passou 42 verificações às 19h18 UTC. Confirmou que o executável ativo corresponde ao testado, que a cópia de recuperação está disponível e que os ficheiros temporários da entrega já foram retirados. O código de navegação, as legendas Web e a apresentação de TV coincidiram nos acessos local e público. Ver [recibo de consolidação](RECIBO_CONSOLIDACAO.json) e [registo da instalação](RECIBO_INSTALACAO.json).
 
 ## LG webOS e Samsung Tizen
 
-A correção da revisão c1c8fc7 mantém-se. Os [quatro perfis de televisão](https://github.com/martaxi-boss/Vivoapk/actions/runs/52993553464) passaram a regressão com a versão móvel. As observações seguintes descrevem o diagnóstico e os testes da revisão c1c8fc7.
+A correção da revisão c1c8fc7 mantém-se. Os [quatro perfis de televisão](https://github.com/martaxi-boss/Vivoapk/actions/runs/53015872211) passaram a regressão com a nova revisão. As observações seguintes descrevem o diagnóstico e os testes da revisão c1c8fc7.
 
 A [auditoria de leitura](https://github.com/martaxi-boss/VPS/pull/679) encontrou reprodução direta com áudio inglês e uma faixa portuguesa ainda sem texto disponível. EN identifica a língua do áudio. A preferência de idioma guardada não permite reconstituir o pedido de cada sessão anterior. O catálogo tinha oito fichas de pessoas sem retrato associado.
 
@@ -41,12 +45,12 @@ Nos seis cenários de regressão do servidor, o perfil Android manteve uma liga�
 
 | Ficheiro | Acesso | PlaybackInfo anterior | PlaybackInfo atual | Primeiro byte | Primeiro byte ao avançar | Leitura de 16 MiB ao avançar |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| MKV com legenda | Inicial | 294 | 311 | 15 | 274 | 1915 |
-| MKV com legenda | Repetição | 4 | 9 | 9 | 9 | 23 |
-| MP4 sem legenda | Inicial | 1492 | 1682 | 8 | 279 | 1920 |
-| MP4 com legenda reativada | Repetição | 4 | 8 | 8 | 8 | 23 |
-| MP4 com legenda | Inicial | 1493 | 1690 | 8 | 279 | 1922 |
-| MP4 com legenda | Repetição | 4 | 8 | 9 | 10 | 21 |
+| MKV com legenda | Inicial | 311 | 298 | 9 | 275 | 1899 |
+| MKV com legenda | Repetição | 9 | 5 | 4 | 5 | 12 |
+| MP4 sem legenda | Inicial | 1682 | 1497 | 5 | 275 | 1905 |
+| MP4 com legenda reativada | Repetição | 8 | 5 | 4 | 5 | 12 |
+| MP4 com legenda | Inicial | 1690 | 1486 | 4 | 280 | 1909 |
+| MP4 com legenda | Repetição | 8 | 4 | 4 | 5 | 12 |
 
 ## Teste no televisor
 

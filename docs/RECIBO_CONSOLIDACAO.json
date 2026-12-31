@@ -1,33 +1,30 @@
 {
   "schema": 2,
-  "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
-  "native_tree": "384bbd94301627961c79a826ac152a805d7ea7d8",
-  "package_sha256": "614d52dfa8dff8778aaaf9617126aa2abf69b8476774ad9e637737205e7cc9a6",
-  "binary_sha256": "c3f100aac9c83f7f96f3532c4338932d6d9760ba1bd279ae5a02ee75b89c4f03",
-  "release_tag": "vivoapk-acceptance-debb9d1",
+  "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
+  "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
+  "package_sha256": "46a3638096e45110f162f1a643ccd1318df370eef2577d46da1892751ed363f4",
+  "binary_sha256": "54db95147ee118a38df7190fd0eab205196f55105e4596e571472ad11a2b3fbb",
+  "release_tag": "vivoapk-acceptance-fd0862b",
   "temporary_delivery_removed": true,
   "new_installation_authorized": false,
   "hygiene_receipt": {
-    "run": 53005363631,
-    "artifact": 18346268166,
-    "timestamp_utc": "2026-12-31T17:07:35.309306+00:00",
+    "run": 53024056291,
+    "artifact": 18353614061,
+    "timestamp_utc": "2026-12-31T19:18:51.657142+00:00",
     "status": "PASS",
     "receipt": "docs/RECIBO_CONSOLIDACAO.json"
   },
   "latest_physical_audit": {
-    "run": 53005363631,
-    "artifact": 18346268166,
-    "artifact_sha256": "dc15b025c10349313e25bd85e03296f70ad9c69ea0bd20d98b933f64ac73fe72",
-    "request_commit": "06ba1569b10a0a5d99b9ca5c44354cbdf270a52f",
+    "run": 53024056291,
+    "artifact": 18353614061,
+    "artifact_sha256": "b482c38bb896a65c26dedd1b4283fd49d55c4c172e5061a77c1da714ba799de0",
+    "request_commit": "0176e73074dca3681a5433372a3007d98038e356",
     "transport_conclusion": "success",
-    "process_exit_code": 0,
-    "process_signal": 0,
-    "process_exit_reason": "exited",
+    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
+    "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
     "schema": 1,
-    "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
-    "native_tree": "384bbd94301627961c79a826ac152a805d7ea7d8",
-    "binary_sha256": "c3f100aac9c83f7f96f3532c4338932d6d9760ba1bd279ae5a02ee75b89c4f03",
-    "timestamp_utc": "2026-12-31T17:07:35.309306+00:00",
+    "binary_sha256": "54db95147ee118a38df7190fd0eab205196f55105e4596e571472ad11a2b3fbb",
+    "timestamp_utc": "2026-12-31T19:18:51.657142+00:00",
     "checks": {
       "canonical_root": true,
       "active_binary_exact": true,
@@ -51,6 +48,7 @@
       "rollback_039d9e3": true,
       "rollback_82fcd73": true,
       "native_web_exact_strict_anchors": true,
+      "rollback_fd0862b": true,
       "mobile_login_orientation_local_public": true,
       "rollback_debb9d1": true,
       "tv_branding_exact_local_public": true,
@@ -71,32 +69,35 @@
       "catalogue_integrity_measured_readonly": true,
       "service_log_classified_locally": true
     },
-    "checks_total": 41,
-    "checks_passed": 41,
+    "checks_total": 42,
+    "checks_passed": 42,
     "status": "PASS",
     "web": {
       "local": "PASS",
       "public": "PASS",
       "anchors": 13,
       "obsolete_selector": false,
-      "git_blob": "01e8232089d929a5aecb3193f12b8b142a730077",
-      "sha256": "23faa929b8579f1168f89f93d33af839634b24bcc3db77351f7aee06b7bd0baf",
-      "bytes": 48459,
+      "git_blob": "ad529ea1077aec73d2d8d829a4ffceb231b589c2",
+      "sha256": "07e3fe92c94242f362f5ce448ba2fdfa1a91e5caf2512ab4229e57b4a507e846",
+      "bytes": 49387,
       "text_bytes": 8748,
       "text_sha256": "31e4c32475700ed58b9f8f06fe0fa79d51bae16035d48c669996178974c0d8a5",
       "tv_css_suffix_sha256": "0d8ef4a2df806e091c4fe055df1c90ca68d85c41552d653a064f049502ef7fef"
     },
+    "process_exit_code": 0,
+    "process_signal": 0,
+    "process_exit_reason": "exited",
     "pass": true
   },
   "independent_hygiene_current": "PASS",
   "vod_validation": {
     "status": "PASS_SYNTHETIC_MEDIA_ONLY",
     "physical_client_acceptance": "NOT_RUN",
-    "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
-    "native_tree": "384bbd94301627961c79a826ac152a805d7ea7d8",
-    "ci_head_commit": "09d2021fce30b7edfcc73cc41bb468bcd9280201",
-    "run": 52998618350,
-    "job": 164098959671,
+    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
+    "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
+    "ci_head_commit": "a23ad04275041ac6a7fac905dc7e03da3259fd9c",
+    "run": 53019535219,
+    "job": 164169074283,
     "fixture_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
     "subtitles_per_title": 12,
     "audio_tracks_per_title": 2,
@@ -105,7 +106,6 @@
     "web_vtt_and_track_events": "PASS",
     "long_media": {
       "status": "PASS_SYNTHETIC_MEDIA_ONLY",
-      "physical_client_acceptance": "NOT_RUN",
       "fixture_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe",
       "scenarios": 6,
       "mp4_embedded_tracks": 30,
@@ -113,6 +113,7 @@
       "origin_peak": 1,
       "video_exact": true,
       "seek_exact": true,
+      "physical_client_acceptance": "NOT_RUN",
       "observations": [
         {
           "direct": true,
@@ -127,21 +128,21 @@
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "cold",
-          "playback_info_ms": 311,
+          "playback_info_ms": 298,
           "playback_info_status": 200,
           "protocol": "File",
           "quota_checks": 13,
-          "seek_16mib_ms": 1915,
+          "seek_16mib_ms": 1899,
           "seek_exact": true,
-          "seek_first_byte_ms": 274,
-          "seek_max_gap_ms": 102,
+          "seek_first_byte_ms": 275,
+          "seek_max_gap_ms": 101,
           "selected_subtitle": 2,
           "subtitle_tracks": 27,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 15,
-          "video_max_gap_ms": 375,
-          "video_read_2mib_ms": 391,
+          "video_first_byte_ms": 9,
+          "video_max_gap_ms": 384,
+          "video_read_2mib_ms": 394,
           "video_status": 206
         },
         {
@@ -149,29 +150,29 @@
           "embedded_tracks": 27,
           "external_tracks": 0,
           "kind": "mkv_selected",
-          "origin_bytes_before_info": 98304,
-          "origin_bytes_total": 196608,
+          "origin_bytes_before_info": 65536,
+          "origin_bytes_total": 98304,
           "origin_calls_before_info": 0,
           "origin_calls_total": 0,
           "origin_handler_peak": 1,
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "repeat",
-          "playback_info_ms": 9,
+          "playback_info_ms": 5,
           "playback_info_status": 200,
           "protocol": "File",
           "quota_checks": 17,
-          "seek_16mib_ms": 23,
+          "seek_16mib_ms": 12,
           "seek_exact": true,
-          "seek_first_byte_ms": 9,
+          "seek_first_byte_ms": 5,
           "seek_max_gap_ms": 0,
           "selected_subtitle": 28,
           "subtitle_tracks": 27,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 9,
+          "video_first_byte_ms": 4,
           "video_max_gap_ms": 0,
-          "video_read_2mib_ms": 9,
+          "video_read_2mib_ms": 5,
           "video_status": 206
         },
         {
@@ -187,21 +188,21 @@
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "cold",
-          "playback_info_ms": 1682,
+          "playback_info_ms": 1497,
           "playback_info_status": 200,
           "protocol": "File",
           "quota_checks": 34,
-          "seek_16mib_ms": 1920,
+          "seek_16mib_ms": 1905,
           "seek_exact": true,
-          "seek_first_byte_ms": 279,
-          "seek_max_gap_ms": 101,
+          "seek_first_byte_ms": 275,
+          "seek_max_gap_ms": 106,
           "selected_subtitle": -1,
           "subtitle_tracks": 30,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 8,
-          "video_max_gap_ms": 158,
-          "video_read_2mib_ms": 168,
+          "video_first_byte_ms": 5,
+          "video_max_gap_ms": 160,
+          "video_read_2mib_ms": 167,
           "video_status": 206
         },
         {
@@ -210,28 +211,28 @@
           "external_tracks": 0,
           "kind": "mp4_disabled",
           "origin_bytes_before_info": 65536,
-          "origin_bytes_total": 163840,
+          "origin_bytes_total": 98304,
           "origin_calls_before_info": 0,
           "origin_calls_total": 0,
           "origin_handler_peak": 1,
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "repeat",
-          "playback_info_ms": 8,
+          "playback_info_ms": 5,
           "playback_info_status": 200,
           "protocol": "File",
           "quota_checks": 38,
-          "seek_16mib_ms": 23,
+          "seek_16mib_ms": 12,
           "seek_exact": true,
-          "seek_first_byte_ms": 8,
+          "seek_first_byte_ms": 5,
           "seek_max_gap_ms": 0,
           "selected_subtitle": 6,
           "subtitle_tracks": 30,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 8,
+          "video_first_byte_ms": 4,
           "video_max_gap_ms": 0,
-          "video_read_2mib_ms": 8,
+          "video_read_2mib_ms": 5,
           "video_status": 206
         },
         {
@@ -247,21 +248,21 @@
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "cold",
-          "playback_info_ms": 1690,
+          "playback_info_ms": 1486,
           "playback_info_status": 200,
           "protocol": "File",
-          "quota_checks": 55,
-          "seek_16mib_ms": 1922,
+          "quota_checks": 54,
+          "seek_16mib_ms": 1909,
           "seek_exact": true,
-          "seek_first_byte_ms": 279,
-          "seek_max_gap_ms": 102,
+          "seek_first_byte_ms": 280,
+          "seek_max_gap_ms": 103,
           "selected_subtitle": 6,
           "subtitle_tracks": 30,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 8,
-          "video_max_gap_ms": 160,
-          "video_read_2mib_ms": 170,
+          "video_first_byte_ms": 4,
+          "video_max_gap_ms": 167,
+          "video_read_2mib_ms": 171,
           "video_status": 206
         },
         {
@@ -270,62 +271,130 @@
           "external_tracks": 0,
           "kind": "mp4_selected",
           "origin_bytes_before_info": 65536,
-          "origin_bytes_total": 163840,
+          "origin_bytes_total": 98304,
           "origin_calls_before_info": 0,
           "origin_calls_total": 0,
           "origin_handler_peak": 1,
           "origin_multirange_attempts": 0,
           "origin_peak_after_seek": 1,
           "phase": "repeat",
-          "playback_info_ms": 8,
+          "playback_info_ms": 4,
           "playback_info_status": 200,
           "protocol": "File",
-          "quota_checks": 59,
-          "seek_16mib_ms": 21,
+          "quota_checks": 58,
+          "seek_16mib_ms": 12,
           "seek_exact": true,
-          "seek_first_byte_ms": 10,
+          "seek_first_byte_ms": 5,
           "seek_max_gap_ms": 0,
           "selected_subtitle": 35,
           "subtitle_tracks": 30,
           "video_bytes": 2097152,
           "video_exact": true,
-          "video_first_byte_ms": 9,
+          "video_first_byte_ms": 4,
           "video_max_gap_ms": 0,
-          "video_read_2mib_ms": 9,
+          "video_read_2mib_ms": 4,
           "video_status": 206
         }
       ]
     }
   },
   "client_verification": {
-    "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
-    "test_pr": 48,
-    "test_pr_head": "f9eceafa116d8047b6fc90e55de78e5609fa273a",
+    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
+    "test_pr": 51,
+    "test_pr_head": "d76c2d6921de2947cea0924a781abcab27aa70b7",
     "hardware_acceptance": "NOT_RUN",
     "media": "synthetic",
     "workflows": [
       {
-        "file": "vivoapk-subtitle-check.yml",
-        "run": 52993553480,
+        "file": "vivoapk-smart-tv.yml",
+        "run": 53015872211,
         "jobs": [
           {
-            "job": 164081910686,
-            "name": "episode",
+            "job": 164161771880,
+            "name": "Jellyfin tizen FHD - playback and screen checks",
+            "result": "success"
+          },
+          {
+            "job": 164161773516,
+            "name": "Jellyfin tizen UHD - playback and screen checks",
+            "result": "success"
+          },
+          {
+            "job": 164161774322,
+            "name": "Jellyfin webos FHD - playback and screen checks",
+            "result": "success"
+          },
+          {
+            "job": 164161845482,
+            "name": "Jellyfin tizen FHD-stock - playback and screen checks",
             "result": "success"
           }
         ]
       },
       {
         "file": "vivoapk-client-matrix.yml",
-        "run": 52993553615,
+        "run": 53015871714,
         "jobs": [
           {
-            "job": 164081910940,
+            "job": 164156805833,
             "name": "delivery",
             "result": "success"
           },
           {
-            "job": 164083287356,
+            "job": 164157965612,
+            "name": "apple / apple",
+            "result": "success"
+          }
+        ]
+      },
+      {
+        "file": "vivoapk-web-text.yml",
+        "run": 53015871608,
+        "jobs": [
+          {
+            "job": 164156805047,
+            "name": "route",
+            "result": "success"
+          },
+          {
+            "job": 164157584462,
+            "name": "browser (macos-15)",
+            "result": "success"
+          },
+          {
+            "job": 164157584463,
+            "name": "browser (ubuntu-24.04)",
+            "result": "success"
+          },
+          {
+            "job": 164157584597,
+            "name": "browser (windows-2025)",
+            "result": "success"
+          }
+        ]
+      },
+      {
+        "file": "vivoapk-subtitle-check.yml",
+        "run": 53015871665,
+        "jobs": [
+          {
+            "job": 164156806467,
+            "name": "episode",
+            "result": "success"
+          }
+        ]
+      },
+      {
+        "file": "vivoapk-stock.yml",
+        "run": 53015871589,
+        "jobs": [
+          {
+            "job": 164156805267,
+            "name": "integrated",
+            "result": "success"
+          },
+          {
+            "job": 164160894931,
             "name": "apple / apple",
             "result": "success"
           }
@@ -333,102 +402,34 @@
       },
       {
         "file": "vivoapk-desktop-av.yml",
-        "run": 52993553471,
+        "run": 53015871618,
         "jobs": [
           {
-            "job": 164081910383,
-            "name": "media",
-            "result": "success"
-          },
-          {
-            "job": 164082347050,
+            "job": 164164353044,
             "name": "desktop (macos-15)",
             "result": "success"
           },
           {
-            "job": 164082347165,
-            "name": "desktop (ubuntu-24.04)",
+            "job": 164164354296,
+            "name": "media",
             "result": "success"
           },
           {
-            "job": 164082347198,
+            "job": 164164354743,
             "name": "desktop (windows-2025)",
             "result": "success"
-          }
-        ]
-      },
-      {
-        "file": "vivoapk-smart-tv.yml",
-        "run": 52993553464,
-        "jobs": [
-          {
-            "job": 164084369034,
-            "name": "Jellyfin tizen FHD - playback and screen checks",
-            "result": "success"
           },
           {
-            "job": 164084370116,
-            "name": "Jellyfin webos FHD - playback and screen checks",
-            "result": "success"
-          },
-          {
-            "job": 164084371233,
-            "name": "Jellyfin tizen FHD-stock - playback and screen checks",
-            "result": "success"
-          },
-          {
-            "job": 164084453186,
-            "name": "Jellyfin tizen UHD - playback and screen checks",
-            "result": "success"
-          }
-        ]
-      },
-      {
-        "file": "vivoapk-web-text.yml",
-        "run": 52993553458,
-        "jobs": [
-          {
-            "job": 164106152363,
-            "name": "browser (macos-15)",
-            "result": "success"
-          },
-          {
-            "job": 164106153537,
-            "name": "route",
-            "result": "success"
-          },
-          {
-            "job": 164106154246,
-            "name": "browser (ubuntu-24.04)",
-            "result": "success"
-          },
-          {
-            "job": 164106226648,
-            "name": "browser (windows-2025)",
-            "result": "success"
-          }
-        ]
-      },
-      {
-        "file": "vivoapk-stock.yml",
-        "run": 52993553789,
-        "jobs": [
-          {
-            "job": 164086243902,
-            "name": "integrated",
-            "result": "success"
-          },
-          {
-            "job": 164090860625,
-            "name": "apple / apple",
+            "job": 164164413961,
+            "name": "desktop (ubuntu-24.04)",
             "result": "success"
           }
         ]
       }
     ],
     "android": {
-      "run": 52993553789,
-      "job": 164086243902,
+      "run": 53015871589,
+      "job": 164156805267,
       "success": true,
       "apk": "2.7.3",
       "api": 35,
@@ -454,10 +455,21 @@
         "en"
       ],
       "consecutive_matches": 3,
-      "previous_attempt": "MP4 off state not confirmed in job 164081911723. The unchanged rerun passed."
+      "first_back": {
+        "formats": [
+          "MKV",
+          "MP4"
+        ],
+        "details": "1920x1080",
+        "samples_per_format": 3,
+        "player_closed": true
+      },
+      "second_back": {
+        "library": "1920x1080"
+      }
     },
     "mobile_web": {
-      "job": 164081910848,
+      "job": 164161774322,
       "engine": "Chromium",
       "visible_native_links": 3,
       "scenarios": [
@@ -501,19 +513,26 @@
           "iphone",
           "844x390"
         ]
+      ],
+      "portrait_display": [
+        "390x844",
+        "844x390",
+        "820x1180",
+        "1180x820",
+        "900x1440"
       ]
     },
     "iphone_simulator": [
       {
-        "run": 52993553615,
-        "job": 164083287356,
+        "run": 53015871714,
+        "job": 164157965612,
         "confirmed_portuguese_cues": 6,
         "simulator": "AVPlayer",
         "synthetic": true
       },
       {
-        "run": 52993553789,
-        "job": 164090860625,
+        "run": 53015871589,
+        "job": 164160894931,
         "confirmed_portuguese_cues": 4,
         "simulator": "AVPlayer",
         "synthetic": true
@@ -521,25 +540,50 @@
     ],
     "apple_orientation": "Tested with the official JS bridge and mocked OS. No physical orientation test. iPad does not expose the iPhone rotation-lock switch.",
     "tv": {
-      "run": 52993553464,
+      "run": 53015872211,
       "synthetic": true,
       "hardware": "NOT_RUN",
       "profiles": [
         "Jellyfin tizen FHD - playback and screen checks",
+        "Jellyfin tizen UHD - playback and screen checks",
         "Jellyfin webos FHD - playback and screen checks",
-        "Jellyfin tizen FHD-stock - playback and screen checks",
-        "Jellyfin tizen UHD - playback and screen checks"
-      ],
-      "prior_attempt": "Tizen FHD timed out waiting for a SubRip cue. The unchanged rerun passed."
+        "Jellyfin tizen FHD-stock - playback and screen checks"
+      ]
     },
     "desktop": {
-      "run": 52993553471,
-      "hosted_web_run": 52993553458,
-      "macos_web_job": 164106152363
-    }
+      "run": 53015871618,
+      "hosted_web_run": 53015871608,
+      "macos_web_job": 164157584462
+    },
+    "retests": [
+      {
+        "run": 53015872211,
+        "jobs": [
+          164156807213,
+          164156807733
+        ],
+        "reason": "The first Tizen FHD run timed out waiting for a SubRip cue after seek. The webOS suite timed out opening the manual iPhone login. Both jobs were retried with unchanged code and checks."
+      },
+      {
+        "run": 53015872211,
+        "jobs": [
+          164159364841
+        ],
+        "reason": "The Tizen FHD check for a Portuguese SubRip cue after seek timed out a second time. The same native tree passed in job 164153590768. Retested the failed profile without changing the assertions."
+      },
+      {
+        "run": 53015871618,
+        "jobs": [
+          164157085787
+        ],
+        "reason": "macOS desktop job cancelled in the queue after 15 min with no runner and no steps started. Same test requested again."
+      }
+    ]
   },
   "source_comparison": {
     "livetree": {
+      "previous": "debb9d188bacf103009787c62ef1704d92f60c31",
+      "candidate": "fd0862b6b51027b2a356427becfba6de3bca737d",
       "files": 3726,
       "unchanged": 3724,
       "added": 0,
@@ -550,8 +594,6 @@
       ],
       "common_hls": 78,
       "common_media": 15,
-      "previous": "c1c8fc7aa1297abae9497e9f21d59255e02eafa9",
-      "candidate": "debb9d188bacf103009787c62ef1704d92f60c31",
       "changed": 2,
       "changedtests": 1,
       "same_decision": true,
@@ -566,14 +608,15 @@
       "repository": "jellyfin/jellyfin-web",
       "revision": "0a580ce8df89282dfd120b6d5efb8e106da23bd5",
       "version": "12.4"
-    }
+    },
+    "android": "jellyfin/jellyfin-android@9a5f9be6a76da47ca07733b982a12dbd0f75539b",
+    "ios": "jellyfin/jellyfin-ios@78bc20a0a63aec2b0f96d7ed2eaea4a2f9f9d40f"
   },
   "review_closure": {
     "date": "2026-12-31",
-    "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
+    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
     "physical_client_matrix_confirmed": false,
-    "vps_cleanup_commit": "7dea9c79edb521aaa75dfe5ac44345b5128c00e5",
-    "vps_maintenance_restored": "4ad542e69888db3608ce2977209cf58c6f8fdf7f",
-    "prior_authenticated_playback": "https://github.com/martaxi-boss/Vivoapk/blob/09d2021fce30b7edfcc73cc41bb468bcd9280201/docs/ESTADO_PRODUCAO.md"
+    "vps_cleanup_commit": "352fbb4e1dfccabe333f04a2a084e7ddae9890c3",
+    "prior_authenticated_playback": "https://github.com/martaxi-boss/Vivoapk/blob/db22429f0a7af88388d8447e70c16d2922a5ab79/docs/ESTADO_PRODUCAO.md"
   }
 }

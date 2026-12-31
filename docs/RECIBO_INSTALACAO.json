@@ -1,16 +1,16 @@
 {
   "schema": 2,
-  "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
-  "native_tree": "384bbd94301627961c79a826ac152a805d7ea7d8",
-  "release_run": 52998618350,
+  "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
+  "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
+  "release_run": 53019535219,
   "install_date": "2026-12-31",
-  "vps_update_run": 53004482485,
-  "vps_update_request_commit": "5a22d4a746131e4f7f76289ced5afbcdae486aac",
+  "vps_update_run": 53023819018,
+  "vps_update_request_commit": "d297966f1ebbc3a97d1b82a10769a9f00b388df2",
   "transport_conclusion": "success",
-  "original_artifact": 18346023190,
-  "artifact_sha256": "b86b52a5b6292aff72a724312d1de388624dc5f6b43e7e42391c28ccdb902067",
-  "evidence": "The active executable matches the tested binary. Idle state was reconfirmed before restart. The previous binary was preserved. The local and public responses match for mobile Home, subtitles and TV branding.",
-  "timestamp_utc": "2026-12-31T17:02:00.968168+00:00",
+  "original_artifact": 18354925434,
+  "artifact_sha256": "d2fb970c3397dca447f3234d007eb399eeaeef4bd7c80ee554a4d7f060316c42",
+  "evidence": "Running executable, preserved recovery, exact menu and subtitle scripts, orientation on return to details and TV branding checked locally and over public HTTPS.",
+  "timestamp_utc": "2026-12-31T19:17:24.451359+00:00",
   "checks": {
     "baseline_and_recovery": true,
     "exact_candidate_verified": true,
@@ -20,6 +20,8 @@
     "idle_reconfirmed_at_restart": true,
     "exact_mobile_login_orientation_local_public": true,
     "previous_recovery_c1c8fc7": true,
+    "back_to_details_local_public": true,
+    "previous_recovery_debb9d1": true,
     "exact_tv_markup_and_remote_keys": true,
     "exact_tv_branding_local_public": true,
     "previous_recovery_88ce303": true,
@@ -75,13 +77,13 @@
     "staging": 0,
     "no_git_checkout": true
   },
+  "real_client_acceptance": "NOT_RUN",
   "independent_hygiene_receipt": {
-    "run": 53005363631,
-    "artifact": 18346268166,
-    "timestamp_utc": "2026-12-31T17:07:35.309306+00:00",
+    "run": 53024056291,
+    "artifact": 18353614061,
+    "timestamp_utc": "2026-12-31T19:18:51.657142+00:00",
     "status": "PASS",
     "receipt": "docs/RECIBO_CONSOLIDACAO.json"
   },
-  "real_client_acceptance": "NOT_RUN",
-  "previous_version_receipt": "archive/c1c8fc7/RECIBO_INSTALACAO.json"
+  "previous_version_receipt": "archive/debb9d1/RECIBO_INSTALACAO.json"
 }
