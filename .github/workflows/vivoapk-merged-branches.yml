@@ -33,7 +33,7 @@ jobs:
           [[ "$main" =~ ^[0-9a-f]{40}$ ]]
           # A new batch needs reviewed PR numbers in this exact workflow.
           # An empty batch checks and retires only the current maintenance PR.
-          prs=(45)
+          prs=()
           if test "$GITHUB_EVENT_NAME" = push; then
             test "$GITHUB_SHA" = "$main"
             own=$(gh api "$repo/commits/$main/pulls" | jq -er --arg sha "$main" --arg repo "$GITHUB_REPOSITORY" '
@@ -73,14 +73,10 @@ jobs:
           for pr in "${prs[@]}"; do
             row=$(gh api "$repo/pulls/$pr")
             branch=$(jq -er --arg repo "$GITHUB_REPOSITORY" 'select(.merged and .base.ref=="main" and .head.repo.full_name==$repo) | .head.ref' <<< "$row")
+            [[ "$branch" =~ ^(chore/vivoapk-|candidate/android-|fix/vivoapk-)[a-z0-9-]+$ ]]
             head=$(jq -er '.head.sha' <<< "$row")
             merge=$(jq -er '.merge_commit_sha' <<< "$row")
             [[ "$head" =~ ^[0-9a-f]{40}$ && "$merge" =~ ^[0-9a-f]{40}$ ]]
-            # Pin the reviewed TV jobs to the merged branch, head and merge commit.
-            case "$pr" in
-              45) test "$branch" = "vivoapk/tv-subrip-elenco-20261231" && test "$head" = "3dd80af3f8250805ced916395f1f59569c781c46" && test "$merge" = "ce98a3ba6f63072bdc543ecf2b3317f9b9d38fc5" || exit 1 ;;
-              *) [[ "$branch" =~ ^(chore/vivoapk-|candidate/android-|fix/vivoapk-)[a-z0-9-]+$ ]] ;;
-            esac
             ref="refs/heads/$branch"
             actual=$(git ls-remote origin "$ref" | cut -f1)
             if test -z "$actual"; then continue; fi
