@@ -6,16 +6,50 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
   for(const [name,ua,width,height] of [
     ['desktop','',1440,900],
     ['portrait-display','',900,1440],
+    ['android-tablet','Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36',800,1280],
+    ['ipad','Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',820,1180],
     ['android','Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36',412,892],
     ['iphone','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',844,390]
   ]){
     step('web-'+name+'-login')
+    const tablet=name==='android-tablet'||name==='ipad'
+    const note=(event,...values)=>report((tablet?'TABLET_':'')+event,...values)
     const ctx=await browser.newContext({locale:'pt-PT',serviceWorkers:'block',viewport:{width,height},
       ...(ua?{userAgent:ua,isMobile:true,hasTouch:true}:{})})
     try{
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
       const page=await ctx.newPage()
       page.setDefaultTimeout(11000)
+      // Measure the real return navigation with a passive in-page probe.
+      // Keep geometry counters only. A reload must not discard a bad sample.
+      async function returnTo(target,label){
+        await page.evaluate(()=>{
+          const counts=window.vivoTestReturn={wide:0,bad:0}
+          function sample(){
+            if(window.vivoTestReturn!==counts)return
+            const b=document.body,box=b.getBoundingClientRect()
+            const fits=Math.abs(box.left)<2&&Math.abs(box.top)<2&&
+              Math.abs(box.right-innerWidth)<2&&Math.abs(box.bottom-innerHeight)<2
+            const horizontal=b.clientWidth>=b.clientHeight&&
+              Math.abs(b.clientWidth-Math.max(innerWidth,innerHeight))<2
+            if(fits&&horizontal)counts.wide++
+            else counts.bad++
+            requestAnimationFrame(sample)
+          }
+          sample()
+        })
+        await page.goBack()
+        await target.waitFor()
+        const result=await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>{
+          requestAnimationFrame(()=>{
+            const counts=window.vivoTestReturn
+            delete window.vivoTestReturn
+            r(counts||null)
+          })
+        })))
+        report('WEB_BACK',name,label,JSON.stringify(result))
+        assert(result&&result.wide>=2&&result.bad===0)
+      }
       // In a portrait viewport the entire Web page must be usable in
       // landscape without a native orientation API, including sign-in.
       async function frame(w,h){
@@ -52,14 +86,15 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
       await tiles.nth(2).waitFor()
       const mode=await page.evaluate(()=>document.documentElement.classList.contains('layout-mobile')?'mobile':document.documentElement.classList.contains('layout-desktop')?'desktop':'other')
       report('WEB_LAYOUT',name,mode)
-      assert.equal(mode,ua?'mobile':'desktop')
+      if(tablet)assert(['mobile','desktop'].includes(mode))
+      else assert.equal(mode,ua?'mobile':'desktop')
       assert.deepEqual(await tiles.evaluateAll(nodes=>nodes.map(n=>n.dataset.collectiontype)),['livetv','movies','tvshows'])
       // Measure the native links before clicking. A test that scrolls them
       // into view first would miss the original clipped row on the phone.
       if(ua||name==='portrait-display'){
         // Include the wide phone aspect ratio in both directions, at
         // physical resolution and at its equivalent 360px CSS width.
-        for(const [w,h] of [[390,844],[844,390],[820,1180],[1180,820],
+        for(const [w,h] of tablet?[[width,height],[height,width],[width,height]]:[[390,844],[844,390],[820,1180],[1180,820],
           [864,1920],[1920,864],[360,800],[800,360],[width,height]]){
           step('web-'+name+'-fit-'+w+'x'+h)
           await frame(w,h)
@@ -96,10 +131,10 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
               const body=document.querySelector('#indexPage:not(.hide) #homeTab')?.closest('main.MuiBox-root')
               return bar && body ? [bar.offsetHeight,body.offsetTop,body.clientHeight] : null
             })
-            if(geometry)report('ROTATED_TOOLBAR',name,w+'x'+h,geometry.join('/'))
+            if(geometry)note('ROTATED_TOOLBAR',name,w+'x'+h,geometry.join('/'))
           }
-          if(h>w)report('LANDSCAPE_LAYOUT',name,w+'x'+h,'hit=3')
-          report(ua?'MOBILE_LIBRARY_FIT':'PORTRAIT_DISPLAY_FIT',name,w+'x'+h,'visible=3')
+          if(h>w)note('LANDSCAPE_LAYOUT',name,w+'x'+h,'hit=3')
+          note(ua?'MOBILE_LIBRARY_FIT':'PORTRAIT_DISPLAY_FIT',name,w+'x'+h,'visible=3')
         }
       }else assert.equal(await page.locator('[data-vivoapk-libraries]').count(),0)
       for(const type of ['movies','tvshows','livetv']){
@@ -117,17 +152,28 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
         assert.deepEqual(kinds,{movies:['Movie','Movie','Movie'],tvshows:['Series'],livetv:['TvChannel']}[type])
         assert.equal(await panel.getByRole('button',{name:'Favoritos',exact:true}).count(),1)
         assert.equal(await panel.getByRole('button',{name:'Continuar a ver',exact:true}).count(),type==='livetv'?0:1)
-        report('WEB_PANEL',name,type,'items='+kinds.length,'panels=1')
+        note('WEB_PANEL',name,type,'items='+kinds.length,'panels=1')
         if(ua||name==='portrait-display'){
-          await frame(844,390)
-          await frame(390,844)
+          await frame(Math.max(width,height),Math.min(width,height))
+          await frame(Math.min(width,height),Math.max(width,height))
           await panel.first().waitFor()
         }
-        await page.goBack()
-        await tiles.nth(2).waitFor()
+        // Match the exact path in the official client. Opening a title
+        // changes the route and must not drop the document's landscape layout.
+        if(type==='movies'&&(ua||name==='portrait-display')){
+          step('web-'+name+'-details-back')
+          const movie=panel.locator('.vivoapkGroupCard[data-type="Movie"]').first()
+          if(ua)await movie.tap()
+          else await movie.click()
+          await page.locator('.btnPlay:visible').first().waitFor()
+          await frame(Math.min(width,height),Math.max(width,height))
+          await returnTo(panel.first(),'details-to-movies')
+          assert.equal(await panel.count(),1)
+        }
+        await returnTo(tiles.nth(2),type+'-to-home')
         if(ua||name==='portrait-display'){
           step('web-'+name+'-'+type+'-return')
-          await frame(390,844)
+          await frame(Math.min(width,height),Math.max(width,height))
           await page.waitForFunction(()=>{
             const cards=[...document.querySelectorAll('#indexPage:not(.hide) #homeTab [data-vivoapk-libraries="1"] .card .cardContent')]
             return cards.length===3&&cards.every(n=>{
@@ -136,7 +182,7 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
                 document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2)?.closest('.card')===n.closest('.card')
             })
           })
-          report('LANDSCAPE_RETURN',name,type,'visible=3')
+          note('LANDSCAPE_RETURN',name,type,'visible=3')
         }
       }
     }catch(error){

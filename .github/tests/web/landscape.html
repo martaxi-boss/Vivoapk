@@ -54,6 +54,27 @@ async function checkSurface(){
       pass=true
       break
     }
+    // Even when the native host refuses to rotate, Back may not expose a
+    // portrait page. Check the first layout after each navigation signal,
+    // before waiting for a later resize to correct it.
+    function verify(stage){
+      const bounds=d.body.getBoundingClientRect()
+      if(d.body.clientWidth<d.body.clientHeight||
+          Math.abs(d.body.clientWidth-Math.max(width,height))>1||
+          Math.abs(d.body.clientHeight-Math.min(width,height))>1||
+          Math.abs(bounds.left)>1||Math.abs(bounds.top)>1||
+          Math.abs(bounds.right-width)>1||Math.abs(bounds.bottom-height)>1)
+        throw Error('return-'+stage+'-'+width+'x'+height)
+    }
+    for(const stage of ['details','library','home']){
+      if(stage==='details')d.dispatchEvent(new w.Event('fullscreenchange'))
+      w.dispatchEvent(new w.PopStateEvent('popstate'))
+      d.dispatchEvent(new w.Event('polyfinpagechange'))
+      d.dispatchEvent(new w.Event('viewshow'))
+      verify(stage)
+      await pause(40)
+      verify(stage)
+    }
     if(!pass)throw Error('viewport-'+width+'x'+height+'-'+d.querySelector('main').offsetTop+'-'+d.querySelector('main').clientHeight)
   }
   if(hits!==5)throw Error('controls')

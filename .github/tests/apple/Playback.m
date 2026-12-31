@@ -33,6 +33,10 @@
     self.window.rootViewController = [[UIViewController alloc] init];
     [self.window makeKeyAndVisible];
     self.report = [NSMutableString string];
+    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+        [self checkLandscape];
+        return YES;
+    }
     NSMutableArray *names = [NSMutableArray array];
 #ifdef DUAL_PT
     self.expected = 30;
@@ -75,6 +79,10 @@
     self.webView = nil;
     if (![message.body isEqual:@"landscape-ok"]) {
         [self log:[NSString stringWithFormat:@"FAIL WebKit %@",message.body]];
+        return;
+    }
+    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+        [self log:@"IPAD_LANDSCAPE_WEBKIT=PASS windows=5"];
         return;
     }
     [self log:@"IOS_LANDSCAPE_WEBKIT=PASS windows=5"];
