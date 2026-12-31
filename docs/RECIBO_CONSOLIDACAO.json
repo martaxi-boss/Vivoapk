@@ -19,11 +19,11 @@
     "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
     "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
     "binary_sha256": "fa0ebe6ea96ef03f3af1284694382b6ed1c25cdef13d418a765eb6df9b3dc99a",
-    "run": 52882346192,
-    "artifact": 18294678710,
-    "request_commit": "4b48918996c968220348b5d6f7677c10aa99f71d",
-    "artifact_sha256": "865be1bae42e5be6f2d3594a77640a50b56fd9bcd067b2be9ec0b1e5c67c015b",
-    "timestamp_utc": "2026-12-31T01:56:09.697812+00:00",
+    "run": 52947703872,
+    "artifact": 18322522177,
+    "request_commit": "6844ae3ebd8b0b81c5ef4eb5b1d0baee579caf48",
+    "artifact_sha256": "29c30968be817a2a5ab50fbbe95f02a122982e778856f1885e90afb6abc6749e",
+    "timestamp_utc": "2026-12-31T10:25:45.644492+00:00",
     "checks": {
       "canonical_root": true,
       "active_binary_exact": true,
@@ -54,10 +54,16 @@
       "rollback_67d0f24": true,
       "subtitle_inspection_readonly": true,
       "source_counters_readonly": true,
-      "track_order_readonly": true
+      "track_order_readonly": true,
+      "storage_accounted": true,
+      "three_rounds_of_public_probes": true,
+      "no_fatal_event_in_sample": true,
+      "postgresql_size_readonly": true,
+      "catalogue_integrity_measured_readonly": true,
+      "service_log_classified_locally": true
     },
-    "checks_total": 30,
-    "checks_passed": 30,
+    "checks_total": 36,
+    "checks_passed": 36,
     "process_exit_code": 0,
     "process_signal": 0,
     "process_exit_reason": "exited",
@@ -971,5 +977,332 @@
       "live_advance_s": 7.021,
       "physical": false
     }
+  },
+  "final_review_20261231": {
+    "production_changed": false,
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+    "comparison": {
+      "polyfin_base": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+      "polyfin_reference": "dc6dcdb7d508341b6c96c42d442ecdc73c98f15b",
+      "polyfin_version": "v0.183.0",
+      "jellyfin_server": "83d0d0e7f76e23e2e085c8ff67d28b772d35967d",
+      "jellyfin_web": "0a580ce8df89282dfd120b6d5efb8e106da23bd5",
+      "jellyfin_version": "v12.4",
+      "comparison_type": "source_and_client_profiles",
+      "equal_environment_speed_comparison": "NOT_RUN",
+      "base_files": {
+        "same": 3546,
+        "modified": 97,
+        "added": 83,
+        "removed": 0,
+        "hls_unchanged": 78,
+        "media_unchanged": 15,
+        "decide_go_unchanged": true
+      }
+    },
+    "prior_inventory": {
+      "run": 52944654926,
+      "artifact": 18320233789,
+      "artifact_sha256": "dbfc8fb4ce1e6e4d7a7b31ea487e87f38538228493af804bd1c6f74224c26059",
+      "request_commit": "dbbd0a50d68f5a008a13404799d9bab7f5298ed5",
+      "timestamp_utc": "2026-12-31T10:04:11.454940+00:00",
+      "checks_passed": 34,
+      "checks_total": 34,
+      "free_bytes": 26228981760,
+      "database_bytes": 763001879,
+      "enabled_sources": 2
+    },
+    "delivery_cleanup": {
+      "run": 52946072739,
+      "artifact": 18322560973,
+      "artifact_sha256": "5b969eb6ef4703edc0e96a7a7475866f869755894035b4b916006cb84c8d49e2",
+      "request_commit": "ef584c89e2a0c91f9945244bc187bb78e4d44fe8",
+      "timestamp_utc": "2026-12-31T10:14:09.973156+00:00",
+      "checks_passed": 35,
+      "checks_total": 35,
+      "allowlisted": 87,
+      "absent": 0,
+      "retained": 0,
+      "removed": 87,
+      "bytes": 977404,
+      "blocks_bytes": 1159168,
+      "verified_absent": 87,
+      "scope": "verified, completed, Git-backed VivoAPK transport requests older than 24h only",
+      "response_archives_retained": true
+    },
+    "catalogue_recheck": {
+      "run": 52946611680,
+      "artifact": 18321807788,
+      "artifact_sha256": "2e07b3cb5e4913f6a31f01dc5c5a99ec46c6a76534180e3d76767a09f413f12c",
+      "request_commit": "c3d8ae5d1d8e74df332ee135c689831aba72bc43",
+      "timestamp_utc": "2026-12-31T10:17:52.890260+00:00",
+      "checks_passed": 35,
+      "checks_total": 35
+    },
+    "rejected_capture": {
+      "run": 52947259940,
+      "status": "REJECTED_TRUNCATED",
+      "superseded_by": 52947703872
+    },
+    "verified_snapshot": {
+      "run": 52947703872,
+      "artifact": 18322522177,
+      "artifact_sha256": "29c30968be817a2a5ab50fbbe95f02a122982e778856f1885e90afb6abc6749e",
+      "request_commit": "6844ae3ebd8b0b81c5ef4eb5b1d0baee579caf48",
+      "timestamp_utc": "2026-12-31T10:25:45.644492+00:00",
+      "checks_passed": 36,
+      "checks_total": 36,
+      "free_bytes": 26013229056,
+      "project_bytes": 3554848768,
+      "read_cache_bytes": 1955504128,
+      "rollback_bytes": 1213407232,
+      "rollback_directories": 20,
+      "db_bytes": 893426711,
+      "locks_waiting": 0,
+      "service_auto_restarts": 0,
+      "sources": {
+        "enabled_valid": 3,
+        "successful_last_13h": 3,
+        "errors_on_active": 0
+      },
+      "catalogue_integrity": {
+        "readonly": true,
+        "eligible_totals": {
+          "eligible_sources": 3,
+          "populated_sources": 3,
+          "movies": 284844,
+          "series": 113994,
+          "channels": 41732
+        },
+        "title_key_overlap": 0,
+        "channel_key_overlap": 0,
+        "title_sets_without_ref": 0,
+        "aux_sets_without_ref": 0,
+        "wrong_owner_refs": 0,
+        "physical_title_rows": 398838,
+        "physical_channel_rows": 41732,
+        "physical_programme_rows": 0
+      },
+      "service_messages_8h_cap_2500": {
+        "lines": 3,
+        "warn": 3,
+        "live_list": 3,
+        "ctx_canceled": 3,
+        "live_list_ctx_canceled": 3,
+        "warning": 3
+      },
+      "public_probe_ms": {
+        "measures": [
+          "ttfb",
+          "total"
+        ],
+        "scope": "VPS-side public metadata and web, not media playback",
+        "local": [
+          [
+            0.95,
+            1.01
+          ],
+          [
+            0.78,
+            0.84
+          ],
+          [
+            1.34,
+            1.45
+          ]
+        ],
+        "https": [
+          [
+            55.49,
+            55.6
+          ],
+          [
+            235.09,
+            235.14
+          ],
+          [
+            241.3,
+            241.36
+          ]
+        ],
+        "web": [
+          [
+            53.27,
+            53.92
+          ],
+          [
+            52.39,
+            52.57
+          ],
+          [
+            222.78,
+            222.99
+          ]
+        ]
+      }
+    },
+    "client_regression": {
+      "revision": "1c9a5050521d2ad3da6537c6d152713c11d00c3c",
+      "merge": "85ffa11d10a835944fd2790773b7d54693bfde8c",
+      "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+      "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+      "run": 52944988723,
+      "delivery_job": 163920217269,
+      "ios_simulator_job": 163921605411,
+      "profiles": 11,
+      "cases": 66,
+      "off": 33,
+      "portuguese_verified": 33,
+      "ios_avplayer_pt": 6,
+      "tv_decoded_with_stop_204": 24,
+      "tv_frames_each": 144,
+      "hardware_acceptance": "NOT_RUN",
+      "production_changed": false,
+      "media": "synthetic",
+      "long_media": {
+        "fixture_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe",
+        "baseline_run": 52876493070,
+        "scenarios": 6,
+        "observations": [
+          {
+            "kind": "mkv_selected",
+            "phase": "cold",
+            "direct": true,
+            "embedded_tracks": 27,
+            "selected_subtitle": 2,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 3,
+            "origin_bytes_before_info": 1114112,
+            "playback_info_ms": 335,
+            "video_first_byte_ms": 15,
+            "video_read_2mib_ms": 392,
+            "video_exact": true,
+            "seek_first_byte_ms": 274,
+            "seek_16mib_ms": 1917,
+            "seek_exact": true
+          },
+          {
+            "kind": "mkv_selected",
+            "phase": "repeat",
+            "direct": true,
+            "embedded_tracks": 27,
+            "selected_subtitle": 28,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 0,
+            "origin_bytes_before_info": 98304,
+            "playback_info_ms": 8,
+            "video_first_byte_ms": 9,
+            "video_read_2mib_ms": 9,
+            "video_exact": true,
+            "seek_first_byte_ms": 10,
+            "seek_16mib_ms": 23,
+            "seek_exact": true
+          },
+          {
+            "kind": "mp4_disabled",
+            "phase": "cold",
+            "direct": true,
+            "embedded_tracks": 30,
+            "selected_subtitle": -1,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 6,
+            "origin_bytes_before_info": 7965958,
+            "playback_info_ms": 1756,
+            "video_first_byte_ms": 6,
+            "video_read_2mib_ms": 190,
+            "video_exact": true,
+            "seek_first_byte_ms": 275,
+            "seek_16mib_ms": 1916,
+            "seek_exact": true
+          },
+          {
+            "kind": "mp4_disabled",
+            "phase": "repeat",
+            "direct": true,
+            "embedded_tracks": 30,
+            "selected_subtitle": 6,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 0,
+            "origin_bytes_before_info": 65536,
+            "playback_info_ms": 6,
+            "video_first_byte_ms": 7,
+            "video_read_2mib_ms": 7,
+            "video_exact": true,
+            "seek_first_byte_ms": 8,
+            "seek_16mib_ms": 21,
+            "seek_exact": true
+          },
+          {
+            "kind": "mp4_selected",
+            "phase": "cold",
+            "direct": true,
+            "embedded_tracks": 30,
+            "selected_subtitle": 6,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 6,
+            "origin_bytes_before_info": 7965446,
+            "playback_info_ms": 1691,
+            "video_first_byte_ms": 8,
+            "video_read_2mib_ms": 169,
+            "video_exact": true,
+            "seek_first_byte_ms": 281,
+            "seek_16mib_ms": 1921,
+            "seek_exact": true
+          },
+          {
+            "kind": "mp4_selected",
+            "phase": "repeat",
+            "direct": true,
+            "embedded_tracks": 30,
+            "selected_subtitle": 35,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 0,
+            "origin_bytes_before_info": 98304,
+            "playback_info_ms": 9,
+            "video_first_byte_ms": 8,
+            "video_read_2mib_ms": 8,
+            "video_exact": true,
+            "seek_first_byte_ms": 10,
+            "seek_16mib_ms": 22,
+            "seek_exact": true
+          }
+        ]
+      }
+    },
+    "tv_repeat": {
+      "run": 52942949086,
+      "measurement": "Chrome with simulated panel and remote, from first probe once playing, live HLS test channel",
+      "physical": false,
+      "profiles": {
+        "tizen_fhd": {
+          "job": 163913432853,
+          "tone_ms": 3097,
+          "motion_ms": 3982,
+          "tone_matches": 68
+        },
+        "webos_fhd": {
+          "job": 163913433131,
+          "tone_ms": 111,
+          "motion_ms": 332,
+          "tone_matches": 68
+        },
+        "tizen_uhd": {
+          "job": 163913433136,
+          "tone_ms": 111,
+          "motion_ms": 332,
+          "tone_matches": 68
+        }
+      }
+    },
+    "physical_hardware": "NOT_RUN",
+    "vps_cleanup_commit": "5a59fef2fcf2466d5637cd17f3248752929178fc",
+    "provenance": "Verified GitHub Actions artifacts from martaxi-boss/VPS and CI jobs from martaxi-boss/Vivoapk. The original installation receipt remains unchanged."
   }
 }

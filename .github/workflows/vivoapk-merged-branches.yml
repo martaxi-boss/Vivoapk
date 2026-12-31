@@ -27,6 +27,7 @@ jobs:
         run: &verify |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = martaxi-boss/Vivoapk
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           repo="repos/$GITHUB_REPOSITORY"
           main=$(gh api "$repo/branches/main" --jq 'select(.protected) | .commit.sha')
           [[ "$main" =~ ^[0-9a-f]{40}$ ]]
@@ -48,6 +49,8 @@ jobs:
             [[ "$head" =~ ^[0-9a-f]{40}$ ]]
             # Ensure the reviewed branch still points to this PR revision.
             test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$head"
+            test "$(git rev-parse "$GITHUB_SHA^1")" = "$main"
+            test "$(git rev-parse "$GITHUB_SHA^2")" = "$head"
             git merge-base --is-ancestor "$main" "$head"
             test "$(git rev-parse "$head^{tree}")" = "$(git rev-parse "$GITHUB_SHA^{tree}")"
             echo "MAINTENANCE_PREVIEW_TREE=PASS"
