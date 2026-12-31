@@ -122,6 +122,16 @@ async function pageState(p){
   return p.evaluate(()=>({
     viewport:[innerWidth,innerHeight],body:[document.body.clientWidth,document.body.clientHeight],
     transform:getComputedStyle(document.body).transform,
+    ancestors:(()=>{
+      const out=[]
+      let n=document.querySelector('#indexPage:not(.hide) #homeTab [data-vivoapk-libraries="1"] .card .cardContent')
+      while(n&&out.length<24){
+        const b=n.getBoundingClientRect(),s=getComputedStyle(n)
+        out.push([n.tagName,n.classList[0]||'-',Math.round(b.left),Math.round(b.right),n.scrollTop,n.scrollHeight,n.clientHeight,s.transform,s.position])
+        n=n.parentElement
+      }
+      return out
+    })(),
     cards:[...document.querySelectorAll('#indexPage:not(.hide) #homeTab [data-vivoapk-libraries="1"] .card .cardContent')].map(n=>{
       const b=n.getBoundingClientRect()
       return [b.x,b.y,b.width,b.height,document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.closest('.card')===n.closest('.card')]

@@ -2,8 +2,10 @@
 // No Jellyfin installation, production account, network service or device is used.
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <WebKit/WebKit.h>
 
-@interface Probe : UIResponder <UIApplicationDelegate, AVPlayerItemLegibleOutputPushDelegate>
+@interface Probe : UIResponder <UIApplicationDelegate, AVPlayerItemLegibleOutputPushDelegate, WKScriptMessageHandler>
+@property(nonatomic,strong) WKWebView *webView;
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) AVPlayer *player;
 @property(nonatomic,strong) AVPlayerItemLegibleOutput *output;
@@ -53,9 +55,34 @@
     [self startNext];
     return YES;
 }
+- (void)checkLandscape {
+    WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+    [config.userContentController addScriptMessageHandler:self name:@"landscape"];
+    UIView *view = self.window.rootViewController.view;
+    self.webView = [[WKWebView alloc] initWithFrame:view.bounds configuration:config];
+    [view addSubview:self.webView];
+    NSURL *file = [NSBundle.mainBundle URLForResource:@"landscape" withExtension:@"html"];
+    if (!file) { [self log:@"FAIL missing layout"]; return; }
+    [self.webView loadFileURL:file allowingReadAccessToURL:file];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (self.webView) [self log:@"FAIL WebKit timeout"];
+    });
+}
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (!message.frameInfo.isMainFrame || ![message.name isEqualToString:@"landscape"]) return;
+    [controller removeScriptMessageHandlerForName:@"landscape"];
+    [self.webView removeFromSuperview];
+    self.webView = nil;
+    if (![message.body isEqual:@"landscape-ok"]) {
+        [self log:[NSString stringWithFormat:@"FAIL WebKit %@",message.body]];
+        return;
+    }
+    [self log:@"IOS_LANDSCAPE_WEBKIT=PASS windows=5"];
+    [self log:@"IOS_AVPLAYER_ALL_PASS"];
+}
 - (void)startNext {
     if (self.next == self.samples.count) {
-        [self log:@"IOS_AVPLAYER_ALL_PASS"];
+        [self checkLandscape];
         return;
     }
     NSString *name = self.samples[self.next];

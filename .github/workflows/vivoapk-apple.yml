@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Fetch only this run's synthetic, query-free HLS
         env:
@@ -38,7 +39,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$RUNNER_TEMP/samples.zip"
           echo "$DIGEST  $RUNNER_TEMP/samples.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/samples.zip" -d "$RUNNER_TEMP/media"
-      - name: Check AVPlayer on the iPhone simulator with the two native HLS profiles
+      - name: Check AVPlayer subtitles and WebKit landscape on the iPhone simulator
         env:
           FIXTURE: ${{ inputs.fixture }}
         run: bash .github/tests/apple/run.sh "$FIXTURE"
