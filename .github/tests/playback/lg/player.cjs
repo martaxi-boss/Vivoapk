@@ -77,6 +77,7 @@ async function snapshot(){
       layout:document.documentElement.classList.contains('layout-tv'),play:!!document.querySelector('.btnPlay'),
       menu:[...document.querySelectorAll('.actionSheetMenuItem')].map(n=>n.dataset.id).filter(k=>/^-?\d+$/.test(k)),
       playerr:v?.error?.code,seconds:v?.currentTime,paused:v?.paused,ready:v?.readyState,
+      audio:v?.audioTracks?.length,hls:v?.canPlayType('application/vnd.apple.mpegurl'),
       tracks:v?[...v.textTracks].map(t=>[t.mode,t.cues?.length,t.activeCues?.length]):[],
       buttons:[...document.querySelectorAll('button')].filter(visible).flatMap(n=>[...n.classList].filter(x=>/^btn[A-Z][a-zA-Z]{1,22}$/.test(x))).slice(0,20)}
   }).catch(()=>({}))
@@ -95,13 +96,18 @@ async function enter(selector) {
   await button.focus()
   await page.keyboard.press('Enter')
 }
-async function menu(button,id) {
+async function menu(button,id,expectedCount) {
   await page.keyboard.press('ArrowDown')
   await delay(280)
   await enter(button)
   const sel='.actionSheetMenuItem[data-id="'+id+'"]'
   await frame.locator(sel+':visible').first().waitFor({state:'visible'})
   await delay(240)
+  if(expectedCount) {
+    const choices=await frame.locator('.actionSheetMenuItem:visible').evaluateAll(nodes=>
+      nodes.map(n=>n.dataset.id).filter(k=>/^\d+$/.test(k)))
+    assert.equal(new Set(choices).size,expectedCount)
+  }
   // Focus the target in the official action sheet and confirm with Enter.
   await enter(sel)
   await frame.locator(sel).first().waitFor({state:'hidden'})
@@ -115,12 +121,18 @@ async function cue(marker) {
     for(const track of v.textTracks)if(track.mode==='showing'){
       for(const c of track.activeCues||[])text.push(c.text)
     }
-    if(!marker)return !text.some(t=>t && t.trim())
+    const active=text.filter(t=>t && t.trim())
+    if(!marker)return !active.length
     const t=Math.floor(v.currentTime/2)*2
-    return text.some(s=>s.includes(marker+String(t).padStart(2,'0')))
+    const expected=marker.endsWith('-')?marker+String(t).padStart(2,'0'):marker
+    return active.length>0 && active.every(s=>s.replace(/[\u200e\u200f]/g,'').trim()===expected)
   },marker,{timeout:8500})
 }
 async function sample(label,hz) {
+  await frame.waitForFunction(()=>{
+    const v=document.querySelector('video')
+    return v && !v.paused && !v.seeking && v.readyState>=3 && !v.muted && v.volume>0
+  },null,{timeout:15000})
   const out=await frame.evaluate(async hz=>{
     const v=document.querySelector('video')
     if(!v.measure){
@@ -156,7 +168,7 @@ async function sample(label,hz) {
   console.log('LG_DECODED',label,JSON.stringify(out))
   assert(out.match>=15 && out.changed>=1 && out.frames>=20 && out.elapsed>=1500)
 }
-async function play(kind,id) {
+async function start(kind,id) {
   step(kind+'-details')
   assert(/^[a-zA-Z0-9_-]+$/.test(id))
   const before=stopped
@@ -164,6 +176,19 @@ async function play(kind,id) {
   await enter('.btnPlay')
   step(kind+'-video')
   await frame.waitForFunction(()=>{const v=document.querySelector('video');return v && !v.paused && v.currentTime>0.6},null,{timeout:25000})
+  return before
+}
+async function stop(kind,before) {
+  step(kind+'-stop')
+  await remoteKey(413,'MediaStop')
+  await frame.waitForFunction(()=>![...document.querySelectorAll('video')].some(v=>!v.paused && v.currentSrc))
+  for(let i=0;i<40 && stopped===before;++i)await delay(200)
+  assert(stopped>before)
+  console.log('LG_STOP',kind,'http=204')
+  await delay(800)
+}
+async function play(kind,id) {
+  const before=await start(kind,id)
   const sub=kind+'-A-'
   step(kind+'-subtitles-a')
   await menu('.btnSubtitles',3)
@@ -196,12 +221,27 @@ async function play(kind,id) {
   await frame.evaluate(()=>{document.querySelector('video').currentTime=4})
   await frame.waitForFunction(()=>{const t=document.querySelector('video').currentTime;return t>4.25 && t<8})
   await cue(sub)
-  step(kind+'-stop')
-  await remoteKey(413,'MediaStop')
-  await frame.waitForFunction(()=>![...document.querySelectorAll('video')].some(v=>!v.paused && v.currentSrc))
-  for(let i=0;i<40 && stopped===before;++i)await delay(200)
-  assert(stopped>before)
-  console.log('LG_STOP',kind,'http=204')
+  for(const [index,hz] of [[2,880],[1,440]]) {
+    step(kind+'-audio-'+index)
+    await menu('.btnAudio',index,2)
+    await cue(sub)
+    await sample(kind+'-audio-'+index,hz)
+    await cue(sub)
+  }
+  await stop(kind,before)
+}
+async function multi(id) {
+  const before=await start('multitrack',id)
+  for(const [index,marker] of [[20,'TEST ENGLISH EN-02'],[21,'TESTE PORTUGUES PT-01'],
+      [22,'SEGUNDA LEGENDA BRASIL PT02'],[23,'TEST ENGLISH EN-02'],[-1,null],[21,'TESTE PORTUGUES PT-01']]) {
+    step('tx3g-'+index)
+    await menu('.btnSubtitles',index,30)
+    await cue(marker)
+    await delay(550)
+    await cue(marker)
+    console.log('LG_TX3G_OK',index)
+  }
+  await stop('multitrack',before)
 }
 async function run(){
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
@@ -250,17 +290,18 @@ async function run(){
   const views=await get('UserViews')
   const list=type=>get('Items',{ParentId:views.find(v=>v.kind===type).id,Limit:10})
   step('catalogue-movies')
-  const film=(await list('movies')).find(x=>x.control)
+  const movies=await list('movies')
+  const film=movies.find(x=>x.control)
+  const longMenu=movies.find(x=>!x.control)
   step('catalogue-shows')
   const show=(await list('tvshows'))[0]
   step('catalogue-episodes')
   const ep=(await get('Shows/'+show.id+'/Episodes'))[0]
-  const ids=[film.id,ep.id]
   await delay(850)
-  await play('movie',ids[0])
-  await delay(800)
-  await play('episode',ids[1])
-  assert(profileHits>=2 && subtitleReads>=4)
+  await play('movie',film.id)
+  await play('episode',ep.id)
+  await multi(longMenu.id)
+  assert(profileHits>=3 && subtitleReads>=9 && stopped>=3)
   console.log('LG_UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
 }
 run().catch(async err=>{
