@@ -46,6 +46,18 @@ def screen_package(nodes):
  packages={n.get('package','') for n in nodes}
  names={'org.jellyfin.mobile.debug':'jellyfin','com.google.android.apps.nexuslauncher':'launcher','com.android.launcher3':'launcher','com.google.android.permissioncontroller':'permission','com.android.permissioncontroller':'permission','com.android.systemui':'system-ui','com.google.android.inputmethod.latin':'keyboard','com.android.settings':'settings','android':'android'}
  return sorted({names.get(k,'other') for k in packages})
+def dismiss_immersive_notice(nodes):
+ # API 35 exposes the first-use full-screen tutorial under "android".
+ # Scope both the text and the action to the same system package.
+ for package in ('android','com.android.systemui'):
+  system=[n for n in nodes if n.get('package')==package]
+  if not any('full screen' in norm(label(n)) for n in system):continue
+  prompt=choose(system,square(lambda s:s=='got it'))
+  if prompt is not None:
+   tap(prompt);time.sleep(.4)
+   print('ANDROID_IMMERSIVE_TUTORIAL_DISMISSED',flush=True)
+   return True
+ return False
 def activity_summary():
  raw=adb('shell','dumpsys','activity','exit-info','org.jellyfin.mobile.debug',check=False).decode(errors='ignore')
  print('PROCESS_EXIT_REASON_CODES='+str(re.findall(r'reason=(\d+)\s*\(([A-Z_ -]{1,40})\)',raw)[:3]),flush=True)
@@ -116,9 +128,7 @@ def auth():
   if 'permission' in pkgs and any('notification' in norm(label(n)) for n in last):
    prompt=choose(last,square(lambda s:s in ("don't allow",'deny','not now')))
    if prompt is not None:tap(prompt);time.sleep(.4);continue
-  if 'system-ui' in pkgs and any('full screen' in norm(label(n)) for n in last):
-   prompt=choose(last,square(lambda s:s=='got it'))
-   if prompt is not None:tap(prompt);time.sleep(.4);continue
+  if dismiss_immersive_notice(last):continue
   if any(k in norm(label(n)) for n in last for k in ['my media','latest movies','latest shows','a minha biblioteca','filmes recentes','séries recentes','01 mp4','03 mkv','02 caso mp4']) or (any(norm(label(n))=='movies' for n in last) and not any(n.get('class')=='android.widget.EditText' for n in last)):return
   fields=[n for n in last if n.get('class')=='android.widget.EditText' and bbox(n)]
   pw=next((n for n in fields if n.get('password')=='true'),None)
@@ -280,9 +290,7 @@ def confirm_landscape(where):
  deadline=time.monotonic()+14
  while time.monotonic()<deadline:
   ns=tree()
-  if 'system-ui' in screen_package(ns) and any('full screen' in norm(label(n)) for n in ns):
-   prompt=choose(ns,square(lambda s:s=='got it'))
-   if prompt is not None:tap(prompt);time.sleep(.4);continue
+  if dismiss_immersive_notice(ns):continue
   im=screenshot()
   if im.width>im.height and 'jellyfin' in screen_package(ns):
    print(f'ANDROID_LANDSCAPE_{where}={im.width}x{im.height}',flush=True)
