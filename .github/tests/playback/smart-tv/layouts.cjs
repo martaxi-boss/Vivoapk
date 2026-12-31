@@ -29,6 +29,23 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
       report('WEB_LAYOUT',name,mode)
       assert.equal(mode,ua?'mobile':'desktop')
       assert.deepEqual(await tiles.evaluateAll(nodes=>nodes.map(n=>n.dataset.collectiontype)),['livetv','movies','tvshows'])
+      // Measure the native links before clicking. A test that scrolls them
+      // into view first would miss the original clipped row on the phone.
+      if(ua){
+        for(const [w,h] of [[390,844],[844,390],[820,1180],[1180,820],[width,height]]){
+          await page.setViewportSize({width:w,height:h})
+          await page.waitForFunction(()=> {
+            const row=document.querySelector('#indexPage:not(.hide) #homeTab [data-vivoapk-libraries="1"]')
+            if(!row)return false
+            const cards=[...row.querySelectorAll('.card .cardContent')].map(n=>n.getBoundingClientRect())
+            if(cards.length!==3||!cards.every(b=>b.width>40&&b.height>30&&b.left>=-1&&b.right<=innerWidth+1&&Math.abs(b.width*9/16-b.height)<3))return false
+            const [live,movie,series]=cards
+            return movie.right<=series.left+1&&Math.abs(movie.top-series.top)<2&&
+              (innerHeight>innerWidth||(live.right<=movie.left+1&&Math.abs(live.top-movie.top)<2))
+          })
+          report('MOBILE_LIBRARY_FIT',name,w+'x'+h,'visible=3')
+        }
+      }else assert.equal(await page.locator('[data-vivoapk-libraries]').count(),0)
       for(const type of ['movies','tvshows','livetv']){
         step('web-'+name+'-'+type)
         const tile=page.locator('#homeTab .card[data-collectiontype="'+type+'"]:visible').first()

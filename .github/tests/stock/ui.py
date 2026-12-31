@@ -138,6 +138,9 @@ def auth():
     pw=find(password_field,why='current password field');box=bbox(pw)
     sh('input','tap',box[0]+max(4,(box[2]-box[0])//5),(box[1]+box[3])//2)
    find(password_focused,6,'focused secure password input')
+   before=screenshot()
+   assert before.width<before.height,'expected login in portrait on the phone emulator'
+   print('ANDROID_LOGIN_PORTRAIT='+str(before.size),flush=True)
    print('PASSWORD_FIELD_FOCUS=confirmed',flush=True)
    sh('input','text',PW);time.sleep(.3)
    live=tree();user_filled=any(n.get('class')=='android.widget.EditText' and n.get('text')==USER for n in live if n.get('password')!='true')
@@ -225,6 +228,7 @@ def open_item(tag):
    observed=int(1000*(time.monotonic()-start));VIDEO_BOUNDS=rect
    node=find(byid('player_view'),7,'official native player view for frame');PLAYER_BOUNDS=bbox(node)
    print(f'PICTURE case={tag} video={tuple(VIDEO_BOUNDS)} native_view={tuple(PLAYER_BOUNDS)}',flush=True)
+   assert im.width>im.height,'decoded picture is still in a portrait window'
    print(f'FIRST_COLOUR_FRAME case={tag} viewport={im.width}x{im.height} click_to_observed_frame_ms={observed} (sampling upper bound, digital emulator)',flush=True);return
   time.sleep(.13)
  raise RuntimeError('synthetic decoded picture missing '+str(sig(tree())))
@@ -270,6 +274,22 @@ def hosted_menu():
   (web/'index.html').write_text(html.replace('</head>',scripts+'</head>'))
  else:
   assert html.count(scripts)==1
+def confirm_landscape(where):
+ # Observe real system orientation, never set it with adb. A first-use
+ # Android immersive confirmation can cover the rotated WebView.
+ deadline=time.monotonic()+14
+ while time.monotonic()<deadline:
+  ns=tree()
+  if 'system-ui' in screen_package(ns) and any('full screen' in norm(label(n)) for n in ns):
+   prompt=choose(ns,square(lambda s:s=='got it'))
+   if prompt is not None:tap(prompt);time.sleep(.4);continue
+  im=screenshot()
+  if im.width>im.height and 'jellyfin' in screen_package(ns):
+   print(f'ANDROID_LANDSCAPE_{where}={im.width}x{im.height}',flush=True)
+   return
+  time.sleep(.28)
+ raise RuntimeError('No automatic landscape after login in '+where)
+
 def open_library(series):
  names=('series','shows','tv shows') if series else ('filmes','movies','films')
  card=find(square(lambda s:any(s==k or s.startswith(k+' ') for k in names)),12,'library card')
@@ -278,9 +298,11 @@ def open_library(series):
  nodes=tree()
  assert any('favoritos' in norm(label(n)) for n in nodes)
  assert not any(norm(label(n)) in ('collections','colecoes','tv networks','emissoras','suggestions','sugestoes') for n in nodes)
+ confirm_landscape('SERIES' if series else 'MOVIES')
  print('ANDROID_APP_PANEL_OK '+('tvshows' if series else 'movies'),flush=True)
 hosted_menu()
 auth()
+confirm_landscape("HOME")
 print("LOGIN_STOCK_OK",flush=True)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  open_library(True)
