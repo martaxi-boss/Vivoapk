@@ -5,10 +5,15 @@
 #import <MediaToolbox/MediaToolbox.h>
 #import <stdatomic.h>
 
-static atomic_long hits440, hits880;
-struct Format { AudioStreamBasicDescription asbd; };
+// The audio queue can drain after AVPlayer has closed an item. Every item
+// has its own counters, including an untouched control slot for live HLS.
+static atomic_long hits440[5], hits880[5];
+static int slots[4]={0,1,2,3};
+struct Format { AudioStreamBasicDescription asbd; int slot; };
 static void tapInit(MTAudioProcessingTapRef tap,void *info,void **store) {
-    *store=calloc(1,sizeof(struct Format));
+    struct Format *state=calloc(1,sizeof(struct Format));
+    state->slot=*(const int *)info;
+    *store=state;
 }
 static void tapFree(MTAudioProcessingTapRef tap) { free(MTAudioProcessingTapGetStorage(tap)); }
 static void prepare(MTAudioProcessingTapRef tap,CMItemCount maxFrames,const AudioStreamBasicDescription *format) {
@@ -21,7 +26,8 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
         *returned=0;
         return;
     }
-    const AudioStreamBasicDescription f=((struct Format *)MTAudioProcessingTapGetStorage(tap))->asbd;
+    const struct Format *state=MTAudioProcessingTapGetStorage(tap);
+    const AudioStreamBasicDescription f=state->asbd;
     if (*returned<200 || !buffers->mNumberBuffers || f.mFormatID!=kAudioFormatLinearPCM) return;
     AudioBuffer b=buffers->mBuffers[0];
     if (!b.mData || f.mBytesPerFrame==0 || b.mDataByteSize/f.mBytesPerFrame<*returned) return;
@@ -39,8 +45,8 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     }
     double hz=up*f.mSampleRate / *returned;
     if (power / *returned < 0.0001) return;
-    if (fabs(hz-440)<180) atomic_fetch_add(&hits440,*returned);
-    if (fabs(hz-880)<180) atomic_fetch_add(&hits880,*returned);
+    if (fabs(hz-440)<180) atomic_fetch_add(&hits440[state->slot],*returned);
+    if (fabs(hz-880)<180) atomic_fetch_add(&hits880[state->slot],*returned);
 }
 
 @interface Playback : UIResponder<UIApplicationDelegate,AVPlayerItemLegibleOutputPushDelegate>
@@ -93,6 +99,7 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
         // the stack so arm64 does not emit unaligned pointer relocations.
         MTAudioProcessingTapCallbacks cb={0};
         cb.version=kMTAudioProcessingTapCallbacksVersion_0;
+        cb.clientInfo=&slots[self.sample];
         cb.init=tapInit;
         cb.finalize=tapFree;
         cb.prepare=prepare;
@@ -112,8 +119,6 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
         [self.sub setDelegate:self queue:dispatch_get_main_queue()];
         [item addOutput:self.sub];
     }
-    atomic_store(&hits440,0);
-    atomic_store(&hits880,0);
     self.video=[[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:
                   @{(id)kCVPixelBufferPixelFormatTypeKey:@(kCVPixelFormatType_32BGRA)}];
     [item addOutput:self.video];
@@ -139,7 +144,7 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     if (item.status==AVPlayerItemStatusFailed || self.ticks>400) {
         [timer invalidate];
         [self write:[NSString stringWithFormat:@"FAIL phase=%d t=%.2f frames=%d audio=%ld/%ld cue=%@ status=%ld %@",
-            self.phase,t,self.frames,atomic_load(&hits440),atomic_load(&hits880),self.seen,(long)item.status,item.error]];
+            self.phase,t,self.frames,atomic_load(&hits440[self.sample]),atomic_load(&hits880[self.sample]),self.seen,(long)item.status,item.error]];
         return;
     }
     if(item.status!=AVPlayerItemStatusReadyToPlay) return;
@@ -177,7 +182,7 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
         }
         return;
     }
-    long pcm=which?atomic_load(&hits880):atomic_load(&hits440);
+    long pcm=which?atomic_load(&hits880[self.sample]):atomic_load(&hits440[self.sample]);
     NSString *prefix=[NSString stringWithFormat:@"%@-%@-",self.sample<2?@"movie":@"episode",which?@"B":@"A"];
     BOOL right=[self.seen containsString:prefix];
     if (self.phase==10 && t>0.85 && self.frames>3) {
@@ -223,7 +228,13 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     [self.timer invalidate];
     [self.player pause];
     [self write:[NSString stringWithFormat:@"STOP sample=%d frames=%d pcm440=%ld pcm880=%ld cue=%@",
-        self.sample,self.frames,atomic_load(&hits440),atomic_load(&hits880),self.seen]];
+        self.sample,self.frames,atomic_load(&hits440[self.sample]),atomic_load(&hits880[self.sample]),self.seen]];
+    long a=atomic_load(&hits440[self.sample]),b=atomic_load(&hits880[self.sample]);
+    if (self.sample==4 ? (a!=0 || b!=0) :
+        (self.sample%2==0 ? (a<48000 || b*20>a) : (b<48000 || a*20>b))) {
+        [self write:@"FAIL unexpected signal on isolated audio tap"];
+        return;
+    }
     [self.player replaceCurrentItemWithPlayerItem:nil];
     [self.layer removeFromSuperlayer]; self.layer=nil; self.full=nil;
     self.player=nil; self.sub=nil; self.group=nil; self.video=nil;
