@@ -81,7 +81,7 @@ module.exports=async function checkLibraries({page,frame,step,report,platform}){
     assert.equal(result.grids,1)
     assert.equal(result.refresh,0)
     assert.equal(result.search,1)
-    const expected=type==='movies'?2:1
+    const expected=type==='movies'?3:1
     if(stock) {
       assert.equal(result.panels,0)
       assert.equal(result.old,1)

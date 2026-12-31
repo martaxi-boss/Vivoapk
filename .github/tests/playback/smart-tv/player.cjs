@@ -38,6 +38,11 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
   // may receive them. Do not copy forwarding headers from the client.
   const authority='127.0.0.1:'+server.address().port
   const headers={...req.headers,host:authority,'x-forwarded-host':authority,'x-forwarded-proto':'https'}
+  // Simulate an embedded Web client where the feature cookie is not
+  // sent. Leave the authenticated request and every other cookie alone.
+  if(phase==='subrip-play' && route.endsWith('/playbackinfo') && headers.cookie){
+    headers.cookie=headers.cookie.split(';').filter(v=>!v.trim().startsWith('__Host-VivoText=')).join(';')
+  }
   const forward=http.request({hostname:'127.0.0.1',port:root.port,path:u.pathname+u.search,
     method:req.method,headers},up=>{
     if(route.includes('/live/') && /\.(ts|m4s)$/.test(route) && [200,206].includes(up.statusCode))liveSegments++
@@ -243,6 +248,86 @@ async function stop(kind,before) {
   report('STOP',kind,'http=204')
   await delay(800)
 }
+// Pick a real SubRip option on the already analysed detail page. Verify
+// the request, response, decoded text and composited pixels before and
+// after a seek. Do not select any subtitle from inside the video.
+async function preselect(id) {
+  const before=stopped
+  step('subrip-details')
+  await frame.evaluate(id=>{location.hash='#/details?id='+id},id)
+  const sel=frame.locator('.selectSubtitles:visible').first()
+  await sel.waitFor()
+  await frame.waitForFunction(()=>[...document.querySelectorAll('.selectSubtitles')].some(s=>
+    s.getClientRects().length && s.options.length===26))
+  const options=await sel.evaluate(s=>Object.fromEntries([...s.options].map(o=>[o.value,o.textContent])))
+  assert.match(options[6],/portugu[eê]s.*subrip/i)
+  assert.match(options[2],/(english|ingl[eê]s).*subrip/i)
+  for(const key of ['-1','6']) {
+    await enter('.selectSubtitles')
+    const entry='.actionSheetMenuItem[data-id="'+key+'"]'
+    await frame.locator(entry+':visible').first().waitFor({timeout:3500})
+    await delay(240)
+    await enter(entry)
+    await frame.locator(entry).first().waitFor({state:'hidden'})
+    await delay(350)
+    assert.equal(await sel.inputValue(),key)
+  }
+  step('subrip-play')
+  const reply=page.waitForResponse(r=>r.request().method()==='POST' &&
+    new URL(r.url()).pathname.toLowerCase().endsWith('/playbackinfo'))
+  await enter('.btnPlay')
+  const res=await reply
+  const asked=Number(res.request().postDataJSON().SubtitleStreamIndex)
+  const source=(await res.json()).MediaSources[0]
+  const track=source.MediaStreams.find(s=>s.Type==='Subtitle' && s.Index===asked)
+  const windowed=track?.DeliveryUrl?.includes('vivoWindow=1')===true
+  report('PRESELECT',asked,source.DefaultSubtitleStreamIndex,track?.Codec,track?.DeliveryMethod,
+    'window='+windowed,'direct='+source.SupportsDirectPlay,
+    'tv='+(new URL(res.url()).searchParams.get('vivoText')==='tv1'),'language='+(track?.Language==='por'))
+  assert.equal(asked,6)
+  assert.equal(source.DefaultSubtitleStreamIndex,asked)
+  assert.equal(track.Codec,'subrip')
+  assert.equal(track.Language,'por')
+  assert.equal(track.DeliveryMethod,'External')
+  assert(track.DeliveryUrl)
+  if(process.env.VIVOAPK_TEST_STOCK!=='1'){
+    assert(windowed)
+    assert.equal(source.TranscodingSubProtocol,'hls')
+    assert(!source.SupportsDirectPlay)
+  }
+  await cue('TESTE PORTUGUES INICIO')
+  if(process.env.VIVOAPK_TEST_STOCK!=='1') {
+    await frame.locator('#videoOsdPage .osdTitle[data-vivo-caption="PT"]').first().waitFor({state:'attached',timeout:3000})
+    report('CAPTION_LABEL_OK','PT')
+  }
+  await readCaption(6,'TESTE PORTUGUES INICIO','PRESELECT_SCREEN')
+  await frame.evaluate(()=>{document.querySelector('video').currentTime=29})
+  await frame.waitForFunction(()=>document.querySelector('video').currentTime>29.3)
+  await readCaption(6,'TESTE PORTUGUES DEPOIS','PRESELECT_SCREEN')
+  report('PRESELECT_SUBRIP_OK','details=off,pt play=pt seek=pt')
+  await stop('subrip',before)
+  step('cast-details')
+  await frame.evaluate(id=>{location.hash='#/details?id='+id},id)
+  const person='#castContent button.personCard[data-action="link"][data-id]'
+  const first=frame.locator(person+':visible').first()
+  await first.waitFor({state:'visible',timeout:8500})
+  const card=await first.evaluate(node=>({
+    id:node.dataset.id, name:node.getAttribute('aria-label'),
+    footer:node.querySelector('.cardBox')?.innerText,
+    link:getComputedStyle(node.querySelector('.cardBox')||node,'::after').content,
+    compact:!node.querySelector('.cardScalable').getClientRects().length
+  }))
+  report('CAST_CHECK','name='+!!card.name,'footer='+!!card.footer,'action='+card.link.includes('Ver ficha'),'compact='+card.compact)
+  assert.match(card.name,/^Teste (Um|Dois|Tres)$/)
+  assert(card.footer.includes(card.name))
+  assert(card.link.includes('Ver ficha'))
+  assert(card.compact)
+  await enter(person)
+  await frame.waitForFunction(({id,name})=>location.hash.toLowerCase().includes(id.toLowerCase()) &&
+    [...document.querySelectorAll('.itemName')].some(n=>n.getClientRects().length && n.textContent.includes(name)),
+    {id:card.id,name:card.name},{timeout:9500})
+  report('CAST_LINK_OK','photo=absent name=visible remote=enter person=loaded')
+}
 async function play(kind,id) {
   const before=await start(kind,id)
   const sub=kind+'-A-'
@@ -293,7 +378,7 @@ async function play(kind,id) {
 // The control clip has a uniform blue background below the title bar.
 // Check the composited frame as well as the active text cues. Pass the
 // image through memory only, after Jellyfin's on-screen controls fade.
-async function readCaption(index,marker) {
+async function readCaption(index,marker,event='SCREEN') {
   await frame.waitForFunction(()=>{
     const bar=document.querySelector('#videoOsdPage .videoOsdBottom-maincontrols')
     return bar && (bar.classList.contains('videoOsdBottom-hidden') || !bar.getClientRects().length)
@@ -309,7 +394,7 @@ async function readCaption(index,marker) {
   const words=raw.toUpperCase().replace(/[^A-Z]/g,'')
   const labels=['ENGLISH','PORTUGUES','BRASIL'].filter(x=>words.includes(x))
   const expected=marker?marker.split(' ').find(w=>['ENGLISH','PORTUGUES','BRASIL'].includes(w)):null
-  report('SCREEN',index,'matches='+labels.join(','),'letters='+words.length)
+  report(event,index,'matches='+labels.join(','),'letters='+words.length)
   if(marker){
     assert(expected)
     assert.deepEqual(labels,[expected])
@@ -440,7 +525,7 @@ async function run(){
     return await frame.evaluate(async args=>{
       const api=window.ApiClient
       const result=await api.getJSON(api.getUrl(args.endpoint,args.query))
-      return result.Items.map(i=>({id:i.Id,kind:i.CollectionType,control:i.Name.startsWith('03')}))
+      return result.Items.map(i=>({id:i.Id,kind:i.CollectionType,control:i.Name.startsWith('03'),waiting:i.Name.startsWith('04')}))
     },{endpoint,query})
   }
   await require('./panels.cjs')({page,frame,step,report,platform})
@@ -450,7 +535,7 @@ async function run(){
   step('catalogue-movies')
   const movies=await list('movies')
   const film=movies.find(x=>x.control)
-  const longMenu=movies.find(x=>!x.control)
+  const longMenu=movies.find(x=>!x.control&&!x.waiting)
   step('catalogue-shows')
   const show=(await list('tvshows'))[0]
   step('catalogue-episodes')
@@ -458,12 +543,13 @@ async function run(){
   await delay(850)
   await play('movie',film.id)
   await play('episode',ep.id)
+  await preselect(movies.find(x=>x.waiting).id)
   await multi(longMenu.id)
   step('live-channel')
   const channels=await get('LiveTv/Channels',{AddCurrentProgram:false})
   assert.equal(channels.length,1)
   await live(channels[0].id)
-  assert(profileHits>=4 && subtitleReads>=9 && stopped>=4 && outsideMedia===0 && loginCount===1)
+  assert(profileHits>=5 && subtitleReads>=10 && stopped>=5 && outsideMedia===0 && loginCount===1)
   if(platform==='webos'){
     await require('./layouts.cjs')({browser,base,login,password,step,report})
     assert.equal(loginCount,4)

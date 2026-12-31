@@ -53,6 +53,12 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	userPass := rand.Text() // generated in process; never printed or written to disk
 	const a, b, control = "/movie/fixture/fixture/14.mp4", "/series/fixture/fixture/13.mp4", "/movie/fixture/fixture/11.mkv"
 	fixtures := map[string]string{a: "01-MP4-video-audio-texto.mp4", b: "02-MP4-video-texto-audio.mp4", control: "03-MKV-SUBRIP-controlo.mkv"}
+	const waiting = "/movie/fixture/fixture/15.mkv"
+	tvCase := os.Getenv("VIVOAPK_TEST_TV") != ""
+	if tvCase {
+		expectedMovies = 3
+		fixtures[waiting] = "04-tv-subrip.mkv"
+	}
 	media := map[string][]byte{}
 	for key, file := range fixtures {
 		data, err := os.ReadFile(filepath.Join(root, file))
@@ -83,7 +89,7 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	started := sync.OnceValue(time.Now)
 	var playlists, segments, latest atomic.Int64
 	var originNow,originPeak atomic.Int64
- counts := map[string]*atomic.Int64{a:{},b:{},control:{}}
+ counts := map[string]*atomic.Int64{a:{},b:{},control:{},waiting:{}}
  provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/player_api.php" {
 			n := originNow.Add(1)
@@ -142,6 +148,9 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 				{"stream_id": 11, "name": "03 MKV SUBRIP controlo", "category_id": "1", "container_extension": "mkv"},
 				{"stream_id": 14, "name": "01 MP4 áudio antes do texto", "category_id": "1", "container_extension": "mp4"},
 			}
+			if tvCase {
+				movies = append(movies, map[string]any{"stream_id": 15, "name": "04 TV SubRip", "category_id": "1", "container_extension": "mkv"})
+			}
 			v = movies[:expectedMovies]
 		case "get_series":
 			v = []map[string]any{{"series_id": 12, "name": "02 Caso MP4 texto antes do áudio", "category_id": "1"}}
@@ -150,7 +159,13 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 			if q.Get("vod_id") == "14" {
 				id, ext = 14, "mp4"
 			}
-			v = map[string]any{"info": map[string]any{}, "movie_data": map[string]any{"stream_id": id, "container_extension": ext}}
+			info := map[string]any{}
+			if tvCase && q.Get("vod_id") == "15" {
+				id = 15
+				info["cast"] = "Teste Um, Teste Dois"
+				info["director"] = "Teste Tres"
+			}
+			v = map[string]any{"info": info, "movie_data": map[string]any{"stream_id": id, "container_extension": ext}}
 		case "get_series_info":
 			v = map[string]any{"info": map[string]any{}, "episodes": map[string]any{"1": []map[string]any{
 				{"id": "13", "episode_num": 1, "title": "02 MP4 texto antes do áudio", "container_extension": "mp4", "info": map[string]any{"duration_secs": 70}},
@@ -330,8 +345,31 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 		if strings.HasPrefix(movie.Name, "01") {
 			ids[a] = movie.Id
 		}
+		if strings.HasPrefix(movie.Name, "04") {
+			ids[waiting] = movie.Id
+		}
 		if strings.HasPrefix(movie.Name, "03") {
 			ids[control] = movie.Id
+		}
+	}
+	if tvCase {
+		// The detail page already knows the streams. Seed only the index
+		// state in this private test database, never the text or a play.
+		id, err := accounts.ParseID(ids[waiting])
+		if err != nil { t.Fatal("missing TV fixture") }
+		session := accounts.WithSubscriptionSource(ctx, user.ID, origin.ID)
+		versions, err := s.handler.Library.Versions(session, user, id)
+		if err != nil || len(versions) != 1 { t.Fatalf("TV versions=%d error=%v", len(versions), err) }
+		v := versions[0]
+		av, err := s.handler.Playback.Analyze(session, v)
+		if err != nil || len(av.Streams) != 27 { t.Fatalf("TV probe=%d error=%v", len(av.Streams), err) }
+		// Stock Tizen has no window consumer. Keep a ready-file control
+		// for it, with exactly the same operator actions and OCR checks.
+		if os.Getenv("VIVOAPK_TEST_STOCK") != "1" {
+			if _, err := s.pool.Exec(ctx, "INSERT INTO media_subtitle_index (version_id,located,awaiting) VALUES ($1,'{}',ARRAY(SELECT generate_series(2,26))) ON CONFLICT (version_id) DO UPDATE SET located=EXCLUDED.located, awaiting=EXCLUDED.awaiting", v.ID); err != nil {
+				t.Fatal(err)
+			}
+			t.Log("TV_SUBRIP_WAITING=25 supplied_cues=0")
 		}
 	}
 	if mkvOnly {
