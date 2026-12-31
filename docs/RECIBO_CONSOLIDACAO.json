@@ -750,6 +750,146 @@
       "stop_204": 3,
       "peak_connections": 1
     },
+    "smart_tv_frontends": {
+      "run": 52942256656,
+      "revision": "8e08d786d89a37a1160f14d3c9b6569316d966e6",
+      "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+      "web": "12.4",
+      "samsung": "jellyfin/jellyfin-tizen@ca9421dc7040f00fe558a1de7836a64cbbe11974",
+      "lg": "jellyfin/jellyfin-webos@407a1307bf6bf19041674ea7ee1fbbc2fb33577c",
+      "decoder": "Google Chrome for Testing 161.0.8219.4 on Ubuntu",
+      "live_probe": "from first measurement once playing and ready, then 3 consecutive playback windows",
+      "live_startup_limit_ms": 10000,
+      "simulated": [
+        "panel API",
+        "remote keys"
+      ],
+      "physical": false,
+      "login_http": 200,
+      "manual_selection": true,
+      "fixtures": [
+        "MKV SubRip",
+        "MP4 MOV_TEXT episode",
+        "MP4 30 MOV_TEXT tracks",
+        "rolling HLS channel"
+      ],
+      "seek_seconds": [
+        21,
+        4
+      ],
+      "screen_sequence": [
+        "ENGLISH",
+        "PORTUGUES",
+        "BRASIL",
+        "ENGLISH",
+        "off",
+        "PORTUGUES"
+      ],
+      "screen_indices": [
+        20,
+        21,
+        22,
+        23,
+        -1,
+        21
+      ],
+      "tizen_smart_remote_play_pause": 10252,
+      "jobs": {
+        "tizen_8_uhd": {
+          "job": 163911098423,
+          "stop_204": 4,
+          "peak_connections": 1,
+          "text_http_200": 11,
+          "audio_peaks_hz": [
+            441,
+            883,
+            441,
+            441,
+            883,
+            441,
+            441,
+            441,
+            441,
+            441
+          ],
+          "live_tone_matches_of_68": 68,
+          "live_elapsed_ms": 7524,
+          "live_startup": {
+            "toneMs": 111,
+            "motionMs": 332,
+            "wrong": 0
+          },
+          "live_direct": true,
+          "initial_live_reason": "-",
+          "recovered_video_errors": [
+            "4 multitrack-video",
+            "4 multitrack-video"
+          ]
+        },
+        "tizen_8_fhd": {
+          "job": 163911098687,
+          "stop_204": 4,
+          "peak_connections": 1,
+          "text_http_200": 11,
+          "audio_peaks_hz": [
+            441,
+            883,
+            441,
+            441,
+            883,
+            441,
+            441,
+            441,
+            441,
+            441
+          ],
+          "live_tone_matches_of_68": 68,
+          "live_elapsed_ms": 7528,
+          "live_startup": {
+            "toneMs": 3098,
+            "motionMs": 3983,
+            "wrong": 0
+          },
+          "live_direct": false,
+          "initial_live_reason": "VideoBitrateNotSupported",
+          "recovered_video_errors": [
+            "4 multitrack-video",
+            "4 multitrack-video"
+          ]
+        },
+        "webos": {
+          "job": 163911098797,
+          "stop_204": 4,
+          "peak_connections": 1,
+          "text_http_200": 11,
+          "audio_peaks_hz": [
+            441,
+            883,
+            441,
+            441,
+            883,
+            441,
+            441,
+            441,
+            441,
+            441
+          ],
+          "live_tone_matches_of_68": 68,
+          "live_elapsed_ms": 7514,
+          "live_startup": {
+            "toneMs": 111,
+            "motionMs": 332,
+            "wrong": 0
+          },
+          "live_direct": true,
+          "initial_live_reason": "-",
+          "recovered_video_errors": [
+            "4 multitrack-video",
+            "4 multitrack-video"
+          ]
+        }
+      }
+    },
     "iphone": {
       "run": 52899251188,
       "job": 163769971132,
