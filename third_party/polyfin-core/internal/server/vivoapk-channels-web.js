@@ -1,8 +1,7 @@
 // VivoAPK commercial presentation, loaded by Polyfin's existing Web extension
 // point. Jellyfin Web 12.4: appRouter.getRouteUrl, useCurrentTab,
 // constants/libraryRoutes (native Channels tab 2), LibraryViewMenu.
-// Only the device rotation preference is saved. The three library
-// panels use the native Channels, Genres, Items and user-state APIs.
+// The three library panels use the native Channels, Genres, Items and user-state APIs.
 // Jellyfin's original item shortcuts own details, playback and resume.
 ;(function () {
   // A local TV bundle may connect to other Jellyfin servers as well.
@@ -331,28 +330,10 @@
     groupFailure={host:ui.host,user:ui.user,server:ui.server,hash:ui.hash}
     groupClear()
   }
-  // One authenticated refresh action for the whole catalogue, placed
-  // after the native library entries in Jellyfin's modern or legacy drawer.
-  // Its state follows the signed-in device, not the current library page.
-  // The official apps expose a reversible fullscreen request to their hosted
-  // Web client. Android 2.7.3 handles it in ActivityEventHandler. Jellyfin
-  // Mobile for iOS 1.8 uses its own rotation setting (iPad can decline).
-  // An authenticated session can resume at details. Devices can change layout
-  // on rotation. Keep the same session until sign-out or a server change.
-  var landscapeKey='vivoapk.autoLandscape',autoLandscape=null,mobile=null
-  var videoRoute=/^#!?\/(?:videoosd|video)(?:[\/?]|$)/i
-  var loginRoute=/^#!?\/(?:login|selectserver|addserver|startup)(?:[\/?]|$)/i
-  function landscapeClient() {
-    if (typeof window==='undefined' || localTV) return false
-    var classes=document.documentElement.classList,screen=window.screen
-    if (!classes) return false
-    if (mobile || (!television() && (classes.contains('layout-mobile') || mobileShell()))) return true
-    // Also cover tablets in desktop mode, foldables and portrait displays.
-    // A narrow window on a wide monitor should not rotate that monitor.
-    if (!(window.innerHeight>window.innerWidth)) return false
-    return !!((window.navigator && window.navigator.maxTouchPoints>0) ||
-      (screen && screen.height>screen.width))
-  }
+  // The hosted document owns one landscape request from sign-in through
+  // playback and Back. A missing ApiClient during navigation is not an exit.
+  // Local TV bundles must never change another server's presentation.
+  var mobile=null,suspended=false
   function mobileShell() {
     var shell=window.NativeShell
     if (!shell || typeof shell.enableFullscreen!=='function' ||
@@ -361,100 +342,99 @@
     if (window.ExpoAppInfo && window.ReactNativeWebView) return shell
     return null
   }
-  function releaseLandscape() {
-    var owner=mobile && mobile.owner
-    if (!owner) return
-    mobile.owner=null
+  function landscapeClient() {
+    if (typeof window==='undefined' || localTV || television()) return false
+    var classes=document.documentElement.classList,screen=window.screen
+    return !!(mobile || mobileShell() || (classes && classes.contains('layout-mobile')) ||
+      (window.navigator && window.navigator.maxTouchPoints>0) ||
+      (screen && screen.height>screen.width))
+  }
+  function releaseLandscape(state) {
+    var shell=state.shell
     try {
-      if (owner.shell) owner.shell.disableFullscreen()
-      else owner.orientation.unlock()
+      if (state.hold && shell && shell.disableFullscreen===state.hold) shell.disableFullscreen=state.release
+      if (state.owned && shell) state.release.call(shell)
+      else if (state.owned) state.orientation.unlock()
     } catch (ignore) {}
   }
   function leaveMobile() {
-    releaseLandscape()
-    if (mobile && mobile.option && mobile.option.parentNode) mobile.option.parentNode.removeChild(mobile.option)
+    var state=mobile
     mobile=null
+    if (state) {
+      document.documentElement.removeAttribute('data-vivoapk-reverse')
+      releaseLandscape(state)
+    }
   }
-  function requestLandscape(state) {
-    if (mobile!==state || !autoLandscape || document.hidden || !currentRefresh(state.ui) ||
-        loginRoute.test(location.hash)) return
-    // Android PlayerFragment.onDestroy and Jellyfin Web's viewbeforehide
-    // both release orientation. Resize can come after viewshow, or without
-    // a route change. Re-arm on landscape, including during playback, and
-    // ask only once per portrait transition, never inside the video view.
-    if (window.innerWidth>window.innerHeight || videoRoute.test(location.hash)) {
-      state.attempted=false
+  function holdLandscape(state) {
+    // Jellyfin Web 12.4 calls NativeShell.disableFullscreen on viewbeforehide.
+    // The player can relinquish its request without dropping the document's.
+    // Only adapt this shell instance. Restore the exact method on pagehide.
+    var shell=state.shell
+    state.release=shell.disableFullscreen
+    state.hold=function(){
+      if (mobile===state && state.owned) return
+      return state.release.apply(shell,arguments)
+    }
+    try { shell.disableFullscreen=state.hold } catch (ignore) {}
+  }
+  function requestLandscape(state,force) {
+    if (suspended || mobile!==state || document.hidden) return
+    var shell=state.shell,orientation=state.orientation
+    var portrait=window.innerHeight>window.innerWidth
+    if (!portrait) {
+      // Retain which side was up if Android drops its sensor lock on Back.
+      var sensor=window.screen && window.screen.orientation
+      var angle=sensor && typeof sensor.angle==='number'?sensor.angle:window.orientation
+      if (angle===-90 || angle===270) document.documentElement.setAttribute('data-vivoapk-reverse','1')
+      else if (angle===90 || angle===0) document.documentElement.removeAttribute('data-vivoapk-reverse')
+    }
+    if (!force && state.attempted && (!portrait || state.portrait)) {
+      state.portrait=portrait
       return
     }
-    if (state.attempted || !(window.innerHeight>window.innerWidth)) return
-    var shell=mobileShell(),orientation=window.screen && window.screen.orientation
-    if (!shell && (!orientation || typeof orientation.lock!=='function' || typeof orientation.unlock!=='function')) return
-    var owner={shell:shell,orientation:orientation}
+    state.portrait=portrait
     state.attempted=true
-    state.owner=owner
+    // PlayerFragment.onDestroy can reset Android outside Web. Reassert on
+    // the earliest orientation signal, even without a route or focus change.
+    if (shell) {
+      try {
+        shell.enableFullscreen()
+        if (!state.owned) holdLandscape(state)
+        state.owned=true
+      } catch (ignore) {}
+      return
+    }
+    if (!orientation || typeof orientation.lock!=='function' || typeof orientation.unlock!=='function') return
+    var attempt=++state.serial
     function denied() {
-      if (state.owner===owner) state.owner=null
+      if (state.serial===attempt) state.owned=false
     }
     try {
-      if (shell) shell.enableFullscreen()
-      else {
-        // Never open a browser fullscreen prompt. A browser without permission
-        // keeps the responsive grid and the user's normal rotation controls.
-        var result=orientation.lock('landscape')
-        if (result && result.then) result.then(null,denied)
-      }
+      var result=orientation.lock('landscape')
+      state.owned=true
+      if (result && result.then) result.then(null,denied)
     } catch (ignore) { denied() }
   }
-  function mobileFollow(ui) {
-    if (!landscapeClient() || loginRoute.test(location.hash)) {
+  function mobileFollow(force) {
+    if (suspended || typeof window==='undefined' || localTV) return
+    if (!landscapeClient()) {
       leaveMobile()
       return
     }
-    if (mobile && mobile.ui!==ui) leaveMobile()
-    var home=/^#!?\/home(?:[?]|$)/.test(location.hash)
-    if (!mobile) {
-      if (home) {
-        var root=document.querySelector('#indexPage:not(.hide) #homeTab .homeSectionsContainer')
-        if (!root || !root.getClientRects().length) return
-      } else if (!/^#!?\/(?:details|movies|tv|livetv|list|search)(?:[\/?]|$)/i.test(location.hash)) return
-      if (autoLandscape===null) {
-        autoLandscape=true
-        try { autoLandscape=window.localStorage.getItem(landscapeKey)!=='0' } catch (ignore) {}
-      }
-      mobile={ui:ui,owner:null,attempted:false,option:null}
+    var shell=mobileShell(),orientation=window.screen && window.screen.orientation
+    // NativeShell may be injected after the extension. Never discard an
+    // active native lock just because the bridge is momentarily unavailable.
+    if (mobile && !shell && mobile.shell) return
+    if (!mobile || mobile.shell!==shell || (!shell && mobile.orientation!==orientation)) {
+      leaveMobile()
+      mobile={shell:shell,orientation:orientation,serial:0,attempted:false,owned:false}
     }
-    requestLandscape(mobile)
-  }
-  function mobileOption(ui) {
-    if (!mobile || mobile.ui!==ui || !ui.entry || television()) return
-    var state=mobile
-    if (state.option && state.option.parentNode===ui.entry) return
-    var button=node('button','vivoapkLandscape')
-    button.type='button'
-    button.setAttribute('role','switch')
-    button.setAttribute('aria-label','Horizontal automático')
-    function render() {
-      button.setAttribute('aria-checked',autoLandscape?'true':'false')
-      button.textContent='Horizontal automático · '+(autoLandscape?'Sim':'Não')
-    }
-    button.addEventListener('click',function(event){
-      event.stopPropagation()
-      if (state!==mobile || !currentRefresh(ui)) return
-      autoLandscape=!autoLandscape
-      try { window.localStorage.setItem(landscapeKey,autoLandscape?'1':'0') } catch (ignore) {}
-      render()
-      state.attempted=false
-      if (autoLandscape) requestLandscape(state)
-      else releaseLandscape()
-    })
-    state.option=button
-    render()
-    ui.entry.appendChild(button)
+    requestLandscape(mobile,force===true)
   }
   // Mark only the native library row. Leave resume, poster and episode
   // carousels scrollable. Retain the original links, images and focus.
   function mobileTiles(root) {
-    if (!landscapeClient() || television()) return
+    if (television() || (!landscapeClient() && !(typeof window!=='undefined' && window.innerHeight>window.innerWidth))) return
     var rows=root.querySelectorAll('.homeSectionsContainer .itemsContainer')
     for (var i=0;i<rows.length;i++) {
       var row=rows[i],cards=row.children,mask=0
@@ -469,19 +449,51 @@
       else row.removeAttribute('data-vivoapk-libraries')
     }
   }
+  function landscapeStyles() {
+    // When the OS keeps a portrait viewport, give the hosted page the
+    // landscape dimensions before the next paint. Native rotation switches
+    // this off automatically. No duplicated views, bitmap or pointer mapping.
+    // The local TV bundle may also be used for unrelated Jellyfin servers.
+    if (localTV) return ''
+    var appBar='body #reactRoot > .MuiBox-root > .MuiAppBar-root.MuiAppBar-positionFixed'
+    return '@media (max-aspect-ratio:999/1000){'+
+      'html{overflow:hidden!important}'+
+      'html body{position:fixed!important;top:0!important;left:100%!important;margin:0!important;'+
+        'width:100vh!important;width:100dvh!important;height:100vw!important;height:100dvw!important;'+
+        'max-width:none!important;max-height:none!important;box-sizing:border-box;overflow:hidden!important;overflow:clip!important;overflow-anchor:none;'+
+        'transform-origin:0 0!important;transform:rotate(90deg)!important}'+
+      'html[data-vivoapk-reverse] body{top:100%!important;left:0!important;transform:rotate(-90deg)!important}'+
+      'body .backgroundContainer{width:100%!important}'+
+      // OffsetAppBar reads the transformed height on resize. At 90 degrees
+      // that is the whole landscape width. In the rotated flex column let
+      // the actual toolbar reserve its own height, including library tabs.
+      // Keep the original fixed bar and spacer in a native landscape window.
+      appBar+'{position:sticky!important;top:0;flex-shrink:0}'+
+      appBar+' + div[aria-hidden="true"]{display:none!important}'+
+      'body #reactRoot > .MuiBox-root > main.MuiBox-root{min-height:0}'+
+      // Keep login scrolling inside its own Jellyfin page. Otherwise a
+      // focused submit button can move the entire next view off screen.
+      'body #reactRoot{position:relative;overflow-x:hidden;overflow-y:auto;height:100%}'+
+      'body #reactRoot .mainAnimatedPage{box-sizing:border-box;max-height:100%;overflow-x:hidden;overflow-y:auto;overflow-anchor:none}'+
+      'body #indexPage,body #homeTab{overflow-anchor:none}'+
+      'body .vivoapkGroupNav{max-height:72vw}'+
+      'body .videoPlayerContainer{width:100%!important;height:100%!important}'+
+      'body .htmlvideoplayer{object-fit:contain}'+
+      'body .vivoapkGroupPanel .vivoapkGroupCard{width:calc(25% - 8px)}'+
+      '}'
+  }
   function mobileStyles() {
     var row='#indexPage #homeTab .itemsContainer[data-vivoapk-libraries="1"]'
-    return '.vivoapkLandscape{width:100%;display:block;text-align:left;background:transparent;color:inherit;border:0;border-top:1px solid #ffffff24;padding:12px 0;font:inherit;white-space:normal;cursor:pointer}'+
+    return landscapeStyles()+
       row+'{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.6vw;width:100%!important;max-width:100%;box-sizing:border-box;white-space:normal!important}'+
       row+'>.card{width:100%!important;max-width:none;min-width:0;margin:0!important;padding:0!important}'+
       row+'>.card>.cardBox{margin:0!important}'+
       row+' .cardPadder{padding-bottom:56.25%!important}'+
       row+' .cardContent{background-size:contain!important;background-position:center;background-repeat:no-repeat}'+
-      row+' .card[data-vivoapk-brand-loaded="1"] .cardText{display:none!important}'+
-      '@media(orientation:portrait) and (max-width:600px){'+row+'{grid-template-columns:repeat(2,minmax(0,1fr));gap:2.5vw}'+
-      row+'>.card[data-collectiontype="livetv"]{grid-column:1/-1}}'
+      row+' .card[data-vivoapk-brand-loaded="1"] .cardText{display:none!important}'
   }
 
+  // The authenticated refresh action still belongs to the current account.
   var refreshUI=null
   function currentRefresh(ui) {
     return refreshUI===ui && typeof window!=='undefined' && window.ApiClient===ui.api &&
@@ -495,16 +507,15 @@
     var api=typeof window!=='undefined' && window.ApiClient
     if (!api || typeof api.ajax!=='function' || typeof api.getUrl!=='function' ||
         typeof api.getCurrentUserId!=='function' || typeof api.serverId!=='function') {
-      leaveMobile();detachRefresh(refreshUI);refreshUI=null;return
+      detachRefresh(refreshUI);refreshUI=null;return
     }
     var user=api.getCurrentUserId(),server=api.serverId()
-    if (!user || !server) {leaveMobile();detachRefresh(refreshUI);refreshUI=null;return}
+    if (!user || !server) {detachRefresh(refreshUI);refreshUI=null;return}
     if (!refreshUI || !currentRefresh(refreshUI)) {
       detachRefresh(refreshUI)
       refreshUI={api:api,user:user,server:server,busy:false,message:''}
     }
     var ui=refreshUI
-    mobileFollow(ui)
     // TV has a remote-accessible home header instead of a library drawer.
     var tv=television()
     var host=tv ? (/^#!?\/home(?:[?]|$)/.test(location.hash) ? document.querySelector('.skinHeader .headerRight') : null) :
@@ -536,7 +547,6 @@
       ui.entry.appendChild(ui.note)
       host.appendChild(ui.entry)
     }
-    mobileOption(ui)
     // A native drawer rerender may add a new library after our row.
     if (host.lastChild && host.lastChild!==ui.entry) {
       host.removeChild(ui.entry)
@@ -864,7 +874,7 @@
     if(root) {
       markHomeTiles(root)
       mobileTiles(root)
-      if (television() || (!mobile && landscapeClient())) refreshFollow()
+      if (television()) refreshFollow()
     }
   }
 
@@ -881,6 +891,7 @@
       document.documentElement.removeAttribute(marker)
       return
     }
+    mobileFollow()
     observeHome()
     refreshFollow()
     var current=location.hash,r=route(current)
@@ -937,28 +948,36 @@
   document.addEventListener('DOMContentLoaded', follow)
   document.addEventListener('viewshow',function(){
     if (television()) scheduleTV()
-    else if (landscapeClient()) refreshFollow()
+    else if (landscapeClient()) { mobileFollow();refreshFollow() }
   },true)
-  addEventListener('pagehide',leaveMobile)
-  function resumeMobile() {
-    if (document.hidden || !landscapeClient()) return
-    if (mobile) mobile.attempted=false
-    refreshFollow()
-  }
-  addEventListener('pageshow',resumeMobile)
-  document.addEventListener('visibilitychange',resumeMobile)
+  addEventListener('pagehide',function(){suspended=true;leaveMobile()})
+  addEventListener('pageshow',function(){suspended=false;mobileFollow()})
+  document.addEventListener('visibilitychange',function(){
+    if (!document.hidden) mobileFollow(true)
+  })
   function checkViewport() {
-    if (mobile) requestLandscape(mobile)
-    else if (!document.hidden && landscapeClient()) {
-      // A wide desktop-mode tablet can become portrait after login.
-      observeHome()
-      refreshFollow()
-    }
+    if (typeof window==='undefined' || document.hidden || suspended || localTV) return
+    var started=!!mobile
+    mobileFollow()
+    if ((!started && mobile) || (!mobile && window.innerHeight>window.innerWidth)) observeHome()
+  }
+  function orientationChanged() {
+    var orientation=window.screen && window.screen.orientation
+    // Some WebViews report the screen type before innerHeight changes.
+    if (!document.hidden && mobile && mobile.shell && !mobile.portrait && orientation &&
+        /^portrait/.test(orientation.type) && window.innerWidth>window.innerHeight) {
+      requestLandscape(mobile,true)
+      if (mobile) mobile.portrait=true
+    } else checkViewport()
   }
   addEventListener('resize',checkViewport)
-  addEventListener('orientationchange',checkViewport)
+  addEventListener('orientationchange',orientationChanged)
+  if (typeof window!=='undefined' && window.screen && window.screen.orientation &&
+      typeof window.screen.orientation.addEventListener==='function')
+    window.screen.orientation.addEventListener('change',orientationChanged)
   addEventListener('focus',checkViewport)
-  document.addEventListener('fullscreenchange',checkViewport)
-  document.addEventListener('webkitfullscreenchange',checkViewport)
+  function fullscreenChanged() { mobileFollow(!!(document.fullscreenElement || document.webkitFullscreenElement)) }
+  document.addEventListener('fullscreenchange',fullscreenChanged)
+  document.addEventListener('webkitfullscreenchange',fullscreenChanged)
   follow()
 })()

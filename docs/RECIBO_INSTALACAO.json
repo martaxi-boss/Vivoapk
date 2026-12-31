@@ -1,16 +1,16 @@
 {
   "schema": 2,
-  "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
-  "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
-  "release_run": 53019535219,
+  "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
+  "native_tree": "9eaa2e7fa61c84bc5c069170e8044eaea2273892",
+  "release_run": 53040169097,
   "install_date": "2026-12-31",
-  "vps_update_run": 53023819018,
-  "vps_update_request_commit": "d297966f1ebbc3a97d1b82a10769a9f00b388df2",
+  "vps_update_run": 53043867420,
+  "vps_update_request_commit": "6d2d7383ea062fdf897fd2243895baa9d158d085",
   "transport_conclusion": "success",
-  "original_artifact": 18354925434,
-  "artifact_sha256": "d2fb970c3397dca447f3234d007eb399eeaeef4bd7c80ee554a4d7f060316c42",
-  "evidence": "Running executable, preserved recovery, exact menu and subtitle scripts, orientation on return to details and TV branding checked locally and over public HTTPS.",
-  "timestamp_utc": "2026-12-31T19:17:24.451359+00:00",
+  "original_artifact": 18362143517,
+  "artifact_sha256": "2c6aff0fadd5a07aa25870bd0c28515046fa07d670ea356798de47263df678dd",
+  "evidence": "Running executable, preserved recovery, exact menu and subtitle scripts, landscape form, page and navigation code and TV branding checked locally and over public HTTPS.",
+  "timestamp_utc": "2026-12-31T21:50:59.246263+00:00",
   "checks": {
     "baseline_and_recovery": true,
     "exact_candidate_verified": true,
@@ -22,6 +22,8 @@
     "previous_recovery_c1c8fc7": true,
     "back_to_details_local_public": true,
     "previous_recovery_debb9d1": true,
+    "landscape_only_local_public": true,
+    "previous_recovery_fd0862b": true,
     "exact_tv_markup_and_remote_keys": true,
     "exact_tv_branding_local_public": true,
     "previous_recovery_88ce303": true,
@@ -79,11 +81,11 @@
   },
   "real_client_acceptance": "NOT_RUN",
   "independent_hygiene_receipt": {
-    "run": 53024056291,
-    "artifact": 18353614061,
-    "timestamp_utc": "2026-12-31T19:18:51.657142+00:00",
+    "run": 53044100614,
+    "artifact": 18362791587,
+    "timestamp_utc": "2026-12-31T21:52:29.347305+00:00",
     "status": "PASS",
     "receipt": "docs/RECIBO_CONSOLIDACAO.json"
   },
-  "previous_version_receipt": "archive/debb9d1/RECIBO_INSTALACAO.json"
+  "previous_version_receipt": "archive/fd0862b/RECIBO_INSTALACAO.json"
 }
