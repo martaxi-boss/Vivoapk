@@ -335,14 +335,9 @@
   // Local TV bundles must never change another server's presentation.
   var mobile=null,suspended=false
   function mobileShell() {
-    var shell=window.NativeShell,bridge=window.NativeInterface
-    // Jellyfin Android registers its bridge before loadUrl(). The wrapper
-    // is deferred. Do not acquire a second browser lock in the meantime.
+    var shell=window.NativeShell
     if (!shell || typeof shell.enableFullscreen!=='function' ||
-        typeof shell.disableFullscreen!=='function') {
-      return bridge && typeof bridge.enableFullscreen==='function' &&
-        typeof bridge.disableFullscreen==='function' ? bridge : null
-    }
+        typeof shell.disableFullscreen!=='function') return null
     if (window.NativeInterface && typeof window.NativeInterface.enableFullscreen==='function') return shell
     if (window.ExpoAppInfo && window.ReactNativeWebView) return shell
     return null
@@ -376,8 +371,6 @@
     // Only adapt this shell instance. Restore the exact method on pagehide.
     var shell=state.shell
     state.release=shell.disableFullscreen
-    // The Java interface is not a mutable JS wrapper.
-    if (shell===window.NativeInterface) return
     state.hold=function(){
       if (mobile===state && state.owned) return
       return state.release.apply(shell,arguments)
@@ -432,16 +425,6 @@
     // NativeShell may be injected after the extension. Never discard an
     // active native lock just because the bridge is momentarily unavailable.
     if (mobile && !shell && mobile.shell) return
-    if (mobile && mobile.shell && shell && mobile.shell!==shell && mobile.owned) {
-      // Replaced wrappers still address the same host for this document.
-      // Return the previous method without telling the host to turn back.
-      if (shell===window.NativeInterface) return
-      if (mobile.hold && mobile.shell.disableFullscreen===mobile.hold) {
-        try { mobile.shell.disableFullscreen=mobile.release } catch (ignore) {}
-      }
-      mobile.shell=shell
-      holdLandscape(mobile)
-    }
     if (!mobile || mobile.shell!==shell || (!shell && mobile.orientation!==orientation)) {
       leaveMobile()
       mobile={shell:shell,orientation:orientation,serial:0,attempted:false,owned:false}
@@ -473,7 +456,7 @@
     // The local TV bundle may also be used for unrelated Jellyfin servers.
     if (localTV) return ''
     var appBar='body #reactRoot > .MuiBox-root > .MuiAppBar-root.MuiAppBar-positionFixed'
-    return '@media not all and (min-aspect-ratio:1/1){'+
+    return '@media (max-aspect-ratio:999/1000){'+
       'html{overflow:hidden!important}'+
       'html body{position:fixed!important;top:0!important;left:100%!important;margin:0!important;'+
         'width:100vh!important;width:100dvh!important;height:100vw!important;height:100dvw!important;'+
@@ -860,9 +843,7 @@
   }
   function observeHome() {
     if(!enabled()) return
-    if(typeof window==='undefined' || !document.head) return
-    // The default layout is needed before sign-in, even on a client that
-    // does not support a live observer for the artwork on Home.
+    if(typeof window==='undefined' || typeof window.MutationObserver!=='function' || !document.head) return
     if(!document.getElementById('vivoapkHomeTilesStyle')) {
       var css=node('style')
       css.id='vivoapkHomeTilesStyle'
@@ -871,7 +852,6 @@
       css.textContent+=mobileStyles()
       document.head.appendChild(css)
     }
-    if(typeof window.MutationObserver!=='function') return
     // A cached page may exist outside Home. Observe only the actual home
     // route; when React mounts it later, switch from discovery to its root.
     if(!/^#!?\/home(?:[?]|$)/.test(location.hash)) {
@@ -970,18 +950,8 @@
     if (television()) scheduleTV()
     else if (landscapeClient()) { mobileFollow();refreshFollow() }
   },true)
-  // Jellyfin views bubble pagehide/pageshow on internal navigation. Only
-  // a transition of the Window itself suspends/resumes this document.
-  addEventListener('pagehide',function(event){
-    if (event.target!==window) return
-    suspended=true
-    leaveMobile()
-  })
-  addEventListener('pageshow',function(event){
-    if (event.target!==window) return
-    suspended=false
-    mobileFollow()
-  })
+  addEventListener('pagehide',function(){suspended=true;leaveMobile()})
+  addEventListener('pageshow',function(){suspended=false;mobileFollow()})
   document.addEventListener('visibilitychange',function(){
     if (!document.hidden) mobileFollow(true)
   })

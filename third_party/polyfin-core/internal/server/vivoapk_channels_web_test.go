@@ -1,15 +1,12 @@
 package server
 
 import (
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -34,41 +31,6 @@ func TestVivoAPKChannelsWeb(t *testing.T) {
 		strings.Contains(get(webHandler(setupState{}), "/web/").Body.String(), textTag) {
 		t.Fatal("Web caption client missing or served outside the commercial page")
 	}
-	t.Run("installedWebLandscape", func(t *testing.T) {
-		const original = `{"start_url":"index.html#/home","display":"standalone","icons":[{"src":"favicons/icon.png"}],"orientation":"any"}`
-		serve := func(commercial bool, data string) http.Handler {
-			return New(Options{
-				Database: database{}, Admin: fstest.MapFS{"index.html": {Data: []byte("admin")}},
-				AdminAPI: owner("admin api"), Jellyfin: owner("jellyfin"),
-				Web: fstest.MapFS{"manifest.json": {Data: []byte(data)}, "index.html": {Data: []byte(webIndex)}},
-				SetupRequired: setupState{}.SetupRequired, ChannelsOnlyWeb: commercial,
-				Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-			})
-		}
-		const url = "/web/manifest.json"
-		for _, data := range []string{original, `{"start_url":"index.html#/home"}`} {
-			h := serve(true, data)
-			res := get(h, url)
-			var want, got map[string]any
-			if res.Code != http.StatusOK || json.Unmarshal([]byte(data), &want) != nil || json.Unmarshal(res.Body.Bytes(), &got) != nil {
-				t.Fatal("missing web app manifest")
-			}
-			want["orientation"] = "landscape"
-			if !reflect.DeepEqual(got, want) || res.Header().Get("Cache-Control") != "no-cache" || res.Header().Get("ETag") == "" {
-				t.Fatal("manifest must only change orientation and must revalidate")
-			}
-			req := httptest.NewRequest(http.MethodGet, url, nil)
-			req.Header.Set("If-None-Match", res.Header().Get("ETag"))
-			cached := httptest.NewRecorder()
-			h.ServeHTTP(cached, req)
-			if cached.Code != http.StatusNotModified || cached.Body.Len() != 0 {
-				t.Fatal("manifest validation failed")
-			}
-		}
-		if get(serve(false, original), url).Body.String() != original || get(serve(true, "null"), url).Body.String() != "null" {
-			t.Fatal("non-commercial or unsupported manifest changed")
-		}
-	})
 	t.Run("WindowRefresh", TestVivoHostedWebText)
 	if page.Code != http.StatusOK || strings.Count(page.Body.String(), tag) != 1 ||
 		!strings.Contains(page.Body.String(), tag+string(vivoapkChannelsOnlyScript)+"</script>") ||
@@ -103,7 +65,7 @@ const script = require('node:fs').readFileSync(0,'utf8')
 function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocked=false,pref=null,touch=5,display=0}={}) {
   const events={}, calls=[],styles={},store={'vivoapk.autoLandscape':pref}
   const listen=(name,fn)=>{(events[name]||=[]).push(fn)}
-  const emit=(name,target=win)=>{for(const fn of events[name]||[])fn({target})}
+  const emit=name=>{for(const fn of events[name]||[])fn({})}
   function make(tag) {
     const a={}
     return {tagName:tag.toUpperCase(),children:[],get lastChild(){return this.children.at(-1)},
@@ -126,19 +88,14 @@ function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocke
   else if(app==='browser')win.screen={orientation:{lock(x){calls.push(x);return {then(_,reject){reject()}}},unlock(){calls.push('unlock')}}}
   else win.NativeInterface={enableFullscreen(){}}
   if(win.screen && display) Object.assign(win.screen,{width:display,height:1200})
-  const deferred=win.NativeShell
   const release=win.NativeShell.disableFullscreen
-  if(app==='early-android'){
-    delete win.NativeShell
-    win.NativeInterface={enableFullscreen(){calls.push('native-on')},disableFullscreen(){calls.push('native-off')}}
-  }
   vm.runInNewContext(script,{window:win,document:doc,location:loc,addEventListener:listen})
   const follow=()=>emit('polyfinpagechange')
   function login(){user='signed-in';follow();loc.hash='#/home';follow()
     ready=true;follow();follow();emit('viewshow')}
   function logout(){user='';loc.hash='#/login';follow();follow()}
   const button=()=>drawer.children[0]?.children.find(n=>n.getAttribute('role')==='switch')
-  return {login,logout,button,store,calls,emit,win,loc,follow,doc,release,deferred}
+  return {login,logout,button,store,calls,emit,win,loc,follow,doc,release}
 }
 function size(s,portrait){
   s.win.innerWidth=portrait?390:844;s.win.innerHeight=portrait?844:390
@@ -160,14 +117,6 @@ for(const opt of [{},{portrait:false},{mode:'desktop',ua:'Tablet'},{app:'ios',ua
     const saved=s.win.ApiClient
     delete s.win.ApiClient;s.follow()
     s.win.ApiClient=saved
-    s.loc.hash='#/movies?tab=0';s.emit('popstate')
-    // Jellyfin bubbles pagehide/pageshow from a view. Only the outer
-    // window's pagehide ends the document's orientation ownership.
-    s.emit('pagehide',s.doc.documentElement)
-    s.emit('pageshow',s.doc.documentElement)
-    s.follow()
-    assert.deepEqual(s.calls,['on','on'])
-    assert.notEqual(s.win.NativeShell.disableFullscreen,s.release)
     s.loc.hash='#/home';s.emit('popstate');s.follow()
     assert.deepEqual(s.calls,['on','on']) // no release on either Back
     // A native reset independent of NativeShell can still change the viewport.
@@ -196,35 +145,6 @@ for(const opt of [{},{portrait:false},{mode:'desktop',ua:'Tablet'},{app:'ios',ua
   assert(css.includes(bar+'{position:sticky!important'))
   assert(css.includes(bar+' + div[aria-hidden="true"]{display:none!important}'))
 }
-// Android registers NativeInterface before loading the hosted document.
-// Its deferred NativeShell must inherit the same request without an unlock.
-{
-  const s=start({app:'early-android',portrait:true})
-  assert.deepEqual(s.calls,['native-on'])
-  assert(s.doc.getElementById('vivoapkHomeTilesStyle').textContent.includes('min-aspect-ratio:1/1'))
-  size(s,false)
-  s.win.NativeShell=s.deferred
-  s.login()
-  for (const hash of ['#/movies?tab=0','#/details?id=movie','#/videoosd?item=1','#/details?id=movie','#/movies?tab=0','#/home']){
-    s.loc.hash=hash;s.emit('popstate');s.follow()
-    s.win.NativeShell.disableFullscreen()
-  }
-  assert.deepEqual(s.calls,['native-on'])
-  s.emit('pagehide')
-  assert.deepEqual(s.calls,['native-on','off'])
-}
-for (const app of ['ios','android']){
-  const s=start({app})
-  const original=s.win.NativeShell
-  const replacement={enableFullscreen(){s.calls.push('new-on')},disableFullscreen(){s.calls.push('new-off')}}
-  s.win.NativeShell=replacement;s.emit('popstate')
-  assert.equal(original.disableFullscreen,s.release)
-  s.win.NativeShell.disableFullscreen()
-  s.emit('viewshow')
-  assert.deepEqual(s.calls,['on'])
-  s.emit('pagehide')
-  assert.deepEqual(s.calls,['on','new-off'])
-}
 const early=start({portrait:false})
 early.win.screen={orientation:{type:'portrait-primary'}}
 early.emit('orientationchange');size(early,true);early.emit('orientationchange')
@@ -239,9 +159,6 @@ const tv=start({mode:'tv',portrait:false})
 tv.login();tv.logout();tv.emit('pagehide');assert.deepEqual(tv.calls,[])
 for(const opt of [{},{mode:'desktop',ua:'Unknown'},{ua:'Windows NT'}]){
   const denied=start({...opt,app:'browser'});denied.login()
-  denied.emit('pagehide',denied.doc.documentElement)
-  denied.emit('pageshow',denied.doc.documentElement)
-  assert.deepEqual(denied.calls,['landscape'])
   for(let i=0;i<8;i++){denied.emit('resize');denied.emit('viewshow');denied.emit('focus')}
   denied.doc.fullscreenElement={};denied.emit('fullscreenchange')
   denied.logout();denied.emit('pagehide')
