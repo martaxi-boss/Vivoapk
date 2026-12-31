@@ -44,8 +44,6 @@ const (
 var (
 	//go:embed webclient.min.js
 	webScriptFS embed.FS
-	//go:embed vivoapk-text-web.js
-	vivoapkTextScript []byte
 	//go:embed vivoapk-channels-web.js
 	vivoapkChannelsOnlyScript []byte
 	// webScriptFiles serves the script as Polyfin's own files are served:
@@ -434,7 +432,7 @@ func withWebScripts(page []byte, themes *pageThemes) []byte {
 	if themes != nil && themes.ChannelsOnly {
 		// Use the original Polyfin Web extension point. The script is static,
 		// embedded and customer-only; no Jellyfin distribution file is changed.
-		channelsTag = slices.Concat([]byte(`<script id="vivoapkChannelsOnly">`), vivoapkChannelsOnlyScript, []byte(`</script><script id="vivoapkWebText">`), vivoapkTextScript, []byte(`</script>`))
+		channelsTag = slices.Concat([]byte(`<script id="vivoapkChannelsOnly">`), vivoapkChannelsOnlyScript, []byte(`</script>`))
 	}
 	return slices.Concat(page[:at], themesTag, webScriptTag, channelsTag, page[at:])
 }

@@ -948,7 +948,6 @@ func (h *Handler) decide(r *http.Request, p playable, index int, version library
 			}
 		}
 	}
-	decision = h.webTextRemux(r, request, version, analysis, described, options, decision)
 	// HDR left to the processor for want of its mastering display, on an
 	// Intel GPU, has it learned once, and the version is decided again.
 	if learned, ok := h.Playback.LearnMasteringDisplay(r.Context(), version, analysis, decision.Video); ok {
@@ -1173,7 +1172,6 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 	h.preferPreparedAndroidText(r, request, version, analysis, streams, &decision)
 	h.logPlay(r, p.item.ID, version, decision, streamed)
 	h.queueTextCopies(r.Context(), p, decision, streams, version, analysis)
-	windows := h.windowCandidates(r, request, decision, streams, analysis, streamed)
 	if h.deliverable(r.Context(), decision, streams, version, analysis, streamed) {
 		// The app is about to play the version: the tracks it would have
 		// as files are read for its next plays.
@@ -1209,7 +1207,6 @@ func (h *Handler) decidedSource(r *http.Request, p playable, d decided, request 
 		source.DefaultSubtitleStreamIndex = new(decision.SubtitleStreamIndex)
 	}
 	h.deliverSubtitles(r, p.item.ID, id, version.ID, source.MediaStreams, decision.Subtitles)
-	h.offerWebWindows(r, p.item.ID, version.ID, source.MediaStreams, windows)
 	h.markSynced(r.Context(), version.ID, h.versionFiles(r.Context(), p.subtitles, version), source.MediaStreams, decision.SubtitleStreamIndex)
 	for i := range source.MediaAttachments {
 		attachment := &source.MediaAttachments[i]
@@ -2047,10 +2044,6 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 		return
 	case !isFile:
 		var found bool
-		if r.URL.Query().Has("vivoWindow") {
-			h.webTextWindow(w, r, user, version, index-front, format, start)
-			return
-		}
 		// Jellyfin answers 500 for a subtitle it cannot serve.
 		if text, found = h.embeddedTrack(r, item, index-front); !found {
 			processingError(w, http.StatusInternalServerError)

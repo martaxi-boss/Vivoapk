@@ -323,15 +323,3 @@ func (s *Service) PreparedTextStreams(ctx context.Context, version accounts.ID, 
 	}
 	return ready
 }
-
-// ExtractedWindow reads only cues from the existing remux around the
-// absolute playback time. Include overlaps and retain the original clock.
-// A quiet, covered stretch differs from one FFmpeg has yet to extract.
-func (s *Service) ExtractedWindow(ctx context.Context, version accounts.ID, duration time.Duration, stream int, at time.Duration) ([]subtitles.Cue, bool) {
-	if at < 0 || at >= duration {
-		return nil, false
-	}
-	x := s.extractedOf(ctx, version)
-	ready := x.Covers(at, at+min(duration-at, 15*time.Second))
-	return x.cues(stream, max(0, at-8*time.Second), at+min(duration-at, 60*time.Second)), ready
-}

@@ -26,12 +26,6 @@ func TestVivoAPKChannelsWeb(t *testing.T) {
 	})
 	page := get(handler, "/web/index.html")
 	tag := `<script id="vivoapkChannelsOnly">`
-	textTag := `<script id="vivoapkWebText">`
-	if strings.Count(page.Body.String(), textTag+string(vivoapkTextScript)+"</script>") != 1 ||
-		strings.Contains(get(webHandler(setupState{}), "/web/").Body.String(), textTag) {
-		t.Fatal("Web caption client missing or served outside the commercial page")
-	}
-	t.Run("WindowRefresh", TestVivoHostedWebText)
 	if page.Code != http.StatusOK || strings.Count(page.Body.String(), tag) != 1 ||
 		!strings.Contains(page.Body.String(), tag+string(vivoapkChannelsOnlyScript)+"</script>") ||
 		!strings.Contains(page.Body.String(), "<title>Jellyfin</title>") ||
