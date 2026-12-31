@@ -1,0 +1,1308 @@
+{
+  "schema": 2,
+  "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+  "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+  "package_sha256": "f8877f72de873ff1b5257da67a12bbf2ae06b3cc8d9e9f53c5db389218036eac",
+  "binary_sha256": "fa0ebe6ea96ef03f3af1284694382b6ed1c25cdef13d418a765eb6df9b3dc99a",
+  "release_tag": "vivoapk-acceptance-88ce303",
+  "temporary_delivery_removed": true,
+  "new_installation_authorized": false,
+  "hygiene_receipt": {
+    "run": 52882346192,
+    "artifact": 18294678710,
+    "timestamp_utc": "2026-12-31T01:56:09.697812+00:00",
+    "status": "PASS",
+    "receipt": "docs/RECIBO_CONSOLIDACAO.json"
+  },
+  "latest_physical_audit": {
+    "schema": 1,
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+    "binary_sha256": "fa0ebe6ea96ef03f3af1284694382b6ed1c25cdef13d418a765eb6df9b3dc99a",
+    "run": 52947703872,
+    "artifact": 18322522177,
+    "request_commit": "6844ae3ebd8b0b81c5ef4eb5b1d0baee579caf48",
+    "artifact_sha256": "29c30968be817a2a5ab50fbbe95f02a122982e778856f1885e90afb6abc6749e",
+    "timestamp_utc": "2026-12-31T10:25:45.644492+00:00",
+    "checks": {
+      "canonical_root": true,
+      "active_binary_exact": true,
+      "vivoapk_active": true,
+      "postgresql_active": true,
+      "nginx_active": true,
+      "local_public_https_identity": true,
+      "no_git_checkout": true,
+      "no_old_paths_units_aliases_staging": true,
+      "old_pink_services_inactive": true,
+      "catalogue_and_pg_role_readonly": true,
+      "rollback_e0e3826": true,
+      "rollback_937214b": true,
+      "rollback_ca49164": true,
+      "rollback_a5510e5": true,
+      "rollback_ad8e7e5": true,
+      "rollback_0452f6d": true,
+      "rollback_e3bbd2a": true,
+      "rollback_b4e981e": true,
+      "rollback_45a83ac": true,
+      "rollback_039d9e3": true,
+      "rollback_82fcd73": true,
+      "native_web_exact_strict_anchors": true,
+      "exact_web_text_local_public": true,
+      "resource_inventory": true,
+      "rollback_88ce303": true,
+      "rollback_4be1635": true,
+      "rollback_67d0f24": true,
+      "subtitle_inspection_readonly": true,
+      "source_counters_readonly": true,
+      "track_order_readonly": true,
+      "storage_accounted": true,
+      "three_rounds_of_public_probes": true,
+      "no_fatal_event_in_sample": true,
+      "postgresql_size_readonly": true,
+      "catalogue_integrity_measured_readonly": true,
+      "service_log_classified_locally": true
+    },
+    "checks_total": 36,
+    "checks_passed": 36,
+    "process_exit_code": 0,
+    "process_signal": 0,
+    "process_exit_reason": "exited",
+    "transport_conclusion": "success",
+    "status": "PASS",
+    "web": {
+      "local": "PASS",
+      "public": "PASS",
+      "anchors": 13,
+      "obsolete_selector": false,
+      "git_blob": "b3850e04ae7313c72d7c33ce0df24f77d2d26494",
+      "sha256": "b6f63b6f00895e634d3227f0f551fe9a6019dff8922f1575bc349359a14f87b9",
+      "bytes": 30309,
+      "text_bytes": 5698,
+      "text_sha256": "0a3d231a47ebcbc2a1a88c4fb16f86d55500eb304454fb81427670a06cbc8ba7"
+    },
+    "pass": true
+  },
+  "independent_hygiene_current": "PASS",
+  "vod_validation": {
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+    "status": "PASS_SYNTHETIC_MEDIA_ONLY",
+    "physical_client_acceptance": "NOT_RUN",
+    "ci_head_commit": "b9fbfe7c8517fd32bb86b9810429fa6405ed8f2f",
+    "run": 52876493070,
+    "job": 163694561254,
+    "fixture_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
+    "subtitles_per_title": 12,
+    "audio_tracks_per_title": 2,
+    "android_external_tracks": 24,
+    "android_embedded_tracks": 24,
+    "web_vtt_and_track_events": "PASS",
+    "long_media": {
+      "status": "PASS_SYNTHETIC_MEDIA_ONLY",
+      "fixture_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe",
+      "scenarios": 6,
+      "mp4_embedded_tracks": 30,
+      "mp4_external_tracks": 0,
+      "origin_peak": 1,
+      "video_exact": true,
+      "seek_exact": true,
+      "physical_client_acceptance": "NOT_RUN",
+      "observations": [
+        {
+          "direct": true,
+          "embedded_tracks": 27,
+          "external_tracks": 0,
+          "kind": "mkv_selected",
+          "origin_bytes_before_info": 1114112,
+          "origin_bytes_total": 2922496,
+          "origin_calls_before_info": 3,
+          "origin_calls_total": 5,
+          "origin_handler_peak": 1,
+          "origin_multirange_attempts": 0,
+          "origin_peak_after_seek": 1,
+          "phase": "cold",
+          "playback_info_ms": 309,
+          "playback_info_status": 200,
+          "protocol": "File",
+          "quota_checks": 13,
+          "seek_16mib_ms": 1927,
+          "seek_exact": true,
+          "seek_first_byte_ms": 274,
+          "seek_max_gap_ms": 104,
+          "selected_subtitle": 2,
+          "subtitle_tracks": 27,
+          "video_bytes": 2097152,
+          "video_exact": true,
+          "video_first_byte_ms": 13,
+          "video_max_gap_ms": 380,
+          "video_read_2mib_ms": 394,
+          "video_status": 206
+        },
+        {
+          "direct": true,
+          "embedded_tracks": 27,
+          "external_tracks": 0,
+          "kind": "mkv_selected",
+          "origin_bytes_before_info": 98304,
+          "origin_bytes_total": 163840,
+          "origin_calls_before_info": 0,
+          "origin_calls_total": 0,
+          "origin_handler_peak": 1,
+          "origin_multirange_attempts": 0,
+          "origin_peak_after_seek": 1,
+          "phase": "repeat",
+          "playback_info_ms": 8,
+          "playback_info_status": 200,
+          "protocol": "File",
+          "quota_checks": 17,
+          "seek_16mib_ms": 17,
+          "seek_exact": true,
+          "seek_first_byte_ms": 8,
+          "seek_max_gap_ms": 0,
+          "selected_subtitle": 28,
+          "subtitle_tracks": 27,
+          "video_bytes": 2097152,
+          "video_exact": true,
+          "video_first_byte_ms": 7,
+          "video_max_gap_ms": 0,
+          "video_read_2mib_ms": 7,
+          "video_status": 206
+        },
+        {
+          "direct": true,
+          "embedded_tracks": 30,
+          "external_tracks": 0,
+          "kind": "mp4_disabled",
+          "origin_bytes_before_info": 7965446,
+          "origin_bytes_total": 9014534,
+          "origin_calls_before_info": 6,
+          "origin_calls_total": 6,
+          "origin_handler_peak": 1,
+          "origin_multirange_attempts": 0,
+          "origin_peak_after_seek": 1,
+          "phase": "cold",
+          "playback_info_ms": 1674,
+          "playback_info_status": 200,
+          "protocol": "File",
+          "quota_checks": 34,
+          "seek_16mib_ms": 1924,
+          "seek_exact": true,
+          "seek_first_byte_ms": 274,
+          "seek_max_gap_ms": 103,
+          "selected_subtitle": -1,
+          "subtitle_tracks": 30,
+          "video_bytes": 2097152,
+          "video_exact": true,
+          "video_first_byte_ms": 8,
+          "video_max_gap_ms": 160,
+          "video_read_2mib_ms": 170,
+          "video_status": 206
+        },
+        {
+          "direct": true,
+          "embedded_tracks": 30,
+          "external_tracks": 0,
+          "kind": "mp4_disabled",
+          "origin_bytes_before_info": 65536,
+          "origin_bytes_total": 131072,
+          "origin_calls_before_info": 0,
+          "origin_calls_total": 0,
+          "origin_handler_peak": 1,
+          "origin_multirange_attempts": 0,
+          "origin_peak_after_seek": 1,
+          "phase": "repeat",
+          "playback_info_ms": 7,
+          "playback_info_status": 200,
+          "protocol": "File",
+          "quota_checks": 38,
+          "seek_16mib_ms": 15,
+          "seek_exact": true,
+          "seek_first_byte_ms": 7,
+          "seek_max_gap_ms": 0,
+          "selected_subtitle": 6,
+          "subtitle_tracks": 30,
+          "video_bytes": 2097152,
+          "video_exact": true,
+          "video_first_byte_ms": 6,
+          "video_max_gap_ms": 0,
+          "video_read_2mib_ms": 6,
+          "video_status": 206
+        },
+        {
+          "direct": true,
+          "embedded_tracks": 30,
+          "external_tracks": 0,
+          "kind": "mp4_selected",
+          "origin_bytes_before_info": 7965446,
+          "origin_bytes_total": 9014534,
+          "origin_calls_before_info": 6,
+          "origin_calls_total": 6,
+          "origin_handler_peak": 1,
+          "origin_multirange_attempts": 0,
+          "origin_peak_after_seek": 1,
+          "phase": "cold",
+          "playback_info_ms": 1676,
+          "playback_info_status": 200,
+          "protocol": "File",
+          "quota_checks": 55,
+          "seek_16mib_ms": 1932,
+          "seek_exact": true,
+          "seek_first_byte_ms": 280,
+          "seek_max_gap_ms": 104,
+          "selected_subtitle": 6,
+          "subtitle_tracks": 30,
+          "video_bytes": 2097152,
+          "video_exact": true,
+          "video_first_byte_ms": 7,
+          "video_max_gap_ms": 164,
+          "video_read_2mib_ms": 173,
+          "video_status": 206
+        },
+        {
+          "direct": true,
+          "embedded_tracks": 30,
+          "external_tracks": 0,
+          "kind": "mp4_selected",
+          "origin_bytes_before_info": 65536,
+          "origin_bytes_total": 163840,
+          "origin_calls_before_info": 0,
+          "origin_calls_total": 0,
+          "origin_handler_peak": 1,
+          "origin_multirange_attempts": 0,
+          "origin_peak_after_seek": 1,
+          "phase": "repeat",
+          "playback_info_ms": 6,
+          "playback_info_status": 200,
+          "protocol": "File",
+          "quota_checks": 59,
+          "seek_16mib_ms": 16,
+          "seek_exact": true,
+          "seek_first_byte_ms": 8,
+          "seek_max_gap_ms": 0,
+          "selected_subtitle": 35,
+          "subtitle_tracks": 30,
+          "video_bytes": 2097152,
+          "video_exact": true,
+          "video_first_byte_ms": 7,
+          "video_max_gap_ms": 0,
+          "video_read_2mib_ms": 7,
+          "video_status": 206
+        }
+      ]
+    }
+  },
+  "emulator": {
+    "run": 52875725410,
+    "job": 163691896096,
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "status": "PASS_SYNTHETIC_MEDIA_ONLY",
+    "ios_simulator": {
+      "version": "26.2",
+      "job": 163695398392,
+      "player": "AVPlayer",
+      "initial_selection": "off",
+      "portuguese_cue_tests": 4,
+      "hls": [
+        "ts",
+        "fmp4"
+      ],
+      "tracks_per_source": 30
+    },
+    "client": "Jellyfin Android 2.7.3 libre-debug",
+    "device": "Android API 35 emulator",
+    "native_menu": [
+      "PT 21",
+      "PT 22",
+      "Off",
+      "EN 6"
+    ],
+    "consecutive_screen_samples_per_choice": 3,
+    "selection_on_entry": "off",
+    "ios_api_indices": [
+      21,
+      22
+    ],
+    "media": "AVC1 1080p, 5 E-AC-3 5.1, 30 TX3G, PNG",
+    "mkv_subrip": {
+      "baseline_run": 52849044973,
+      "baseline_job": 163601751762,
+      "baseline_source": "67d0f24fd4fca4c3eb8dd0570fe667c16289a495",
+      "physical_tracks": {
+        "pl": 21,
+        "pt": 22,
+        "ro": 23
+      },
+      "android_menu": {
+        "pl": 22,
+        "pt": 23,
+        "ro": 24
+      },
+      "before": {
+        "pt": "pl",
+        "ro": "pt",
+        "pl": "other",
+        "off": "none"
+      },
+      "after": {
+        "pt": "pt",
+        "ro": "ro",
+        "pl": "pl",
+        "off": "none"
+      },
+      "source_checks": [
+        52846980113,
+        52847711282
+      ],
+      "fixture": "H264, EAC3 5.1, 29 SubRip, MPNG video",
+      "consecutive_screen_samples_per_choice": 3,
+      "physical_client_acceptance": "NOT_RUN"
+    }
+  },
+  "client_profile_tests": {
+    "run": 52875725513,
+    "job": 163691896187,
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "status": "PASS_SYNTHETIC_MEDIA_ONLY",
+    "ios_simulator": {
+      "version": "26.2",
+      "job": 163699858513,
+      "player": "AVPlayer",
+      "initial_selection": "off",
+      "portuguese_cue_tests": 6,
+      "hls": [
+        "ts",
+        "fmp4"
+      ],
+      "tracks_per_source": 12
+    },
+    "profiles": 11,
+    "cases": 66,
+    "off": 33,
+    "portuguese": 33,
+    "tracks_per_title": 12,
+    "hardware_acceptance": "NOT_RUN"
+  },
+  "targeted_server_check": 163691895873,
+  "hosted_web_synthetic": {
+    "run": 52877856683,
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "status": "PASS_SYNTHETIC_MEDIA_ONLY",
+    "route_job": 163699013781,
+    "route_cases": 6,
+    "desktop_browsers": {
+      "browser (ubuntu-24.04)": {
+        "job": 163699709431,
+        "seek": true,
+        "single_cue": true,
+        "back": true,
+        "off": true,
+        "temporary_profile_removed": true
+      },
+      "browser (macos-15)": {
+        "job": 163699709442,
+        "seek": true,
+        "single_cue": true,
+        "back": true,
+        "off": true,
+        "temporary_profile_removed": true
+      },
+      "browser (windows-2025)": {
+        "job": 163699709451,
+        "seek": true,
+        "single_cue": true,
+        "back": true,
+        "off": true,
+        "temporary_profile_removed": true
+      }
+    }
+  },
+  "authenticated_browser": {
+    "status": "OBSERVED_ON_AUTHENTICATED_HOSTED_WEB",
+    "platform": "Chrome",
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "date": "2026-12-31",
+    "partial_mkv": {
+      "duration_ms": 4805939,
+      "physical_index": 22,
+      "languages_checked": [
+        "pt",
+        "pl",
+        "ro",
+        "pt"
+      ],
+      "on_screen": true,
+      "resume": true,
+      "seek_forward": true,
+      "seek_backward": true,
+      "initial_events": 15
+    },
+    "partial_mp4": {
+      "duration_ms": 3304160,
+      "pt_indices": [
+        24,
+        25
+      ],
+      "both_seen_on_screen": true,
+      "initial_events": [
+        9,
+        6
+      ],
+      "off": true,
+      "reselected": true,
+      "selection_on_reopen": 24,
+      "seek_forward": true,
+      "seek_backward": true
+    },
+    "complete_subrip": {
+      "duration_ms": 1284458,
+      "events_before": 306,
+      "events_after": 306,
+      "on_screen": true
+    },
+    "hls_recoverable_warnings": true,
+    "physical_equipment_matrix": "NOT_RUN",
+    "continuous_check": {
+      "track": 24,
+      "first_sample_seconds": 912.953,
+      "last_sample_seconds": 980.187,
+      "visible_after_initial_window": true,
+      "hls_buffer_warnings_during_first_22_seconds": 4,
+      "fatal_errors_observed": 0
+    }
+  },
+  "review_closure": {
+    "date": "2026-12-31",
+    "scope": "Hosted Web subtitle delivery and cross-client regression",
+    "status": "INSTALLED_PHYSICAL_MATRIX_PENDING",
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "physical_client_matrix_confirmed": false,
+    "vps_cleanup_commit": "e464a8762ce8a94020aa1dfce97531f3faf4e85f"
+  },
+  "playback_verification": {
+    "date": "2026-12-31",
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+    "production_changed": false,
+    "measurement": "signals before the physical sound output; no microphone, listening test or physical hardware matrix",
+    "live_tv_authenticated_web": {
+      "client": "Jellyfin Web on Chrome",
+      "catalogue_category": "EU | PORTUGAL GERAL",
+      "channels": [
+        {
+          "label": "RTP 1 FHD",
+          "dimensions": [
+            1920,
+            1080
+          ],
+          "audio_language": "pt",
+          "pause_s": 14.897,
+          "after_resume_s": 18.815,
+          "initial_buffer_stall_recovered": true
+        },
+        {
+          "label": "RTP 2 FHD",
+          "dimensions": [
+            768,
+            432
+          ],
+          "audio_language": "pt",
+          "audio": "AAC LC stereo 48 kHz",
+          "transport": "HLS video+audio copy",
+          "observed_s": 22.787,
+          "dropped_at_17s": 14,
+          "corrupted_at_17s": 0
+        }
+      ],
+      "concurrent_players": 1,
+      "players_remaining": 0
+    },
+    "android_media3": {
+      "run": 52889989166,
+      "job_mobile": 163739394555,
+      "job_tv": 163739394244,
+      "api_mobile": 35,
+      "api_tv": 36,
+      "fixtures": "local MKV SubRip and MP4 MOV_TEXT, two AAC tones each plus sliding HLS",
+      "decoded_hz": [
+        440,
+        880
+      ],
+      "modes": [
+        "first",
+        "second",
+        "off",
+        "first"
+      ],
+      "pause_resume": true,
+      "forward_s": 18,
+      "back_s": 4,
+      "live_advance_ms": {
+        "mobile": 7118,
+        "tv": 7110
+      },
+      "physical": false
+    },
+    "tv_server": {
+      "run": 52890964555,
+      "job": 163742584704,
+      "profiles": [
+        "webos",
+        "tizen"
+      ],
+      "fixture_types": [
+        "movie",
+        "mp4movie",
+        "episode"
+      ],
+      "mode_order": [
+        "Portuguese",
+        "English",
+        "off",
+        "Portuguese"
+      ],
+      "protocols": {
+        "direct": 12,
+        "hls": 12
+      },
+      "stop_204": 24,
+      "decoded_frames_each": 144,
+      "decoder": "FFmpeg on a hosted test runner",
+      "physical": false
+    },
+    "desktop": {
+      "run": 52892622189,
+      "fixtures": "local synthetic movie, episode and timed media fragments. Native applications also received a sliding HLS channel.",
+      "browser": "Hosted subtitle extension, movie/episode remuxes with separate audio renditions, timed text and MSE paced fragments. Readings are frequency samples, not independent streams.",
+      "native": "Jellyfin Media Player 1.12.0, libmpv via in-process script, math on pre-output decoded samples, no production account, no UI automation",
+      "tested": [
+        "PT A",
+        "PT B",
+        "off",
+        "on",
+        "pause",
+        "resume",
+        "seek forward",
+        "seek backward",
+        "stop"
+      ],
+      "outputs": [
+        {
+          "job": 163748414219,
+          "os": "windows-2025",
+          "browser": "Edge",
+          "matched": 495,
+          "samples": 495,
+          "native_jmp": {
+            "changed_frames": {
+              "movie": 45,
+              "episode": 40,
+              "channel": 57
+            },
+            "measured_hz": [
+              445,
+              891,
+              867,
+              867,
+              422,
+              445,
+              891,
+              867,
+              867,
+              445,
+              422
+            ],
+            "live_at": 7.75
+          }
+        },
+        {
+          "job": 163748414264,
+          "os": "ubuntu-24.04",
+          "browser": "Chrome",
+          "matched": 500,
+          "samples": 500,
+          "native_jmp": {
+            "changed_frames": {
+              "movie": 49,
+              "episode": 43,
+              "channel": 72
+            },
+            "measured_hz": [
+              445,
+              867,
+              891,
+              891,
+              422,
+              422,
+              891,
+              867,
+              867,
+              422,
+              445
+            ],
+            "live_at": 7.625
+          }
+        },
+        {
+          "job": 163748414386,
+          "os": "macos-15",
+          "browser": "Chrome",
+          "matched": 367,
+          "samples": 367,
+          "native_jmp": {
+            "changed_frames": {
+              "movie": 32,
+              "episode": 26,
+              "channel": 49
+            },
+            "measured_hz": [
+              445,
+              891,
+              891,
+              891,
+              445,
+              422,
+              891,
+              891,
+              891,
+              445,
+              445
+            ],
+            "live_at": 7.791667
+          }
+        }
+      ]
+    },
+    "android_tv_official": {
+      "run": 52894573769,
+      "job": 163754520426,
+      "device": "Android TV API 36 emulator",
+      "client": "Jellyfin Android TV 0.20.3 release APK",
+      "login": "synthetic loopback account",
+      "login_http": 200,
+      "attempts": 1,
+      "fixture": "MKV with 29 SubRip tracks and a second PNG video",
+      "method": "DirectPlay",
+      "peak_connections": 1,
+      "screen_ocr": [
+        [
+          "pt",
+          "pt",
+          "pt"
+        ],
+        [
+          "none",
+          "none",
+          "none"
+        ],
+        [
+          "pt",
+          "pt",
+          "pt"
+        ]
+      ],
+      "exit": true,
+      "scope": "only the MKV movie on the official TV interface. Other titles, audio signals and live tested separately in Media3.",
+      "physical": false
+    },
+    "lg_webos_frontend_vod": {
+      "run": 52924819101,
+      "job": 163853282320,
+      "revision": "2605827bf41c72ff0259f1c2db8c7a49993499cd",
+      "client": "jellyfin/jellyfin-webos@407a1307bf6bf19041674ea7ee1fbbc2fb33577c",
+      "web": "12.4",
+      "decoder": "Google Chrome on Ubuntu",
+      "simulated": [
+        "webOS hardware APIs",
+        "remote keys"
+      ],
+      "physical": false,
+      "login_http": 200,
+      "fixtures": [
+        "MKV SubRip",
+        "MP4 MOV_TEXT episode",
+        "MP4 30 MOV_TEXT tracks"
+      ],
+      "manual_selection": true,
+      "seek_seconds": [
+        21,
+        4
+      ],
+      "audio_target_hz_per_moving_title": [
+        440,
+        880,
+        440
+      ],
+      "audio_peaks_hz_per_moving_title": [
+        441,
+        883,
+        441
+      ],
+      "tx3g_stream_indices": [
+        20,
+        21,
+        22,
+        23,
+        -1,
+        21
+      ],
+      "tx3g_active_text": [
+        "EN",
+        "PT-01",
+        "PT02",
+        "EN",
+        "off",
+        "PT-01"
+      ],
+      "stop_204": 3,
+      "peak_connections": 1
+    },
+    "smart_tv_frontends": {
+      "run": 52942256656,
+      "revision": "8e08d786d89a37a1160f14d3c9b6569316d966e6",
+      "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+      "web": "12.4",
+      "samsung": "jellyfin/jellyfin-tizen@ca9421dc7040f00fe558a1de7836a64cbbe11974",
+      "lg": "jellyfin/jellyfin-webos@407a1307bf6bf19041674ea7ee1fbbc2fb33577c",
+      "decoder": "Google Chrome for Testing 161.0.8219.4 on Ubuntu",
+      "live_probe": "from first measurement once playing and ready, then 3 consecutive playback windows",
+      "live_startup_limit_ms": 10000,
+      "simulated": [
+        "panel API",
+        "remote keys"
+      ],
+      "physical": false,
+      "login_http": 200,
+      "manual_selection": true,
+      "fixtures": [
+        "MKV SubRip",
+        "MP4 MOV_TEXT episode",
+        "MP4 30 MOV_TEXT tracks",
+        "rolling HLS channel"
+      ],
+      "seek_seconds": [
+        21,
+        4
+      ],
+      "screen_sequence": [
+        "ENGLISH",
+        "PORTUGUES",
+        "BRASIL",
+        "ENGLISH",
+        "off",
+        "PORTUGUES"
+      ],
+      "screen_indices": [
+        20,
+        21,
+        22,
+        23,
+        -1,
+        21
+      ],
+      "tizen_smart_remote_play_pause": 10252,
+      "jobs": {
+        "tizen_8_uhd": {
+          "job": 163911098423,
+          "stop_204": 4,
+          "peak_connections": 1,
+          "text_http_200": 11,
+          "audio_peaks_hz": [
+            441,
+            883,
+            441,
+            441,
+            883,
+            441,
+            441,
+            441,
+            441,
+            441
+          ],
+          "live_tone_matches_of_68": 68,
+          "live_elapsed_ms": 7524,
+          "live_startup": {
+            "toneMs": 111,
+            "motionMs": 332,
+            "wrong": 0
+          },
+          "live_direct": true,
+          "initial_live_reason": "-",
+          "recovered_video_errors": [
+            "4 multitrack-video",
+            "4 multitrack-video"
+          ]
+        },
+        "tizen_8_fhd": {
+          "job": 163911098687,
+          "stop_204": 4,
+          "peak_connections": 1,
+          "text_http_200": 11,
+          "audio_peaks_hz": [
+            441,
+            883,
+            441,
+            441,
+            883,
+            441,
+            441,
+            441,
+            441,
+            441
+          ],
+          "live_tone_matches_of_68": 68,
+          "live_elapsed_ms": 7528,
+          "live_startup": {
+            "toneMs": 3098,
+            "motionMs": 3983,
+            "wrong": 0
+          },
+          "live_direct": false,
+          "initial_live_reason": "VideoBitrateNotSupported",
+          "recovered_video_errors": [
+            "4 multitrack-video",
+            "4 multitrack-video"
+          ]
+        },
+        "webos": {
+          "job": 163911098797,
+          "stop_204": 4,
+          "peak_connections": 1,
+          "text_http_200": 11,
+          "audio_peaks_hz": [
+            441,
+            883,
+            441,
+            441,
+            883,
+            441,
+            441,
+            441,
+            441,
+            441
+          ],
+          "live_tone_matches_of_68": 68,
+          "live_elapsed_ms": 7514,
+          "live_startup": {
+            "toneMs": 111,
+            "motionMs": 332,
+            "wrong": 0
+          },
+          "live_direct": true,
+          "initial_live_reason": "-",
+          "recovered_video_errors": [
+            "4 multitrack-video",
+            "4 multitrack-video"
+          ]
+        }
+      }
+    },
+    "iphone": {
+      "run": 52899251188,
+      "job": 163769971132,
+      "client": "AVPlayer in iPhone simulator on Apple Silicon",
+      "fixtures": "two MP4 renditions each of a movie and an episode, two pt timed text tracks per rendition; separate HLS live fixture",
+      "method": "Legible output, video buffers and isolated pre-output audio processing taps for local files. Live HLS measured video and time only.",
+      "signals": [
+        {
+          "item": "movie0",
+          "observed_frames": 139,
+          "pcm440": 604672,
+          "pcm880": 0,
+          "cue_after_seek_back": "movie-A-04",
+          "pcm_examined": 684032,
+          "steady": {
+            "seconds": 8.01,
+            "correct": 380928,
+            "total": 380928
+          }
+        },
+        {
+          "item": "movie1",
+          "observed_frames": 135,
+          "pcm440": 0,
+          "pcm880": 589312,
+          "cue_after_seek_back": "movie-B-04",
+          "pcm_examined": 659456,
+          "steady": {
+            "seconds": 8.011,
+            "correct": 385024,
+            "total": 385024
+          }
+        },
+        {
+          "item": "episode0",
+          "observed_frames": 137,
+          "pcm440": 597504,
+          "pcm880": 0,
+          "cue_after_seek_back": "episode-A-04",
+          "pcm_examined": 667648,
+          "steady": {
+            "seconds": 8.01,
+            "correct": 385024,
+            "total": 385024
+          }
+        },
+        {
+          "item": "episode1",
+          "observed_frames": 137,
+          "pcm440": 0,
+          "pcm880": 596992,
+          "cue_after_seek_back": "episode-B-04",
+          "pcm_examined": 667648,
+          "steady": {
+            "seconds": 8.008,
+            "correct": 385024,
+            "total": 385024
+          }
+        },
+        {
+          "item": "live",
+          "observed_frames": 79,
+          "pcm440": 0,
+          "pcm880": 0,
+          "cue_after_seek_back": null,
+          "pcm_examined": 0
+        }
+      ],
+      "selection": "off, normal Portuguese, pause and off, resume without text, re-enable, forward then back",
+      "normal_choices": 2,
+      "forced_variants": 2,
+      "observed_forward_s": [
+        18.59,
+        18.51,
+        18.56,
+        18.51
+      ],
+      "back_target_s": 4,
+      "live_advance_s": 7.021,
+      "physical": false
+    }
+  },
+  "final_review_20261231": {
+    "production_changed": false,
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+    "comparison": {
+      "polyfin_base": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+      "polyfin_reference": "dc6dcdb7d508341b6c96c42d442ecdc73c98f15b",
+      "polyfin_version": "v0.183.0",
+      "jellyfin_server": "83d0d0e7f76e23e2e085c8ff67d28b772d35967d",
+      "jellyfin_web": "0a580ce8df89282dfd120b6d5efb8e106da23bd5",
+      "jellyfin_version": "v12.4",
+      "comparison_type": "source_and_client_profiles",
+      "equal_environment_speed_comparison": "NOT_RUN",
+      "base_files": {
+        "same": 3546,
+        "modified": 97,
+        "added": 83,
+        "removed": 0,
+        "hls_unchanged": 78,
+        "media_unchanged": 15,
+        "decide_go_unchanged": true
+      }
+    },
+    "prior_inventory": {
+      "run": 52944654926,
+      "artifact": 18320233789,
+      "artifact_sha256": "dbfc8fb4ce1e6e4d7a7b31ea487e87f38538228493af804bd1c6f74224c26059",
+      "request_commit": "dbbd0a50d68f5a008a13404799d9bab7f5298ed5",
+      "timestamp_utc": "2026-12-31T10:04:11.454940+00:00",
+      "checks_passed": 34,
+      "checks_total": 34,
+      "free_bytes": 26228981760,
+      "database_bytes": 763001879,
+      "enabled_sources": 2
+    },
+    "delivery_cleanup": {
+      "run": 52946072739,
+      "artifact": 18322560973,
+      "artifact_sha256": "5b969eb6ef4703edc0e96a7a7475866f869755894035b4b916006cb84c8d49e2",
+      "request_commit": "ef584c89e2a0c91f9945244bc187bb78e4d44fe8",
+      "timestamp_utc": "2026-12-31T10:14:09.973156+00:00",
+      "checks_passed": 35,
+      "checks_total": 35,
+      "allowlisted": 87,
+      "absent": 0,
+      "retained": 0,
+      "removed": 87,
+      "bytes": 977404,
+      "blocks_bytes": 1159168,
+      "verified_absent": 87,
+      "scope": "verified, completed, Git-backed VivoAPK transport requests older than 24h only",
+      "response_archives_retained": true
+    },
+    "catalogue_recheck": {
+      "run": 52946611680,
+      "artifact": 18321807788,
+      "artifact_sha256": "2e07b3cb5e4913f6a31f01dc5c5a99ec46c6a76534180e3d76767a09f413f12c",
+      "request_commit": "c3d8ae5d1d8e74df332ee135c689831aba72bc43",
+      "timestamp_utc": "2026-12-31T10:17:52.890260+00:00",
+      "checks_passed": 35,
+      "checks_total": 35
+    },
+    "rejected_capture": {
+      "run": 52947259940,
+      "status": "REJECTED_TRUNCATED",
+      "superseded_by": 52947703872
+    },
+    "verified_snapshot": {
+      "run": 52947703872,
+      "artifact": 18322522177,
+      "artifact_sha256": "29c30968be817a2a5ab50fbbe95f02a122982e778856f1885e90afb6abc6749e",
+      "request_commit": "6844ae3ebd8b0b81c5ef4eb5b1d0baee579caf48",
+      "timestamp_utc": "2026-12-31T10:25:45.644492+00:00",
+      "checks_passed": 36,
+      "checks_total": 36,
+      "free_bytes": 26013229056,
+      "project_bytes": 3554848768,
+      "read_cache_bytes": 1955504128,
+      "rollback_bytes": 1213407232,
+      "rollback_directories": 20,
+      "db_bytes": 893426711,
+      "locks_waiting": 0,
+      "service_auto_restarts": 0,
+      "sources": {
+        "enabled_valid": 3,
+        "successful_last_13h": 3,
+        "errors_on_active": 0
+      },
+      "catalogue_integrity": {
+        "readonly": true,
+        "eligible_totals": {
+          "eligible_sources": 3,
+          "populated_sources": 3,
+          "movies": 284844,
+          "series": 113994,
+          "channels": 41732
+        },
+        "title_key_overlap": 0,
+        "channel_key_overlap": 0,
+        "title_sets_without_ref": 0,
+        "aux_sets_without_ref": 0,
+        "wrong_owner_refs": 0,
+        "physical_title_rows": 398838,
+        "physical_channel_rows": 41732,
+        "physical_programme_rows": 0
+      },
+      "service_messages_8h_cap_2500": {
+        "lines": 3,
+        "warn": 3,
+        "live_list": 3,
+        "ctx_canceled": 3,
+        "live_list_ctx_canceled": 3,
+        "warning": 3
+      },
+      "public_probe_ms": {
+        "measures": [
+          "ttfb",
+          "total"
+        ],
+        "scope": "VPS-side public metadata and web, not media playback",
+        "local": [
+          [
+            0.95,
+            1.01
+          ],
+          [
+            0.78,
+            0.84
+          ],
+          [
+            1.34,
+            1.45
+          ]
+        ],
+        "https": [
+          [
+            55.49,
+            55.6
+          ],
+          [
+            235.09,
+            235.14
+          ],
+          [
+            241.3,
+            241.36
+          ]
+        ],
+        "web": [
+          [
+            53.27,
+            53.92
+          ],
+          [
+            52.39,
+            52.57
+          ],
+          [
+            222.78,
+            222.99
+          ]
+        ]
+      }
+    },
+    "client_regression": {
+      "revision": "1c9a5050521d2ad3da6537c6d152713c11d00c3c",
+      "merge": "85ffa11d10a835944fd2790773b7d54693bfde8c",
+      "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+      "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+      "run": 52944988723,
+      "delivery_job": 163920217269,
+      "ios_simulator_job": 163921605411,
+      "profiles": 11,
+      "cases": 66,
+      "off": 33,
+      "portuguese_verified": 33,
+      "ios_avplayer_pt": 6,
+      "tv_decoded_with_stop_204": 24,
+      "tv_frames_each": 144,
+      "hardware_acceptance": "NOT_RUN",
+      "production_changed": false,
+      "media": "synthetic",
+      "long_media": {
+        "fixture_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe",
+        "baseline_run": 52876493070,
+        "scenarios": 6,
+        "observations": [
+          {
+            "kind": "mkv_selected",
+            "phase": "cold",
+            "direct": true,
+            "embedded_tracks": 27,
+            "selected_subtitle": 2,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 3,
+            "origin_bytes_before_info": 1114112,
+            "playback_info_ms": 335,
+            "video_first_byte_ms": 15,
+            "video_read_2mib_ms": 392,
+            "video_exact": true,
+            "seek_first_byte_ms": 274,
+            "seek_16mib_ms": 1917,
+            "seek_exact": true
+          },
+          {
+            "kind": "mkv_selected",
+            "phase": "repeat",
+            "direct": true,
+            "embedded_tracks": 27,
+            "selected_subtitle": 28,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 0,
+            "origin_bytes_before_info": 98304,
+            "playback_info_ms": 8,
+            "video_first_byte_ms": 9,
+            "video_read_2mib_ms": 9,
+            "video_exact": true,
+            "seek_first_byte_ms": 10,
+            "seek_16mib_ms": 23,
+            "seek_exact": true
+          },
+          {
+            "kind": "mp4_disabled",
+            "phase": "cold",
+            "direct": true,
+            "embedded_tracks": 30,
+            "selected_subtitle": -1,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 6,
+            "origin_bytes_before_info": 7965958,
+            "playback_info_ms": 1756,
+            "video_first_byte_ms": 6,
+            "video_read_2mib_ms": 190,
+            "video_exact": true,
+            "seek_first_byte_ms": 275,
+            "seek_16mib_ms": 1916,
+            "seek_exact": true
+          },
+          {
+            "kind": "mp4_disabled",
+            "phase": "repeat",
+            "direct": true,
+            "embedded_tracks": 30,
+            "selected_subtitle": 6,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 0,
+            "origin_bytes_before_info": 65536,
+            "playback_info_ms": 6,
+            "video_first_byte_ms": 7,
+            "video_read_2mib_ms": 7,
+            "video_exact": true,
+            "seek_first_byte_ms": 8,
+            "seek_16mib_ms": 21,
+            "seek_exact": true
+          },
+          {
+            "kind": "mp4_selected",
+            "phase": "cold",
+            "direct": true,
+            "embedded_tracks": 30,
+            "selected_subtitle": 6,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 6,
+            "origin_bytes_before_info": 7965446,
+            "playback_info_ms": 1691,
+            "video_first_byte_ms": 8,
+            "video_read_2mib_ms": 169,
+            "video_exact": true,
+            "seek_first_byte_ms": 281,
+            "seek_16mib_ms": 1921,
+            "seek_exact": true
+          },
+          {
+            "kind": "mp4_selected",
+            "phase": "repeat",
+            "direct": true,
+            "embedded_tracks": 30,
+            "selected_subtitle": 35,
+            "origin_handler_peak": 1,
+            "origin_peak_after_seek": 1,
+            "origin_calls_before_info": 0,
+            "origin_bytes_before_info": 98304,
+            "playback_info_ms": 9,
+            "video_first_byte_ms": 8,
+            "video_read_2mib_ms": 8,
+            "video_exact": true,
+            "seek_first_byte_ms": 10,
+            "seek_16mib_ms": 22,
+            "seek_exact": true
+          }
+        ]
+      }
+    },
+    "tv_repeat": {
+      "run": 52942949086,
+      "measurement": "Chrome with simulated panel and remote, from first probe once playing, live HLS test channel",
+      "physical": false,
+      "profiles": {
+        "tizen_fhd": {
+          "job": 163913432853,
+          "tone_ms": 3097,
+          "motion_ms": 3982,
+          "tone_matches": 68
+        },
+        "webos_fhd": {
+          "job": 163913433131,
+          "tone_ms": 111,
+          "motion_ms": 332,
+          "tone_matches": 68
+        },
+        "tizen_uhd": {
+          "job": 163913433136,
+          "tone_ms": 111,
+          "motion_ms": 332,
+          "tone_matches": 68
+        }
+      }
+    },
+    "physical_hardware": "NOT_RUN",
+    "vps_cleanup_commit": "5a59fef2fcf2466d5637cd17f3248752929178fc",
+    "provenance": "Verified GitHub Actions artifacts from martaxi-boss/VPS and CI jobs from martaxi-boss/Vivoapk. The original installation receipt remains unchanged."
+  }
+}

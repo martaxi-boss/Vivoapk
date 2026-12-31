@@ -55,6 +55,17 @@ jobs:
             test "$(git rev-parse "$GITHUB_SHA^2")" = "$head"
             git merge-base --is-ancestor "$main" "$head"
             test "$(git rev-parse "$head^{tree}")" = "$(git rev-parse "$GITHUB_SHA^{tree}")"
+            # A change in the installed tree must match the source and both receipts.
+            manifest=docs/CANDIDATO.json
+            source=$(jq -er .source_commit "$manifest")
+            native=$(jq -er .native_tree "$manifest")
+            [[ "$source" =~ ^[0-9a-f]{40}$ && "$native" =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$source" "$head"
+            test "$(git rev-parse "$source:third_party/polyfin-core")" = "$native"
+            test "$(git rev-parse "$head:third_party/polyfin-core")" = "$native"
+            for receipt in docs/RECIBO_INSTALACAO.json docs/RECIBO_CONSOLIDACAO.json; do
+              jq -e --arg src "$source" --arg rev "$native" '.source_commit==$src and .native_tree==$rev' "$receipt" >/dev/null
+            done
             echo "MAINTENANCE_PREVIEW_TREE=PASS"
           fi
           plan="$RUNNER_TEMP/ref-plan"
@@ -103,7 +114,7 @@ jobs:
             echo "VERIFIED_REFS_RETIRED=${#deletes[@]}"
           fi
   retire:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'martaxi-boss'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
