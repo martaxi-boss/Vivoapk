@@ -357,11 +357,13 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 		// state in this private test database, never the text or a play.
 		id, err := accounts.ParseID(ids[waiting])
 		if err != nil { t.Fatal("missing TV fixture") }
-		versions, err := s.handler.Library.Versions(ctx, user, id)
-		if err != nil || len(versions) != 1 { t.Fatalf("TV versions=%d error=%v", len(versions), err != nil) }
+		viewer := user
+		viewer.LoginSource = origin.ID
+		versions, err := s.handler.Library.Versions(ctx, viewer, id)
+		if err != nil || len(versions) != 1 { t.Fatalf("TV versions=%d error=%v", len(versions), err) }
 		v := versions[0]
 		av, err := s.handler.Playback.Analyze(ctx, v)
-		if err != nil || len(av.Streams) != 27 { t.Fatalf("TV probe=%d error=%v", len(av.Streams), err != nil) }
+		if err != nil || len(av.Streams) != 27 { t.Fatalf("TV probe=%d error=%v", len(av.Streams), err) }
 		// Stock Tizen has no window consumer. Keep a ready-file control
 		// for it, with exactly the same operator actions and OCR checks.
 		if os.Getenv("VIVOAPK_TEST_STOCK") != "1" {
