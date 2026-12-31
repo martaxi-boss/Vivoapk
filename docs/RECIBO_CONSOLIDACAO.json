@@ -471,5 +471,313 @@
     "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
     "physical_client_matrix_confirmed": false,
     "vps_cleanup_commit": "e464a8762ce8a94020aa1dfce97531f3faf4e85f"
+  },
+  "playback_verification": {
+    "date": "2026-12-31",
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+    "production_changed": false,
+    "measurement": "signals before the physical sound output; no microphone, listening test or physical hardware matrix",
+    "live_tv_authenticated_web": {
+      "client": "Jellyfin Web on Chrome",
+      "catalogue_category": "EU | PORTUGAL GERAL",
+      "channels": [
+        {
+          "label": "RTP 1 FHD",
+          "dimensions": [
+            1920,
+            1080
+          ],
+          "audio_language": "pt",
+          "pause_s": 14.897,
+          "after_resume_s": 18.815,
+          "initial_buffer_stall_recovered": true
+        },
+        {
+          "label": "RTP 2 FHD",
+          "dimensions": [
+            768,
+            432
+          ],
+          "audio_language": "pt",
+          "audio": "AAC LC stereo 48 kHz",
+          "transport": "HLS video+audio copy",
+          "observed_s": 22.787,
+          "dropped_at_17s": 14,
+          "corrupted_at_17s": 0
+        }
+      ],
+      "concurrent_players": 1,
+      "players_remaining": 0
+    },
+    "android_media3": {
+      "run": 52889989166,
+      "job_mobile": 163739394555,
+      "job_tv": 163739394244,
+      "api_mobile": 35,
+      "api_tv": 36,
+      "fixtures": "local MKV SubRip and MP4 MOV_TEXT, two AAC tones each plus sliding HLS",
+      "decoded_hz": [
+        440,
+        880
+      ],
+      "modes": [
+        "first",
+        "second",
+        "off",
+        "first"
+      ],
+      "pause_resume": true,
+      "forward_s": 18,
+      "back_s": 4,
+      "live_advance_ms": {
+        "mobile": 7118,
+        "tv": 7110
+      },
+      "physical": false
+    },
+    "tv_server": {
+      "run": 52890964555,
+      "job": 163742584704,
+      "profiles": [
+        "webos",
+        "tizen"
+      ],
+      "fixture_types": [
+        "movie",
+        "mp4movie",
+        "episode"
+      ],
+      "mode_order": [
+        "Portuguese",
+        "English",
+        "off",
+        "Portuguese"
+      ],
+      "protocols": {
+        "direct": 12,
+        "hls": 12
+      },
+      "stop_204": 24,
+      "decoded_frames_each": 144,
+      "decoder": "FFmpeg on a hosted test runner",
+      "physical": false
+    },
+    "desktop": {
+      "run": 52892622189,
+      "fixtures": "local synthetic movie, episode and timed media fragments. Native applications also received a sliding HLS channel.",
+      "browser": "Hosted subtitle extension, movie/episode remuxes with separate audio renditions, timed text and MSE paced fragments. Readings are frequency samples, not independent streams.",
+      "native": "Jellyfin Media Player 1.12.0, libmpv via in-process script, math on pre-output decoded samples, no production account, no UI automation",
+      "tested": [
+        "PT A",
+        "PT B",
+        "off",
+        "on",
+        "pause",
+        "resume",
+        "seek forward",
+        "seek backward",
+        "stop"
+      ],
+      "outputs": [
+        {
+          "job": 163748414219,
+          "os": "windows-2025",
+          "browser": "Edge",
+          "matched": 495,
+          "samples": 495,
+          "native_jmp": {
+            "changed_frames": {
+              "movie": 45,
+              "episode": 40,
+              "channel": 57
+            },
+            "measured_hz": [
+              445,
+              891,
+              867,
+              867,
+              422,
+              445,
+              891,
+              867,
+              867,
+              445,
+              422
+            ],
+            "live_at": 7.75
+          }
+        },
+        {
+          "job": 163748414264,
+          "os": "ubuntu-24.04",
+          "browser": "Chrome",
+          "matched": 500,
+          "samples": 500,
+          "native_jmp": {
+            "changed_frames": {
+              "movie": 49,
+              "episode": 43,
+              "channel": 72
+            },
+            "measured_hz": [
+              445,
+              867,
+              891,
+              891,
+              422,
+              422,
+              891,
+              867,
+              867,
+              422,
+              445
+            ],
+            "live_at": 7.625
+          }
+        },
+        {
+          "job": 163748414386,
+          "os": "macos-15",
+          "browser": "Chrome",
+          "matched": 367,
+          "samples": 367,
+          "native_jmp": {
+            "changed_frames": {
+              "movie": 32,
+              "episode": 26,
+              "channel": 49
+            },
+            "measured_hz": [
+              445,
+              891,
+              891,
+              891,
+              445,
+              422,
+              891,
+              891,
+              891,
+              445,
+              445
+            ],
+            "live_at": 7.791667
+          }
+        }
+      ]
+    },
+    "android_tv_official": {
+      "run": 52894573769,
+      "job": 163754520426,
+      "device": "Android TV API 36 emulator",
+      "client": "Jellyfin Android TV 0.20.3 release APK",
+      "login": "synthetic loopback account",
+      "login_http": 200,
+      "attempts": 1,
+      "fixture": "MKV with 29 SubRip tracks and a second PNG video",
+      "method": "DirectPlay",
+      "peak_connections": 1,
+      "screen_ocr": [
+        [
+          "pt",
+          "pt",
+          "pt"
+        ],
+        [
+          "none",
+          "none",
+          "none"
+        ],
+        [
+          "pt",
+          "pt",
+          "pt"
+        ]
+      ],
+      "exit": true,
+      "scope": "only the MKV movie on the official TV interface. Other titles, audio signals and live tested separately in Media3.",
+      "physical": false
+    },
+    "iphone": {
+      "run": 52899251188,
+      "job": 163769971132,
+      "client": "AVPlayer in iPhone simulator on Apple Silicon",
+      "fixtures": "two MP4 renditions each of a movie and an episode, two pt timed text tracks per rendition; separate HLS live fixture",
+      "method": "Legible output, video buffers and isolated pre-output audio processing taps for local files. Live HLS measured video and time only.",
+      "signals": [
+        {
+          "item": "movie0",
+          "observed_frames": 139,
+          "pcm440": 604672,
+          "pcm880": 0,
+          "cue_after_seek_back": "movie-A-04",
+          "pcm_examined": 684032,
+          "steady": {
+            "seconds": 8.01,
+            "correct": 380928,
+            "total": 380928
+          }
+        },
+        {
+          "item": "movie1",
+          "observed_frames": 135,
+          "pcm440": 0,
+          "pcm880": 589312,
+          "cue_after_seek_back": "movie-B-04",
+          "pcm_examined": 659456,
+          "steady": {
+            "seconds": 8.011,
+            "correct": 385024,
+            "total": 385024
+          }
+        },
+        {
+          "item": "episode0",
+          "observed_frames": 137,
+          "pcm440": 597504,
+          "pcm880": 0,
+          "cue_after_seek_back": "episode-A-04",
+          "pcm_examined": 667648,
+          "steady": {
+            "seconds": 8.01,
+            "correct": 385024,
+            "total": 385024
+          }
+        },
+        {
+          "item": "episode1",
+          "observed_frames": 137,
+          "pcm440": 0,
+          "pcm880": 596992,
+          "cue_after_seek_back": "episode-B-04",
+          "pcm_examined": 667648,
+          "steady": {
+            "seconds": 8.008,
+            "correct": 385024,
+            "total": 385024
+          }
+        },
+        {
+          "item": "live",
+          "observed_frames": 79,
+          "pcm440": 0,
+          "pcm880": 0,
+          "cue_after_seek_back": null,
+          "pcm_examined": 0
+        }
+      ],
+      "selection": "off, normal Portuguese, pause and off, resume without text, re-enable, forward then back",
+      "normal_choices": 2,
+      "forced_variants": 2,
+      "observed_forward_s": [
+        18.59,
+        18.51,
+        18.56,
+        18.51
+      ],
+      "back_target_s": 4,
+      "live_advance_s": 7.021,
+      "physical": false
+    }
   }
 }

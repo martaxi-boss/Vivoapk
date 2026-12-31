@@ -22,4 +22,4 @@ SubRip e MOV_TEXT são formatos de legenda. O texto MOV_TEXT nos MP4 observados 
 
 A extensão Web indica capacidade de atualizar o texto através de uma marca de sessão sem identidade. O acesso continua sujeito à autorização do utilizador, versão e faixa física. A aplicação consulta os eventos já extraídos entre oito segundos antes e sessenta segundos depois da posição do vídeo, com a referência temporal original. A consulta não abre uma segunda ligação ao fornecedor. Ao desligar a faixa ou sair, o leitor termina as atualizações. O suporte depende do leitor e da existência de eventos no intervalo.
 
-Os [resultados](ESTADO_PRODUCAO.md) distinguem a reprodução real no Chrome, os testes de navegador isolados, o emulador Android, o simulador Apple e os perfis de televisão.
+Os [resultados](ESTADO_PRODUCAO.md) separam a reprodução com a conta da VPS no Chrome dos ensaios com conteúdo gerado para o efeito. Estes incluem os emuladores Android e Android TV, o simulador de iPhone, navegadores e aplicações em Windows, Linux e macOS e as respostas do servidor aos perfis LG webOS e Samsung Tizen.
