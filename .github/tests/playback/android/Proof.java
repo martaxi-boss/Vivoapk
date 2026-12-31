@@ -69,6 +69,9 @@ public final class Proof extends Activity implements Player.Listener {
 
     private void open() {
         selector = new DefaultTrackSelector(this);
+        // The default locale of a hosted AVD can select English over the
+        // container default for MP4. Request the initial Portuguese track.
+        selector.setParameters(selector.buildUponParameters().setPreferredAudioLanguage("pt"));
         DefaultRenderersFactory factory = new DefaultRenderersFactory(this) {
             @Override protected AudioSink buildAudioSink(Context c, boolean floats, boolean params) {
                 return new DefaultAudioSink.Builder(c).setAudioProcessors(
@@ -127,11 +130,21 @@ public final class Proof extends Activity implements Player.Listener {
                 fail("timeout "+item+" step="+phase+" pos="+pos+" PCM="+meter.a+"/"+meter.b+" frames="+presented);
                 return;
             }
-            if (phase==0 && moving && meter.a-before>12000 && pos>600) {
+            if (phase==0 && moving && pos>600) {
+                if (item!=2 && meter.a-before<=12000) {
+                    select(0,-1);
+                    next(7);
+                    timer.postDelayed(this::tick,120);
+                    return;
+                }
+                if (item==2 && meter.a-before<=12000) { timer.postDelayed(this::tick,120); return; }
                 if (item==2) {
                     if(!player.isCurrentMediaItemLive()) { fail("static live"); return; }
                     next(5);
                 } else { select(0,0); next(1); }
+            } else if (phase==7 && moving && meter.a-before>12000) {
+                select(0,0);
+                next(1);
             } else if (phase==1 && moving && cue("A") && meter.a-before>8000) {
                 Log.i(TAG,titles[item]+" A PCM440 captions-A ms="+pos);
                 select(1,1);
