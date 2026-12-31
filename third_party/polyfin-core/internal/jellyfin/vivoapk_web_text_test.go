@@ -81,3 +81,56 @@ func TestVivoWebCaptionWindows(t *testing.T) {
 	get(url+"&vivoAt=5000&vivoAt=0", auth, 404)
 	get(strings.Replace(url, ".js?", ".srt?", 1)+"&vivoAt=2000", auth, 404)
 }
+
+func TestVivoTVSubtitleCapability(t *testing.T) {
+	h := &Handler{Options: Options{SubscriptionUser: func(accounts.User) bool { return true }}}
+	q := playbackInfoRequest{DeviceProfile: &playback.DeviceProfile{}}
+	r := httptest.NewRequest(http.MethodPost, "/Items/fixture/PlaybackInfo?vivoText=tv1", nil)
+	if !h.webTextWindows(r, q) {
+		t.Fatal("explicit TV feature must work without third-party cookies")
+	}
+	for _, query := range []string{"", "?vivoText=1", "?vivoText=tv1&vivoText=tv1"} {
+		bad := httptest.NewRequest(http.MethodPost, "/PlaybackInfo"+query, nil)
+		if h.webTextWindows(bad, q) {
+			t.Fatal("missing or ambiguous compatibility flag accepted")
+		}
+	}
+	q.filePlayer = true
+	if h.webTextWindows(r, q) {
+		t.Fatal("native player treated as Web renderer")
+	}
+	q.filePlayer = false
+	h.SubscriptionUser = func(accounts.User) bool { return false }
+	if h.webTextWindows(r, q) || tvTextRequest(httptest.NewRequest(http.MethodGet, r.URL.String(), nil)) {
+		t.Fatal("wrong account or request method")
+	}
+}
+
+func TestVivoTVSubtitleAudioPlan(t *testing.T) {
+	direct := playback.Decision{DirectPlay: true, AudioStreamIndex: 1, SubtitleStreamIndex: 6}
+	stream := playback.Decision{HLS: true, AudioStreamIndex: 1, SubtitleStreamIndex: 6}
+	none := accounts.Conversions{}
+	allowed := accounts.Conversions{Audio: true}
+	if !compatibleTextStream(stream, direct, none, false) {
+		t.Fatal("copy-only Web route regressed")
+	}
+	stream.Audio = &playback.AudioConversion{}
+	if !compatibleTextStream(stream, direct, allowed, true) ||
+		compatibleTextStream(stream, direct, none, true) ||
+		compatibleTextStream(stream, direct, allowed, false) {
+		t.Fatal("only the opted-in TV may use the permitted audio adaptation")
+	}
+	for _, change := range []func(*playback.Decision){
+		func(d *playback.Decision) { d.Video = &playback.VideoConversion{} },
+		func(d *playback.Decision) { d.AudioStreamIndex = 2 },
+		func(d *playback.Decision) { d.SubtitleStreamIndex = 2 },
+		func(d *playback.Decision) { d.HLS = false },
+		func(d *playback.Decision) { d.Progressive = true },
+	} {
+		other := stream
+		change(&other)
+		if compatibleTextStream(other, direct, allowed, true) {
+			t.Fatal("unexpected format or track substitution")
+		}
+	}
+}

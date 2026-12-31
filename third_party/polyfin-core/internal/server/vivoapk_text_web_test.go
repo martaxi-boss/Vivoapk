@@ -68,6 +68,38 @@ async function verify(custom) {
   await seek(610)
   assert.equal(calls.length,n)
 }
+function verifyTV(packaged) {
+  const calls = []
+  const document = {currentScript:{id:packaged?'vivoapkLocalText':'vivoapkWebText'},
+    documentElement:{classList:{contains: name => name === 'layout-tv'}},querySelector(){return null}}
+  const location = new URL(packaged ? 'file:///www/index.html' : 'https://serveriptv.duckdns.org/web/')
+  const root = 'https://serveriptv.duckdns.org'
+  const path = '/Items/'+'a'.repeat(32)+'/PlaybackInfo?keep=2'
+  class Xhr {open(method,url,async){ calls.push([method,url,async]) }}
+  const window = {URL, HTMLVideoElement:class {}, XMLHttpRequest:Xhr, ApiClient:{getUrl:()=>root+'/System/Info/Public'},
+    fetch(input,init){calls.push([init?.method,input,init])}}
+  vm.runInNewContext(script,{window,document,location,URL,setTimeout})
+  const xhr = new window.XMLHttpRequest()
+  xhr.open('POST',root+path,true)
+  const init = {method:'POST',body:'untouched'}
+  window.fetch(root+path,init)
+  assert.deepEqual(calls.shift(),['POST',root+path+'&vivoText=tv1',true])
+  assert.deepEqual(calls.shift(),['POST',root+path+'&vivoText=tv1',init])
+  if(packaged) assert.equal(document.cookie,undefined)
+  for(const url of ['https://other.test'+path,'http://serveriptv.duckdns.org'+path,
+      root+'/Users/AuthenticateByName',root+path+'&vivoText=unsupported']) {
+    xhr.open('POST',url,true)
+    assert.deepEqual(calls.shift(),['POST',url,true])
+  }
+  xhr.open('GET',root+path,false)
+  assert.deepEqual(calls.shift(),['GET',root+path,false])
+  if(packaged)window.ApiClient.getUrl=()=> 'https://other.test/'
+  else document.documentElement.classList.contains=()=>false
+  xhr.open('POST',root+path,true)
+  assert.deepEqual(calls.shift(),['POST',root+path,true])
+}
+verifyTV(false)
+verifyTV(true)
 verify(false).then(()=>verify(true)).catch(e=>{console.error(e);process.exitCode=1})
 `)
 	cmd.Stdin = strings.NewReader(string(vivoapkTextScript))

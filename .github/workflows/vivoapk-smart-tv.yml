@@ -78,9 +78,13 @@ jobs:
               grep -Fq '$WEBAPIS/webapis/webapis.js' www/index.html
               if [[ "$VIVOAPK_TEST_STOCK" != 1 ]]; then
                 panel="$RUNNER_TEMP/candidate/third_party/polyfin-core/internal/server/vivoapk-channels-web.js"
+                captions="$RUNNER_TEMP/candidate/third_party/polyfin-core/internal/server/vivoapk-text-web.js"
                 test ! -e www/vivoapk-channels-web.js
-                cp "$panel" www/
-                sed -i 's|</head>|<script id="vivoapkLocalTV" src="vivoapk-channels-web.js"></script></head>|' www/index.html
+                test ! -e www/vivoapk-text-web.js
+                cp "$panel" "$captions" www/
+                sed -i 's|</head>|<script id="vivoapkLocalTV" src="vivoapk-channels-web.js"></script><script id="vivoapkLocalText" src="vivoapk-text-web.js"></script></head>|' www/index.html
+                grep -Fq 'id="vivoapkLocalText"' www/index.html
+                cmp "$captions" www/vivoapk-text-web.js
                 grep -Fq 'id="vivoapkLocalTV"' www/index.html
                 cmp "$panel" www/vivoapk-channels-web.js
                 git diff --exit-code -- config.xml index.html tizen.js
@@ -144,6 +148,9 @@ jobs:
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
           bash .github/tests/stock/run.sh | tee "$RUNNER_TEMP/tv.log"
           grep -q "^${brand}_UI_PLAYBACK_PASS" "$RUNNER_TEMP/tv.log"
+          grep -q "^${brand}_CAST_LINK_OK " "$RUNNER_TEMP/tv.log"
+          grep -q "^${brand}_PRESELECT_SUBRIP_OK " "$RUNNER_TEMP/tv.log"
+          test "$(grep -c "^${brand}_PRESELECT_SCREEN " "$RUNNER_TEMP/tv.log")" = 2
           grep -q "^${brand}_LIVE_OK" "$RUNNER_TEMP/tv.log"
           test "$(grep -c "^${brand}_DECODED live-" "$RUNNER_TEMP/tv.log")" = 3
           grep -q "^${brand}_TX3G_OK 22" "$RUNNER_TEMP/tv.log"

@@ -357,17 +357,16 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 		// state in this private test database, never the text or a play.
 		id, err := accounts.ParseID(ids[waiting])
 		if err != nil { t.Fatal("missing TV fixture") }
-		viewer := user
-		viewer.LoginSource = origin.ID
-		versions, err := s.handler.Library.Versions(ctx, viewer, id)
+		session := accounts.WithSubscriptionSource(ctx, user.ID, origin.ID)
+		versions, err := s.handler.Library.Versions(session, user, id)
 		if err != nil || len(versions) != 1 { t.Fatalf("TV versions=%d error=%v", len(versions), err) }
 		v := versions[0]
-		av, err := s.handler.Playback.Analyze(ctx, v)
+		av, err := s.handler.Playback.Analyze(session, v)
 		if err != nil || len(av.Streams) != 27 { t.Fatalf("TV probe=%d error=%v", len(av.Streams), err) }
 		// Stock Tizen has no window consumer. Keep a ready-file control
 		// for it, with exactly the same operator actions and OCR checks.
 		if os.Getenv("VIVOAPK_TEST_STOCK") != "1" {
-			if _, err := s.pool.Exec(ctx, "INSERT INTO media_subtitle_index (version_id,located,awaiting) VALUES ($1,'{}',ARRAY(SELECT generate_series(2,26)))", v.ID); err != nil {
+			if _, err := s.pool.Exec(ctx, "INSERT INTO media_subtitle_index (version_id,located,awaiting) VALUES ($1,'{}',ARRAY(SELECT generate_series(2,26))) ON CONFLICT (version_id) DO UPDATE SET located=EXCLUDED.located, awaiting=EXCLUDED.awaiting", v.ID); err != nil {
 				t.Fatal(err)
 			}
 			t.Log("TV_SUBRIP_WAITING=25 supplied_cues=0")

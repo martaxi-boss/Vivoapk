@@ -265,8 +265,11 @@ async function preselect(id) {
   for(const key of ['-1','6']) {
     await enter('.selectSubtitles')
     const entry='.actionSheetMenuItem[data-id="'+key+'"]'
+    await frame.locator(entry+':visible').first().waitFor({timeout:3500})
+    await delay(240)
     await enter(entry)
     await frame.locator(entry).first().waitFor({state:'hidden'})
+    await delay(350)
     assert.equal(await sel.inputValue(),key)
   }
   step('subrip-play')
@@ -279,7 +282,8 @@ async function preselect(id) {
   const track=source.MediaStreams.find(s=>s.Type==='Subtitle' && s.Index===asked)
   const windowed=track?.DeliveryUrl?.includes('vivoWindow=1')===true
   report('PRESELECT',asked,source.DefaultSubtitleStreamIndex,track?.Codec,track?.DeliveryMethod,
-    'window='+windowed,'direct='+source.SupportsDirectPlay)
+    'window='+windowed,'direct='+source.SupportsDirectPlay,
+    'tv='+(new URL(res.url()).searchParams.get('vivoText')==='tv1'),'language='+(track?.Language==='por'))
   assert.equal(asked,6)
   assert.equal(source.DefaultSubtitleStreamIndex,asked)
   assert.equal(track.Codec,'subrip')
@@ -292,12 +296,36 @@ async function preselect(id) {
     assert(!source.SupportsDirectPlay)
   }
   await cue('TESTE PORTUGUES INICIO')
+  if(process.env.VIVOAPK_TEST_STOCK!=='1') {
+    await frame.locator('#videoOsdPage .osdTitle[data-vivo-caption="PT"]').first().waitFor({state:'attached',timeout:3000})
+    report('CAPTION_LABEL_OK','PT')
+  }
   await readCaption(6,'TESTE PORTUGUES INICIO','PRESELECT_SCREEN')
   await frame.evaluate(()=>{document.querySelector('video').currentTime=29})
   await frame.waitForFunction(()=>document.querySelector('video').currentTime>29.3)
   await readCaption(6,'TESTE PORTUGUES DEPOIS','PRESELECT_SCREEN')
   report('PRESELECT_SUBRIP_OK','details=off,pt play=pt seek=pt')
   await stop('subrip',before)
+  step('cast-details')
+  await frame.evaluate(id=>{location.hash='#/details?id='+id},id)
+  const person='#castContent button.personCard[data-action="link"][data-id]'
+  const first=frame.locator(person+':visible').first()
+  await first.waitFor({state:'visible',timeout:8500})
+  const card=await first.evaluate(node=>({
+    id:node.dataset.id, name:node.getAttribute('aria-label'),
+    footer:node.querySelector('.cardFooter')?.innerText,
+    link:getComputedStyle(node.querySelector('.cardFooter'),'::after').content,
+    compact:!node.querySelector('.cardScalable').getClientRects().length
+  }))
+  assert.match(card.name,/^Teste (Um|Dois|Tres)$/)
+  assert(card.footer.includes(card.name))
+  assert(card.link.includes('Ver ficha'))
+  assert(card.compact)
+  await enter(person)
+  await frame.waitForFunction(({id,name})=>location.hash.toLowerCase().includes(id.toLowerCase()) &&
+    [...document.querySelectorAll('.itemName')].some(n=>n.getClientRects().length && n.textContent.includes(name)),
+    {id:card.id,name:card.name},{timeout:9500})
+  report('CAST_LINK_OK','photo=absent name=visible remote=enter person=loaded')
 }
 async function play(kind,id) {
   const before=await start(kind,id)
