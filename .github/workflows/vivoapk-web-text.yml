@@ -1,0 +1,69 @@
+name: VivoAPK - hosted Web subtitle routes
+on:
+  pull_request:
+    branches: [main]
+    paths: ['docs/PENDING_RELEASE.json', '.github/workflows/vivoapk-web-text.yml', '.github/tests/web/**']
+permissions:
+  contents: read
+jobs:
+  route:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      source: ${{ steps.review.outputs.source }}
+    env:
+      GOTOOLCHAIN: local
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Test negotiated playback and subtitle grants against the exact source
+        id: review
+        run: |
+          set -euo pipefail
+          manifest=docs/CANDIDATO.json
+          if test -f docs/PENDING_RELEASE.json; then manifest=docs/PENDING_RELEASE.json; fi
+          source=$(jq -er .source_commit "$manifest")
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree "$manifest")"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$source"
+          cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
+          cp "$GITHUB_WORKSPACE/.github/tests/web/caption_route_test.go" internal/jellyfin/
+          sudo pg_ctlcluster 16 main start || pg_isready -q
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
+          sudo -u postgres createdb -O polyfin polyfin
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
+          go mod download
+          go mod verify
+          go test -mod=readonly -v -count=1 -timeout=3m ./internal/jellyfin -run '^TestHostedCaptionRoute$' | tee "$RUNNER_TEMP/play.log"
+          test "$(grep -c 'HOSTED_ROUTE kind=' "$RUNNER_TEMP/play.log")" = 6
+  browser:
+    needs: route
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/tests/web
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.route.outputs.source }}
+          persist-credentials: false
+          path: candidate
+          sparse-checkout: third_party/polyfin-core/internal/server
+      - name: Exercise browser text tracks on a temporary local HTTPS origin
+        run: node .github/tests/web/browser.cjs candidate/third_party/polyfin-core/internal/server/vivoapk-text-web.js
