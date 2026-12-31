@@ -79,7 +79,7 @@ function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocke
   const doc={hidden:false,documentElement:make('html'),head:make('head'),createElement:make,getElementById:id=>styles[id],
     querySelector(s){return s.includes('homeSectionsContainer')?home:s.includes('libraries-subheader')?drawer:null},
     addEventListener:listen}
-  const win={navigator:{userAgent:ua,maxTouchPoints:5},innerWidth:portrait?390:844,innerHeight:portrait?844:390,
+  const win={cancelAnimationFrame(){},requestAnimationFrame:()=>1,navigator:{userAgent:ua,maxTouchPoints:5},innerWidth:portrait?390:844,innerHeight:portrait?844:390,
     ApiClient:{ajax(){},getUrl(){return 'https://fixture.invalid'},getCurrentUserId(){return user},serverId(){return 'test'}},
     localStorage:{getItem(k){if(blocked)throw Error('disabled');return store[k]},setItem(k,v){if(blocked)throw Error('disabled');store[k]=v}},
     NativeShell:{enableFullscreen(){calls.push('on');if(app==='fail')throw Error('declined')},disableFullscreen(){calls.push('off')}}
@@ -93,7 +93,7 @@ function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocke
     ready=true;follow();follow();emit('viewshow')}
   function logout(){user='';loc.hash='#/login';follow();follow()}
   const button=()=>drawer.children[0]?.children.find(n=>n.getAttribute('role')==='switch')
-  return {login,logout,button,store,calls,emit,win,loc,follow}
+  return {login,logout,button,store,calls,emit,win,loc,follow,doc}
 }
 for(const opt of [{},{ua:'iPhone',app:'ios'},{ua:'Macintosh',app:'ios'},{ua:'Android 15',blocked:true}]){
   const s=start(opt)
@@ -116,10 +116,58 @@ for(const opt of [{},{ua:'iPhone',app:'ios'},{ua:'Macintosh',app:'ios'},{ua:'And
   assert.deepEqual(s.calls,['on','on','off','on','off'])
   assert.equal(s.button(),undefined)
 }
-for (const opt of [{portrait:false},{mode:'desktop'},{ua:'Windows NT'},{pref:'0'}]){
+function size(s,portrait){
+  s.win.innerWidth=portrait?390:844;s.win.innerHeight=portrait?844:390
+  s.emit('resize')
+}
+// Back can return to the same details route without a page event (native
+// player), or change the route *before* Android restores portrait (Web).
+for(const path of ['#/details?id=movie','#!/details?id=episode','#/details?id=channel']){
+  for(const opt of [{},{ua:'unknown tablet',mode:'desktop'},{ua:'iPhone',app:'ios'}]){
+    const s=start(opt)
+    s.login();size(s,false);s.loc.hash=path;s.follow()
+    s.loc.hash='#/videoosd?item=1';s.follow()
+    s.loc.hash=path;s.follow();s.emit('viewshow')
+    size(s,true);s.emit('orientationchange');s.emit('fullscreenchange');size(s,true)
+    assert.deepEqual(s.calls,['on','on'],'delayed rotation on Back to '+path)
+    size(s,false);size(s,true);s.emit('focus');size(s,true)
+    assert.deepEqual(s.calls,['on','on','on'],'native player, same hash')
+    size(s,false);s.doc.hidden=true;size(s,true)
+    assert.equal(s.calls.length,3)
+    s.doc.hidden=false;s.emit('visibilitychange');s.emit('webkitfullscreenchange')
+    assert.equal(s.calls.length,4)
+    size(s,false);s.loc.hash='#/home';s.follow()
+    assert.equal(s.calls.length,4)
+    s.button().click();size(s,true);s.emit('focus');s.emit('pageshow');s.logout()
+    assert.deepEqual(s.calls,['on','on','on','on','off'])
+    size(s,true);s.emit('visibilitychange');assert.equal(s.calls.length,5)
+  }
+}
+const cached=start()
+cached.login();size(cached,false);cached.loc.hash='#/details?id=movie';cached.follow()
+cached.emit('pagehide');cached.win.innerWidth=390;cached.win.innerHeight=844;cached.emit('pageshow')
+assert.deepEqual(cached.calls,['on','off','on']);cached.logout()
+const wide=start({portrait:false});wide.login();wide.loc.hash='#/details?id=movie';wide.follow()
+assert.deepEqual(wide.calls,[]);size(wide,true);assert.deepEqual(wide.calls,['on']);wide.logout()
+for (const opt of [{portrait:false},{pref:'0'},{mode:'tv',portrait:false}]){
   const s=start(opt);s.login();s.logout();assert.deepEqual(s.calls,[])
 }
-const denied=start({app:'browser'});denied.login();denied.logout();assert.deepEqual(denied.calls,['landscape'])
+for(const opt of [{},{mode:'desktop',ua:'Unknown'},{ua:'Windows NT'}]){
+  const denied=start({...opt,app:'browser'});denied.login()
+  for(let i=0;i<8;i++){denied.emit('resize');denied.emit('viewshow');denied.emit('focus')}
+  denied.logout();assert.deepEqual(denied.calls,['landscape'])
+}
+const narrow=start({mode:'desktop',app:'browser',ua:'X11'})
+narrow.win.navigator.maxTouchPoints=0
+Object.assign(narrow.win.screen,{width:1920,height:1080})
+narrow.login();narrow.logout();assert.deepEqual(narrow.calls,[])
+const permitted=start({mode:'desktop',app:'browser',ua:'X11'})
+permitted.win.navigator.maxTouchPoints=0
+Object.assign(permitted.win.screen,{width:1080,height:1920})
+permitted.win.screen.orientation.lock=x=>permitted.calls.push(x)
+permitted.login();size(permitted,false);permitted.logout()
+assert.deepEqual(permitted.calls,['landscape','unlock'])
+console.log('VIVOAPK_LANDSCAPE_BACK=PASS')
 const failed=start({app:'fail'});failed.login();failed.logout();assert.deepEqual(failed.calls,['on'])
 const restored=start({pref:'0'});restored.login();restored.button().click();restored.emit('pagehide')
 assert.deepEqual(restored.calls,['on','off'])
