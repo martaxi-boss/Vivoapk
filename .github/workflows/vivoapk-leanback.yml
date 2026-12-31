@@ -83,11 +83,24 @@ jobs:
           sleep 5
           kill -0 "$pid" || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
           timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done' || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
-          adb shell input keyevent KEYCODE_WAKEUP
-          adb shell wm dismiss-keyguard
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb shell settings put global transition_animation_scale 0
+          # sys.boot_completed can precede usable input, window and package
+          # services. Retry only fresh-emulator setup, never the login or test.
+          ready=0
+          for attempt in {1..12}; do
+            echo "TV_SYSTEM_READY_ATTEMPT=$attempt"
+            if timeout 8 adb shell pm path android | grep -q '^package:' &&
+               timeout 8 adb shell input keyevent KEYCODE_WAKEUP &&
+               timeout 8 adb shell wm dismiss-keyguard &&
+               timeout 8 adb shell settings put global window_animation_scale 0 &&
+               timeout 8 adb shell settings put global animator_duration_scale 0 &&
+               timeout 8 adb shell settings put global transition_animation_scale 0; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          test "$ready" = 1
+          echo TV_SYSTEM_READY=PASS
           adb install -t "$RUNNER_TEMP/baseline.apk"
           export GO_BIN="$(command -v go)" PG_BIN=/usr/lib/postgresql/16/bin ANDROID_SERIAL=emulator-5554
           export VIVOAPK_TEST_UI="$GITHUB_WORKSPACE/.github/tests/playback/leanback/ui.py" VIVOAPK_REPO="$RUNNER_TEMP/candidate"
