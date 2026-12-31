@@ -2,14 +2,14 @@ name: VivoAPK - Subtitle delivery by captured Jellyfin client profile
 on:
   pull_request:
     branches: [main]
-    paths: ['docs/PENDING_RELEASE.json', '.github/tests/client_delivery_test.go', '.github/tests/playback/tv/**', '.github/tests/apple/**', '.github/workflows/vivoapk-apple.yml', '.github/tests/client-profiles/**', '.github/workflows/vivoapk-client-matrix.yml']
+    paths: ['docs/PENDING_RELEASE.json', '.github/tests/vod_startup_regression_test.go', '.github/tests/client_delivery_test.go', '.github/tests/playback/tv/**', '.github/tests/apple/**', '.github/workflows/vivoapk-apple.yml', '.github/tests/client-profiles/**', '.github/workflows/vivoapk-client-matrix.yml']
 permissions:
   contents: read
 jobs:
   delivery:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 32
     env:
       GOTOOLCHAIN: local
       POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
@@ -52,6 +52,30 @@ jobs:
           echo "POLYFIN_TEST_FFMPEG=$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/native-ffmpeg/bin" >> "$GITHUB_PATH"
           rm -- "$archive"
+
+      - name: Check startup and seek with one connection before the client matrix
+        env:
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
+          test -x "$POLYFIN_TEST_FFMPEG"
+          fixture=internal/jellyfin/vivoapk_ci_vod_startup_regression_test.go
+          test ! -e "$fixture"
+          cp "$GITHUB_WORKSPACE/.github/tests/vod_startup_regression_test.go" "$fixture"
+          trap 'rm -f -- "$fixture"' EXIT
+          gofmt -w "$fixture"
+          log="$RUNNER_TEMP/streaming-audit.log"
+          go test -mod=readonly -v -count=1 -timeout=15m ./internal/jellyfin -run '^TestVivoAPKStreamingStartupRegression$' | tee "$log"
+          grep -F -- '--- PASS: TestVivoAPKStreamingStartupRegression (' "$log"
+          grep -F 'STREAMING_STARTUP_REGRESSION=PASS' "$log"
+          test "$(grep -Fc 'STREAMING_AUDIT_RESULT ' "$log")" -eq 6
+          { echo '### Mandatory long-media startup, explicit track changes and seek'; echo '~~~'; grep -F 'STREAMING_AUDIT_RESULT ' "$log"; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+          rm -- "$fixture"
+          trap - EXIT
+          git diff --exit-code -- .
 
       - name: Verify the selected Portuguese cue for each transport
         shell: bash
