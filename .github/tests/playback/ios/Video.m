@@ -54,7 +54,6 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
 @property(nonatomic,copy) NSString *seen;
 @property(nonatomic) int sample, phase, ticks, frames;
 @property(nonatomic) double pauseAt;
-@property(nonatomic) BOOL restored, tapped;
 @end
 
 @implementation Playback
@@ -75,7 +74,6 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     if (self.sample==5) { [self write:@"IPHONE_AV_PASS"]; return; }
     self.seen=@"";
     self.phase=self.ticks=self.frames=0;
-    self.restored=self.tapped=NO;
     NSString *name=@[@"movie0",@"movie1",@"episode0",@"episode1",@"live"][self.sample];
     BOOL live=self.sample==4;
     NSURL *url=live?[NSURL URLWithString:@"http://127.0.0.1:28980/channel.m3u8"]:
@@ -87,7 +85,15 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
         AVAssetTrack *track=[asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
         if (!track) { [self write:@"FAIL no audio track"]; return; }
         AVMutableAudioMixInputParameters *ip=[AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
-        MTAudioProcessingTapCallbacks cb={kMTAudioProcessingTapCallbacksVersion_0,NULL,tapInit,tapFree,prepare,releaseTap,process};
+        // MediaToolbox uses a 4-byte packed ABI. Set function pointers on
+        // the stack so arm64 does not emit unaligned pointer relocations.
+        MTAudioProcessingTapCallbacks cb={0};
+        cb.version=kMTAudioProcessingTapCallbacksVersion_0;
+        cb.init=tapInit;
+        cb.finalize=tapFree;
+        cb.prepare=prepare;
+        cb.unprepare=releaseTap;
+        cb.process=process;
         MTAudioProcessingTapRef tap=NULL;
         if(MTAudioProcessingTapCreate(kCFAllocatorDefault,&cb,kMTAudioProcessingTapCreationFlag_PostEffects,&tap)!=noErr) {
             [self write:@"FAIL audio tap"]; return;
