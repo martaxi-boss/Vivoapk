@@ -27,9 +27,10 @@ url='https://github.com/jellyfin/jellyfin-desktop/releases/download/v1.12.0/'+na
 run('curl','-fsSL','--proto','=https','--proto-redir','=https','--retry','2','-o',name,url)
 assert Path(name).stat().st_size==size
 digest=hashlib.sha256(Path(name).read_bytes()).hexdigest()
-pins={'linux':'2851e97a41494c1b4d890a6d7a5aeb50b31ea9e2523995b589547fd8ad07db42',
+pins={'darwin':'272412af869f5278b93c16cda2657de3cda50e595a68a1c062b8dff5e40980bc',
+      'linux':'2851e97a41494c1b4d890a6d7a5aeb50b31ea9e2523995b589547fd8ad07db42',
       'win32':'ad1e39a997bcaca481e54f026f04bca324aecf7a84d00da1e7c43d1eb5ee7014'}
-if kind in pins: assert digest==pins[kind]
+if digest!=pins[kind]: raise RuntimeError('Unexpected Jellyfin release digest for '+kind)
 print('JMP_DOWNLOAD',name,digest,flush=True)
 if mac:
     mount=tmp/'JMP'
