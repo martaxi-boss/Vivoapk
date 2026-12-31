@@ -10,7 +10,7 @@ case "${1:?expected matrix or dual}" in
 esac
 test "$(find "$RUNNER_TEMP/media" -name master.m3u8 | wc -l)" -eq "$masters"
 xcrun --sdk iphonesimulator clang "$mode" -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-  -target "$(uname -m)-apple-ios16.0-simulator" -fobjc-arc -framework Foundation -framework UIKit -framework CoreMedia -framework AVFoundation \
+  -target "$(uname -m)-apple-ios16.0-simulator" -fobjc-arc -framework Foundation -framework UIKit -framework CoreMedia -framework AVFoundation -framework WebKit \
   .github/tests/apple/Playback.m -o "$app/Probe"
 python3 - "$app/Info.plist" "$bundle" <<'PY'
 import plistlib,sys
@@ -19,6 +19,23 @@ with open(sys.argv[1],"wb") as file:
         CFBundlePackageType="APPL",CFBundleVersion="1",CFBundleShortVersionString="1.0",UIDeviceFamily=[1],
         CFBundleSupportedPlatforms=["iPhoneSimulator"],MinimumOSVersion="16.0",UILaunchScreen={},
         NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True)),file)
+PY
+# Read the exact reviewed source, as in the Android job, before signing.
+python3 - "$app/landscape.html" <<'PY'
+import json,pathlib,re,subprocess,sys
+p=pathlib.Path
+manifest=p('docs/PENDING_RELEASE.json')
+if not manifest.exists():manifest=p('docs/CANDIDATO.json')
+m=json.loads(manifest.read_text())
+source=m['source_commit']
+assert re.fullmatch('[a-f0-9]{40}',source)
+subprocess.run(['git','merge-base','--is-ancestor',source,'HEAD'],check=True)
+tree=subprocess.check_output(['git','rev-parse',source+':third_party/polyfin-core'],text=True).strip()
+assert tree==m['native_tree']
+script=subprocess.check_output(['git','show',source+':third_party/polyfin-core/internal/server/vivoapk-channels-web.js'],text=True)
+template=p('.github/tests/web/landscape.html').read_text()
+assert template.count('/*SERVER_EXTENSION*/')==1 and '</script' not in script.lower()
+p(sys.argv[1]).write_text(template.replace('/*SERVER_EXTENSION*/',script))
 PY
 codesign --force --sign - "$app"
 phone=$(xcrun simctl list devices available -j | python3 -c '
@@ -49,5 +66,6 @@ for i in {1..160}; do
 done
 tail -24 "$RUNNER_TEMP/http.log"
 cat "$result"
+grep -q '^IOS_LANDSCAPE_WEBKIT=PASS windows=5' "$result"
 grep -q '^IOS_AVPLAYER_ALL_PASS' "$result"
 test "$(grep -c '^IOS_AVPLAYER_CUE ' "$result")" -eq "$cases"

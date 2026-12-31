@@ -12,6 +12,8 @@ const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'caption-'))
 const key = path.join(fixture, 'key.pem')
 const cert = path.join(fixture, 'cert.pem')
 const script = fs.readFileSync(process.argv[2])
+const extension=fs.readFileSync(path.join(path.dirname(process.argv[2]),'vivoapk-channels-web.js'),'utf8')
+const layout=fs.readFileSync(path.join(__dirname,'landscape.html'),'utf8').replace('/*SERVER_EXTENSION*/',()=>extension)
 const browser = process.env.CAPTION_BROWSER || ({
   win32: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -59,7 +61,16 @@ async function exercise() {
   vid.currentTime = 610
   vid.dispatchEvent(new Event('seeked'))
   await wait(200)
-  await fetch('/done/ok')
+  const surface=document.createElement('iframe')
+  surface.src='/landscape'
+  document.body.appendChild(surface)
+  for(let i=0;i<100;i++){
+    await wait(100)
+    const result=surface.contentDocument?.title||''
+    if(result.startsWith('failed-'))throw Error(result)
+    if(result==='landscape-ok'){await fetch('/done/ok');return}
+  }
+  throw Error('layout-timeout')
 }
 const page = '<!doctype html><meta charset="UTF-8"><video class="htmlvideoplayer"></video>' +
   '<script src="/web-text.js"></script><script>(' + exercise.toString() +
@@ -82,6 +93,7 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
   const u = new URL(req.url,'https://127.0.0.1')
   const send = (type,body) => {res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Vivo-Ready':'true'});res.end(body)}
   if (u.pathname === '/') return send('text/html',page)
+  if (u.pathname === '/landscape') return send('text/html',layout)
   if (u.pathname === '/web-text.js') return send('text/javascript',script)
   if (u.pathname === '/Videos/aa/bb/Subtitles/21/0/Stream.js') {
     const ms = Number(u.searchParams.get('vivoAt'))
@@ -99,6 +111,7 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
     try {
       assert.equal(u.pathname,'/done/ok')
       assert.deepEqual(timeline,[[1000,true],[606000,true],[606000,true],[1000,true]])
+      console.log('WEB_LANDSCAPE_VIEWPORT=PASS',process.platform,'windows=5')
       finish()
     } catch (e) { finish(e) }
     return
