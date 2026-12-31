@@ -1,5 +1,6 @@
 // Test-only instrumentation in the disposable WebView. The report
-// contains just a geometry class. No identifiers, DOM text or URLs.
+// posts a geometry class and logs fixed event names locally. No identifiers,
+// DOM text or URLs.
 (function () {
   if (location.hostname !== '127.0.0.1') return
   function signal(label) { console.info('LAYOUT_PROBE '+label+' '+Date.now()) }

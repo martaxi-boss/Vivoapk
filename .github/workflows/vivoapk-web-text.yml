@@ -46,6 +46,15 @@ jobs:
           go mod verify
           go test -mod=readonly -v -count=1 -timeout=3m ./internal/jellyfin -run '^TestHostedCaptionRoute$' | tee "$RUNNER_TEMP/play.log"
           test "$(grep -c 'HOSTED_ROUTE kind=' "$RUNNER_TEMP/play.log")" = 6
+      - name: Check the hosted orientation and the installed Web manifest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
+          go test -mod=readonly -v -count=1 -timeout=3m ./internal/server -run '^TestVivoAPKChannelsWeb$' | tee "$RUNNER_TEMP/landscape.log"
+          if test -f "$GITHUB_WORKSPACE/docs/PENDING_RELEASE.json"; then
+            grep -F -- '--- PASS: TestVivoAPKChannelsWeb/installedWebLandscape' "$RUNNER_TEMP/landscape.log"
+          fi
+          grep -F -- 'VIVOAPK_LANDSCAPE_BACK=PASS' "$RUNNER_TEMP/landscape.log"
   browser:
     needs: route
     strategy:

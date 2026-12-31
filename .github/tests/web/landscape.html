@@ -69,6 +69,8 @@ async function checkSurface(){
     for(const stage of ['details','library','home']){
       if(stage==='details')d.dispatchEvent(new w.Event('fullscreenchange'))
       w.dispatchEvent(new w.PopStateEvent('popstate'))
+      d.body.dispatchEvent(new w.Event('pagehide',{bubbles:true}))
+      d.body.dispatchEvent(new w.Event('pageshow',{bubbles:true}))
       d.dispatchEvent(new w.Event('polyfinpagechange'))
       d.dispatchEvent(new w.Event('viewshow'))
       verify(stage)

@@ -371,6 +371,10 @@ def watch_back(where):
  result='FAIL' if portrait or changed or turned or narrow or clipped else 'UNKNOWN' if changed is None or not wide else 'PASS'
  print(f'ANDROID_UNINTERRUPTED_LANDSCAPE {where}={result}',flush=True)
  assert wide>=1 and narrow==clipped==0,('missing or incomplete landscape page',where)
+ # App-owned and hosted transitions have separate results. A native exit
+ # marked FAIL must never be reported as uninterrupted landscape.
+ if where.startswith(('LIBRARY_', 'HOME_')):
+  assert result=='PASS',('lost landscape on in-document navigation',where,result)
 
 def back_from_player(tag):
  # The emulator boots with animation disabled for login and OCR.
