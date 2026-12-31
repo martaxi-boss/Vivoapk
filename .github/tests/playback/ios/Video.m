@@ -4,10 +4,11 @@
 #import <AVFoundation/AVFoundation.h>
 #import <MediaToolbox/MediaToolbox.h>
 #import <stdatomic.h>
+#import <math.h>
 
 // The audio queue can drain after AVPlayer has closed an item. Every item
 // has its own counters, including an untouched control slot for live HLS.
-static atomic_long hits440[5], hits880[5];
+static atomic_long hits440[5], hits880[5], examined[5];
 static int slots[4]={0,1,2,3};
 struct Format { AudioStreamBasicDescription asbd; int slot; };
 static void tapInit(MTAudioProcessingTapRef tap,void *info,void **store) {
@@ -20,6 +21,26 @@ static void prepare(MTAudioProcessingTapRef tap,CMItemCount maxFrames,const Audi
     ((struct Format *)MTAudioProcessingTapGetStorage(tap))->asbd=*format;
 }
 static void releaseTap(MTAudioProcessingTapRef tap) {}
+// Count energy in narrow frequency bands on short PCM windows. Counting
+// zero crossings across a whole buffer with a gap at a seek can turn an
+// 880 Hz signal with half a buffer of silence into a false 440 Hz result.
+static int toneWindow(const double *values, int n, double rate) {
+    double ca=2*cos(2*M_PI*440/rate), cb=2*cos(2*M_PI*880/rate);
+    double a=0, b=0, a2=0, b2=0, power=0;
+    for (int i=0; i<n; ++i) {
+        double v=values[i];
+        double na=v+ca*a-a2, nb=v+cb*b-b2;
+        a2=a; a=na;
+        b2=b; b=nb;
+        power+=v*v;
+    }
+    if (power < n*0.0001) return 0;
+    double scoreA=2*(a*a+a2*a2-ca*a*a2)/(n*power);
+    double scoreB=2*(b*b+b2*b2-cb*b*b2)/(n*power);
+    if (scoreA>0.65 && scoreA>8*scoreB) return 440;
+    if (scoreB>0.65 && scoreB>8*scoreA) return 880;
+    return 0;
+}
 static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProcessingTapFlags flags,
                     AudioBufferList *buffers,CMItemCount *returned,MTAudioProcessingTapFlags *outFlags) {
     if (MTAudioProcessingTapGetSourceAudio(tap,frames,buffers,outFlags,NULL,returned)!=noErr) {
@@ -31,22 +52,21 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     if (*returned<200 || !buffers->mNumberBuffers || f.mFormatID!=kAudioFormatLinearPCM) return;
     AudioBuffer b=buffers->mBuffers[0];
     if (!b.mData || f.mBytesPerFrame==0 || b.mDataByteSize/f.mBytesPerFrame<*returned) return;
-    int up=0;
-    double last=0,power=0;
+    double window[512];
+    int n=0;
     for (CMItemCount i=0;i<*returned;i++) {
         const void *base=(const char *)b.mData+i*f.mBytesPerFrame;
-        double v;
-        if ((f.mFormatFlags & kAudioFormatFlagIsFloat) && f.mBitsPerChannel==32) v=*(const float *)base;
-        else if (f.mBitsPerChannel==16) v=*(const int16_t *)base/32768.0;
+        if ((f.mFormatFlags & kAudioFormatFlagIsFloat) && f.mBitsPerChannel==32) window[n++]=*(const float *)base;
+        else if (f.mBitsPerChannel==16) window[n++]=*(const int16_t *)base/32768.0;
         else return;
-        if (v>0 && last<=0) up++;
-        last=v;
-        power+=v*v;
+        if (n==512 || (i+1==*returned && n>=256)) {
+            int signal=toneWindow(window,n,f.mSampleRate);
+            atomic_fetch_add(&examined[state->slot],n);
+            if (signal==440) atomic_fetch_add(&hits440[state->slot],n);
+            if (signal==880) atomic_fetch_add(&hits880[state->slot],n);
+            n=0;
+        }
     }
-    double hz=up*f.mSampleRate / *returned;
-    if (power / *returned < 0.0001) return;
-    if (fabs(hz-440)<180) atomic_fetch_add(&hits440[state->slot],*returned);
-    if (fabs(hz-880)<180) atomic_fetch_add(&hits880[state->slot],*returned);
 }
 
 @interface Playback : UIResponder<UIApplicationDelegate,AVPlayerItemLegibleOutputPushDelegate>
@@ -230,8 +250,10 @@ static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProces
     [self write:[NSString stringWithFormat:@"STOP sample=%d frames=%d pcm440=%ld pcm880=%ld cue=%@",
         self.sample,self.frames,atomic_load(&hits440[self.sample]),atomic_load(&hits880[self.sample]),self.seen]];
     long a=atomic_load(&hits440[self.sample]),b=atomic_load(&hits880[self.sample]);
-    if (self.sample==4 ? (a!=0 || b!=0) :
-        (self.sample%2==0 ? (a<48000 || b*20>a) : (b<48000 || a*20>b))) {
+    long total=atomic_load(&examined[self.sample]);
+    [self write:[NSString stringWithFormat:@"EXAMINED samples=%ld",total]];
+    if (self.sample==4 ? (a!=0 || b!=0 || total!=0) :
+        (self.sample%2==0 ? (a<48000 || b*20>a || 4*a<3*total) : (b<48000 || a*20>b || 4*b<3*total))) {
         [self write:@"FAIL unexpected signal on isolated audio tap"];
         return;
     }
