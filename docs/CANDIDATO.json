@@ -102,7 +102,7 @@
     "validation_run": 52876493070,
     "release_tag": "vivoapk-acceptance-88ce303",
     "limitations": [
-      "Physical devices and standalone desktop applications were not accessed. TV results cover negotiated profiles only.",
+      "Only hosted Chrome used production playback. Other clients used synthetic media. Desktop applications were controlled through libmpv. Android and Android TV used emulators and iPhone used a simulator. LG and Samsung used server profiles and an independent decoder. Physical devices and speaker output remain unverified.",
       "The authenticated MP4 was 55m04s. The separate 54m24s layout was covered by a synthetic equivalent.",
       "Recoverable HLS buffering events occurred during the authenticated browser test."
     ]
