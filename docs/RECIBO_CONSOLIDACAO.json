@@ -698,6 +698,58 @@
       "scope": "only the MKV movie on the official TV interface. Other titles, audio signals and live tested separately in Media3.",
       "physical": false
     },
+    "lg_webos_frontend_vod": {
+      "run": 52924819101,
+      "job": 163853282320,
+      "revision": "2605827bf41c72ff0259f1c2db8c7a49993499cd",
+      "client": "jellyfin/jellyfin-webos@407a1307bf6bf19041674ea7ee1fbbc2fb33577c",
+      "web": "12.4",
+      "decoder": "Google Chrome on Ubuntu",
+      "simulated": [
+        "webOS hardware APIs",
+        "remote keys"
+      ],
+      "physical": false,
+      "login_http": 200,
+      "fixtures": [
+        "MKV SubRip",
+        "MP4 MOV_TEXT episode",
+        "MP4 30 MOV_TEXT tracks"
+      ],
+      "manual_selection": true,
+      "seek_seconds": [
+        21,
+        4
+      ],
+      "audio_target_hz_per_moving_title": [
+        440,
+        880,
+        440
+      ],
+      "audio_peaks_hz_per_moving_title": [
+        441,
+        883,
+        441
+      ],
+      "tx3g_stream_indices": [
+        20,
+        21,
+        22,
+        23,
+        -1,
+        21
+      ],
+      "tx3g_active_text": [
+        "EN",
+        "PT-01",
+        "PT02",
+        "EN",
+        "off",
+        "PT-01"
+      ],
+      "stop_204": 3,
+      "peak_connections": 1
+    },
     "iphone": {
       "run": 52899251188,
       "job": 163769971132,

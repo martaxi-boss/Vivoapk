@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
  "sync/atomic"
 	"time"
@@ -60,25 +61,80 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 		}
 		media[key] = data
 	}
+	// Only the TV run adds a rolling channel. The stock VOD and iOS
+	// controls keep their original account, sources and media files.
+	live := os.Getenv("VIVOAPK_STAGE_LIVE") == "1"
+	var liveAccess *bool
+	formats := []string{"ts"}
+	liveParts := make(map[string][]byte)
+	const prefix = "/live/fixture/fixture/"
+	if live {
+		liveAccess = new(true)
+		formats = []string{"m3u8"}
+		for i := 0; i < 22; i++ {
+			name := fmt.Sprintf("part%d.ts", i)
+			part, err := os.ReadFile(filepath.Join(root, name))
+			if err != nil || len(part) < 10000 {
+				t.Fatalf("invalid channel part %d", i)
+			}
+			liveParts[prefix+name] = part
+		}
+	}
+	started := sync.OnceValue(time.Now)
+	var playlists, segments, latest atomic.Int64
 	var originNow,originPeak atomic.Int64
  counts := map[string]*atomic.Int64{a:{},b:{},control:{}}
  provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if data, ok := media[r.URL.Path]; ok {
- counts[r.URL.Path].Add(1)
-     n:=originNow.Add(1);defer originNow.Add(-1)
-     for top:=originPeak.Load();n>top && !originPeak.CompareAndSwap(top,n);top=originPeak.Load(){}
-			http.ServeContent(w, r, fixtures[r.URL.Path], time.Time{}, bytes.NewReader(data))
+		if r.URL.Path != "/player_api.php" {
+			n := originNow.Add(1)
+			defer originNow.Add(-1)
+			for top := originPeak.Load(); n > top && !originPeak.CompareAndSwap(top, n); top = originPeak.Load() {
+			}
+			if data, ok := media[r.URL.Path]; ok {
+				counts[r.URL.Path].Add(1)
+				http.ServeContent(w, r, fixtures[r.URL.Path], time.Time{}, bytes.NewReader(data))
+				return
+			}
+			if live && r.URL.Path == prefix+"31.m3u8" {
+				seq := min(16, int(time.Since(started())/(2*time.Second)))
+				playlists.Add(1)
+				latest.Store(int64(seq))
+				w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+				w.Header().Set("Cache-Control", "no-store")
+				fmt.Fprintf(w, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:%d\n", seq)
+				for i := seq; i < seq+6; i++ {
+					fmt.Fprintf(w, "#EXTINF:2.000,\npart%d.ts\n", i)
+				}
+				return
+			}
+			if data, ok := liveParts[r.URL.Path]; ok {
+				segments.Add(1)
+				w.Header().Set("Content-Type", "video/mp2t")
+				http.ServeContent(w, r, r.URL.Path, time.Time{}, bytes.NewReader(data))
+				return
+			}
+			http.NotFound(w, r)
 			return
 		}
 		q := r.URL.Query()
-		if r.URL.Path != "/player_api.php" || q.Get("username") != "fixture" || q.Get("password") != "fixture" {
+		if q.Get("username") != "fixture" || q.Get("password") != "fixture" {
 			http.NotFound(w, r)
 			return
 		}
 		var v any
 		switch q.Get("action") {
 		case "":
-			v = map[string]any{"user_info": map[string]any{"auth": 1, "max_connections": "1", "allowed_output_formats": []string{"ts"}}}
+			v = map[string]any{"user_info": map[string]any{"auth": 1, "max_connections": "1", "allowed_output_formats": formats}}
+		case "get_live_categories", "get_live_streams":
+			if !live {
+				http.NotFound(w, r)
+				return
+			}
+			if q.Get("action") == "get_live_categories" {
+				v = []map[string]any{{"category_id": "1", "category_name": "TV"}}
+			} else {
+				v = []map[string]any{{"stream_id": 31, "name": "Canal de teste", "category_id": "1", "num": 1}}
+			}
 		case "get_vod_categories", "get_series_categories":
 			v = []map[string]any{{"category_id": "1", "category_name": "Amostras sintéticas"}}
 		case "get_vod_streams":
@@ -140,19 +196,22 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 		settings.PersonalAddons = true
 		settings.PreferDirectPlay = true
 		settings.QuickConnectEnabled = false
+		if live {
+			settings.LiveTvBufferMinutes = 0
+		}
 	})
 	user, _, err = s.store.ProviderUser(ctx, accounts.ProviderIdentity{Issuer: accounts.MegaOTTIssuer, Subject: "fixture-android-stage", Name: userName, ExactSubjectOnly: true}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	user, err = s.store.UpdateUser(ctx, user.ID, accounts.UserChanges{PersonalAddons: new(true), UseSharedAddons: new(false), IsHidden: new(true), RemoteAccess: new(true), MaxPlaybacks: new(1), EndsAt: new(time.Now().Add(20 * time.Minute))}, nil)
+	user, err = s.store.UpdateUser(ctx, user.ID, accounts.UserChanges{PersonalAddons: new(true), UseSharedAddons: new(false), IsHidden: new(true), RemoteAccess: new(true), LiveTv: liveAccess, MaxPlaybacks: new(1), EndsAt: new(time.Now().Add(20 * time.Minute))}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scope := addons.Personal(user.ID)
 	origin, err = s.iptv.Add(ctx, scope, iptv.NewSource{
 		Name: "Amostras sintéticas", Account: iptv.Account{Kind: addons.KindXtream, Server: network.Public(t, provider.URL), Username: "fixture", Password: "fixture"},
-		Options: &iptv.OptionsPatch{LiveTv: new(false), Movies: new(true), Series: new(true)}, InitiallyDisabled: true, StableSubscription: true,
+		Options: &iptv.OptionsPatch{LiveTv: new(live), Movies: new(true), Series: new(true)}, InitiallyDisabled: true, StableSubscription: true,
 	}, true)
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +358,15 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
  t.Logf("OFFICIAL_FORM_ATTEMPTS=%d",uiAttempts.Load())
  t.Logf("SYNTHETIC_ORIGIN peak=%d ordered=%d interleaved=%d mkv=%d",originPeak.Load(),counts[a].Load(),counts[b].Load(),counts[control].Load())
  if originPeak.Load()!=1 {t.Errorf("synthetic single-connection contract: got %d",originPeak.Load())}
- if runErr!=nil {t.Fatalf("official Android acceptance: %v",runErr)}
+	if live {
+		t.Logf("TV_LIVE playlists=%d segments=%d sequence=%d", playlists.Load(), segments.Load(), latest.Load())
+		if playlists.Load() < 2 || segments.Load() < 3 || latest.Load() < 2 {
+			t.Error("channel did not advance")
+		}
+	}
+	if runErr != nil {
+		t.Fatalf("official playback driver: %v", runErr)
+	}
 	if mkvOnly {
 		if counts[control].Load() == 0 || counts[a].Load() != 0 || counts[b].Load() != 0 {
 			t.Fatal("expected only MKV source reads")
