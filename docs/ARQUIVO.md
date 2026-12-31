@@ -1,9 +1,11 @@
 # Recuperação e histórico
 
-A versão ativa está no [manifesto](CANDIDATO.json). Os [dados da instalação](RECIBO_INSTALACAO.json) e o [resultado da verificação independente](RECIBO_CONSOLIDACAO.json) permitem conferir a publicação, o binário em execução e a versão anterior [878d666](archive/878d666/CANDIDATO.json).
+A versão ativa está no [manifesto](CANDIDATO.json). Os [dados da instalação](RECIBO_INSTALACAO.json) e o [resultado da verificação independente](RECIBO_CONSOLIDACAO.json) permitem conferir a publicação, o binário em execução e a versão anterior [c1c8fc7](archive/c1c8fc7/CANDIDATO.json).
 
 As pastas em `archive/` conservam os manifestos e os recibos de recuperação. A [configuração atual](ESTADO_PRODUCAO.md) é a da `main`. Os [quatro relatórios de produção e paridade das revisões 4be1635 e 67d0f24](https://github.com/martaxi-boss/Vivoapk/tree/bdcdc9513cc128561c8bdf9c7ef591c6e28e1468/docs/archive/) continuam disponíveis no histórico do Git.
 
 O [estado](https://github.com/martaxi-boss/Vivoapk/blob/9fc137852494c53ac6394a18f337ffec027c45aa/docs/ESTADO_PRODUCAO.md) e a [comparação](https://github.com/martaxi-boss/Vivoapk/blob/9fc137852494c53ac6394a18f337ffec027c45aa/docs/PARIDADE_POLYFIN.md) da versão 88ce303 estão no histórico. O [recibo](archive/88ce303/RECIBO_INSTALACAO.json) identifica a instalação anterior.
 
 O [estado](https://github.com/martaxi-boss/Vivoapk/blob/ce98a3ba6f63072bdc543ecf2b3317f9b9d38fc5/docs/ESTADO_PRODUCAO.md) e a [comparação](https://github.com/martaxi-boss/Vivoapk/blob/ce98a3ba6f63072bdc543ecf2b3317f9b9d38fc5/docs/PARIDADE_POLYFIN.md) da versão 878d666 estão no histórico. O [recibo](archive/878d666/RECIBO_INSTALACAO.json) identifica a instalação anterior.
+
+O [estado](https://github.com/martaxi-boss/Vivoapk/blob/09d2021fce30b7edfcc73cc41bb468bcd9280201/docs/ESTADO_PRODUCAO.md) e a [comparação](https://github.com/martaxi-boss/Vivoapk/blob/09d2021fce30b7edfcc73cc41bb468bcd9280201/docs/PARIDADE_POLYFIN.md) da versão c1c8fc7 estão no histórico. O [recibo](archive/c1c8fc7/RECIBO_INSTALACAO.json) identifica a instalação anterior.

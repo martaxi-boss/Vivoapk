@@ -1,16 +1,16 @@
 {
   "schema": 2,
-  "source_commit": "c1c8fc7aa1297abae9497e9f21d59255e02eafa9",
-  "native_tree": "ae63cd6d2c1a3ec98b5338b20eb4be61d7a00a89",
-  "release_run": 52979260454,
+  "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
+  "native_tree": "384bbd94301627961c79a826ac152a805d7ea7d8",
+  "release_run": 52998618350,
   "install_date": "2026-12-31",
-  "vps_update_run": 52984039926,
-  "vps_update_request_commit": "8d7491b2a890437230b3b081917db12855b518f7",
+  "vps_update_run": 53004482485,
+  "vps_update_request_commit": "5a22d4a746131e4f7f76289ced5afbcdae486aac",
   "transport_conclusion": "success",
-  "original_artifact": 18338305781,
-  "artifact_sha256": "c0bc0fd4fe5233e2e86b1a8077bf7db6f54d8ff852cb742d8be4b83ccd8ad3f7",
-  "evidence": "Matching running executable, previous executable preserved, matching Web extensions and TV branding on both local and public responses",
-  "timestamp_utc": "2026-12-31T14:44:18.900209+00:00",
+  "original_artifact": 18346023190,
+  "artifact_sha256": "b86b52a5b6292aff72a724312d1de388624dc5f6b43e7e42391c28ccdb902067",
+  "evidence": "The active executable matches the tested binary. Idle state was reconfirmed before restart. The previous binary was preserved. The local and public responses match for mobile Home, subtitles and TV branding.",
+  "timestamp_utc": "2026-12-31T17:02:00.968168+00:00",
   "checks": {
     "baseline_and_recovery": true,
     "exact_candidate_verified": true,
@@ -18,6 +18,8 @@
     "no_recent_devices_or_active_workers": true,
     "old_native_executable_preserved": true,
     "idle_reconfirmed_at_restart": true,
+    "exact_mobile_login_orientation_local_public": true,
+    "previous_recovery_c1c8fc7": true,
     "exact_tv_markup_and_remote_keys": true,
     "exact_tv_branding_local_public": true,
     "previous_recovery_88ce303": true,
@@ -43,7 +45,7 @@
   },
   "before": {
     "users": 3,
-    "devices": 4,
+    "devices": 5,
     "movies": 284844,
     "series": 113994,
     "channels": 41732,
@@ -51,7 +53,7 @@
   },
   "after": {
     "users": 3,
-    "devices": 4,
+    "devices": 5,
     "movies": 284844,
     "series": 113994,
     "channels": 41732,
@@ -74,12 +76,12 @@
     "no_git_checkout": true
   },
   "independent_hygiene_receipt": {
-    "run": 52984294995,
-    "artifact": 18338455408,
-    "timestamp_utc": "2026-12-31T14:45:39.268260+00:00",
+    "run": 53005363631,
+    "artifact": 18346268166,
+    "timestamp_utc": "2026-12-31T17:07:35.309306+00:00",
     "status": "PASS",
     "receipt": "docs/RECIBO_CONSOLIDACAO.json"
   },
   "real_client_acceptance": "NOT_RUN",
-  "previous_version_receipt": "archive/878d666/RECIBO_INSTALACAO.json"
+  "previous_version_receipt": "archive/c1c8fc7/RECIBO_INSTALACAO.json"
 }

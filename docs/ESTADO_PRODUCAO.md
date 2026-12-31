@@ -1,20 +1,26 @@
 # VivoAPK em produção
 
-A [revisão c1c8fc7](https://github.com/martaxi-boss/Vivoapk/commit/c1c8fc7aa1297abae9497e9f21d59255e02eafa9) está instalada. Na LG, fechar por completo e voltar a abrir a aplicação para receber a correção. «Áudio EN» identifica o som em inglês. Quando o leitor recebe texto em português, aparece «Legendas PT» junto ao título. Na Samsung, a mesma função requer o pacote Tizen com a extensão.
+A [revisão debb9d1](https://github.com/martaxi-boss/Vivoapk/commit/debb9d188bacf103009787c62ef1704d92f60c31) está instalada. Fechar completamente a aplicação e voltar a abri-la para carregar os menus atualizados. Não é preciso instalar outro APK.
+
+## Telemóveis e tablets
+
+A orientação do formulário de entrada mantém-se. Ao abrir o Início com sessão iniciada e o aparelho na vertical, o VivoAPK pede a posição horizontal à aplicação. O menu lateral permite desligar ou voltar a ligar **Horizontal automático**. A escolha fica guardada neste dispositivo. Ao terminar a sessão, o VivoAPK liberta a orientação que pediu.
+
+Na horizontal, TV ao vivo, Filmes e Séries aparecem na mesma linha, com a imagem inteira. Se o sistema mantiver o ecrã na vertical, em ecrãs estreitos a TV ao vivo ocupa a primeira linha e os outros dois cartões aparecem lado a lado na segunda. Os restantes carrosséis continuam a permitir deslocação.
+
+No iPhone, manter «Bloquear rotação» ativo nas definições do Jellyfin Mobile para o pedido nativo. O iPad, alguns tablets Android e os navegadores podem manter a orientação escolhida pelo sistema. A aplicação continua a controlar a reprodução.
+
+O [ensaio Android](https://github.com/martaxi-boss/Vivoapk/actions/runs/52993553789/job/164086243902) usou a aplicação oficial 2.7.3 em Android 15 emulado. Nos dois logins, passou de 1080 × 1920 para 1920 × 1080. Filmes, Séries e vídeo abriram na horizontal. Nos [dez ensaios de apresentação](https://github.com/martaxi-boss/Vivoapk/actions/runs/52993553464/job/164081910848) em Chromium, os três cartões ficaram visíveis. O teste da comunicação com o iOS simulou o sistema operativo. A rotação nos aparelhos físicos e a reprodução com o fornecedor aguardam confirmação.
 
 ## Verificação do servidor
 
-O [pacote testado](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-c1c8fc7) passou a [validação completa](https://github.com/martaxi-boss/Vivoapk/actions/runs/52979260454), com PostgreSQL restrito, FFmpeg, escala, atualização e recuperação isoladas. A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/52984039926) passou 28 verificações. A troca ocorreu sem atividade recente de dispositivos nem ligações ou processos auxiliares do VivoAPK. O processo confirmou as condições imediatamente antes do reinício, guardou o binário 878d666 e reiniciou apenas o VivoAPK.
+O [pacote testado](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-debb9d1) passou a [validação completa](https://github.com/martaxi-boss/Vivoapk/actions/runs/52998618350), incluindo PostgreSQL restrito, FFmpeg, escala, atualização e recuperação em ambiente isolado. A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/53004482485) passou 30 verificações. Seis amostras registaram zero ligações, processos auxiliares e dispositivos com atividade nos sete minutos anteriores. O instalador voltou a verificar a inatividade imediatamente antes de reiniciar apenas o VivoAPK. Preservou o executável c1c8fc7 e as contagens do catálogo.
 
-A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/52984294995) passou 39 verificações. O processo em memória corresponde ao pacote. Os scripts de menus e de legendas e as regras de estilo coincidem nas respostas local e pública. O [recibo de consolidação](RECIBO_CONSOLIDACAO.json) e o [registo da instalação](RECIBO_INSTALACAO.json) conservam os resultados e a versão de recuperação.
-
-Às 14:45 UTC, todas as fontes ativas tinham sido atualizadas nas últimas 13 horas e indicavam zero erros. Filmes, Séries e TV ao vivo tinham registos disponíveis.
-
-A consulta de leitura confirmou a integridade das associações do catálogo. O PostgreSQL conservou as oito migrações e a aplicação não tinha pedidos em espera por bloqueios. A auditoria confirmou as cópias de recuperação e a remoção dos ficheiros temporários da instalação.
-
-Na amostra das últimas oito horas, o serviço registou 0 erros e 3 avisos. Houve 3 cancelamentos ao listar o catálogo de TV. A contagem não permite determinar o efeito nos clientes.
+A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/53005363631) passou 41 verificações. Às 17h07 UTC, o executável ativo correspondia ao testado, a cópia de recuperação estava disponível e os ficheiros temporários da entrega já tinham sido retirados. As respostas local e pública continham o mesmo código de menus, o mesmo código de legendas Web e a mesma apresentação de TV. O [recibo de consolidação](RECIBO_CONSOLIDACAO.json) e o [registo da instalação](RECIBO_INSTALACAO.json) identificam as provas e a versão de recuperação.
 
 ## LG webOS e Samsung Tizen
+
+A correção da revisão c1c8fc7 mantém-se. Os [quatro perfis de televisão](https://github.com/martaxi-boss/Vivoapk/actions/runs/52993553464) passaram a regressão com a versão móvel. As observações seguintes descrevem o diagnóstico e os testes da revisão c1c8fc7.
 
 A [auditoria de leitura](https://github.com/martaxi-boss/VPS/pull/679) encontrou reprodução direta com áudio inglês e uma faixa portuguesa ainda sem texto disponível. EN identifica a língua do áudio. A preferência de idioma guardada não permite reconstituir o pedido de cada sessão anterior. O catálogo tinha oito fichas de pessoas sem retrato associado.
 
@@ -35,12 +41,12 @@ Nos seis cenários de regressão do servidor, o perfil Android manteve uma liga�
 
 | Ficheiro | Acesso | PlaybackInfo anterior | PlaybackInfo atual | Primeiro byte | Primeiro byte ao avançar | Leitura de 16 MiB ao avançar |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| MKV com legenda | Inicial | 305 | 294 | 8 | 275 | 1902 |
-| MKV com legenda | Repetição | 6 | 4 | 4 | 4 | 13 |
-| MP4 sem legenda | Inicial | 1596 | 1492 | 4 | 279 | 1909 |
-| MP4 com legenda reativada | Repetição | 6 | 4 | 3 | 5 | 12 |
-| MP4 com legenda | Inicial | 1570 | 1493 | 4 | 278 | 1906 |
-| MP4 com legenda | Repetição | 5 | 4 | 4 | 5 | 12 |
+| MKV com legenda | Inicial | 294 | 311 | 15 | 274 | 1915 |
+| MKV com legenda | Repetição | 4 | 9 | 9 | 9 | 23 |
+| MP4 sem legenda | Inicial | 1492 | 1682 | 8 | 279 | 1920 |
+| MP4 com legenda reativada | Repetição | 4 | 8 | 8 | 8 | 23 |
+| MP4 com legenda | Inicial | 1493 | 1690 | 8 | 279 | 1922 |
+| MP4 com legenda | Repetição | 4 | 8 | 9 | 10 | 21 |
 
 ## Teste no televisor
 

@@ -32,5 +32,5 @@ Cache: perfil Off; leitura de ficheiros 2 GB; persistência e retenção adicion
 ## Requisitos físicos pendentes
 
 - MOV_TEXT/TX3G em filmes e episódios no Android integrado e Web oficial; controlo MKV/SUBRIP, 12 faixas e duas faixas de áudio, quota 1, MP4 longo/esparso, troca de faixa e qualidade. Não retirar FillSubtitles comercial sem prova equivalente.
-- Orientação móvel em paisagem por defeito na abertura, navegação e reprodução, com escolha persistente e reversível, proporções corretas; não afetar TV/desktop. Usar preferência oficial do Android quando disponível. A rotação antes da ligação ao servidor não tem mecanismo comprovado no APK intacto; não forçar CSS ou criar APK próprio. Estudo/ensaio anterior não integrado foi retirado da árvore operacional.
+- Confirmar a orientação nos aparelhos físicos. Desde debb9d1, o Início autenticado pede a horizontal por defeito em dispositivos móveis. Verificar os três cartões inteiros, a navegação, o regresso do leitor, a opção persistente «Horizontal automático» e a libertação da orientação ao sair. Respeitar as preferências nativas, preservar TV e computador e manter a grelha adaptável quando o sistema recusa o pedido. Não forçar rotação por CSS nem criar APK próprio.
 - Comparação final com Polyfin e aceitação física conforme [PARIDADE_POLYFIN.md](docs/PARIDADE_POLYFIN.md).
