@@ -55,6 +55,85 @@ func TestVivoAPKChannelsWeb(t *testing.T) {
 	}
 	node, err := exec.LookPath("node")
 	if err != nil { t.Fatal("Node is required for customer navigation validation") }
+	// Exercise the real commercial extension in isolation. The bridges record
+	// requests only. The Android emulator separately checks the actual screen.
+	t.Run("mobileLoginLandscape", func(t *testing.T) {
+		const scenario = `
+const assert = require('node:assert/strict')
+const vm = require('node:vm')
+const script = require('node:fs').readFileSync(0,'utf8')
+function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocked=false,pref=null}={}) {
+  const events={}, calls=[],styles={},store={'vivoapk.autoLandscape':pref}
+  const listen=(name,fn)=>{(events[name]||=[]).push(fn)}
+  const emit=name=>{for(const fn of events[name]||[])fn({})}
+  function make(tag) {
+    const a={}
+    return {tagName:tag.toUpperCase(),children:[],get lastChild(){return this.children.at(-1)},
+      classList:{contains:x=>x==='layout-'+mode},setAttribute(k,v){a[k]=v},getAttribute(k){return a[k]??null},
+      removeAttribute(k){delete a[k]},appendChild(n){this.children.push(n);n.parentNode=this;if(n.id)styles[n.id]=n},
+      removeChild(n){this.children.splice(this.children.indexOf(n),1);n.parentNode=null},
+      addEventListener(k,f){this[k]=()=>f({stopPropagation(){}})}}
+  }
+  let user='',ready=false
+  const drawer=make('ul'),loc={hash:'#/login'},home={getClientRects:()=>ready?[{}]:[]}
+  const doc={hidden:false,documentElement:make('html'),head:make('head'),createElement:make,getElementById:id=>styles[id],
+    querySelector(s){return s.includes('homeSectionsContainer')?home:s.includes('libraries-subheader')?drawer:null},
+    addEventListener:listen}
+  const win={navigator:{userAgent:ua,maxTouchPoints:5},innerWidth:portrait?390:844,innerHeight:portrait?844:390,
+    ApiClient:{ajax(){},getUrl(){return 'https://fixture.invalid'},getCurrentUserId(){return user},serverId(){return 'test'}},
+    localStorage:{getItem(k){if(blocked)throw Error('disabled');return store[k]},setItem(k,v){if(blocked)throw Error('disabled');store[k]=v}},
+    NativeShell:{enableFullscreen(){calls.push('on');if(app==='fail')throw Error('declined')},disableFullscreen(){calls.push('off')}}
+  }
+  if(app==='ios'){win.ExpoAppInfo={};win.ReactNativeWebView={}}
+  else if(app==='browser')win.screen={orientation:{lock(x){calls.push(x);return {then(_,reject){reject()}}},unlock(){calls.push('unlock')}}}
+  else win.NativeInterface={enableFullscreen(){}}
+  vm.runInNewContext(script,{window:win,document:doc,location:loc,addEventListener:listen})
+  const follow=()=>emit('polyfinpagechange')
+  function login(){user='signed-in';follow();assert.deepEqual(calls,[]);loc.hash='#/home';follow();assert.deepEqual(calls,[])
+    ready=true;follow();follow();emit('viewshow')}
+  function logout(){user='';loc.hash='#/login';follow();follow()}
+  const button=()=>drawer.children[0]?.children.find(n=>n.getAttribute('role')==='switch')
+  return {login,logout,button,store,calls,emit,win,loc,follow}
+}
+for(const opt of [{},{ua:'iPhone',app:'ios'},{ua:'Macintosh',app:'ios'},{ua:'Android 15',blocked:true}]){
+  const s=start(opt)
+  s.login()
+  assert.deepEqual(s.calls,['on'])
+  assert.equal(s.button().getAttribute('aria-checked'),'true')
+  s.win.innerWidth=844;s.win.innerHeight=390;s.emit('resize')
+  s.loc.hash='#/details?id=test';s.follow()
+  s.loc.hash='#/videoosd';s.follow()
+  s.win.innerWidth=390;s.win.innerHeight=844;s.emit('resize');s.emit('visibilitychange')
+  assert.deepEqual(s.calls,['on'])
+  s.loc.hash='#/home';s.follow()
+  assert.deepEqual(s.calls,['on','on'])
+  s.button().click()
+  assert.equal(s.button().getAttribute('aria-checked'),'false')
+  assert.deepEqual(s.calls,['on','on','off'])
+  if(!opt.blocked)assert.deepEqual(s.store,{'vivoapk.autoLandscape':'0'})
+  s.button().click()
+  s.logout()
+  assert.deepEqual(s.calls,['on','on','off','on','off'])
+  assert.equal(s.button(),undefined)
+}
+for (const opt of [{portrait:false},{mode:'desktop'},{ua:'Windows NT'},{pref:'0'}]){
+  const s=start(opt);s.login();s.logout();assert.deepEqual(s.calls,[])
+}
+const denied=start({app:'browser'});denied.login();denied.logout();assert.deepEqual(denied.calls,['landscape'])
+const failed=start({app:'fail'});failed.login();failed.logout();assert.deepEqual(failed.calls,['on'])
+const restored=start({pref:'0'});restored.login();restored.button().click();restored.emit('pagehide')
+assert.deepEqual(restored.calls,['on','off'])
+console.log('VIVOAPK_MOBILE_LOGIN_LANDSCAPE=PASS')
+`
+		cmd := exec.CommandContext(t.Context(), node, "-e", scenario)
+		cmd.Stdin = strings.NewReader(string(vivoapkChannelsOnlyScript))
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "VIVOAPK_MOBILE_LOGIN_LANDSCAPE=PASS") {
+			t.Fatalf("mobile login orientation: %v: %s", err, out)
+		}
+		t.Log(strings.TrimSpace(string(out)))
+	})
+
 	const harness = `
 const assert = require('node:assert/strict')
 const vm = require('node:vm')

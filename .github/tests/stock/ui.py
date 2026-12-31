@@ -96,7 +96,11 @@ def ocr(im, mkv=False):
  small=im.crop((0,int(im.height*.26),im.width,im.height))
  x=ImageOps.grayscale(small);x=x.point(lambda p:255 if p>132 else 0)
  zz=io.BytesIO();x.save(zz,'PNG')
- out=sp.run(['tesseract','stdin','stdout','--psm','11'],input=zz.getvalue(),capture_output=True,timeout=7).stdout.decode(errors='replace').upper()
+ # Share the runner with the emulator. Keep the full crop and three
+ # consecutive matches. An OCR failure must never count as captions off.
+ out=sp.run(['tesseract','stdin','stdout','--psm','11'],input=zz.getvalue(),
+            env={**os.environ,'OMP_THREAD_LIMIT':'1'},capture_output=True,
+            check=True,timeout=18).stdout.decode(errors='replace').upper()
  simple=re.sub('[^A-Z0-9]','',out)
  if mkv:
   markers={'pl':('POLSKI','PL03'),'pt':('PORTUGUES','PT01'),'ro':('ROMANA','RO04'),'other':('CONTROL',)}
