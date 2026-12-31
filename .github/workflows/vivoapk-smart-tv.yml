@@ -137,6 +137,7 @@ jobs:
           # Keep the independent 30-track iOS control file intact. Use moving
           # test patterns with identifiable text for the TV movie and episode.
           cp "$RUNNER_TEMP/signals/movie.mkv" "$RUNNER_TEMP/media/03-MKV-SUBRIP-controlo.mkv"
+          cp "$RUNNER_TEMP/signals/04-tv-subrip.mkv" "$RUNNER_TEMP/media/"
           cp "$RUNNER_TEMP/signals/episode.mp4" "$RUNNER_TEMP/media/02-MP4-video-texto-audio.mp4"
           cp "$RUNNER_TEMP"/signals/part*.ts "$RUNNER_TEMP/media/"
           export VIVOAPK_STAGE_LIVE=1
