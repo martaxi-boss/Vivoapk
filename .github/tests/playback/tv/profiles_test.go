@@ -15,7 +15,7 @@ import (
     "testing"
 )
 
-// Exercise the actual direct URL and external subtitle of the captured TV
+// Exercise the negotiated media URL and external subtitle of the captured TV
 // profiles. FFmpeg is an independent decoder, not a TV emulator.
 func tvSignals(t *testing.T, s testServer, item, source, kind, token string,
     pt, en, ptAudio, enAudio int, portuguese, english string, original []byte, ffmpeg string) {
@@ -36,7 +36,11 @@ func tvSignals(t *testing.T, s testServer, item, source, kind, token string,
                 var info playbackInfoResponse
                 if code!=200 || json.Unmarshal(data,&info)!=nil || len(info.MediaSources)!=1 {t.Fatalf("TV playback HTTP %d",code)}
                 m:=info.MediaSources[0]
-                if !m.SupportsDirectPlay || m.Id!=source || m.DefaultAudioStreamIndex==nil || *m.DefaultAudioStreamIndex!=choice.audio ||
+                gotSound,gotSub:=-99,-99
+                if m.DefaultAudioStreamIndex!=nil {gotSound=*m.DefaultAudioStreamIndex}
+                if m.DefaultSubtitleStreamIndex!=nil {gotSub=*m.DefaultSubtitleStreamIndex}
+                t.Logf("TV_ROUTE %s %s direct=%t protocol=%s audio=%d sub=%d",kind,target.profile,m.SupportsDirectPlay,m.TranscodingSubProtocol,gotSound,gotSub)
+                if m.Id!=source || m.DefaultAudioStreamIndex==nil || *m.DefaultAudioStreamIndex!=choice.audio ||
                     m.DefaultSubtitleStreamIndex==nil || *m.DefaultSubtitleStreamIndex!=choice.sub {t.Fatalf("TV selection changed sub=%d audio=%d",choice.sub,choice.audio)}
                 if choice.sub>=0 {
                     found:=false
@@ -48,18 +52,32 @@ func tvSignals(t *testing.T, s testServer, item, source, kind, token string,
                     }
                     if !found {t.Fatal("no external selected cue")}
                 }
-                q:=url.Values{"static":{"true"},"mediaSourceId":{m.Id},"playSessionId":{info.PlaySessionId},"deviceId":{"browser-id"}}
-                code,body:=s.call(http.MethodGet,"/Videos/"+item+"/stream?"+q.Encode(),auth,nil)
-                if code!=200 || !bytes.Equal(body,original) {t.Fatalf("TV media response %d bytes=%d expected=%d",code,len(body),len(original))}
-                report:=map[string]any{"ItemId":item,"MediaSourceId":m.Id,"PlaySessionId":info.PlaySessionId,"PlayMethod":"DirectPlay"}
-                if code,_:=s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report);code!=204 {t.Fatalf("TV stop %d",code)}
                 root:=t.TempDir()
                 file:=filepath.Join(root,"input")
+                audioMap:="0:"+strconv.Itoa(choice.audio)
+                if m.SupportsDirectPlay {
+                    q:=url.Values{"static":{"true"},"mediaSourceId":{m.Id},"playSessionId":{info.PlaySessionId},"deviceId":{"browser-id"}}
+                    code,body:=s.call(http.MethodGet,"/Videos/"+item+"/stream?"+q.Encode(),auth,nil)
+                    if code!=200 || !bytes.Equal(body,original) {t.Fatalf("TV media response %d bytes=%d expected=%d",code,len(body),len(original))}
+                    if err:=os.WriteFile(file,body,0600);err!=nil {t.Fatal(err)}
+                } else {
+                    // With a secondary audio stream the TV profile can request
+                    // a remux. Read the actual playlist and its segments.
+                    base,err:=url.Parse(s.url+m.TranscodingUrl)
+                    if err!=nil || base.Hostname()!="127.0.0.1" || m.TranscodingSubProtocol!="hls" {t.Fatal("unexpected TV transport")}
+                    status,_,master:=fetchText(t,base.String())
+                    if status!=200 {t.Fatalf("TV HLS master HTTP %d",status)}
+                    t.Setenv("AV_SAMPLE_DIR",root)
+                    archiveAppleTest(t,base,master,"window")
+                    file=filepath.Join(root,"window","master.m3u8")
+                    audioMap="0:a:0"
+                }
+                report:=map[string]any{"ItemId":item,"MediaSourceId":m.Id,"PlaySessionId":info.PlaySessionId}
+                if code,_:=s.call(http.MethodPost,"/Sessions/Playing/Stopped",auth,report);code!=204 {t.Fatalf("TV stop %d",code)}
                 pixels:=filepath.Join(root,"gray")
-                if err:=os.WriteFile(file,body,0600);err!=nil {t.Fatal(err)}
-                cmd:=exec.CommandContext(t.Context(),ffmpeg,"-v","error","-nostdin","-i",file,
+                cmd:=exec.CommandContext(t.Context(),ffmpeg,"-v","error","-nostdin","-protocol_whitelist","file","-i",file,
                     "-map","0:v:0","-vf","scale=64:36,format=gray","-c:v","rawvideo","-threads:v","1","-f","rawvideo",pixels,
-                    "-map","0:"+strconv.Itoa(choice.audio),"-ac","1","-ar","48000","-f","s16le","-")
+                    "-map",audioMap,"-ac","1","-ar","48000","-f","s16le","-")
                 pcm,err:=cmd.Output()
                 if err!=nil || len(pcm)<5*48000*2 {t.Fatalf("TV audio decode bytes=%d err=%v",len(pcm),err)}
                 frame,err:=os.ReadFile(pixels)

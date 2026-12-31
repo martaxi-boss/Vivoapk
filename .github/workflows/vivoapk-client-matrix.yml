@@ -70,7 +70,7 @@ jobs:
           go test -mod=readonly -v -count=1 -timeout=12m ./internal/jellyfin -run '^TestVivoAPKCommercialVODMultiTrackParity$' | tee "$RUNNER_TEMP/matrix.log"
           test "$(grep -c 'TV_SIGNAL kind=' "$RUNNER_TEMP/matrix.log")" = 24
           test "$(grep -c 'CLIENT_MATRIX kind=' "$RUNNER_TEMP/matrix.log")" = 66
-          test "$(grep -c 'AVPLAYER_SYNTHETIC sample=' "$RUNNER_TEMP/matrix.log")" = 6
+          test "$(grep -c 'AVPLAYER_SYNTHETIC sample=.*jellyfin-expo-native' "$RUNNER_TEMP/matrix.log")" = 6
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: samples
         with:
