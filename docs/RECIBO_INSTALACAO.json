@@ -1,16 +1,16 @@
 {
   "schema": 2,
-  "source_commit": "878d666b6fa5ba4a2dc07c559614c0a1ce79f276",
-  "native_tree": "f62f98715baa256b7a87cd448c17fa970e6c2a61",
-  "release_run": 52960094080,
+  "source_commit": "c1c8fc7aa1297abae9497e9f21d59255e02eafa9",
+  "native_tree": "ae63cd6d2c1a3ec98b5338b20eb4be61d7a00a89",
+  "release_run": 52979260454,
   "install_date": "2026-12-31",
-  "vps_update_run": 52965286017,
-  "vps_update_request_commit": "a2587fabd0a760907aa9a525aa6a25d5e13c21f3",
+  "vps_update_run": 52984039926,
+  "vps_update_request_commit": "8d7491b2a890437230b3b081917db12855b518f7",
   "transport_conclusion": "success",
-  "original_artifact": 18330325752,
-  "artifact_sha256": "58a956c01c3a268f9eafa462ec588b0921715c3d362bf9c647d7a0986eb2eee6",
+  "original_artifact": 18338305781,
+  "artifact_sha256": "c0bc0fd4fe5233e2e86b1a8077bf7db6f54d8ff852cb742d8be4b83ccd8ad3f7",
   "evidence": "Matching running executable, previous executable preserved, matching Web extensions and TV branding on both local and public responses",
-  "timestamp_utc": "2026-12-31T12:33:34.755999+00:00",
+  "timestamp_utc": "2026-12-31T14:44:18.900209+00:00",
   "checks": {
     "baseline_and_recovery": true,
     "exact_candidate_verified": true,
@@ -21,6 +21,7 @@
     "exact_tv_markup_and_remote_keys": true,
     "exact_tv_branding_local_public": true,
     "previous_recovery_88ce303": true,
+    "previous_recovery_878d666": true,
     "exact_web_text_local_public": true,
     "native_web_channels_presentation": true,
     "exact_three_panel_web_extension": true,
@@ -73,12 +74,12 @@
     "no_git_checkout": true
   },
   "independent_hygiene_receipt": {
-    "run": 52965524299,
-    "artifact": 18329594546,
-    "timestamp_utc": "2026-12-31T12:35:03.129494+00:00",
+    "run": 52984294995,
+    "artifact": 18338455408,
+    "timestamp_utc": "2026-12-31T14:45:39.268260+00:00",
     "status": "PASS",
     "receipt": "docs/RECIBO_CONSOLIDACAO.json"
   },
   "real_client_acceptance": "NOT_RUN",
-  "previous_version_receipt": "archive/88ce303/RECIBO_INSTALACAO.json"
+  "previous_version_receipt": "archive/878d666/RECIBO_INSTALACAO.json"
 }
