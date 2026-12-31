@@ -337,21 +337,16 @@
   // The official apps expose a reversible fullscreen request to their hosted
   // Web client. Android 2.7.3 handles it in ActivityEventHandler. Jellyfin
   // Mobile for iOS 1.8 uses its own rotation setting (iPad can decline).
-  // An authenticated session can resume at details. Devices can change layout
-  // on rotation. Keep the same session until sign-out or a server change.
+  // Only a signed-in mobile Home can start a session. The player retains
+  // ownership of its own fullscreen, orientation and subtitle controls.
   var landscapeKey='vivoapk.autoLandscape',autoLandscape=null,mobile=null
-  var videoRoute=/^#!?\/(?:videoosd|video)(?:[\/?]|$)/i
-  var loginRoute=/^#!?\/(?:login|selectserver|addserver|startup)(?:[\/?]|$)/i
-  function landscapeClient() {
-    if (typeof window==='undefined' || localTV) return false
-    var classes=document.documentElement.classList,screen=window.screen
-    if (!classes) return false
-    if (mobile || (!television() && (classes.contains('layout-mobile') || mobileShell()))) return true
-    // Also cover tablets in desktop mode, foldables and portrait displays.
-    // A narrow window on a wide monitor should not rotate that monitor.
-    if (!(window.innerHeight>window.innerWidth)) return false
-    return !!((window.navigator && window.navigator.maxTouchPoints>0) ||
-      (screen && screen.height>screen.width))
+  function handheld() {
+    var classes=document.documentElement.classList
+    if (localTV || television() || !classes || !classes.contains('layout-mobile') ||
+        typeof window==='undefined' || !window.navigator) return false
+    var nav=window.navigator,ua=nav.userAgent || ''
+    return /Android|iPhone|iPad|iPod/i.test(ua) ||
+      (/Macintosh/i.test(ua) && nav.maxTouchPoints>1)
   }
   function mobileShell() {
     var shell=window.NativeShell
@@ -377,16 +372,8 @@
   }
   function requestLandscape(state) {
     if (mobile!==state || !autoLandscape || document.hidden || !currentRefresh(state.ui) ||
-        loginRoute.test(location.hash)) return
-    // Android PlayerFragment.onDestroy and Jellyfin Web's viewbeforehide
-    // both release orientation. Resize can come after viewshow, or without
-    // a route change. Re-arm on landscape, including during playback, and
-    // ask only once per portrait transition, never inside the video view.
-    if (window.innerWidth>window.innerHeight || videoRoute.test(location.hash)) {
-      state.attempted=false
-      return
-    }
-    if (state.attempted || !(window.innerHeight>window.innerWidth)) return
+        !handheld() || state.attempted || window.innerHeight<=window.innerWidth ||
+        /^#!?\/videoosd(?:[?]|$)/i.test(location.hash)) return
     var shell=mobileShell(),orientation=window.screen && window.screen.orientation
     if (!shell && (!orientation || typeof orientation.lock!=='function' || typeof orientation.unlock!=='function')) return
     var owner={shell:shell,orientation:orientation}
@@ -406,27 +393,32 @@
     } catch (ignore) { denied() }
   }
   function mobileFollow(ui) {
-    if (!landscapeClient() || loginRoute.test(location.hash)) {
+    if (!handheld() || /^#!?\/(?:login|selectserver|addserver|startup)(?:[\/?]|$)/i.test(location.hash)) {
       leaveMobile()
       return
     }
     if (mobile && mobile.ui!==ui) leaveMobile()
     var home=/^#!?\/home(?:[?]|$)/.test(location.hash)
     if (!mobile) {
-      if (home) {
-        var root=document.querySelector('#indexPage:not(.hide) #homeTab .homeSectionsContainer')
-        if (!root || !root.getClientRects().length) return
-      } else if (!/^#!?\/(?:details|movies|tv|livetv|list|search)(?:[\/?]|$)/i.test(location.hash)) return
+      if (!home) return
+      var root=document.querySelector('#indexPage:not(.hide) #homeTab .homeSectionsContainer')
+      if (!root || !root.getClientRects().length) return
       if (autoLandscape===null) {
         autoLandscape=true
         try { autoLandscape=window.localStorage.getItem(landscapeKey)!=='0' } catch (ignore) {}
       }
       mobile={ui:ui,owner:null,attempted:false,option:null}
     }
-    requestLandscape(mobile)
+    var state=mobile
+    if (state.hash!==location.hash) {
+      // A native player may have released fullscreen on the way back.
+      if (home || /^#!?\/videoosd(?:[?]|$)/i.test(state.hash || '')) state.attempted=false
+      state.hash=location.hash
+    }
+    requestLandscape(state)
   }
   function mobileOption(ui) {
-    if (!mobile || mobile.ui!==ui || !ui.entry || television()) return
+    if (!mobile || mobile.ui!==ui || !ui.entry) return
     var state=mobile
     if (state.option && state.option.parentNode===ui.entry) return
     var button=node('button','vivoapkLandscape')
@@ -454,7 +446,7 @@
   // Mark only the native library row. Leave resume, poster and episode
   // carousels scrollable. Retain the original links, images and focus.
   function mobileTiles(root) {
-    if (!landscapeClient() || television()) return
+    if (!handheld()) return
     var rows=root.querySelectorAll('.homeSectionsContainer .itemsContainer')
     for (var i=0;i<rows.length;i++) {
       var row=rows[i],cards=row.children,mask=0
@@ -470,8 +462,8 @@
     }
   }
   function mobileStyles() {
-    var row='#indexPage #homeTab .itemsContainer[data-vivoapk-libraries="1"]'
-    return '.vivoapkLandscape{width:100%;display:block;text-align:left;background:transparent;color:inherit;border:0;border-top:1px solid #ffffff24;padding:12px 0;font:inherit;white-space:normal;cursor:pointer}'+
+    var row='html.layout-mobile #indexPage #homeTab .itemsContainer[data-vivoapk-libraries="1"]'
+    return 'html.layout-mobile .vivoapkLandscape{width:100%;display:block;text-align:left;background:transparent;color:inherit;border:0;border-top:1px solid #ffffff24;padding:12px 0;font:inherit;white-space:normal;cursor:pointer}'+
       row+'{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.6vw;width:100%!important;max-width:100%;box-sizing:border-box;white-space:normal!important}'+
       row+'>.card{width:100%!important;max-width:none;min-width:0;margin:0!important;padding:0!important}'+
       row+'>.card>.cardBox{margin:0!important}'+
@@ -864,7 +856,7 @@
     if(root) {
       markHomeTiles(root)
       mobileTiles(root)
-      if (television() || (!mobile && landscapeClient())) refreshFollow()
+      if (television()) refreshFollow()
     }
   }
 
@@ -937,28 +929,19 @@
   document.addEventListener('DOMContentLoaded', follow)
   document.addEventListener('viewshow',function(){
     if (television()) scheduleTV()
-    else if (landscapeClient()) refreshFollow()
+    else if (handheld()) refreshFollow()
   },true)
   addEventListener('pagehide',leaveMobile)
   function resumeMobile() {
-    if (document.hidden || !landscapeClient()) return
+    if (document.hidden || !handheld()) return
     if (mobile) mobile.attempted=false
     refreshFollow()
   }
   addEventListener('pageshow',resumeMobile)
   document.addEventListener('visibilitychange',resumeMobile)
-  function checkViewport() {
-    if (mobile) requestLandscape(mobile)
-    else if (!document.hidden && landscapeClient()) {
-      // A wide desktop-mode tablet can become portrait after login.
-      observeHome()
-      refreshFollow()
-    }
-  }
-  addEventListener('resize',checkViewport)
-  addEventListener('orientationchange',checkViewport)
-  addEventListener('focus',checkViewport)
-  document.addEventListener('fullscreenchange',checkViewport)
-  document.addEventListener('webkitfullscreenchange',checkViewport)
+  // The keyboard may still cover the portrait viewport when Home mounts.
+  addEventListener('resize',function(){
+    if (mobile && !mobile.attempted && /^#!?\/home(?:[?]|$)/.test(location.hash)) requestLandscape(mobile)
+  })
   follow()
 })()
