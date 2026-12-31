@@ -313,10 +313,11 @@ async function preselect(id) {
   await first.waitFor({state:'visible',timeout:8500})
   const card=await first.evaluate(node=>({
     id:node.dataset.id, name:node.getAttribute('aria-label'),
-    footer:node.querySelector('.cardFooter')?.innerText,
-    link:getComputedStyle(node.querySelector('.cardFooter'),'::after').content,
+    footer:node.querySelector('.cardBox')?.innerText,
+    link:getComputedStyle(node.querySelector('.cardBox')||node,'::after').content,
     compact:!node.querySelector('.cardScalable').getClientRects().length
   }))
+  report('CAST_CHECK','name='+!!card.name,'footer='+!!card.footer,'action='+card.link.includes('Ver ficha'),'compact='+card.compact)
   assert.match(card.name,/^Teste (Um|Dois|Tres)$/)
   assert(card.footer.includes(card.name))
   assert(card.link.includes('Ver ficha'))

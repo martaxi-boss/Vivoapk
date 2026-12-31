@@ -39,6 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           manifest=docs/CANDIDATO.json
+          if test -f docs/VALIDATED_RELEASE.json; then manifest=docs/VALIDATED_RELEASE.json; fi
           if test -f docs/PENDING_RELEASE.json; then manifest=docs/PENDING_RELEASE.json; fi
           source=$(jq -er .source_commit "$manifest")
           [[ "$source" =~ ^[0-9a-f]{40}$ ]]
@@ -48,7 +49,9 @@ jobs:
           cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
           go mod download
           go mod verify
-          go test -mod=readonly -run "^$" ./internal/jellyfin
+          go test -mod=readonly -count=1 -v -run '^TestVivoTVSubtitle(Capability|AudioPlan)$' ./internal/jellyfin | tee "$RUNNER_TEMP/tv-unit.log"
+          grep -q '^--- PASS: TestVivoTVSubtitleCapability ' "$RUNNER_TEMP/tv-unit.log"
+          grep -q '^--- PASS: TestVivoTVSubtitleAudioPlan ' "$RUNNER_TEMP/tv-unit.log"
       - name: Check media tools, Web, official TV frontend and browser driver
         shell: bash
         run: |
@@ -190,4 +193,4 @@ jobs:
         shell: bash
         run: |
           test -n "$RUNNER_TEMP"
-          rm -rf -- "$RUNNER_TEMP"/{media,signals,lg,tizen,vivoapk-tizen,web,driver,tool,tv.log,chrome-linux64,chrome.zip}
+          rm -rf -- "$RUNNER_TEMP"/{media,signals,lg,tizen,vivoapk-tizen,web,driver,tool,tv.log,chrome-linux64,chrome.zip,tv-unit.log}

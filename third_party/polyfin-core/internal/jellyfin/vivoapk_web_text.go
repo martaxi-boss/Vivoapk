@@ -2,7 +2,9 @@ package jellyfin
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -12,12 +14,18 @@ import (
 	"github.com/moodiness/polyfin/internal/subtitles"
 )
 
-// Only our hosted Web player signals support for refreshing TrackEvents.
-// This session cookie is a feature flag, never proof of identity. All
-// requests still use the existing stream grant and per-user version check.
+// A TV frame or a locally bundled Web client may not send the hosted
+// page's first-party cookie. Only an updated consumer explicitly opts in
+// on PlaybackInfo. Neither signal is authentication. The normal user,
+// device, version and stream-grant checks still apply.
+func tvTextRequest(r *http.Request) bool {
+	values := r.URL.Query()["vivoText"]
+	return r.Method == http.MethodPost && len(values) == 1 && values[0] == "tv1"
+}
+
 func (h *Handler) webTextWindows(r *http.Request, request playbackInfoRequest) bool {
 	c, err := r.Cookie("__Host-VivoText")
-	return err == nil && c.Value == "1" && request.DeviceProfile != nil &&
+	return (tvTextRequest(r) || (err == nil && c.Value == "1")) && request.DeviceProfile != nil &&
 		!request.filePlayer && h.SubscriptionUser != nil &&
 		h.SubscriptionUser(request.viewer)
 }
@@ -29,12 +37,14 @@ func windowText(s playback.MediaStream, d playback.SubtitleDelivery) bool {
 }
 
 // A direct file has no live extraction. Only for a selected, unavailable
-// Web track, try the same stream-copy path used for the native Apple menu.
-// A failed plan or a different audio/video choice leaves direct play intact.
+// Web track, try the native HLS decision. Keep the same sound track and
+// original video. A TV can accept AAC 5.1 in MKV but only stereo in HLS.
+// Allow only the audio adaptation the profile requires and the user may
+// use. Never let a failed optional plan take away the playable file.
 func (h *Handler) webTextRemux(r *http.Request, req playbackInfoRequest, version library.Version, a media.Analysis,
-	src playback.MediaSource, options playback.Options, direct playback.Decision) playback.Decision {
+	src playback.MediaSource, options playback.Options, direct playback.Decision, allowed accounts.Conversions) playback.Decision {
 	i := direct.SubtitleStreamIndex
-	if !direct.DirectPlay || options.Progressive || i < 0 || !options.EnableDirectStream || options.DirectPlayOff ||
+	if !direct.DirectPlay || (options.Progressive && !tvTextRequest(r)) || i < 0 || !options.EnableDirectStream || options.DirectPlayOff ||
 		options.ConvertAudio || options.ConvertVideo || !h.webTextWindows(r, req) {
 		return direct
 	}
@@ -48,10 +58,13 @@ func (h *Handler) webTextRemux(r *http.Request, req playbackInfoRequest, version
 			h.Playback.SubtitlesLocated(ctx, version, a)[index] {
 			return direct
 		}
+		// Progressive is a permission, not the selected delivery. The
+		// optional TV route requires HLS and must never serve one file.
+		options.Progressive = false
 		options.EnableDirectPlay = false
 		copy := playback.Decide(req.DeviceProfile, src, options)
-		if copy.HLS && copy.Audio == nil && copy.Video == nil && copy.AudioStreamIndex == direct.AudioStreamIndex &&
-			copy.SubtitleStreamIndex == i && windowText(s, copy.Subtitles[i]) {
+		if compatibleTextStream(copy, direct, allowed, tvTextRequest(r)) &&
+			windowText(s, copy.Subtitles[i]) && !unplayable(req, a, copy, allowed) {
 			if plan, err := h.Playback.Plan(ctx, version); err == nil && !plan.Grid() {
 				return copy
 			}
@@ -59,6 +72,12 @@ func (h *Handler) webTextRemux(r *http.Request, req playbackInfoRequest, version
 		break
 	}
 	return direct
+}
+
+func compatibleTextStream(next, direct playback.Decision, allowed accounts.Conversions, tv bool) bool {
+	return next.HLS && !next.Progressive && next.Video == nil &&
+		(next.Audio == nil || (tv && allowed.Audio)) && next.AudioStreamIndex == direct.AudioStreamIndex &&
+		next.SubtitleStreamIndex == direct.SubtitleStreamIndex
 }
 
 // Remember only VTT deliveries originally negotiated as external. A remux
@@ -80,20 +99,25 @@ func (h *Handler) windowCandidates(r *http.Request, request playbackInfoRequest,
 }
 
 func (h *Handler) offerWebWindows(r *http.Request, item, version accounts.ID, streams []playback.MediaStream, candidates map[int]bool) {
-	if len(candidates) == 0 {
+	tv := tvTextRequest(r)
+	if len(candidates) == 0 && !tv {
 		return
 	}
 	for i := range streams {
 		s := &streams[i]
-		if !candidates[s.Index] || s.DeliveryMethod != "Drop" {
-			continue
+		if candidates[s.Index] && s.DeliveryMethod == "Drop" && callerFrom(r.Context()).Token != "" {
+			address := h.subtitleURL(r, item, version, s.Index, "vtt")
+			s.DeliveryMethod, s.DeliveryUrl = "External", address+"&vivoWindow=1"
+			s.IsExternalUrl = new(false)
 		}
-		url := h.subtitleURL(r, item, version, s.Index, "vtt")
-		if callerFrom(r.Context()).Token == "" {
-			continue
+		// A language badge is meaningful only on a delivered text track.
+		// Leave external providers and other renderers' URLs unchanged.
+		if tv && s.Type == "Subtitle" && s.DeliveryMethod == "External" &&
+			strings.HasPrefix(s.DeliveryUrl, "/Videos/") && strings.Contains(s.DeliveryUrl, "/0/Stream.vtt?") {
+			if lang := playback.LanguageTag(s.Language); lang != "" {
+				s.DeliveryUrl += "&vivoLang=" + url.QueryEscape(lang)
+			}
 		}
-		s.DeliveryMethod, s.DeliveryUrl = "External", url+"&vivoWindow=1"
-		s.IsExternalUrl = new(false)
 	}
 }
 

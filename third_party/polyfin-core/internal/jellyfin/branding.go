@@ -56,7 +56,15 @@ func (h *Handler) libraryCSS(css string) string {
 	}
 	return css + `
 html.layout-tv .skinHeader .headerSyncButton{display:none!important}
+html.layout-tv .polyfinVersionBadge[data-kind="language"]::before{content:"Áudio "}
+html.layout-tv .osdTitle[data-vivo-caption]::after{content:" · Legendas " attr(data-vivo-caption);color:#65e8ff;font-size:.88em}
+html.layout-tv #castContent button.personCard[data-action="link"] .cardBox::after{content:"Ver ficha ›";display:block;color:#65e8ff;padding:.32em 0}
+html.layout-tv #castContent button.personCard[data-action="link"]:focus .cardBox::after{color:inherit;text-decoration:underline}
 @supports selector(body:has(.page)) {
+  html.layout-tv #castContent button.personCard[data-action="link"]:has(.cardContent > .cardImageIcon) .cardScalable{display:none!important}
+  html.layout-tv #castContent button.personCard[data-action="link"]:has(.cardContent > .cardImageIcon) .cardBox{background:rgba(22,39,55,.94);color:#fff;padding:.8em .4em;border-radius:.32em}
+  html.layout-tv #castContent button.personCard[data-action="link"]:has(.cardContent > .cardImageIcon) .cardText{white-space:normal;overflow-wrap:anywhere}
+  html.layout-tv #castContent button.personCard[data-action="link"]:focus .cardBox{box-shadow:inset 0 0 0 .18em #65e8ff}
   html.layout-tv #homeTab [data-collectiontype="livetv"]:has(.cardContent[style*="5a1aae4eabbb2de82c7e488497782037"]:not([data-src])) .cardText,
   html.layout-tv #homeTab [data-collectiontype="movies"]:has(.cardContent[style*="aad3bfa7d3a34b03830bccaec181b580"]:not([data-src])) .cardText,
   html.layout-tv #homeTab [data-collectiontype="tvshows"]:has(.cardContent[style*="d9302225c89abe64b6ea9613205cc749"]:not([data-src])) .cardText,

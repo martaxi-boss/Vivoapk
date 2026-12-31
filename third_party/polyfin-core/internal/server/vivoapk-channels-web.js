@@ -139,6 +139,21 @@
     r.page=selectors[0]
     r.host=r.page+' '+selectors[1]+' .itemsContainer'
   }
+  // During a Back / Home transition the router can retain an older
+  // library page with the same IDs. Attach only to the visible TV page.
+  function tvPage(r) {
+    var pages=document.querySelectorAll(r.page)
+    for (var i=pages.length-1;i>=0;i--) {
+      var page=pages[i]
+      if (page.getClientRects().length && getComputedStyle(page).visibility!=='hidden') return page
+    }
+    return null
+  }
+  function groupHost(r) {
+    if (!r.tv) return document.querySelector(r.host)
+    var page=tvPage(r)
+    return page && page.querySelector(tvPages[r.kind][1]+' .itemsContainer')
+  }
   function stopWatchingTV() {
     if (tvWatch) tvWatch.disconnect()
     tvWatch=tvRoot=null
@@ -158,17 +173,17 @@
     }
     // Only observe discovery until this page is mounted. Jellyfin can
     // replace its native descendants after a slower request completes.
-    var root=document.querySelector(r.page) || document.body || document.documentElement
+    var root=tvPage(r) || document.body || document.documentElement
     if (tvRoot===root) return
     stopWatchingTV()
     tvRoot=root
     tvWatch=new window.MutationObserver(function(){
       var ui=groupUI
       if (ui && ui.route.tv && ui.hash===location.hash && ui.panel &&
-          ui.panel.parentNode===ui.host && root.contains(ui.host)) return
+          ui.panel.parentNode===ui.host && root.contains(ui.host) && groupHost(ui.route)===ui.host) return
       scheduleTV()
     })
-    tvWatch.observe(root,{childList:true,subtree:true})
+    tvWatch.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['class']})
   }
   function tvFocus(ui) {
     if (!ui.route.tv || !ui.panel || !currentGroup(ui)) return
@@ -306,7 +321,7 @@
   function currentGroup(ui) {
     return groupUI===ui && location.hash===ui.hash && window.ApiClient===ui.api &&
       ui.api.getCurrentUserId()===ui.user && ui.api.serverId()===ui.server &&
-      document.querySelector(ui.route.host)===ui.host
+      groupHost(ui.route)===ui.host
   }
   function groupRequest(ui,args,path) {
     return ui.api.getJSON(ui.api.getUrl(path || 'LiveTv/Channels',args))
@@ -586,7 +601,7 @@
         typeof api.getCurrentUserId!=='function' || typeof api.serverId!=='function') {groupClear();return}
     var user=api.getCurrentUserId(),server=api.serverId()
     if (television()) selectTV(r)
-    var host=document.querySelector(r.host)
+    var host=groupHost(r)
     if (!host || !user || !server) {groupClear();return}
     if (groupUI && groupUI.host===host && currentGroup(groupUI) && (r.tv || !groupUI.panel || groupUI.panel.parentNode===host)) {
       if (r.tv) tvAttach(groupUI)
