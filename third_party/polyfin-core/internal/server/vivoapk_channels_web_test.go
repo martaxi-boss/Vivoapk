@@ -62,7 +62,7 @@ func TestVivoAPKChannelsWeb(t *testing.T) {
 const assert = require('node:assert/strict')
 const vm = require('node:vm')
 const script = require('node:fs').readFileSync(0,'utf8')
-function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocked=false,pref=null}={}) {
+function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocked=false,pref=null,touch=5,display=0}={}) {
   const events={}, calls=[],styles={},store={'vivoapk.autoLandscape':pref}
   const listen=(name,fn)=>{(events[name]||=[]).push(fn)}
   const emit=name=>{for(const fn of events[name]||[])fn({})}
@@ -79,7 +79,7 @@ function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocke
   const doc={hidden:false,documentElement:make('html'),head:make('head'),createElement:make,getElementById:id=>styles[id],
     querySelector(s){return s.includes('homeSectionsContainer')?home:s.includes('libraries-subheader')?drawer:null},
     addEventListener:listen}
-  const win={cancelAnimationFrame(){},requestAnimationFrame:()=>1,navigator:{userAgent:ua,maxTouchPoints:5},innerWidth:portrait?390:844,innerHeight:portrait?844:390,
+  const win={cancelAnimationFrame(){},requestAnimationFrame:()=>1,navigator:{userAgent:ua,maxTouchPoints:touch},innerWidth:portrait?390:844,innerHeight:portrait?844:390,
     ApiClient:{ajax(){},getUrl(){return 'https://fixture.invalid'},getCurrentUserId(){return user},serverId(){return 'test'}},
     localStorage:{getItem(k){if(blocked)throw Error('disabled');return store[k]},setItem(k,v){if(blocked)throw Error('disabled');store[k]=v}},
     NativeShell:{enableFullscreen(){calls.push('on');if(app==='fail')throw Error('declined')},disableFullscreen(){calls.push('off')}}
@@ -87,90 +87,98 @@ function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocke
   if(app==='ios'){win.ExpoAppInfo={};win.ReactNativeWebView={}}
   else if(app==='browser')win.screen={orientation:{lock(x){calls.push(x);return {then(_,reject){reject()}}},unlock(){calls.push('unlock')}}}
   else win.NativeInterface={enableFullscreen(){}}
+  if(win.screen && display) Object.assign(win.screen,{width:display,height:1200})
+  const release=win.NativeShell.disableFullscreen
   vm.runInNewContext(script,{window:win,document:doc,location:loc,addEventListener:listen})
   const follow=()=>emit('polyfinpagechange')
-  function login(){user='signed-in';follow();assert.deepEqual(calls,[]);loc.hash='#/home';follow();assert.deepEqual(calls,[])
+  function login(){user='signed-in';follow();loc.hash='#/home';follow()
     ready=true;follow();follow();emit('viewshow')}
   function logout(){user='';loc.hash='#/login';follow();follow()}
   const button=()=>drawer.children[0]?.children.find(n=>n.getAttribute('role')==='switch')
-  return {login,logout,button,store,calls,emit,win,loc,follow,doc}
-}
-for(const opt of [{},{ua:'iPhone',app:'ios'},{ua:'Macintosh',app:'ios'},{ua:'Android 15',blocked:true}]){
-  const s=start(opt)
-  s.login()
-  assert.deepEqual(s.calls,['on'])
-  assert.equal(s.button().getAttribute('aria-checked'),'true')
-  s.win.innerWidth=844;s.win.innerHeight=390;s.emit('resize')
-  s.loc.hash='#/details?id=test';s.follow()
-  s.loc.hash='#/videoosd';s.follow()
-  s.win.innerWidth=390;s.win.innerHeight=844;s.emit('resize');s.emit('visibilitychange')
-  assert.deepEqual(s.calls,['on'])
-  s.loc.hash='#/home';s.follow()
-  assert.deepEqual(s.calls,['on','on'])
-  s.button().click()
-  assert.equal(s.button().getAttribute('aria-checked'),'false')
-  assert.deepEqual(s.calls,['on','on','off'])
-  if(!opt.blocked)assert.deepEqual(s.store,{'vivoapk.autoLandscape':'0'})
-  s.button().click()
-  s.logout()
-  assert.deepEqual(s.calls,['on','on','off','on','off'])
-  assert.equal(s.button(),undefined)
+  return {login,logout,button,store,calls,emit,win,loc,follow,doc,release}
 }
 function size(s,portrait){
   s.win.innerWidth=portrait?390:844;s.win.innerHeight=portrait?844:390
   s.emit('resize')
 }
-// Back can return to the same details route without a page event (native
-// player), or change the route *before* Android restores portrait (Web).
-for(const path of ['#/details?id=movie','#!/details?id=episode','#/details?id=channel']){
-  for(const opt of [{},{ua:'unknown tablet',mode:'desktop'},{ua:'iPhone',app:'ios'}]){
+for(const opt of [{},{portrait:false},{mode:'desktop',ua:'Tablet'},{app:'ios',ua:'iPhone'},
+    {app:'ios',ua:'Macintosh'},{pref:'0'},{blocked:true}]){
+  for(const path of ['#/details?id=movie','#!/details?id=episode','#/details?id=channel']){
     const s=start(opt)
-    s.login();size(s,false);s.loc.hash=path;s.follow()
+    assert.deepEqual(s.calls,['on']) // Already requested on the sign-in form.
+    size(s,false);s.login()
+    assert.equal(s.button(),undefined)
+    assert.notEqual(s.win.NativeShell.disableFullscreen,s.release)
+    s.loc.hash=path;s.follow()
     s.loc.hash='#/videoosd?item=1';s.follow()
-    s.loc.hash=path;s.follow();s.emit('viewshow')
-    size(s,true);s.emit('orientationchange');s.emit('fullscreenchange');size(s,true)
-    assert.deepEqual(s.calls,['on','on'],'delayed rotation on Back to '+path)
-    size(s,false);size(s,true);s.emit('focus');size(s,true)
-    assert.deepEqual(s.calls,['on','on','on'],'native player, same hash')
+    s.win.NativeShell.enableFullscreen()
+    s.win.NativeShell.disableFullscreen() // actual Jellyfin Web viewbeforehide
+    s.loc.hash=path;s.emit('popstate');s.follow()
+    const saved=s.win.ApiClient
+    delete s.win.ApiClient;s.follow()
+    s.win.ApiClient=saved
+    s.loc.hash='#/home';s.emit('popstate');s.follow()
+    assert.deepEqual(s.calls,['on','on']) // no release on either Back
+    // A native reset independent of NativeShell can still change the viewport.
+    s.loc.hash=path;s.follow()
+    size(s,true);s.emit('orientationchange');size(s,true);s.emit('focus')
+    assert.deepEqual(s.calls,['on','on','on'])
     size(s,false);s.doc.hidden=true;size(s,true)
     assert.equal(s.calls.length,3)
     s.doc.hidden=false;s.emit('visibilitychange');s.emit('webkitfullscreenchange')
     assert.equal(s.calls.length,4)
-    size(s,false);s.loc.hash='#/home';s.follow()
-    assert.equal(s.calls.length,4)
-    s.button().click();size(s,true);s.emit('focus');s.emit('pageshow');s.logout()
+    size(s,false);s.logout()
+    assert.equal(s.calls.length,4) // still on the same hosted form
+    s.emit('pagehide');s.emit('pagehide');s.emit('resize')
+    assert.equal(s.win.NativeShell.disableFullscreen,s.release)
     assert.deepEqual(s.calls,['on','on','on','on','off'])
-    size(s,true);s.emit('visibilitychange');assert.equal(s.calls.length,5)
+    s.emit('pageshow');s.emit('viewshow')
+    assert.deepEqual(s.calls,['on','on','on','on','off','on'])
   }
 }
-const cached=start()
-cached.login();size(cached,false);cached.loc.hash='#/details?id=movie';cached.follow()
-cached.emit('pagehide');cached.win.innerWidth=390;cached.win.innerHeight=844;cached.emit('pageshow')
-assert.deepEqual(cached.calls,['on','off','on']);cached.logout()
-const wide=start({portrait:false});wide.login();wide.loc.hash='#/details?id=movie';wide.follow()
-assert.deepEqual(wide.calls,[]);size(wide,true);assert.deepEqual(wide.calls,['on']);wide.logout()
-for (const opt of [{portrait:false},{pref:'0'},{mode:'tv',portrait:false}]){
-  const s=start(opt);s.login();s.logout();assert.deepEqual(s.calls,[])
+{
+  const layout=start()
+  layout.win.MutationObserver=class { observe(){} disconnect(){} }
+  layout.follow()
+  const css=layout.doc.getElementById('vivoapkHomeTilesStyle').textContent
+  const bar='.MuiAppBar-root.MuiAppBar-positionFixed'
+  assert(css.includes(bar+'{position:sticky!important'))
+  assert(css.includes(bar+' + div[aria-hidden="true"]{display:none!important}'))
 }
+const early=start({portrait:false})
+early.win.screen={orientation:{type:'portrait-primary'}}
+early.emit('orientationchange');size(early,true);early.emit('orientationchange')
+assert.deepEqual(early.calls,['on','on'])
+const flip=start({portrait:false})
+flip.win.screen={orientation:{angle:270}}
+flip.emit('resize');size(flip,true)
+assert.equal(flip.doc.documentElement.getAttribute('data-vivoapk-reverse'),'1')
+flip.win.screen.orientation.angle=90;size(flip,false)
+assert.equal(flip.doc.documentElement.getAttribute('data-vivoapk-reverse'),null)
+const tv=start({mode:'tv',portrait:false})
+tv.login();tv.logout();tv.emit('pagehide');assert.deepEqual(tv.calls,[])
 for(const opt of [{},{mode:'desktop',ua:'Unknown'},{ua:'Windows NT'}]){
   const denied=start({...opt,app:'browser'});denied.login()
   for(let i=0;i<8;i++){denied.emit('resize');denied.emit('viewshow');denied.emit('focus')}
-  denied.logout();assert.deepEqual(denied.calls,['landscape'])
+  denied.doc.fullscreenElement={};denied.emit('fullscreenchange')
+  denied.logout();denied.emit('pagehide')
+  assert.deepEqual(denied.calls,['landscape','landscape'])
 }
-const narrow=start({mode:'desktop',app:'browser',ua:'X11'})
-narrow.win.navigator.maxTouchPoints=0
-Object.assign(narrow.win.screen,{width:1920,height:1080})
+const narrow=start({mode:'desktop',app:'browser',ua:'X11',touch:0,display:1920})
 narrow.login();narrow.logout();assert.deepEqual(narrow.calls,[])
-const permitted=start({mode:'desktop',app:'browser',ua:'X11'})
-permitted.win.navigator.maxTouchPoints=0
-Object.assign(permitted.win.screen,{width:1080,height:1920})
+const permitted=start({mode:'desktop',app:'browser',ua:'X11',touch:0,display:900})
 permitted.win.screen.orientation.lock=x=>permitted.calls.push(x)
-permitted.login();size(permitted,false);permitted.logout()
-assert.deepEqual(permitted.calls,['landscape','unlock'])
+permitted.login();size(permitted,false);size(permitted,true);permitted.emit('pagehide')
+assert.deepEqual(permitted.calls,['landscape','landscape','unlock'])
+const late=start({app:'browser'})
+late.win.NativeInterface={enableFullscreen(){}}
+late.login();late.win.NativeShell.disableFullscreen();late.emit('pagehide')
+assert.deepEqual(late.calls,['landscape','on','off'])
 console.log('VIVOAPK_LANDSCAPE_BACK=PASS')
-const failed=start({app:'fail'});failed.login();failed.logout();assert.deepEqual(failed.calls,['on'])
-const restored=start({pref:'0'});restored.login();restored.button().click();restored.emit('pagehide')
-assert.deepEqual(restored.calls,['on','off'])
+const failed=start({app:'fail'});failed.login();failed.logout();failed.emit('pagehide')
+assert.equal(failed.win.NativeShell.disableFullscreen,failed.release)
+assert.deepEqual(failed.calls,['on'])
+console.log('VIVOAPK_LANDSCAPE_DOCUMENT=PASS')
 console.log('VIVOAPK_MOBILE_LOGIN_LANDSCAPE=PASS')
 `
 		cmd := exec.CommandContext(t.Context(), node, "-e", scenario)
