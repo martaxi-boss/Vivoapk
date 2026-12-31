@@ -27,7 +27,7 @@ public final class Proof extends Activity implements Player.Listener {
     private boolean done;
     private final String[] titles = {"movie", "episode", "live"};
     private int item, phase;
-    private long clock, started, frames, before;
+    private long clock, started, frames, before, windowStart;
     private volatile long presented;
 
     private static final class Meter implements TeeAudioProcessor.AudioBufferSink {
@@ -121,6 +121,11 @@ public final class Proof extends Activity implements Player.Listener {
         }
         return false;
     }
+    // getCurrentPosition() alone is relative to the sliding HLS window.
+    private long liveOffset() {
+        return player.getCurrentTimeline().getWindow(player.getCurrentMediaItemIndex(),
+                new Timeline.Window()).getPositionInFirstPeriodMs();
+    }
     private void tick() {
         if (done) return;
         try {
@@ -140,6 +145,7 @@ public final class Proof extends Activity implements Player.Listener {
                 if (item==2 && meter.a-before<=12000) { timer.postDelayed(this::tick,120); return; }
                 if (item==2) {
                     if(!player.isCurrentMediaItemLive()) { fail("static live"); return; }
+                    windowStart=liveOffset();
                     next(5);
                 } else { select(0,0); next(1); }
             } else if (phase==7 && moving && meter.a-before>12000) {
@@ -168,8 +174,10 @@ public final class Proof extends Activity implements Player.Listener {
             } else if (phase==6 && moving && pos>=4600 && pos<16000 && cue("A") && meter.a-before>12000) {
                 closeItem("back resume PCM440 captions-A");
                 return;
-            } else if (phase==5 && moving && pos>=clock+7000 && meter.a-before>150000 && player.isCurrentMediaItemLive()) {
-                closeItem("rolling HLS PCM440");
+            } else if (phase==5 && moving && elapsed>=7000 && presented-frames>=100
+                    && player.isCurrentMediaItemLive() && meter.a-before>150000
+                    && liveOffset()>windowStart && liveOffset()-windowStart+pos-clock>=7000) {
+                closeItem("rolling HLS PCM440 advanceMs="+(liveOffset()-windowStart+pos-clock)+" windowShift="+(liveOffset()-windowStart));
                 return;
             }
             timer.postDelayed(this::tick,120);
