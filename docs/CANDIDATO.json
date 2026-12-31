@@ -4,28 +4,28 @@
   "status": "INSTALLED_ACTIVE",
   "canonical_branch": "main",
   "candidate_branch": "main",
-  "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
-  "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+  "source_commit": "878d666b6fa5ba4a2dc07c559614c0a1ce79f276",
+  "native_tree": "f62f98715baa256b7a87cd448c17fa970e6c2a61",
   "upstream": {
     "version": "v0.101.1",
     "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
     "license": "MIT"
   },
-  "ci_run": 52876493070,
-  "ci_head_commit": "b9fbfe7c8517fd32bb86b9810429fa6405ed8f2f",
-  "smoke_commit": "b9fbfe7c8517fd32bb86b9810429fa6405ed8f2f",
-  "smoke_run": 52876493070,
-  "delivery_commit": "b9fbfe7c8517fd32bb86b9810429fa6405ed8f2f",
-  "delivery_run": 52876493070,
+  "ci_run": 52960094080,
+  "ci_head_commit": "9fc137852494c53ac6394a18f337ffec027c45aa",
+  "smoke_commit": "9fc137852494c53ac6394a18f337ffec027c45aa",
+  "smoke_run": 52960094080,
+  "delivery_commit": "9fc137852494c53ac6394a18f337ffec027c45aa",
+  "delivery_run": 52960094080,
   "package": {
-    "artifact_id": 18295142927,
-    "sha256": "f8877f72de873ff1b5257da67a12bbf2ae06b3cc8d9e9f53c5db389218036eac",
-    "zip_bytes": 22590076,
-    "binary_sha256": "fa0ebe6ea96ef03f3af1284694382b6ed1c25cdef13d418a765eb6df9b3dc99a",
-    "binary_bytes": 63279264,
-    "release_tag": "vivoapk-acceptance-88ce303",
+    "artifact_id": 18329283080,
+    "zip_bytes": 22592919,
+    "binary_sha256": "fef76b390706929d0b80656db790cc60b0c2ff6e8dba8a0be9829aee188aae0e",
+    "binary_bytes": 63295648,
+    "release_tag": "vivoapk-acceptance-878d666",
+    "sha256": "3c1e736f555e34b3e8f6b407793fd0c261a69eea270d886517ab16c4d645cac7",
     "asset": "candidate.zip",
-    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-88ce303"
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-878d666"
   },
   "web": {
     "version": "12.4",
@@ -62,27 +62,27 @@
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2026-12-31T10:25:45.644492+00:00",
-    "hygiene_run": 52947703872,
+    "catalogue_snapshot_at": "2026-12-31T12:35:03.129494+00:00",
+    "hygiene_run": 52965524299,
     "temporary_delivery_removed": true,
-    "vps_update_run": 52881433816,
+    "vps_update_run": 52965286017,
     "latest_physical_audit": {
-      "run": 52947703872,
-      "artifact": 18322522177,
-      "timestamp_utc": "2026-12-31T10:25:45.644492+00:00",
+      "run": 52965524299,
+      "artifact": 18329594546,
+      "timestamp_utc": "2026-12-31T12:35:03.129494+00:00",
       "status": "PASS",
       "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
   },
   "recovery": {
-    "source_commit": "4be1635cd256b323b5ccc556b6c14789792e51b9",
-    "native_tree": "2b1e8aabc381658559fa0b967dd4e813fe475370",
-    "binary_sha256": "92cf7356e611cd01cba9ff70e0607677df18266786e4a94e7b63de97ce17f6c5",
-    "manifest": "archive/4be1635/CANDIDATO.json",
-    "preservation_receipt": "archive/4be1635/RECIBO_CONSOLIDACAO.json",
-    "release_tag": "vivoapk-acceptance-4be1635",
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+    "binary_sha256": "fa0ebe6ea96ef03f3af1284694382b6ed1c25cdef13d418a765eb6df9b3dc99a",
+    "manifest": "archive/88ce303/CANDIDATO.json",
+    "preservation_receipt": "archive/88ce303/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-88ce303",
     "verified": true,
-    "verified_by": 52947703872
+    "verified_by": 52965524299
   },
   "real_client_acceptance": "NOT_RUN",
   "installation_request": "COMPLETED",
@@ -90,21 +90,21 @@
   "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
   "github_hygiene": {
     "completed_request_removed": true,
-    "vps_cleanup_commit": "5a59fef2fcf2466d5637cd17f3248752929178fc",
+    "vps_cleanup_commit": "a04faaaf664d50ed0e4e7d908cff9eb8f72ebcb6",
     "validated_release_consumed": true
   },
   "installed_correction": {
-    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
-    "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
+    "source_commit": "878d666b6fa5ba4a2dc07c559614c0a1ce79f276",
+    "native_tree": "f62f98715baa256b7a87cd448c17fa970e6c2a61",
     "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
-    "scope": "Serve authorized timed text from an existing HLS remux to the hosted Jellyfin Web player. Preserve stock Android embedded subtitles, desktop stream selection, Apple HLS renditions, full files and grants.",
+    "scope": "Use the native Jellyfin 12.4 library hosts for grouped webOS and Tizen panels, remote navigation and home refresh. Send compatible TV styling through Branding. Keep the existing playback core, device sign-in, subscriptions, timed text and catalogue.",
     "installed": true,
-    "validation_run": 52876493070,
-    "release_tag": "vivoapk-acceptance-88ce303",
+    "validation_run": 52960094080,
+    "release_tag": "vivoapk-acceptance-878d666",
     "limitations": [
-      "Only hosted Chrome used production playback. Other clients used synthetic media. Desktop applications were controlled through libmpv. Android and Android TV used emulators and iPhone used a simulator. TV server profiles and the official LG and Samsung frontends were tested separately. The frontends ran in Chrome with simulated panel APIs and remote keys. Physical devices and speaker output remain unverified.",
-      "The authenticated MP4 was 55m04s. The separate 54m24s layout was covered by a synthetic equivalent.",
-      "Recoverable HLS buffering events occurred during the authenticated browser test."
+      "A locally packaged stock Tizen client only accepts server branding when supported. Full grouped navigation requires the matching signed Web bundle.",
+      "The screen and remote tests use the actual Jellyfin clients on Chromium with synthetic media. Device hardware and real provider sessions remain separate checks.",
+      "Two recoverable error 4 events on MP4 with 30 subtitles per simulated TV profile. Measured live startup in Full HD Tizen was slower than on UHD Tizen and webOS. Physical TVs, remote controls and speaker output remain unverified."
     ]
   }
 }

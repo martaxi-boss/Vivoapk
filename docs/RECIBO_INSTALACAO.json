@@ -1,21 +1,26 @@
 {
   "schema": 2,
-  "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
-  "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
-  "release_run": 52876493070,
+  "source_commit": "878d666b6fa5ba4a2dc07c559614c0a1ce79f276",
+  "native_tree": "f62f98715baa256b7a87cd448c17fa970e6c2a61",
+  "release_run": 52960094080,
   "install_date": "2026-12-31",
-  "vps_update_run": 52881433816,
-  "vps_update_request_commit": "b7cbcadeae6387712ad17716383160d50c2a26a2",
+  "vps_update_run": 52965286017,
+  "vps_update_request_commit": "a2587fabd0a760907aa9a525aa6a25d5e13c21f3",
   "transport_conclusion": "success",
-  "original_artifact": 18295775262,
-  "artifact_sha256": "471af5fab61c56b4e059a596e1fb140744460a2140e9d8b815b906686fae47ec",
-  "evidence": "Digest of live process, previous executable and public and local Web scripts independently verified",
-  "timestamp_utc": "2026-12-31T01:49:06.080904+00:00",
+  "original_artifact": 18330325752,
+  "artifact_sha256": "58a956c01c3a268f9eafa462ec588b0921715c3d362bf9c647d7a0986eb2eee6",
+  "evidence": "Matching running executable, previous executable preserved, matching Web extensions and TV branding on both local and public responses",
+  "timestamp_utc": "2026-12-31T12:33:34.755999+00:00",
   "checks": {
     "baseline_and_recovery": true,
     "exact_candidate_verified": true,
     "no_sustained_media_transfer_detected": true,
+    "no_recent_devices_or_active_workers": true,
     "old_native_executable_preserved": true,
+    "idle_reconfirmed_at_restart": true,
+    "exact_tv_markup_and_remote_keys": true,
+    "exact_tv_branding_local_public": true,
+    "previous_recovery_88ce303": true,
     "exact_web_text_local_public": true,
     "native_web_channels_presentation": true,
     "exact_three_panel_web_extension": true,
@@ -36,20 +41,29 @@
     "no_git_checkout": true
   },
   "before": {
-    "users": 2,
+    "users": 3,
     "devices": 4,
-    "movies": 25141,
-    "series": 5962,
-    "channels": 6065,
+    "movies": 284844,
+    "series": 113994,
+    "channels": 41732,
     "programmes": 0
   },
   "after": {
-    "users": 2,
+    "users": 3,
     "devices": 4,
-    "movies": 25141,
-    "series": 5962,
-    "channels": 6065,
+    "movies": 284844,
+    "series": 113994,
+    "channels": 41732,
     "programmes": 0
+  },
+  "idle": {
+    "established_connections": 0,
+    "pending_connections": 0,
+    "worker_children": 0,
+    "recent_devices": 0,
+    "device_window_seconds": 420,
+    "samples": 6,
+    "minimum_seconds": 10
   },
   "rollback": "previous_executable_available",
   "hygiene": {
@@ -59,12 +73,12 @@
     "no_git_checkout": true
   },
   "independent_hygiene_receipt": {
-    "run": 52882346192,
-    "artifact": 18294678710,
-    "timestamp_utc": "2026-12-31T01:56:09.697812+00:00",
+    "run": 52965524299,
+    "artifact": 18329594546,
+    "timestamp_utc": "2026-12-31T12:35:03.129494+00:00",
     "status": "PASS",
     "receipt": "docs/RECIBO_CONSOLIDACAO.json"
   },
   "real_client_acceptance": "NOT_RUN",
-  "previous_version_receipt": "archive/4be1635/RECIBO_INSTALACAO.json"
+  "previous_version_receipt": "archive/88ce303/RECIBO_INSTALACAO.json"
 }
