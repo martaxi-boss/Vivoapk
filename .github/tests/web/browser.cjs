@@ -44,7 +44,12 @@ async function exercise() {
   for (const point of [606, 606, 1]) {
     vid.currentTime = point
     vid.dispatchEvent(new Event('seeked'))
-    for (let n=0; n<50 && (track.cues.length !== 1 || track.cues[0].startTime !== point); n++) await wait(40)
+    // Unlike a playing movie this empty video has no natural timeupdate
+    // events. Model the playback clock while a prior read is in flight.
+    for (let n=0; n<20 && (track.cues.length !== 1 || track.cues[0].startTime !== point); n++) {
+      await wait(200)
+      vid.dispatchEvent(new Event('timeupdate'))
+    }
     check(track.cues.length === 1 && track.cues[0].startTime === point &&
       track.cues[0].text.includes('line'+point*1000), 'seek'+point)
     await wait(100)
@@ -81,9 +86,13 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
   if (u.pathname === '/Videos/aa/bb/Subtitles/21/0/Stream.js') {
     const ms = Number(u.searchParams.get('vivoAt'))
     timeline.push([ms,req.headers.cookie === '__Host-VivoText=1'])
-    return send('application/json',JSON.stringify({TrackEvents:[{
+    const reply = () => send('application/json',JSON.stringify({TrackEvents:[{
       Text:'line'+ms,StartPositionTicks:ms*10000,EndPositionTicks:(ms+2500)*10000
     }]}))
+    // Deliberately finish the duplicate seek after the user goes back.
+    // The existing cue must not reappear after a change of position.
+    if (ms === 606000 && timeline.length === 3) return setTimeout(reply, 350)
+    return reply()
   }
   if (u.pathname.startsWith('/done/')) {
     send('text/plain','done')
