@@ -50,7 +50,11 @@ jobs:
           cd third_party/polyfin-core
           go mod download
           go mod verify
-          go test -mod=readonly -v -count=1 -timeout=5m ./internal/jellyfin -run '^(TestAndroidMKVOrderGuards|TestAndroidMKVOrderRoundTrip|TestAppleNativeSubtitleMenu|TestAndroidCoveredMP4ProfileGuards|TestAndroidCoveredMP4PlaybackInfo|TestVivoAPKAndroidNativeTX3G|TestDirectSubtitleDeliveryDoesNotWaitForRemuxSubtitleCache|TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion)$' | tee "$RUNNER_TEMP/play.log"
+          go test -mod=readonly -v -count=1 -timeout=5m ./internal/jellyfin -run '^(TestAndroidMKVOrderGuards|TestAndroidMKVOrderRoundTrip|TestAppleNativeSubtitleMenu|TestAndroidCoveredMP4ProfileGuards|TestAndroidCoveredMP4PlaybackInfo|TestVivoAPKAndroidNativeTX3G|TestDirectSubtitleDeliveryDoesNotWaitForRemuxSubtitleCache|TestAndroidPreparedSubRipKeepsIndexAndServesSelectedVersion|TestVivoWebCaptionNegotiation|TestVivoWebCaptionWindows)$' | tee "$RUNNER_TEMP/play.log"
           grep -F 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$RUNNER_TEMP/play.log"
-          test "$(grep -c '^--- PASS: Test' "$RUNNER_TEMP/play.log")" = 8
+          test "$(grep -c '^--- PASS: Test' "$RUNNER_TEMP/play.log")" = 10
+          go test -mod=readonly -v -count=1 -timeout=2m ./internal/server -run "^TestVivoHostedWebText$" | tee "$RUNNER_TEMP/window.log"
+          grep -F -- "--- PASS: TestVivoHostedWebText" "$RUNNER_TEMP/window.log"
+          grep -F -- "--- PASS: TestVivoWebCaptionWindows" "$RUNNER_TEMP/play.log"
+          grep -F -- "--- PASS: TestVivoWebCaptionNegotiation" "$RUNNER_TEMP/play.log"
           echo 'SYNTHETIC_ANDROID_PROFILE_PASS'
