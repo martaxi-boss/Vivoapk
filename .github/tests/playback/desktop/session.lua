@@ -11,9 +11,10 @@ local names={"movie","episode","live"}
 local sources={root.."/movie.mkv",root.."/episode.mp4","http://127.0.0.1:28980/channel.m3u8"}
 local function prop(k) return mp.get_property(k,"-") end
 local function number(k) return mp.get_property_number(k,-1) end
+local snapshots,changes,prev=0,0,nil
 local function status()
     return names[index].." "..phase.." time="..prop("time-pos").." video="..prop("video-params/w")..
-       " clock="..prop("video-pts").." Hz="..prop("audio-params/samplerate")..
+       " checked="..tostring(changes).." Hz="..prop("audio-params/samplerate")..
        " aid="..prop("aid").." sid="..prop("sid").." cue="..prop("sub-text")..
        " pause="..prop("pause")
 end
@@ -30,6 +31,7 @@ local function start()
         report("JELLYFIN_NATIVE_PASS")
         return
     end
+    snapshots,changes,prev=0,0,nil
     change("start")
     report("OPEN "..names[index])
     mp.commandv("loadfile",sources[index],"replace")
@@ -40,7 +42,16 @@ local function select(a,s)
     mp.set_property("sid",s)
     mp.set_property("sub-visibility","yes")
 end
+mp.register_event("file-loaded",function()
+    -- The regular shell normally selects audio and subtitles from PlaybackInfo.
+    -- The isolated local file has no shell request, so choose the first tracks.
+    if index>=1 and index<=3 then
+        select("1",index==3 and "no" or "1")
+        mp.set_property("pause","no")
+    end
+end)
 local function stop()
+    report("VIDEO_DECODED samples="..snapshots.." changed="..changes)
     report("STOP "..status())
     mp.commandv("stop")
     change("stopped")
@@ -60,7 +71,15 @@ local function step()
     local clip=names[index]
     local video=number("video-params/w")==320 and number("video-params/h")==180
     local audio=number("audio-params/samplerate")==48000 and number("audio-out-params/samplerate")>0
-    local ready=audio and video and number("video-pts")>=0 and prop("paused-for-cache")~="yes"
+    if video and pos>0 and prop("pause")=="no" then
+        local image=mp.command_native({"screenshot-raw","video"})
+        if image and image.w==320 and image.h==180 and image.data then
+            snapshots=snapshots+1
+            if prev and prev~=image.data then changes=changes+1 end
+            prev=image.data
+        end
+    end
+    local ready=audio and video and changes>=2 and prop("paused-for-cache")~="yes"
     if phase=="start" and ready and pos>=0.5 then
         report("DECODE "..status())
         if index==3 then change("channel")
