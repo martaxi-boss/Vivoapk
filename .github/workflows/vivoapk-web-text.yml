@@ -29,6 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           manifest=docs/CANDIDATO.json
+          if test -f docs/VALIDATED_RELEASE.json; then manifest=docs/VALIDATED_RELEASE.json; fi
           if test -f docs/PENDING_RELEASE.json; then manifest=docs/PENDING_RELEASE.json; fi
           source=$(jq -er .source_commit "$manifest")
           [[ "$source" =~ ^[0-9a-f]{40}$ ]]
@@ -51,7 +52,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
           go test -mod=readonly -v -count=1 -timeout=3m ./internal/server -run '^TestVivoAPKChannelsWeb$' | tee "$RUNNER_TEMP/landscape.log"
-          if test -f "$GITHUB_WORKSPACE/docs/PENDING_RELEASE.json"; then
+          if test -f "$GITHUB_WORKSPACE/docs/PENDING_RELEASE.json" || test -f "$GITHUB_WORKSPACE/docs/VALIDATED_RELEASE.json"; then
             grep -F -- '--- PASS: TestVivoAPKChannelsWeb/installedWebLandscape' "$RUNNER_TEMP/landscape.log"
           fi
           grep -F -- 'VIVOAPK_LANDSCAPE_BACK=PASS' "$RUNNER_TEMP/landscape.log"

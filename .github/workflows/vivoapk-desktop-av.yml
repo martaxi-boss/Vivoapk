@@ -24,6 +24,7 @@ jobs:
           set -euo pipefail
           if ! command -v ffmpeg; then sudo apt-get -qq update; sudo apt-get -qq install -y ffmpeg; fi
           manifest=docs/CANDIDATO.json
+          if test -f docs/VALIDATED_RELEASE.json; then manifest=docs/VALIDATED_RELEASE.json; fi
           if test -f docs/PENDING_RELEASE.json; then manifest=docs/PENDING_RELEASE.json; fi
           source=$(jq -er .source_commit "$manifest")
           [[ "$source" =~ ^[0-9a-f]{40}$ ]]

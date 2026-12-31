@@ -25,6 +25,7 @@ python3 - "$app/landscape.html" <<'PY'
 import json,pathlib,re,subprocess,sys
 p=pathlib.Path
 manifest=p('docs/PENDING_RELEASE.json')
+if not manifest.exists():manifest=p('docs/VALIDATED_RELEASE.json')
 if not manifest.exists():manifest=p('docs/CANDIDATO.json')
 m=json.loads(manifest.read_text())
 source=m['source_commit']
@@ -49,9 +50,15 @@ for runtime in reversed(sorted(devices)):
             print(candidates[0]["udid"])
             break' "$1"
 }
-phone=$(choose_simulator iPhone)
-tablet=$(choose_simulator iPad)
-test -n "$phone" && test -n "$tablet"
+# Each simulator has its own runner. Boot time on one runner does not
+# consume the other runner's playback or layout window.
+case "${2:?expected iPhone or iPad}" in
+  iPhone) limit=160; marker=IOS_AVPLAYER_ALL_PASS ;;
+  iPad) limit=50; marker=IPAD_LANDSCAPE_WEBKIT=PASS ;;
+  *) exit 2 ;;
+esac
+active=$(choose_simulator "$2")
+test -n "$active"
 python3 -u - "$RUNNER_TEMP/media" >"$RUNNER_TEMP/http.log" 2>&1 <<'PY' &
 import functools,sys,http.server
 class Media(http.server.SimpleHTTPRequestHandler):
@@ -59,33 +66,23 @@ class Media(http.server.SimpleHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1",28768),functools.partial(Media,directory=sys.argv[1])).serve_forever()
 PY
 server=$!
-active="$phone"
 trap 'kill "$server" || true; xcrun simctl shutdown "$active" || true' EXIT
-xcrun simctl bootstatus "$phone" -b > "$RUNNER_TEMP/boot.log"
-xcrun simctl install "$phone" "$app"
-xcrun simctl launch "$phone" "$bundle"
-result="$(xcrun simctl get_app_container "$phone" "$bundle" data)/Documents/status.txt"
-for i in {1..160}; do
-  if test -f "$result" && grep -qE 'FAIL|IOS_AVPLAYER_ALL_PASS' "$result"; then break; fi
+echo "Booting $2 for $1"
+xcrun simctl bootstatus "$active" -b > "$RUNNER_TEMP/boot.log"
+xcrun simctl install "$active" "$app"
+xcrun simctl launch "$active" "$bundle"
+result="$(xcrun simctl get_app_container "$active" "$bundle" data)/Documents/status.txt"
+for ((i=0;i<limit;i++)); do
+  if test -f "$result" && grep -qE "FAIL|^$marker" "$result"; then break; fi
   sleep 1
 done
 tail -24 "$RUNNER_TEMP/http.log"
 cat "$result"
-grep -q '^IOS_LANDSCAPE_WEBKIT=PASS windows=5' "$result"
-grep -q '^IOS_AVPLAYER_ALL_PASS' "$result"
-test "$(grep -c '^IOS_AVPLAYER_CUE ' "$result")" -eq "$cases"
-
-# Run the same signed WebKit fixture in the iPad simulator, outside iPhone
-# compatibility mode. This is a layout probe, not a second AVPlayer result.
-xcrun simctl shutdown "$phone"
-active="$tablet"
-xcrun simctl bootstatus "$tablet" -b > "$RUNNER_TEMP/tablet-boot.log"
-xcrun simctl install "$tablet" "$app"
-xcrun simctl launch "$tablet" "$bundle"
-result="$(xcrun simctl get_app_container "$tablet" "$bundle" data)/Documents/status.txt"
-for i in {1..50}; do
-  if test -f "$result" && grep -qE 'FAIL|IPAD_LANDSCAPE_WEBKIT=PASS' "$result"; then break; fi
-  sleep 1
-done
-cat "$result"
-grep -q '^IPAD_LANDSCAPE_WEBKIT=PASS windows=5' "$result"
+if grep -q 'FAIL' "$result"; then exit 1; fi
+if test "$2" = iPad; then
+  grep -q '^IPAD_LANDSCAPE_WEBKIT=PASS windows=5' "$result"
+else
+  grep -q '^IOS_LANDSCAPE_WEBKIT=PASS windows=5' "$result"
+  grep -q '^IOS_AVPLAYER_ALL_PASS' "$result"
+  test "$(grep -c '^IOS_AVPLAYER_CUE ' "$result")" -eq "$cases"
+fi
