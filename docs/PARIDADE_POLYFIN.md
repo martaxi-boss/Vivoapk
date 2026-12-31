@@ -1,6 +1,6 @@
 # Como o VivoAPK usa os caminhos do Polyfin
 
-A subscrição e o catálogo são comuns. O perfil enviado pelo leitor determina a entrega. A [revisão anterior](https://github.com/martaxi-boss/Vivoapk/commit/878d666b6fa5ba4a2dc07c559614c0a1ce79f276) manteve a escolha do modo de reprodução do Polyfin e adaptou os menus à televisão. A revisão atual mantém estes menus e corrige a entrega de texto na televisão.
+A subscrição e o catálogo são comuns. O perfil enviado pelo leitor determina a entrega. A [revisão 878d666](https://github.com/martaxi-boss/Vivoapk/commit/878d666b6fa5ba4a2dc07c559614c0a1ce79f276) manteve a escolha do modo de reprodução do Polyfin e adaptou os menus à televisão. A revisão c1c8fc7 manteve estes menus e corrigiu a entrega de texto na televisão. A revisão debb9d1 adapta o Início em telemóveis e tablets.
 
 | Situação | Entrega |
 | --- | --- |
@@ -37,7 +37,7 @@ A extensão Web indica capacidade de atualizar o texto através de uma marca de 
 
 ## Escolha de legendas antes de Play
 
-Na [versão anterior](https://github.com/martaxi-boss/Vivoapk/blob/ce98a3ba6f63072bdc543ecf2b3317f9b9d38fc5/docs/ESTADO_PRODUCAO.md), as [consultas de leitura](https://github.com/martaxi-boss/VPS/pull/679) encontraram reprodução direta e uma faixa portuguesa em espera, sem falas disponíveis. A língua memorizada não permite confirmar o índice enviado pela televisão nessa ocasião. O [código dos indicadores](https://github.com/martaxi-boss/Vivoapk/blob/c1c8fc7aa1297abae9497e9f21d59255e02eafa9/third_party/polyfin-core/internal/library/versionbadges.go) usa as línguas disponíveis no áudio.
+Na [versão 878d666](https://github.com/martaxi-boss/Vivoapk/blob/ce98a3ba6f63072bdc543ecf2b3317f9b9d38fc5/docs/ESTADO_PRODUCAO.md), as [consultas de leitura](https://github.com/martaxi-boss/VPS/pull/679) encontraram reprodução direta e uma faixa portuguesa em espera, sem falas disponíveis. A língua memorizada não permite confirmar o índice enviado pela televisão nessa ocasião. O [código dos indicadores](https://github.com/martaxi-boss/Vivoapk/blob/c1c8fc7aa1297abae9497e9f21d59255e02eafa9/third_party/polyfin-core/internal/library/versionbadges.go) usa as línguas disponíveis no áudio.
 
 O [Jellyfin Web 12.4](https://github.com/jellyfin/jellyfin-web/blob/0a580ce8df89282dfd120b6d5efb8e106da23bd5/src/apps/legacy/controllers/itemDetails/index.js) passa o índice selecionado ao premir Play. O [leitor](https://github.com/jellyfin/jellyfin-web/blob/0a580ce8df89282dfd120b6d5efb8e106da23bd5/src/plugins/htmlVideoPlayer/plugin.js) consome o texto através de Stream.js. O [Polyfin original](https://github.com/moodiness/polyfin/blob/dc6dcdb7d508341b6c96c42d442ecdc73c98f15b/internal/jellyfin/playback.go) retira da entrega externa as pistas incompletas e mantém a preparação posterior quando possível.
 
@@ -46,3 +46,9 @@ Na [revisão c1c8fc7](https://github.com/martaxi-boss/Vivoapk/commit/c1c8fc7aa12
 O [leitor](https://github.com/martaxi-boss/Vivoapk/blob/c1c8fc7aa1297abae9497e9f21d59255e02eafa9/third_party/polyfin-core/internal/server/vivoapk-text-web.js) atualiza as falas a partir da posição do vídeo, usa o mesmo acesso autorizado e mostra o idioma recebido. Os cartões de pessoas mantêm a ligação nativa do Jellyfin. As grelhas usam a página visível, incluindo quando outra cópia se encontra em memória. Em relação à 878d666, 3 719 dos 3 726 ficheiros do núcleo mantêm o mesmo conteúdo e modo. Alteraram-se cinco ficheiros de execução e dois de testes.
 
 A [LG](https://github.com/jellyfin/jellyfin-webos/blob/407a1307bf6bf19041674ea7ee1fbbc2fb33577c/frontend/js/index.js) carrega o Web do servidor. O [Tizen](https://github.com/jellyfin/jellyfin-tizen/blob/ca9421dc7040f00fe558a1de7836a64cbbe11974/tizen.js) inclui o Web na aplicação. O pacote com extensão junta os mesmos ficheiros de navegação e texto da LG. O [resultado dos ensaios](ESTADO_PRODUCAO.md) distingue a aplicação Samsung de origem e a versão com extensão.
+
+## Orientação do Início no cliente móvel
+
+Em relação à c1c8fc7, 3 724 dos 3 726 ficheiros do núcleo mantêm o conteúdo e o modo. Mudaram a [extensão dos menus](https://github.com/martaxi-boss/Vivoapk/blob/debb9d188bacf103009787c62ef1704d92f60c31/third_party/polyfin-core/internal/server/vivoapk-channels-web.js) e o respetivo teste. A entrega de vídeo, áudio e legendas mantém-se.
+
+O Início visível com sessão autenticada pede ecrã inteiro ao cliente móvel através de `NativeShell`. O [Android 2.7.3](https://github.com/jellyfin/jellyfin-android/blob/9a5f9be6a76da47ca07733b982a12dbd0f75539b/app/src/main/java/org/jellyfin/mobile/events/ActivityEventHandler.kt) trata esse pedido na aplicação. O [cliente iOS](https://github.com/jellyfin/jellyfin-ios/blob/78bc20a0a63aec2b0f96d7ed2eaea4a2f9f9d40f/App.js) respeita a [preferência de rotação do iPhone](https://github.com/jellyfin/jellyfin-ios/blob/78bc20a0a63aec2b0f96d7ed2eaea4a2f9f9d40f/stores/SettingStore.ts). No navegador, só se pede a orientação quando a API permite também libertá-la. A grelha adapta as três ligações originais às dimensões disponíveis mesmo que o pedido seja recusado. O leitor mantém os seus controlos e a TV e o computador conservam a apresentação anterior.

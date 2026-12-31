@@ -4,28 +4,28 @@
   "status": "INSTALLED_ACTIVE",
   "canonical_branch": "main",
   "candidate_branch": "main",
-  "source_commit": "c1c8fc7aa1297abae9497e9f21d59255e02eafa9",
-  "native_tree": "ae63cd6d2c1a3ec98b5338b20eb4be61d7a00a89",
+  "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
+  "native_tree": "384bbd94301627961c79a826ac152a805d7ea7d8",
   "upstream": {
     "version": "v0.101.1",
     "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
     "license": "MIT"
   },
-  "ci_run": 52979260454,
-  "ci_head_commit": "ce98a3ba6f63072bdc543ecf2b3317f9b9d38fc5",
-  "smoke_commit": "ce98a3ba6f63072bdc543ecf2b3317f9b9d38fc5",
-  "smoke_run": 52979260454,
-  "delivery_commit": "ce98a3ba6f63072bdc543ecf2b3317f9b9d38fc5",
-  "delivery_run": 52979260454,
+  "ci_run": 52998618350,
+  "ci_head_commit": "09d2021fce30b7edfcc73cc41bb468bcd9280201",
+  "smoke_commit": "09d2021fce30b7edfcc73cc41bb468bcd9280201",
+  "smoke_run": 52998618350,
+  "delivery_commit": "09d2021fce30b7edfcc73cc41bb468bcd9280201",
+  "delivery_run": 52998618350,
   "package": {
-    "artifact_id": 18336229606,
-    "zip_bytes": 22596697,
-    "binary_sha256": "45778f6cb329a15657e940c12833929feff17854cbae592a92a63fc36c32c168",
-    "binary_bytes": 63303840,
-    "release_tag": "vivoapk-acceptance-c1c8fc7",
-    "sha256": "eced843d05ff26338d9cf9f802a43a9ca565f03da0d6eb6d2b13ed36541f1090",
+    "artifact_id": 18346331474,
+    "zip_bytes": 22599475,
+    "binary_sha256": "c3f100aac9c83f7f96f3532c4338932d6d9760ba1bd279ae5a02ee75b89c4f03",
+    "binary_bytes": 63307936,
+    "release_tag": "vivoapk-acceptance-debb9d1",
+    "sha256": "614d52dfa8dff8778aaaf9617126aa2abf69b8476774ad9e637737205e7cc9a6",
     "asset": "candidate.zip",
-    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-c1c8fc7"
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-debb9d1"
   },
   "web": {
     "version": "12.4",
@@ -55,34 +55,34 @@
     "independent_hygiene_current": "PASS",
     "catalogue": {
       "users": 3,
-      "devices": 4,
+      "devices": 5,
       "movies": 284844,
       "series": 113994,
       "channels": 41732,
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2026-12-31T14:45:39.268260+00:00",
-    "hygiene_run": 52984294995,
+    "catalogue_snapshot_at": "2026-12-31T17:07:35.309306+00:00",
+    "hygiene_run": 53005363631,
     "temporary_delivery_removed": true,
-    "vps_update_run": 52984039926,
+    "vps_update_run": 53004482485,
     "latest_physical_audit": {
-      "run": 52984294995,
-      "artifact": 18338455408,
-      "timestamp_utc": "2026-12-31T14:45:39.268260+00:00",
+      "run": 53005363631,
+      "artifact": 18346268166,
+      "timestamp_utc": "2026-12-31T17:07:35.309306+00:00",
       "status": "PASS",
       "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
   },
   "recovery": {
-    "source_commit": "878d666b6fa5ba4a2dc07c559614c0a1ce79f276",
-    "native_tree": "f62f98715baa256b7a87cd448c17fa970e6c2a61",
-    "binary_sha256": "fef76b390706929d0b80656db790cc60b0c2ff6e8dba8a0be9829aee188aae0e",
-    "manifest": "archive/878d666/CANDIDATO.json",
-    "preservation_receipt": "archive/878d666/RECIBO_CONSOLIDACAO.json",
-    "release_tag": "vivoapk-acceptance-878d666",
+    "source_commit": "c1c8fc7aa1297abae9497e9f21d59255e02eafa9",
+    "native_tree": "ae63cd6d2c1a3ec98b5338b20eb4be61d7a00a89",
+    "binary_sha256": "45778f6cb329a15657e940c12833929feff17854cbae592a92a63fc36c32c168",
+    "manifest": "archive/c1c8fc7/CANDIDATO.json",
+    "preservation_receipt": "archive/c1c8fc7/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-c1c8fc7",
     "verified": true,
-    "verified_by": 52984294995
+    "verified_by": 53005363631
   },
   "real_client_acceptance": "NOT_RUN",
   "installation_request": "COMPLETED",
@@ -90,21 +90,20 @@
   "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
   "github_hygiene": {
     "completed_request_removed": true,
-    "vps_cleanup_commit": "8696983832da56073828df5798392248aaf18faf",
+    "vps_cleanup_commit": "7dea9c79edb521aaa75dfe5ac44345b5128c00e5",
     "validated_release_consumed": true
   },
   "installed_correction": {
-    "source_commit": "c1c8fc7aa1297abae9497e9f21d59255e02eafa9",
-    "native_tree": "ae63cd6d2c1a3ec98b5338b20eb4be61d7a00a89",
+    "source_commit": "debb9d188bacf103009787c62ef1704d92f60c31",
+    "native_tree": "384bbd94301627961c79a826ac152a805d7ea7d8",
     "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
-    "scope": "Preserve the selected SubRip index on webOS and packaged Tizen even when no complete text file is available. Use only permitted audio adaptation with the original video. Name audio and delivered captions separately. Show native cast links when no portrait exists.",
+    "scope": "Ask the official mobile client to open the authenticated Home in landscape by default. Allow device opt-out, restore the owner on logout and keep the three original library cards fully visible even when the OS declines. No change to login, players, TV menus, media delivery or the installed applications.",
     "installed": true,
-    "validation_run": 52979260454,
-    "release_tag": "vivoapk-acceptance-c1c8fc7",
+    "validation_run": 52998618350,
+    "release_tag": "vivoapk-acceptance-debb9d1",
     "limitations": [
-      "Stock packaged Tizen can use a ready subtitle file. Dynamic text refresh and the grouped panel need the matching signed bundle. Names and links do not supply missing portraits.",
-      "The screen and remote tests use the actual Jellyfin clients on Chromium with synthetic media. Device hardware and real provider sessions remain separate checks.",
-      "Two recoverable error 4 events on MP4 with 30 subtitles per simulated TV profile. Measured live startup in Full HD Tizen was slower than on UHD Tizen and webOS. Physical TVs, remote controls and speaker output remain unverified."
+      "The server can request landscape only after the client loads the authenticated home. The official iPhone client follows its native rotation preference. Multitasking on iPad, large Android screens and browsers can decline orientation. Responsive cards remain available.",
+      "The Android phone test uses the original client with synthetic media. Browser geometry and iOS bridge calls alone do not prove physical rotation. Television acceptance remains separate."
     ]
   }
 }
