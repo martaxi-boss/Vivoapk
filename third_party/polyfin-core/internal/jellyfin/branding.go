@@ -43,33 +43,7 @@ func (h *Handler) brandingConfiguration(w http.ResponseWriter, r *http.Request) 
 	if page && theme == accounts.WebThemeCustom && css != "" {
 		css = webtheme.Import(webtheme.CustomCss + "?v=" + h.customCss.Hash(css))
 	}
-	writeJSON(w, http.StatusOK, BrandingOptions{LoginDisclaimer: settings.LoginDisclaimer, CustomCss: h.libraryCSS(css)})
-}
-
-// A packaged Jellyfin client (notably Tizen) reads Branding but does not
-// load the server's Web scripts. Only simplify its native library when
-// the correct tab is open. Leave Home, details, fallback navigation,
-// themes, dashboard edits and clients without :has support intact.
-func (h *Handler) libraryCSS(css string) string {
-	if !h.ChannelsOnly {
-		return css
-	}
-	return css + `
-html.layout-tv .skinHeader .headerSyncButton{display:none!important}
-@supports selector(body:has(.page)) {
-  html.layout-tv #homeTab [data-collectiontype="livetv"]:has(.cardContent[style*="5a1aae4eabbb2de82c7e488497782037"]:not([data-src])) .cardText,
-  html.layout-tv #homeTab [data-collectiontype="movies"]:has(.cardContent[style*="aad3bfa7d3a34b03830bccaec181b580"]:not([data-src])) .cardText,
-  html.layout-tv #homeTab [data-collectiontype="tvshows"]:has(.cardContent[style*="d9302225c89abe64b6ea9613205cc749"]:not([data-src])) .cardText,
-  html.layout-tv body:has(#moviesPage:not(.hide) #moviesTab.is-active) .skinHeader .headerTabs,
-  html.layout-tv body:has(#tvRecommendedPage:not(.hide) #seriesTab.is-active) .skinHeader .headerTabs,
-  html.layout-tv body:has(#liveTvSuggestedPage:not(.hide) #channelsTab.is-active) .skinHeader .headerTabs,
-  html.layout-tv #moviesPage #moviesTab .alphaPicker,
-  html.layout-tv #tvRecommendedPage #seriesTab .alphaPicker,
-  html.layout-tv #moviesPage #moviesTab > .itemsContainer ~ .focuscontainer-x,
-  html.layout-tv #tvRecommendedPage #seriesTab > .itemsContainer ~ .focuscontainer-x,
-  html.layout-tv #liveTvSuggestedPage #channelsTab > .itemsContainer ~ .focuscontainer-x {display:none!important}
-}
-`
+	writeJSON(w, http.StatusOK, BrandingOptions{LoginDisclaimer: settings.LoginDisclaimer, CustomCss: css})
 }
 
 // serverBranding answers /System/Configuration/branding, to signed-in
@@ -92,7 +66,7 @@ func (h *Handler) brandingCSS(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(h.libraryCSS(h.Accounts.Settings().ThemeCss(theme))))
+	_, _ = w.Write([]byte(h.Accounts.Settings().ThemeCss(theme)))
 }
 
 // brandingTheme is the theme whose CSS Jellyfin's branding gives r, which
