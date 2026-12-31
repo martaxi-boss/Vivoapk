@@ -948,7 +948,7 @@ func (h *Handler) decide(r *http.Request, p playable, index int, version library
 			}
 		}
 	}
-	decision = h.webTextRemux(r, request, version, analysis, described, options, decision, allowed)
+	decision = h.webTextRemux(r, request, version, analysis, described, options, decision)
 	// HDR left to the processor for want of its mastering display, on an
 	// Intel GPU, has it learned once, and the version is decided again.
 	if learned, ok := h.Playback.LearnMasteringDisplay(r.Context(), version, analysis, decision.Video); ok {
