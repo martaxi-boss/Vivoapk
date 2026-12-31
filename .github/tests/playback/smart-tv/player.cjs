@@ -443,6 +443,7 @@ async function run(){
       return result.Items.map(i=>({id:i.Id,kind:i.CollectionType,control:i.Name.startsWith('03')}))
     },{endpoint,query})
   }
+  await require('./panels.cjs')({page,frame,step,report,platform})
   step('catalogue-views')
   const views=await get('UserViews')
   const list=type=>get('Items',{ParentId:views.find(v=>v.kind===type).id,Limit:10})

@@ -10,7 +10,18 @@ const bridge = 'window.webOS={deviceInfo:cb=>cb({screenWidth:1920,screenHeight:1
   'service:{request:()=>({cancel(){}})},platformBack(){window.platformExit=true}}'
 const assets = ['index.html','js/ajax.js','js/storage.js','js/index.js','js/webOS.js',
   'assets/banner-dark.png','css/main.css','css/webOS.css']
-const ext = fs.readFileSync(path.join(process.env.VIVOAPK_REPO,'third_party/polyfin-core/internal/server/vivoapk-text-web.js'),'utf8')
+// Reproduce the commercial /web/ index in this isolated LG fixture.
+// The deployment embeds these exact sources before </head>. Tizen uses
+// the local Web bundle and reads the server's own branding configuration.
+const serverDir=path.join(process.env.VIVOAPK_REPO,'third_party/polyfin-core/internal/server')
+const web=path.join(process.env.VIVOAPK_STAGE_WEB,'index.html')
+const index=fs.readFileSync(web,'utf8')
+assert(!index.includes('vivoapkChannelsOnly') && /<\/head>/i.test(index))
+const inline=(id,name)=>'<script id="'+id+'">'+fs.readFileSync(path.join(serverDir,name),'utf8')+'</script>'
+fs.writeFileSync(web,index.replace(/<\/head>/i,()=>'<script src="polyfin.js"></script>'+
+  inline('vivoapkChannelsOnly','vivoapk-channels-web.js')+
+  inline('vivoapkWebText','vivoapk-text-web.js')+'</head>'))
+fs.copyFileSync(path.join(serverDir,'webclient.min.js'),path.join(process.env.VIVOAPK_STAGE_WEB,'polyfin.js'))
 
 function serve(u,res) {
   if (!u.pathname.startsWith('/lg/')) return false
@@ -45,6 +56,6 @@ module.exports={
   name:'webOS', tag:'LG',
   client:/Jellyfin( |%20)for( |%20)webos/i,
   userAgent:'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.215 Safari/537.36 WebAppManager',
-  prepare:ctx=>ctx.addInitScript({content:ext}),
+  prepare:async()=>{},
   serve,connect
 }

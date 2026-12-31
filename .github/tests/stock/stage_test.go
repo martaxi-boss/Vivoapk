@@ -179,6 +179,9 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 			}
 		})
 		network = reachtest.New(o.Stremio)
+		if live && os.Getenv("VIVOAPK_TEST_TV") != "" {
+			o.ChannelsOnly = true
+		}
 		o.SubscriptionUser = func(u accounts.User) bool {
 			return u.ProviderOnly && u.ProviderIssuer == accounts.MegaOTTIssuer && !u.Refused(time.Now())
 		}

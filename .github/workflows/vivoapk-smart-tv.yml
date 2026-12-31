@@ -135,6 +135,15 @@ jobs:
           fi
           grep -q 'OFFICIAL_FORM_HTTP_STATUS=200' "$RUNNER_TEMP/tv.log"
           grep -q 'SYNTHETIC_ORIGIN peak=1 ordered=[1-9].*interleaved=[1-9].*mkv=[1-9]' "$RUNNER_TEMP/tv.log"
+          grep -q "^${brand}_PANEL_ROUTES_OK home=1 libraries=3" "$RUNNER_TEMP/tv.log"
+      - name: Save synthetic TV screens
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tv-menus-${{ matrix.tv }}-${{ matrix.panel }}
+          path: ${{ runner.temp }}/tv-panels/*.png
+          retention-days: 7
+          if-no-files-found: warn
       - name: Remove temporary media and browser dependencies
         if: always()
         shell: bash
