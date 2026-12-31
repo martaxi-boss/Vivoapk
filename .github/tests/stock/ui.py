@@ -46,6 +46,18 @@ def screen_package(nodes):
  packages={n.get('package','') for n in nodes}
  names={'org.jellyfin.mobile.debug':'jellyfin','com.google.android.apps.nexuslauncher':'launcher','com.android.launcher3':'launcher','com.google.android.permissioncontroller':'permission','com.android.permissioncontroller':'permission','com.android.systemui':'system-ui','com.google.android.inputmethod.latin':'keyboard','com.android.settings':'settings','android':'android'}
  return sorted({names.get(k,'other') for k in packages})
+def dismiss_immersive_notice(nodes):
+ # API 35 exposes the first-use full-screen tutorial under "android".
+ # Scope both the text and the action to the same system package.
+ for package in ('android','com.android.systemui'):
+  system=[n for n in nodes if n.get('package')==package]
+  if not any('full screen' in norm(label(n)) for n in system):continue
+  prompt=choose(system,square(lambda s:s=='got it'))
+  if prompt is not None:
+   tap(prompt);time.sleep(.4)
+   print('ANDROID_IMMERSIVE_TUTORIAL_DISMISSED',flush=True)
+   return True
+ return False
 def activity_summary():
  raw=adb('shell','dumpsys','activity','exit-info','org.jellyfin.mobile.debug',check=False).decode(errors='ignore')
  print('PROCESS_EXIT_REASON_CODES='+str(re.findall(r'reason=(\d+)\s*\(([A-Z_ -]{1,40})\)',raw)[:3]),flush=True)
@@ -84,7 +96,11 @@ def ocr(im, mkv=False):
  small=im.crop((0,int(im.height*.26),im.width,im.height))
  x=ImageOps.grayscale(small);x=x.point(lambda p:255 if p>132 else 0)
  zz=io.BytesIO();x.save(zz,'PNG')
- out=sp.run(['tesseract','stdin','stdout','--psm','11'],input=zz.getvalue(),capture_output=True,timeout=7).stdout.decode(errors='replace').upper()
+ # Share the runner with the emulator. Keep the full crop and three
+ # consecutive matches. An OCR failure must never count as captions off.
+ out=sp.run(['tesseract','stdin','stdout','--psm','11'],input=zz.getvalue(),
+            env={**os.environ,'OMP_THREAD_LIMIT':'1'},capture_output=True,
+            check=True,timeout=18).stdout.decode(errors='replace').upper()
  simple=re.sub('[^A-Z0-9]','',out)
  if mkv:
   markers={'pl':('POLSKI','PL03'),'pt':('PORTUGUES','PT01'),'ro':('ROMANA','RO04'),'other':('CONTROL',)}
@@ -116,9 +132,7 @@ def auth():
   if 'permission' in pkgs and any('notification' in norm(label(n)) for n in last):
    prompt=choose(last,square(lambda s:s in ("don't allow",'deny','not now')))
    if prompt is not None:tap(prompt);time.sleep(.4);continue
-  if 'system-ui' in pkgs and any('full screen' in norm(label(n)) for n in last):
-   prompt=choose(last,square(lambda s:s=='got it'))
-   if prompt is not None:tap(prompt);time.sleep(.4);continue
+  if dismiss_immersive_notice(last):continue
   if any(k in norm(label(n)) for n in last for k in ['my media','latest movies','latest shows','a minha biblioteca','filmes recentes','séries recentes','01 mp4','03 mkv','02 caso mp4']) or (any(norm(label(n))=='movies' for n in last) and not any(n.get('class')=='android.widget.EditText' for n in last)):return
   fields=[n for n in last if n.get('class')=='android.widget.EditText' and bbox(n)]
   pw=next((n for n in fields if n.get('password')=='true'),None)
@@ -138,6 +152,9 @@ def auth():
     pw=find(password_field,why='current password field');box=bbox(pw)
     sh('input','tap',box[0]+max(4,(box[2]-box[0])//5),(box[1]+box[3])//2)
    find(password_focused,6,'focused secure password input')
+   before=screenshot()
+   assert before.width<before.height,'expected login in portrait on the phone emulator'
+   print('ANDROID_LOGIN_PORTRAIT='+str(before.size),flush=True)
    print('PASSWORD_FIELD_FOCUS=confirmed',flush=True)
    sh('input','text',PW);time.sleep(.3)
    live=tree();user_filled=any(n.get('class')=='android.widget.EditText' and n.get('text')==USER for n in live if n.get('password')!='true')
@@ -225,6 +242,7 @@ def open_item(tag):
    observed=int(1000*(time.monotonic()-start));VIDEO_BOUNDS=rect
    node=find(byid('player_view'),7,'official native player view for frame');PLAYER_BOUNDS=bbox(node)
    print(f'PICTURE case={tag} video={tuple(VIDEO_BOUNDS)} native_view={tuple(PLAYER_BOUNDS)}',flush=True)
+   assert im.width>im.height,'decoded picture is still in a portrait window'
    print(f'FIRST_COLOUR_FRAME case={tag} viewport={im.width}x{im.height} click_to_observed_frame_ms={observed} (sampling upper bound, digital emulator)',flush=True);return
   time.sleep(.13)
  raise RuntimeError('synthetic decoded picture missing '+str(sig(tree())))
@@ -270,6 +288,20 @@ def hosted_menu():
   (web/'index.html').write_text(html.replace('</head>',scripts+'</head>'))
  else:
   assert html.count(scripts)==1
+def confirm_landscape(where):
+ # Observe real system orientation, never set it with adb. A first-use
+ # Android immersive confirmation can cover the rotated WebView.
+ deadline=time.monotonic()+14
+ while time.monotonic()<deadline:
+  ns=tree()
+  if dismiss_immersive_notice(ns):continue
+  im=screenshot()
+  if im.width>im.height and 'jellyfin' in screen_package(ns):
+   print(f'ANDROID_LANDSCAPE_{where}={im.width}x{im.height}',flush=True)
+   return
+  time.sleep(.28)
+ raise RuntimeError('No automatic landscape after login in '+where)
+
 def open_library(series):
  names=('series','shows','tv shows') if series else ('filmes','movies','films')
  card=find(square(lambda s:any(s==k or s.startswith(k+' ') for k in names)),12,'library card')
@@ -278,9 +310,11 @@ def open_library(series):
  nodes=tree()
  assert any('favoritos' in norm(label(n)) for n in nodes)
  assert not any(norm(label(n)) in ('collections','colecoes','tv networks','emissoras','suggestions','sugestoes') for n in nodes)
+ confirm_landscape('SERIES' if series else 'MOVIES')
  print('ANDROID_APP_PANEL_OK '+('tvshows' if series else 'movies'),flush=True)
 hosted_menu()
 auth()
+confirm_landscape("HOME")
 print("LOGIN_STOCK_OK",flush=True)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  open_library(True)
