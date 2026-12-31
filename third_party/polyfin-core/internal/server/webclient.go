@@ -230,10 +230,6 @@ func webClient(files fs.FS, setUp func(context.Context) bool, themes *webThemes,
 			}
 			serveWebIndex(w, r, files, themes.page(), logger)
 			return
-		case "manifest.json":
-			if themes != nil && themes.channelsOnly && serveLandscapeManifest(w, r, files) {
-				return
-			}
 		case webScript:
 			serveWebScript(w, r)
 			return
@@ -377,30 +373,6 @@ func serveTheme(w http.ResponseWriter, r *http.Request, rest string, logger *slo
 		return
 	}
 	serveFile(w, r, webtheme.Files, name, info, http.NotFoundHandler(), logger)
-}
-
-// Installed Web clients read the manifest before loading the first page.
-// Keep Jellyfin's start URL, scope, icons and other upstream settings. Fall
-// through to the original static handler on missing or unsupported manifests.
-func serveLandscapeManifest(w http.ResponseWriter, r *http.Request, files fs.FS) bool {
-	data, err := fs.ReadFile(files, "manifest.json")
-	if err != nil {
-		return false
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(data, &fields) != nil || fields == nil {
-		return false
-	}
-	fields["orientation"] = json.RawMessage(`"landscape"`)
-	body, err := json.Marshal(fields)
-	if err != nil {
-		return false
-	}
-	w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("ETag", etag(body))
-	http.ServeContent(w, r, "manifest.json", time.Time{}, bytes.NewReader(body))
-	return true
 }
 
 // serveWebIndex serves jellyfin-web's index.html with Polyfin's script and
