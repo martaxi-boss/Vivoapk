@@ -1,8 +1,8 @@
 // VivoAPK commercial presentation, loaded by Polyfin's existing Web extension
 // point. Jellyfin Web 12.4: appRouter.getRouteUrl, useCurrentTab,
 // constants/libraryRoutes (native Channels tab 2), LibraryViewMenu.
-// Only the device rotation preference is saved. The three library
-// panels use the native Channels, Genres, Items and user-state APIs.
+// No credentials or storage. Shared presentation for the three library
+// panels, using the native Channels, Genres, Items and user-state APIs.
 // Jellyfin's original item shortcuts own details, playback and resume.
 ;(function () {
   // A local TV bundle may connect to other Jellyfin servers as well.
@@ -334,146 +334,6 @@
   // One authenticated refresh action for the whole catalogue, placed
   // after the native library entries in Jellyfin's modern or legacy drawer.
   // Its state follows the signed-in device, not the current library page.
-  // The official apps expose a reversible fullscreen request to their hosted
-  // Web client. Android 2.7.3 handles it in ActivityEventHandler. Jellyfin
-  // Mobile for iOS 1.8 uses its own rotation setting (iPad can decline).
-  // Only a signed-in mobile Home can start a session. The player retains
-  // ownership of its own fullscreen, orientation and subtitle controls.
-  var landscapeKey='vivoapk.autoLandscape',autoLandscape=null,mobile=null
-  function handheld() {
-    var classes=document.documentElement.classList
-    if (localTV || television() || !classes || !classes.contains('layout-mobile') ||
-        typeof window==='undefined' || !window.navigator) return false
-    var nav=window.navigator,ua=nav.userAgent || ''
-    return /Android|iPhone|iPad|iPod/i.test(ua) ||
-      (/Macintosh/i.test(ua) && nav.maxTouchPoints>1)
-  }
-  function mobileShell() {
-    var shell=window.NativeShell
-    if (!shell || typeof shell.enableFullscreen!=='function' ||
-        typeof shell.disableFullscreen!=='function') return null
-    if (window.NativeInterface && typeof window.NativeInterface.enableFullscreen==='function') return shell
-    if (window.ExpoAppInfo && window.ReactNativeWebView) return shell
-    return null
-  }
-  function releaseLandscape() {
-    var owner=mobile && mobile.owner
-    if (!owner) return
-    mobile.owner=null
-    try {
-      if (owner.shell) owner.shell.disableFullscreen()
-      else owner.orientation.unlock()
-    } catch (ignore) {}
-  }
-  function leaveMobile() {
-    releaseLandscape()
-    if (mobile && mobile.option && mobile.option.parentNode) mobile.option.parentNode.removeChild(mobile.option)
-    mobile=null
-  }
-  function requestLandscape(state) {
-    if (mobile!==state || !autoLandscape || document.hidden || !currentRefresh(state.ui) ||
-        !handheld() || state.attempted || window.innerHeight<=window.innerWidth ||
-        /^#!?\/videoosd(?:[?]|$)/i.test(location.hash)) return
-    var shell=mobileShell(),orientation=window.screen && window.screen.orientation
-    if (!shell && (!orientation || typeof orientation.lock!=='function' || typeof orientation.unlock!=='function')) return
-    var owner={shell:shell,orientation:orientation}
-    state.attempted=true
-    state.owner=owner
-    function denied() {
-      if (state.owner===owner) state.owner=null
-    }
-    try {
-      if (shell) shell.enableFullscreen()
-      else {
-        // Never open a browser fullscreen prompt. A browser without permission
-        // keeps the responsive grid and the user's normal rotation controls.
-        var result=orientation.lock('landscape')
-        if (result && result.then) result.then(null,denied)
-      }
-    } catch (ignore) { denied() }
-  }
-  function mobileFollow(ui) {
-    if (!handheld() || /^#!?\/(?:login|selectserver|addserver|startup)(?:[\/?]|$)/i.test(location.hash)) {
-      leaveMobile()
-      return
-    }
-    if (mobile && mobile.ui!==ui) leaveMobile()
-    var home=/^#!?\/home(?:[?]|$)/.test(location.hash)
-    if (!mobile) {
-      if (!home) return
-      var root=document.querySelector('#indexPage:not(.hide) #homeTab .homeSectionsContainer')
-      if (!root || !root.getClientRects().length) return
-      if (autoLandscape===null) {
-        autoLandscape=true
-        try { autoLandscape=window.localStorage.getItem(landscapeKey)!=='0' } catch (ignore) {}
-      }
-      mobile={ui:ui,owner:null,attempted:false,option:null}
-    }
-    var state=mobile
-    if (state.hash!==location.hash) {
-      // A native player may have released fullscreen on the way back.
-      if (home || /^#!?\/videoosd(?:[?]|$)/i.test(state.hash || '')) state.attempted=false
-      state.hash=location.hash
-    }
-    requestLandscape(state)
-  }
-  function mobileOption(ui) {
-    if (!mobile || mobile.ui!==ui || !ui.entry) return
-    var state=mobile
-    if (state.option && state.option.parentNode===ui.entry) return
-    var button=node('button','vivoapkLandscape')
-    button.type='button'
-    button.setAttribute('role','switch')
-    button.setAttribute('aria-label','Horizontal automático')
-    function render() {
-      button.setAttribute('aria-checked',autoLandscape?'true':'false')
-      button.textContent='Horizontal automático · '+(autoLandscape?'Sim':'Não')
-    }
-    button.addEventListener('click',function(event){
-      event.stopPropagation()
-      if (state!==mobile || !currentRefresh(ui)) return
-      autoLandscape=!autoLandscape
-      try { window.localStorage.setItem(landscapeKey,autoLandscape?'1':'0') } catch (ignore) {}
-      render()
-      state.attempted=false
-      if (autoLandscape) requestLandscape(state)
-      else releaseLandscape()
-    })
-    state.option=button
-    render()
-    ui.entry.appendChild(button)
-  }
-  // Mark only the native library row. Leave resume, poster and episode
-  // carousels scrollable. Retain the original links, images and focus.
-  function mobileTiles(root) {
-    if (!handheld()) return
-    var rows=root.querySelectorAll('.homeSectionsContainer .itemsContainer')
-    for (var i=0;i<rows.length;i++) {
-      var row=rows[i],cards=row.children,mask=0
-      if (cards.length===3) for (var j=0;j<3;j++) {
-        var card=cards[j],kind=card.getAttribute('data-collectiontype')
-        if (card.classList.contains('card') && homeEmblems[kind] &&
-            card.getAttribute('data-type')===homeEmblems[kind].type) {
-          mask|=kind==='livetv'?1:kind==='movies'?2:4
-        }
-      }
-      if (mask===7) row.setAttribute('data-vivoapk-libraries','1')
-      else row.removeAttribute('data-vivoapk-libraries')
-    }
-  }
-  function mobileStyles() {
-    var row='html.layout-mobile #indexPage #homeTab .itemsContainer[data-vivoapk-libraries="1"]'
-    return 'html.layout-mobile .vivoapkLandscape{width:100%;display:block;text-align:left;background:transparent;color:inherit;border:0;border-top:1px solid #ffffff24;padding:12px 0;font:inherit;white-space:normal;cursor:pointer}'+
-      row+'{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.6vw;width:100%!important;max-width:100%;box-sizing:border-box;white-space:normal!important}'+
-      row+'>.card{width:100%!important;max-width:none;min-width:0;margin:0!important;padding:0!important}'+
-      row+'>.card>.cardBox{margin:0!important}'+
-      row+' .cardPadder{padding-bottom:56.25%!important}'+
-      row+' .cardContent{background-size:contain!important;background-position:center;background-repeat:no-repeat}'+
-      row+' .card[data-vivoapk-brand-loaded="1"] .cardText{display:none!important}'+
-      '@media(orientation:portrait) and (max-width:600px){'+row+'{grid-template-columns:repeat(2,minmax(0,1fr));gap:2.5vw}'+
-      row+'>.card[data-collectiontype="livetv"]{grid-column:1/-1}}'
-  }
-
   var refreshUI=null
   function currentRefresh(ui) {
     return refreshUI===ui && typeof window!=='undefined' && window.ApiClient===ui.api &&
@@ -487,16 +347,15 @@
     var api=typeof window!=='undefined' && window.ApiClient
     if (!api || typeof api.ajax!=='function' || typeof api.getUrl!=='function' ||
         typeof api.getCurrentUserId!=='function' || typeof api.serverId!=='function') {
-      leaveMobile();detachRefresh(refreshUI);refreshUI=null;return
+      detachRefresh(refreshUI);refreshUI=null;return
     }
     var user=api.getCurrentUserId(),server=api.serverId()
-    if (!user || !server) {leaveMobile();detachRefresh(refreshUI);refreshUI=null;return}
+    if (!user || !server) {detachRefresh(refreshUI);refreshUI=null;return}
     if (!refreshUI || !currentRefresh(refreshUI)) {
       detachRefresh(refreshUI)
       refreshUI={api:api,user:user,server:server,busy:false,message:''}
     }
     var ui=refreshUI
-    mobileFollow(ui)
     // TV has a remote-accessible home header instead of a library drawer.
     var tv=television()
     var host=tv ? (/^#!?\/home(?:[?]|$)/.test(location.hash) ? document.querySelector('.skinHeader .headerRight') : null) :
@@ -528,7 +387,6 @@
       ui.entry.appendChild(ui.note)
       host.appendChild(ui.entry)
     }
-    mobileOption(ui)
     // A native drawer rerender may add a new library after our row.
     if (host.lastChild && host.lastChild!==ui.entry) {
       host.removeChild(ui.entry)
@@ -831,7 +689,6 @@
       css.id='vivoapkHomeTilesStyle'
       css.textContent='#indexPage #homeTab .homeSectionsContainer .card[data-vivoapk-brand-loaded="1"] > .cardBox > .cardFooter{display:none!important}'
       css.textContent+='.layout-tv #indexPage #homeTab .card[data-vivoapk-brand-loaded="1"] .cardText{display:none!important}'
-      css.textContent+=mobileStyles()
       document.head.appendChild(css)
     }
     // A cached page may exist outside Home. Observe only the actual home
@@ -855,14 +712,12 @@
     }
     if(root) {
       markHomeTiles(root)
-      mobileTiles(root)
       if (television()) refreshFollow()
     }
   }
 
   function follow() {
     if (!enabled()) {
-      leaveMobile()
       if (homeObserver) homeObserver.disconnect()
       homeObserver=homeObserved=null
       stopWatchingTV()
@@ -917,7 +772,7 @@
   }
   // Same link-opening convention as Polyfin's 05-chosen-screen. Use the
   // existing shared page-change event for React navigation, not a second
-  // observer, a second router or global history wrappers.
+  // observer, a second router, global history wrappers or local storage.
   addEventListener('mousedown', rewrite, true)
   addEventListener('touchstart', rewrite, true)
   addEventListener('click', rewrite, true)
@@ -927,21 +782,6 @@
   addEventListener('popstate', follow)
   document.addEventListener('polyfinpagechange', follow)
   document.addEventListener('DOMContentLoaded', follow)
-  document.addEventListener('viewshow',function(){
-    if (television()) scheduleTV()
-    else if (handheld()) refreshFollow()
-  },true)
-  addEventListener('pagehide',leaveMobile)
-  function resumeMobile() {
-    if (document.hidden || !handheld()) return
-    if (mobile) mobile.attempted=false
-    refreshFollow()
-  }
-  addEventListener('pageshow',resumeMobile)
-  document.addEventListener('visibilitychange',resumeMobile)
-  // The keyboard may still cover the portrait viewport when Home mounts.
-  addEventListener('resize',function(){
-    if (mobile && !mobile.attempted && /^#!?\/home(?:[?]|$)/.test(location.hash)) requestLandscape(mobile)
-  })
+  document.addEventListener('viewshow',function(){if(television()) scheduleTV()},true)
   follow()
 })()
