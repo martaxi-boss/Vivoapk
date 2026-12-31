@@ -49,6 +49,9 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
   if(route.endsWith('/playbackinfo') && req.method==='POST') profileHits++
   const forward=http.request({hostname:'127.0.0.1',port:root.port,path:u.pathname+u.search,
     method:req.method,headers:{...req.headers,host:root.host}},up=>{
+    if(up.statusCode>=400 && !route.includes('image')){
+      console.log('LG_REPLY',route.split('/')[1].replace(/[^a-z]/g,'').slice(0,14),up.statusCode)
+    }
     if(route==='/users/authenticatebyname' && up.statusCode===200) {
       loginCount++
       lgAuth=/Jellyfin( |%20)for( |%20)webos/i.test(req.headers.authorization||req.headers['x-emby-authorization']||'')
@@ -70,7 +73,7 @@ async function snapshot(){
   const states=await frame.evaluate(()=>{
     const v=document.querySelector('video')
     const visible=x=>!!x.getClientRects().length
-    return {login:!!document.querySelector('#txtManualName'),ui:!!window.NativeShell,
+    return {client:!!window.ApiClient,login:!!document.querySelector('#txtManualName'),ui:!!window.NativeShell,
       layout:document.documentElement.classList.contains('layout-tv'),play:!!document.querySelector('.btnPlay'),
       menu:[...document.querySelectorAll('.actionSheetMenuItem')].map(n=>n.dataset.id).filter(k=>/^-?\d+$/.test(k)),
       playerr:v?.error?.code,seconds:v?.currentTime,paused:v?.paused,ready:v?.readyState,
@@ -231,24 +234,28 @@ async function run(){
   await frame.locator('#txtManualPassword').fill(password)
   const response=page.waitForResponse(r=>new URL(r.url()).pathname.toLowerCase()==='/users/authenticatebyname' && r.request().method()==='POST')
   await enter('.manualLoginForm button[type=submit]')
-  const auth=await (await response).json()
-  assert(auth.AccessToken && loginCount===1 && lgAuth)
-  await frame.waitForFunction(()=>!document.querySelector('#txtManualName')?.getClientRects().length)
+  assert((await response).status()===200 && loginCount===1 && lgAuth)
+  await frame.waitForFunction(()=>window.ApiClient?.getCurrentUserId?.() && !document.querySelector('#txtManualName')?.getClientRects().length)
   console.log('LG_AUTH tv=true app=webOS status=200')
-  step('catalogue')
-  const ids=await frame.evaluate(async token=>{
-    async function get(url) {
-      const result=await fetch(url,{headers:{'X-Emby-Token':token}})
-      if(!result.ok)throw Error('catalogue')
-      return (await result.json()).Items
-    }
-    const views=await get('/UserViews')
-    const list=async type=>get('/Items?ParentId='+views.find(v=>v.CollectionType===type).Id+'&Limit=10')
-    const film=(await list('movies')).find(x=>x.Name.startsWith('03'))
-    const show=(await list('tvshows'))[0]
-    const ep=(await get('/Shows/'+show.Id+'/Episodes'))[0]
-    return [film.Id,ep.Id]
-  },auth.AccessToken)
+  // Use the signed-in TV client's own requests. The driver never copies
+  // a session token to a second client or manipulates the user store.
+  async function get(endpoint,query={}) {
+    return await frame.evaluate(async args=>{
+      const api=window.ApiClient
+      const result=await api.getJSON(api.getUrl(args.endpoint,args.query))
+      return result.Items.map(i=>({id:i.Id,kind:i.CollectionType,control:i.Name.startsWith('03')}))
+    },{endpoint,query})
+  }
+  step('catalogue-views')
+  const views=await get('UserViews')
+  const list=type=>get('Items',{ParentId:views.find(v=>v.kind===type).id,Limit:10})
+  step('catalogue-movies')
+  const film=(await list('movies')).find(x=>x.control)
+  step('catalogue-shows')
+  const show=(await list('tvshows'))[0]
+  step('catalogue-episodes')
+  const ep=(await get('Shows/'+show.id+'/Episodes'))[0]
+  const ids=[film.id,ep.id]
   await delay(850)
   await play('movie',ids[0])
   await delay(800)
