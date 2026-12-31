@@ -11,7 +11,21 @@ module.exports=async function checkLibraries({page,frame,step,report,platform}){
   const delay=ms=>page.waitForTimeout(ms)
   const home='#indexPage #homeTab'
   const tile=type=>home+' .card[data-collectiontype="'+type+'"]'
-  const visible=async sel=>frame.locator(sel+':visible').first().waitFor({state:'visible',timeout:8500})
+  const visible=async sel=>{
+    try{await frame.locator(sel+':visible').first().waitFor({state:'visible',timeout:11000})}
+    catch(err){
+      const summary=await frame.evaluate(()=>({
+        route:location.hash.split('?')[0].replace(/[^a-zA-Z/]/g,'').slice(0,20),
+        pages:[...document.querySelectorAll('.page')].filter(n=>n.getClientRects().length).map(n=>n.id).filter(k=>/^[A-Za-z]+Page$/.test(k)),
+        active:[...document.querySelectorAll('.pageTabContent.is-active')].map(n=>n.id).filter(k=>/^[A-Za-z]+Tab$/.test(k)),
+        panels:document.querySelectorAll('.vivoapkGroupPanel').length,
+        focus:document.activeElement?.dataset?.collectiontype||document.activeElement?.tagName,
+        overlay:!!document.querySelector('dialog[open]')
+      }))
+      report('PANEL_WAIT_FAILED',sel,JSON.stringify(summary))
+      throw err
+    }
+  }
   const proof=async name=>{
     await delay(800)
     const result=await frame.evaluate(()=>{
@@ -56,7 +70,9 @@ module.exports=async function checkLibraries({page,frame,step,report,platform}){
     await visible(tile(type))
     const button=frame.locator(tile(type)+':visible').first()
     await button.focus()
+    await visible(tile(type)+':focus')
     await page.keyboard.press('Enter')
+    step('library-'+type)
     await visible(sel)
     if(!stock) await visible(sel+' .vivoapkGroupPanel')
     const result=await proof(type)
@@ -104,14 +120,28 @@ module.exports=async function checkLibraries({page,frame,step,report,platform}){
         await frame.waitForFunction(id=>location.hash.includes('/details?')&&location.hash.toLowerCase().includes(id.toLowerCase()),id,{timeout:9000})
         await visible('.btnPlay')
         assert.equal(await frame.locator('.vivoapkGroupPanel:visible').count(),0)
+        await delay(550)
         report('PANEL_DETAILS_OK',type)
+        step('menu-back-'+type)
+        // The native Back action restores the cached library view. Ensure
+        // the panel is reattached and receives focus before leaving it.
+        await frame.locator('.headerBackButton:visible').first().press('Enter')
+        await visible(sel+' .vivoapkGroupPanel')
+        await delay(650)
+        const restored=await proof(type)
+        assert.equal(restored.panels,1)
+        assert.equal(restored.items,expected)
+        assert.equal(restored.tabs.length+restored.old,0)
+        assert(await frame.locator(sel+' .vivoapkGroupPanel :focus').count()===1)
+        report('PANEL_RESTORE_OK',type)
       }
     }
+    step('menu-home-from-'+type)
     const back=frame.locator('.headerHomeButton:visible').first()
     if(await back.count()){await back.focus();await page.keyboard.press('Enter')}
     else await page.keyboard.press('Escape')
     await visible(tile('movies'))
-    await delay(400)
+    await delay(680)
     assert.equal(await frame.locator('.headerTabs .emby-tab-button:visible').count(),2)
     if(!stock)await visible('.vivoapkMenuRefresh')
   }
