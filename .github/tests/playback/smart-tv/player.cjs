@@ -1,5 +1,5 @@
-// Real Jellyfin webOS frontend and hosted Web UI. The webOS hardware APIs
-// and remote input are simulated; Chrome does the actual decoding.
+// Both official TV clients use these exact playback and screen checks.
+// The TV APIs and remote are simulated. Chrome decodes the test media.
 'use strict'
 const { chromium } = require('playwright-core')
 const fs = require('node:fs')
@@ -10,42 +10,27 @@ const https = require('node:https')
 const crypto = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const assert = require('node:assert/strict')
-const temp = process.env.RUNNER_TEMP
-const lg = path.join(temp, 'lg/frontend')
+const platform=process.env.VIVOAPK_TEST_TV
+assert(['webos','tizen'].includes(platform))
+const shell=platform==='tizen'?require('./tizen.cjs'):require('./webos.cjs')
+const report=(event,...values)=>console.log(shell.tag+'_'+event,...values)
 const root = new URL(process.argv[2])
 assert(root.protocol === 'http:' && root.hostname === '127.0.0.1' && root.port)
 const login = process.argv[3]
 const password = fs.readFileSync(0,'utf8').trim()
 assert(login === 'fixture-vod' && password.length >= 20)
-const work = fs.mkdtempSync(path.join(os.tmpdir(),'lg-ui-'))
+const work = fs.mkdtempSync(path.join(os.tmpdir(),platform+'-ui-'))
 const key = path.join(work,'key.pem'), cert=path.join(work,'cert.pem')
 execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
   '-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1',
   '-keyout',key,'-out',cert],{stdio:'ignore'})
 const leaf = new crypto.X509Certificate(fs.readFileSync(cert))
 const pin = crypto.createHash('sha256').update(leaf.publicKey.export({format:'der',type:'spki'})).digest('base64')
-const info = JSON.parse(fs.readFileSync(path.join(lg,'appinfo.json')))
-const bridge = 'window.webOS={deviceInfo:cb=>cb({screenWidth:1920,screenHeight:1080}),' +
-  'fetchAppInfo:cb=>cb({version:'+JSON.stringify(info.version)+'}),'+
-  'service:{request:()=>({cancel(){}})},platformBack(){window.platformExit=true}}'
-const assets = ['index.html','js/ajax.js','js/storage.js','js/index.js','js/webOS.js',
-  'assets/banner-dark.png','css/main.css','css/webOS.css']
-const ext = fs.readFileSync(path.join(process.env.VIVOAPK_REPO,'third_party/polyfin-core/internal/server/vivoapk-text-web.js'),'utf8')
-let stopped=0, loginCount=0, profileHits=0, subtitleReads=0, lgAuth=false
+let stopped=0, loginCount=0, profileHits=0, subtitleReads=0, tvAuth=false
 let liveSegments=0, outsideMedia=0
 const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()},(req,res)=>{
   const u=new URL(req.url,'https://127.0.0.1')
-  if (u.pathname.startsWith('/lg/')) {
-    const name=u.pathname.slice(4)
-    if (name.startsWith('webOSTVjs-')) {
-      res.writeHead(200,{'Content-Type':'application/javascript'})
-      return res.end(name.endsWith('/webOSTV.js')?bridge:'')
-    }
-    if (!assets.includes(name)) { res.writeHead(404); return res.end() }
-    const mime={'.html':'text/html','.css':'text/css','.js':'application/javascript','.png':'image/png'}
-    res.writeHead(200,{'Content-Type':mime[path.extname(name)]})
-    return res.end(fs.readFileSync(path.join(lg,name)))
-  }
+  if(shell.serve(u,res))return
   const route=u.pathname.toLowerCase()
   if(route.endsWith('/playbackinfo') && req.method==='POST') profileHits++
   // Polyfin uses the reverse proxy's authority and protocol to build
@@ -57,11 +42,11 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
     method:req.method,headers},up=>{
     if(route.includes('/live/') && /\.(ts|m4s)$/.test(route) && [200,206].includes(up.statusCode))liveSegments++
     if(up.statusCode>=400 && !route.includes('image')){
-      console.log('LG_REPLY',route.split('/')[1].replace(/[^a-z]/g,'').slice(0,14),up.statusCode)
+      report('REPLY',route.split('/')[1].replace(/[^a-z]/g,'').slice(0,14),up.statusCode)
     }
     if(route==='/users/authenticatebyname' && up.statusCode===200) {
       loginCount++
-      lgAuth=/Jellyfin( |%20)for( |%20)webos/i.test(req.headers.authorization||req.headers['x-emby-authorization']||'')
+      tvAuth=shell.client.test(req.headers.authorization||req.headers['x-emby-authorization']||'')
     }
     if(route==='/sessions/playing/stopped' && up.statusCode===204) stopped++
     if(route.includes('/subtitles/') && up.statusCode===200) subtitleReads++
@@ -74,13 +59,13 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
 })
 const delay=ms=>new Promise(r=>setTimeout(r,ms))
 let phase='boot', browser,page,frame
-const step=s=>{phase=s; console.log('LG_STEP',s)}
+const step=s=>{phase=s; report('STEP',s)}
 async function snapshot(){
   if(!frame)return
   const states=await frame.evaluate(()=>{
     const v=document.querySelector('video')
     const visible=x=>!!x.getClientRects().length
-    return {client:!!window.ApiClient,login:!!document.querySelector('#txtManualName'),ui:!!window.NativeShell,
+    return {mode:window.appMode==='cordova',addServer:!!document.querySelector('#txtServerHost'),client:!!window.ApiClient,login:!!document.querySelector('#txtManualName'),ui:!!window.NativeShell,
       layout:document.documentElement.classList.contains('layout-tv'),play:!!document.querySelector('.btnPlay'),
       menu:[...document.querySelectorAll('.actionSheetMenuItem')].map(n=>n.dataset.id).filter(k=>/^-?\d+$/.test(k)),
       playerr:v?.error?.code,seconds:v?.currentTime,paused:v?.paused,ready:v?.readyState,
@@ -88,9 +73,14 @@ async function snapshot(){
       tracks:v?[...v.textTracks].map(t=>[t.mode,t.cues?.length,t.activeCues?.length]):[],
       buttons:[...document.querySelectorAll('button')].filter(visible).flatMap(n=>[...n.classList].filter(x=>/^btn[A-Z][a-zA-Z]{1,22}$/.test(x))).slice(0,20)}
   }).catch(()=>({}))
-  console.log('LG_STATE',JSON.stringify(states))
+  report('STATE',JSON.stringify(states))
 }
 async function remoteKey(keyCode,code) {
+  if(platform==='tizen'){
+    const registered=code==='Pause'?'MediaPause':code
+    assert(await frame.evaluate(k=>window.testRemoteRegistered(k),registered))
+    report('KEY',registered,keyCode)
+  }
   await frame.evaluate(({keyCode,code})=>{
     const target=document.activeElement||document.body
     for(const type of ['keydown','keyup'])target.dispatchEvent(new KeyboardEvent(type,
@@ -127,7 +117,7 @@ async function menu(button,id,expectedCount) {
     await page.keyboard.press(offset>0?'ArrowDown':'ArrowUp')
     await frame.locator(sel+':focus').waitFor({state:'visible',timeout:3500})
     await page.keyboard.press('Enter')
-    console.log('LG_REMOTE_PT_SWITCH',offset)
+    report('REMOTE_PT_SWITCH',offset)
   } else await enter(sel)
   await frame.locator(sel).first().waitFor({state:'hidden'})
   await delay(350)
@@ -184,7 +174,7 @@ async function sample(label,hz) {
     }
     return {match,changed,peak,red:prev,elapsed:Math.round((v.currentTime-start)*1000),frames:v.getVideoPlaybackQuality().totalVideoFrames-frames}
   },hz)
-  console.log('LG_DECODED',label,JSON.stringify(out))
+  report('DECODED',label,JSON.stringify(out))
   assert(out.match>=15 && out.frames>=20 && out.elapsed>=1500)
   // The multitrack control is a fixed test card with a pink swatch.
   assert(label==='multitrack'?out.red>180:out.changed>=1)
@@ -201,7 +191,7 @@ async function start(kind,id) {
     if(!el)return {options:0}
     return {options:el.options.length, track:/^-?\d+$/.test(el.value)?Number(el.value):null}
   })
-  console.log('LG_DETAILS',kind,JSON.stringify(selection))
+  report('DETAILS',kind,JSON.stringify(selection))
   await enter('.btnPlay')
   step(kind+'-video')
   await frame.waitForFunction(()=>{const v=document.querySelector('video');return v && !v.paused && v.currentTime>0.6},null,{timeout:25000})
@@ -213,7 +203,7 @@ async function stop(kind,before) {
   await frame.waitForFunction(()=>![...document.querySelectorAll('video')].some(v=>!v.paused && v.currentSrc))
   for(let i=0;i<40 && stopped===before;++i)await delay(200)
   assert(stopped>before)
-  console.log('LG_STOP',kind,'http=204')
+  report('STOP',kind,'http=204')
   await delay(800)
 }
 async function play(kind,id) {
@@ -224,13 +214,17 @@ async function play(kind,id) {
   await cue(sub)
   await sample(kind,440)
   step(kind+'-pause-resume')
-  await remoteKey(19,'Pause')
+  // The Samsung Smart Remote has a combined Play/Pause key.
+  const combined=platform==='tizen' && kind==='episode'
+  if(combined)await remoteKey(10252,'MediaPlayPause')
+  else await remoteKey(19,'Pause')
   await frame.waitForFunction(()=>document.querySelector('video').paused)
   const clock=()=>frame.evaluate(()=>document.querySelector('video').currentTime)
   const paused=await clock()
   await delay(650)
   assert(Math.abs(await clock()-paused)<0.14)
-  await remoteKey(415,'MediaPlay')
+  if(combined)await remoteKey(10252,'MediaPlayPause')
+  else await remoteKey(415,'MediaPlay')
   await frame.waitForFunction(t=>document.querySelector('video').currentTime>t+.45,paused)
   step(kind+'-switch')
   await menu('.btnSubtitles',4)
@@ -278,7 +272,7 @@ async function readCaption(index,marker) {
   const words=raw.toUpperCase().replace(/[^A-Z]/g,'')
   const labels=['ENGLISH','PORTUGUES','BRASIL'].filter(x=>words.includes(x))
   const expected=marker?marker.split(' ').find(w=>['ENGLISH','PORTUGUES','BRASIL'].includes(w)):null
-  console.log('LG_SCREEN',index,'matches='+labels.join(','),'letters='+words.length)
+  report('SCREEN',index,'matches='+labels.join(','),'letters='+words.length)
   if(marker){
     assert(expected)
     assert.deepEqual(labels,[expected])
@@ -293,7 +287,7 @@ async function multi(id) {
     await menu('.btnSubtitles',index,30)
     await cue(marker)
     await readCaption(index,marker)
-    console.log('LG_TX3G_OK',index)
+    report('TX3G_OK',index)
   }
   await stop('multitrack',before)
 }
@@ -307,7 +301,7 @@ async function live(id) {
   const ms=Math.round(((await clock())-initial)*1000)
   assert(ms>=6500)
   await stop('live',before)
-  console.log('LG_LIVE_OK elapsedMs='+ms,'relayedSegments='+liveSegments)
+  report('LIVE_OK elapsedMs='+ms,'relayedSegments='+liveSegments)
   assert.equal(outsideMedia,0)
 }
 async function run(){
@@ -316,53 +310,59 @@ async function run(){
   browser=await chromium.launch({channel:'chrome',headless:true,
     args:['--ignore-certificate-errors-spki-list='+pin,'--autoplay-policy=no-user-gesture-required']})
   const ctx=await browser.newContext({locale:'en-US',serviceWorkers:'block',viewport:{width:1920,height:1080},
-    userAgent:'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.215 Safari/537.36 WebAppManager'})
+    userAgent:shell.userAgent})
   await ctx.route('**/*',r=>{
     const u=new URL(r.request().url())
     if(u.origin===base)return r.continue()
     if(r.request().resourceType()==='media' || /\.(ts|m3u8|m4s)$/i.test(u.pathname)){
       outsideMedia++
-      console.log('LG_MEDIA_BLOCKED',u.protocol,'stage='+(u.origin===root.origin))
+      report('MEDIA_BLOCKED',u.protocol,'stage='+(u.origin===root.origin))
     }
     return r.abort()
   })
-  await ctx.addInitScript({content:ext})
+  await shell.prepare(ctx)
   page=await ctx.newPage()
   page.setDefaultTimeout(10500)
   await page.addInitScript(()=>{
     window.addEventListener('error',e=>{
-      if(e.target instanceof HTMLVideoElement)console.log('LG_VIDEO_ERROR '+e.target.error?.code)
+      if(e.target instanceof HTMLVideoElement)console.log('TV_VIDEO_ERROR '+e.target.error?.code)
     },true)
   })
-  page.on('console',m=>{if(/^LG_VIDEO_ERROR [1-4]$/.test(m.text()))console.log(m.text(),phase)})
-  page.on('pageerror',err=>console.log('LG_PAGE_ERROR',err.name,err.message.match(/reading '([a-zA-Z]{2,30})'/)?.[1]||'other'))
+  page.on('console',m=>{if(/^TV_VIDEO_ERROR [1-4]$/.test(m.text()))report('VIDEO_ERROR',m.text().slice(-1),phase)})
+  page.on('pageerror',err=>report('PAGE_ERROR',err.name,err.message.match(/reading '([a-zA-Z]{2,30})'/)?.[1]||'other'))
   page.on('request',req=>{
     if(req.method()!=='POST' || !new URL(req.url()).pathname.toLowerCase().endsWith('/playbackinfo'))return
     const choice=req.postDataJSON()?.SubtitleStreamIndex
-    console.log('LG_REQUEST_TEXT',phase,/^-?\d+$/.test(String(choice))?Number(choice):'unspecified')
+    report('REQUEST_TEXT',phase,/^-?\d+$/.test(String(choice))?Number(choice):'unspecified')
   })
-  step('webos-connect')
-  await page.goto(base+'/lg/index.html')
-  await page.locator('#baseurl').fill(base)
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('ArrowDown')
-  assert(await page.locator('#connect').evaluate(n=>n===document.activeElement))
-  await page.keyboard.press('Enter')
-  await page.locator('#contentFrame').waitFor({state:'visible'})
-  frame=page.frame({name:'contentFrame'})||page.frames().find(f=>f.parentFrame())
-  assert(frame)
-  step('webos-tvmode')
+  frame=page.mainFrame()
+  frame=await shell.connect(page,base,step)
+  step(platform+'-tvmode')
   await frame.waitForFunction(()=>window.NativeShell?.AppHost?.getDefaultLayout()==='tv')
   await frame.waitForFunction(()=>document.documentElement.classList.contains('layout-tv'))
+  if(platform==='tizen'){
+    step('tizen-server')
+    const entry=frame.locator('.btnAddServer:visible,#txtServerHost:visible,#txtManualName:visible,.btnManual:visible')
+    await entry.first().waitFor({state:'visible'})
+    if(await frame.locator('.btnAddServer:visible').count()){
+      await enter('.btnAddServer')
+      await frame.locator('#txtServerHost').waitFor({state:'visible'})
+    }
+    if(await frame.locator('#txtServerHost:visible').count()){
+      await frame.locator('#txtServerHost').fill(base)
+      await enter('.addServerForm button[type=submit]')
+    }
+  }
   step('login')
+  await frame.locator('.btnManual:visible,#txtManualName:visible').first().waitFor({state:'visible'})
   if(await frame.locator('.btnManual:visible').count())await enter('.btnManual')
   await frame.locator('#txtManualName').fill(login)
   await frame.locator('#txtManualPassword').fill(password)
   const response=page.waitForResponse(r=>new URL(r.url()).pathname.toLowerCase()==='/users/authenticatebyname' && r.request().method()==='POST')
   await enter('.manualLoginForm button[type=submit]')
-  assert((await response).status()===200 && loginCount===1 && lgAuth)
+  assert((await response).status()===200 && loginCount===1 && tvAuth)
   await frame.waitForFunction(()=>window.ApiClient?.getCurrentUserId?.() && !document.querySelector('#txtManualName')?.getClientRects().length)
-  console.log('LG_AUTH tv=true app=webOS status=200')
+  report('AUTH','tv=true app='+shell.name,'status=200')
   // Use the signed-in TV client's own requests. The driver never copies
   // a session token to a second client or manipulates the user store.
   async function get(endpoint,query={}) {
@@ -392,10 +392,10 @@ async function run(){
   await live(channels[0].id)
   await multi(longMenu.id)
   assert(profileHits>=4 && subtitleReads>=9 && stopped>=4 && outsideMedia===0)
-  console.log('LG_UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
+  report('UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
 }
 run().catch(async err=>{
-  console.log('LG_FAILED',phase,err.name,err.stack?.match(/player\.cjs:(\d+)/)?.[1]||'unknown')
+  report('FAILED',phase,err.name,err.stack?.match(/player\.cjs:(\d+)/)?.[1]||'unknown')
   await snapshot()
   process.exitCode=1
 }).finally(async()=>{
