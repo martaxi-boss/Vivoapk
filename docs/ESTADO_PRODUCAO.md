@@ -1,65 +1,47 @@
 # VivoAPK em produção
 
-A revisão [878d666](https://github.com/martaxi-boss/Vivoapk/commit/878d666b6fa5ba4a2dc07c559614c0a1ce79f276) apresenta TV ao vivo, Filmes e Séries numa única grelha por biblioteca no Jellyfin Web alojado. O executável anterior ficou guardado para recuperação. A atualização preserva o código do login Mega OTT, da gestão de sessões, da seleção de áudio, das legendas e das quotas do Polyfin.
+A [revisão c1c8fc7](https://github.com/martaxi-boss/Vivoapk/commit/c1c8fc7aa1297abae9497e9f21d59255e02eafa9) está instalada. Na LG, fechar por completo e voltar a abrir a aplicação para receber a correção. «Áudio EN» identifica o som em inglês. Quando o leitor recebe texto em português, aparece «Legendas PT» junto ao título. Na Samsung, a mesma função requer o pacote Tizen com a extensão.
 
-## O que se vê em cada televisão
+## Verificação do servidor
 
-| Cliente | Resultado verificado com os clientes Web oficiais e interfaces de TV simuladas |
-| --- | --- |
-| LG webOS | A aplicação abre o Web da VPS. Depois de voltar a abrir a aplicação, as três bibliotecas usam o painel com categorias. O botão Atualizar aparece uma vez no ecrã inicial. |
-| Samsung Tizen com a aplicação de origem | O Web está na televisão. Com o tema do servidor ativado e sintaxe CSS compatível, o teste mostrou os três cartões iniciais e uma única grelha nativa em cada biblioteca. O menu lateral completo requer a extensão local. |
-| Samsung Tizen com a extensão, Full HD e UHD | As três grelhas corresponderam às da LG, incluindo as categorias. O [diretório de compilação](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809524/artifacts/18324433276) está sem assinatura. O GitHub indica retenção até 7 de janeiro de 2027, às 11h06 UTC. Esta versão ainda precisa de assinatura e instalação no televisor. |
+O [pacote testado](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-c1c8fc7) passou a [validação completa](https://github.com/martaxi-boss/Vivoapk/actions/runs/52979260454), com PostgreSQL restrito, FFmpeg, escala, atualização e recuperação isoladas. A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/52984039926) passou 28 verificações. A troca ocorreu sem atividade recente de dispositivos nem ligações ou processos auxiliares do VivoAPK. O processo confirmou as condições imediatamente antes do reinício, guardou o binário 878d666 e reiniciou apenas o VivoAPK.
 
-O [ensaio inicial](https://github.com/martaxi-boss/Vivoapk/actions/runs/52949390221) encontrou cinco separadores em Filmes e seis tanto em Séries como em TV. Nos [quatro ensaios de TV](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809524), cada biblioteca manteve uma grelha e nenhum separador extra visível. As capturas de Filmes, Séries e TV foram idênticas entre LG e as duas variantes Samsung com extensão. A opção Favoritos apareceu nos três painéis completos. Continuar a ver apareceu em Filmes e Séries. Nos três perfis com a extensão, as setas e OK permitiram passar das categorias à grelha, abrir os detalhes e recuperar o foco ao regressar.
+A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/52984294995) passou 39 verificações. O processo em memória corresponde ao pacote. Os scripts de menus e de legendas e as regras de estilo coincidem nas respostas local e pública. O [recibo de consolidação](RECIBO_CONSOLIDACAO.json) e o [registo da instalação](RECIBO_INSTALACAO.json) conservam os resultados e a versão de recuperação.
 
-A [comparação com Polyfin e Jellyfin](PARIDADE_POLYFIN.md) explica a diferença entre o Web local e o alojado. O [recibo](RECIBO_CONSOLIDACAO.json) identifica a versão dos clientes, as capturas, o pacote sem assinatura e os resultados por perfil.
+Às 14:45 UTC, todas as fontes ativas tinham sido atualizadas nas últimas 13 horas e indicavam zero erros. Filmes, Séries e TV ao vivo tinham registos disponíveis.
 
-## Instalação verificada
-
-A [validação](https://github.com/martaxi-boss/Vivoapk/actions/runs/52960094080) incluiu a compilação, o PostgreSQL 16, o FFmpeg, o teste de escala, a instalação isolada e a recuperação. Na [instalação](https://github.com/martaxi-boss/VPS/actions/runs/52965286017), passaram 27 verificações. O processo confirmou a ausência de atividade recente dos dispositivos, verificou as ligações e processos auxiliares do VivoAPK e guardou a versão 88ce303. Voltou a verificar a atividade imediatamente antes de reiniciar apenas o serviço do VivoAPK.
-
-A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/52965524299) passou 38 verificações em 2026-12-31. O executável em memória corresponde ao pacote. O script de menus de 40 479 bytes e o de legendas de 5 698 bytes coincidem com o código validado, tanto na resposta local como na pública. As duas respostas de Branding contêm as regras esperadas para a televisão. O [manifesto](CANDIDATO.json), o [recibo de instalação](RECIBO_INSTALACAO.json) e o [histórico](ARQUIVO.md) identificam os ficheiros e a recuperação.
-
-Às 12:35 UTC, o serviço tinha 3 contas comerciais e 4 dispositivos registados. As 3 fontes ativas tinham sido atualizadas nas últimas 13 horas e indicavam zero erros. A soma das subscrições deu 284 844 registos de filmes, 113 994 de séries e 41 732 de canais. O mesmo título pode constar de várias subscrições.
-
-A consulta de leitura não encontrou chaves sobrepostas, conjuntos sem referência ou associações a um titular incorreto. O PostgreSQL conservou as oito migrações e a aplicação não tinha pedidos em espera por bloqueios. O serviço registava zero reinícios automáticos. O disco tinha 27,82 GB livres. A verificação encontrou 21 diretórios de recuperação e nenhum diretório temporário de instalação.
+A consulta de leitura confirmou a integridade das associações do catálogo. O PostgreSQL conservou as oito migrações e a aplicação não tinha pedidos em espera por bloqueios. A auditoria confirmou as cópias de recuperação e a remoção dos ficheiros temporários da instalação.
 
 Na amostra das últimas oito horas, o serviço registou 0 erros e 3 avisos. Houve 3 cancelamentos ao listar o catálogo de TV. A contagem não permite determinar o efeito nos clientes.
 
-## Reprodução e legendas
+## LG webOS e Samsung Tizen
 
-Os testes desta revisão usaram conteúdo gerado para o efeito. A [verificação anterior com a conta real no Chrome](https://github.com/martaxi-boss/Vivoapk/blob/9fc137852494c53ac6394a18f337ffec027c45aa/docs/ESTADO_PRODUCAO.md) pertence a 88ce303.
+A [auditoria de leitura](https://github.com/martaxi-boss/VPS/pull/679) encontrou reprodução direta com áudio inglês e uma faixa portuguesa ainda sem texto disponível. EN identifica a língua do áudio. A preferência de idioma guardada não permite reconstituir o pedido de cada sessão anterior. O catálogo tinha oito fichas de pessoas sem retrato associado.
 
-| Ambiente | Verificação |
-| --- | --- |
-| [LG e Samsung](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809524) | Cada perfil reproduziu dois filmes, um episódio e um canal HLS. O teste confirmou a mudança de áudio, a pausa, a retoma, o avanço e o recuo. No MP4 com 30 legendas, o leitor mostrou inglês nas opções 20 e 23, português nas opções 21 e 22, ocultou o texto ao desligar e recuperou o português na 21. As 16 paragens devolveram HTTP 204. Cada ambiente teve no máximo uma ligação à sua origem. |
-| [Web de computador, Android e iPhone](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809524/job/163946353083) | Em cada apresentação, cada um dos três cartões abriu a biblioteca correta com um painel. São nove verificações em Chromium. |
-| [Jellyfin Android 2.7.3](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809596) | O emulador abriu Filmes e Séries com os filtros novos. O teste observou o texto SubRip no MKV e três leituras consecutivas para cada escolha no MP4 com 30 legendas, incluindo os dois textos em português, a desativação e o inglês. |
-| [Simulador de iPhone](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809596/job/163968118605) | O AVPlayer apresentou as duas legendas portuguesas da amostra longa em MPEG-TS e em fMP4. O [outro ensaio](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809575/job/163947733036) confirmou seis amostras de filme e episódio. A interface da aplicação nativa de iOS fica por testar. |
-| [Windows, macOS e Linux](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809518) | Os navegadores e o motor do Jellyfin Media Player reproduziram imagem e áudio. As [seis rotas de legendas e os três navegadores](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809529) passaram as verificações de seleção, avanço, regresso e desativação. Os menus nativos de cada sistema podem ser diferentes. |
-| [Negociação do servidor](https://github.com/martaxi-boss/Vivoapk/actions/runs/52952809575) | Onze perfis em 66 combinações com 33 escolhas de português. O teste descodificou 144 fotogramas e o tom correto de áudio em cada uma das 24 respostas dos perfis LG e Samsung. |
+A alteração identifica o áudio e mostra a língua das legendas ao receber texto no leitor compatível. Mantém a faixa escolhida ao carregar em Play e ao avançar. Os cartões sem retrato passam a apresentar o nome e a ação Ver ficha. As páginas de TV em memória deixam de desviar a grelha da página visível.
 
-### Limites observados
+Nos [ensaios de TV](https://github.com/martaxi-boss/Vivoapk/actions/runs/52974813624), o comando escolheu Desativado e depois Português antes de iniciar um MKV com som inglês 5.1 e 25 legendas. Os quatro perfis enviaram e receberam o índice 6. O texto visível nas capturas estava em português no início e depois do avanço. A tecla de confirmação abriu a ficha de uma pessoa sem fotografia. As capturas de TV ao vivo, Filmes e Séries da LG e das duas Samsung com extensão diferiram apenas no último algarismo do relógio. A aplicação Samsung de origem conservou a grelha nativa.
 
-No MP4 com 30 legendas, cada perfil de TV registou dois erros de abertura de vídeo com código 4. O leitor recuperou automaticamente nos quatro casos. No direto sintético, a Samsung Full HD precisou de conversão e mostrou movimento ao fim de cerca de 3,98 s. Na LG e na Samsung UHD, houve movimento em 0,33 s com entrega direta. A medição começou com o relógio do leitor em andamento. Em cada perfil houve 68 leituras de som correspondentes ao tom esperado. O resultado depende desta amostra e do perfil comunicado ao leitor.
+- Na LG e na Samsung com extensão em Full HD e UHD, a faixa selecionada ainda estava em preparação. O leitor pediu as falas correspondentes à posição do vídeo, sem depender de um cookie do navegador.
+- Na aplicação de origem da Samsung, o ensaio usou uma legenda já preparada. O indicador de legendas junto ao título requer a extensão. O [pacote Tizen com a extensão](https://github.com/martaxi-boss/Vivoapk/actions/runs/52974813624/artifacts/18332629357) está previsto ficar disponível até 7 de janeiro de 2027 às 13h45 UTC. Requer assinatura e instalação locais. O servidor não atualiza o Web incorporado na aplicação Samsung.
+- No ensaio separado do MP4 com 30 legendas, o leitor recuperou de dois erros de formato em cada perfil e completou as seis escolhas de legendas.
+- A prova usou os clientes oficiais com interfaces de televisão simuladas em Chromium e vídeo de ensaio. A reprodução no equipamento físico com o fornecedor continua pendente.
 
-### Arranque com uma ligação à origem
+A [comparação com Polyfin e Jellyfin](PARIDADE_POLYFIN.md) descreve os critérios de entrega. No teste de TV ao vivo o perfil Tizen Full HD demorou cerca de quatro segundos a apresentar movimento. Os perfis webOS e Tizen UHD demoraram cerca de um terço de segundo. Estes valores pertencem ao ensaio simulado.
 
-O mesmo teste usou MKV com 27 legendas e MP4 com 30, em [88ce303](https://github.com/martaxi-boss/Vivoapk/actions/runs/52876493070) e [878d666](https://github.com/martaxi-boss/Vivoapk/actions/runs/52960094080). As seis reproduções receberam os primeiros 2 MiB e os 16 MiB depois do avanço sem diferenças em relação à origem. O pico foi de uma ligação. Os tempos estão em milissegundos. A preparação mede a resposta de PlaybackInfo. Cada primeiro byte é contado desde o respetivo pedido.
+## Ficheiro longo e ligação única
 
-| Cenário | Leitura | Preparação anterior | Preparação atual | Primeiro byte | Primeiro byte após avanço | 16 MiB após avanço |
+Nos seis cenários de regressão do servidor, o perfil Android manteve uma ligação de cada vez à origem e o conteúdo recebido coincidiu com os bytes esperados no início da reprodução e após o avanço. Os tempos estão em milissegundos. Os testes correram em máquinas temporárias diferentes.
+
+| Ficheiro | Acesso | PlaybackInfo anterior | PlaybackInfo atual | Primeiro byte | Primeiro byte ao avançar | Leitura de 16 MiB ao avançar |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| MKV com legenda | Inicial | 309 | 305 | 11 | 272 | 1903 |
-| MKV com legenda | Repetição | 8 | 6 | 6 | 7 | 18 |
-| MP4 sem legenda | Inicial | 1674 | 1596 | 6 | 280 | 1909 |
-| MP4 sem legenda | Repetição | 7 | 6 | 6 | 6 | 16 |
-| MP4 com legenda | Inicial | 1676 | 1570 | 5 | 279 | 1910 |
-| MP4 com legenda | Repetição | 6 | 5 | 5 | 8 | 17 |
+| MKV com legenda | Inicial | 305 | 294 | 8 | 275 | 1902 |
+| MKV com legenda | Repetição | 6 | 4 | 4 | 4 | 13 |
+| MP4 sem legenda | Inicial | 1596 | 1492 | 4 | 279 | 1909 |
+| MP4 com legenda reativada | Repetição | 6 | 4 | 3 | 5 | 12 |
+| MP4 com legenda | Inicial | 1570 | 1493 | 4 | 278 | 1906 |
+| MP4 com legenda | Repetição | 5 | 4 | 4 | 5 | 12 |
 
-Cada execução usou uma máquina temporária diferente. Os valores permitem comparar a ordem de grandeza dos tempos. A descodificação da primeira imagem no televisor depende também do equipamento e da rede.
+## Teste no televisor
 
-## Aceitação física pendente
-
-- Na LG, fechar e reabrir a aplicação, entrar pelos três cartões, mudar de categoria com o comando, abrir um título e regressar à grelha. Verificar a ausência de Coleções, Emissoras e Programas e a presença de um único botão Atualizar no início.
-- Na Samsung, identificar se a aplicação usa o Web original ou o pacote com extensão. Na primeira verificar a grelha nativa e o tema. Na segunda repetir o percurso da LG após a assinatura e instalação. A versão original pode manter os separadores quando o navegador não aceita as regras de estilo.
-- Em cada equipamento testar um filme, um episódio e um canal do fornecedor, incluindo áudio nas colunas, legendas, retoma, mudança de posição e libertação da ligação ao fechar. A utilização simultânea da conta continua sujeita à quota.
+Fechar e reabrir a aplicação na LG. Escolher Português na ficha de um MKV com som inglês antes de carregar em Play. Verificar as falas no início, depois de avançar e ao retomar. Desligar as legendas e confirmar que o texto desaparece. Confirmar também que OK abre a ficha de uma pessoa sem fotografia. Na Samsung, repetir o percurso após instalar a versão assinada com extensão. A aceitação no equipamento real com o fornecedor continua pendente.
