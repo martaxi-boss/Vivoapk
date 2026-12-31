@@ -103,14 +103,14 @@ def wait_id(name):
   if n is not None:return n
  raise RuntimeError('Missing field '+name)
 def captions(language):
- # The release app binds KEYCODE_CAPTIONS to a PopupMenu. Only operate
- # on the named menu entries, never count tracks from a fixed position.
+ # The official app opens a PopupMenu. Check each label after scrolling.
+ # Some TV images do not handle KEYCODE_MOVE_END on an Android ListView.
  key("CAPTIONS")
  time.sleep(.65)
  def entry(n):
   v=norm(label(n))
   if language=="off":return v in ("none","off","no subtitles","nenhum","desligado")
-  return 'portugu' in v or v.startswith('por -') or v=='por'
+  return 'portugu' in v or bool(re.search(r'\b(?:pt|por)\b',v))
  for i in range(10):
   ns=controls()
   found=choose(ns,entry)
@@ -133,11 +133,22 @@ def captions(language):
     time.sleep(.55)
     continue
    raise RuntimeError("Caption menu unavailable")
+  titles=[norm(label(n)) for n in ns if ident(n)=="title" and label(n)]
+  first=any(v in ("none","off","no subtitles","nenhum","desligado") for v in titles)
+  # Only print known markers, never menu contents or input fields.
+  known=[w for w in ("english","dutch","greek","japanese","polish","romanian","turkish","vietnamese","subrip") if any(w in v for v in titles)]
+  print("TV_MENU_SCROLL",language,len(titles),first,known,flush=True)
   if language=="off":key("MOVE_HOME")
-  elif i==0:key("MOVE_END")
   else:
-   sh('input','keyevent',*(['KEYCODE_DPAD_UP']*4))
-  time.sleep(.35)
+   # The controlled MKV has 29 tracks, with Portuguese at position 21.
+   # Approach that region, then select only the matching visible label.
+   if first and i<=1:
+    sh('input','keyevent',*(['KEYCODE_DPAD_DOWN']*18))
+   elif "vietnamese" in known or "turkish" in known or i>=6:
+    sh('input','keyevent',*(['KEYCODE_DPAD_UP']*4))
+   else:
+    sh('input','keyevent',*(['KEYCODE_DPAD_DOWN']*4))
+  time.sleep(.55)
  raise RuntimeError("No matching caption row "+language)
 def check_picture(expected):
  time.sleep(2.4)
