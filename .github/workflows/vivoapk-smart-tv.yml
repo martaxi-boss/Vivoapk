@@ -1,0 +1,143 @@
+name: VivoAPK - Jellyfin Samsung Tizen and LG webOS on Chrome (synthetic)
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/vivoapk-smart-tv.yml', '.github/tests/playback/smart-tv/**', '.github/tests/playback/signals.py', '.github/tests/stock/stage_test.go', '.github/tests/stock/prepare.py', '.github/tests/stock/run.sh', 'docs/PENDING_RELEASE.json']
+permissions:
+  contents: read
+jobs:
+  integrated:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    name: Jellyfin ${{ matrix.tv }} ${{ matrix.panel }} - playback and screen checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {tv: tizen, panel: FHD}
+          - {tv: tizen, panel: UHD}
+          - {tv: webos, panel: FHD}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      GOTOOLCHAIN: local
+      # Includes the HLS live queue fix in chromium/chromium@c7a0e0473442.
+      TV_CHROME_VERSION: '161.0.8219.4'
+      VIVOAPK_TEST_TV: ${{ matrix.tv }}
+      VIVOAPK_TEST_PANEL: ${{ matrix.panel }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Select the exact reviewed candidate or active server from the manifest
+        run: |
+          set -euo pipefail
+          manifest=docs/CANDIDATO.json
+          if test -f docs/PENDING_RELEASE.json; then manifest=docs/PENDING_RELEASE.json; fi
+          source=$(jq -er .source_commit "$manifest")
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree "$manifest")"
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$source"
+          cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
+          go mod download
+          go mod verify
+          go test -mod=readonly -run "^$" ./internal/jellyfin
+      - name: Check media tools, Web, official TV frontend and browser driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir tool
+          curl -fsSL --retry 3 --retry-all-errors --max-time 180 -o ff.tgz.xz 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
+          echo '85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  ff.tgz.xz' | sha256sum -c -
+          tar xJf ff.tgz.xz -C tool --strip-components=1 --no-same-owner
+          rm -- ff.tgz.xz
+          curl -fsSL --retry 3 --retry-all-errors --max-time 120 -o web.zip 'https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-164633f/official-web.zip'
+          echo '0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0  web.zip' | sha256sum -c -
+          unzip -q web.zip -d web; test -f web/web/index.html
+          rm -- web.zip
+          if [[ "$VIVOAPK_TEST_TV" = tizen ]]; then
+            git init -q tizen
+            revision=ca9421dc7040f00fe558a1de7836a64cbbe11974
+            git -C tizen fetch -q --depth=1 --no-tags https://github.com/jellyfin/jellyfin-tizen.git "$revision"
+            git -C tizen checkout -q --detach FETCH_HEAD
+            test "$(git -C tizen rev-parse HEAD)" = "$revision"
+            test "$(git -C tizen rev-parse HEAD:tizen.js)" = 51c85dd07947796a71a85969d48718b08d6e5e36
+            (
+              cd tizen
+              npm ci --no-audit --no-fund --ignore-scripts
+              JELLYFIN_WEB_DIR="$RUNNER_TEMP/web/web" npm run build
+              grep -Fq '../tizen.js' www/index.html
+              grep -Fq '$WEBAPIS/webapis/webapis.js' www/index.html
+            )
+          else
+            test "$VIVOAPK_TEST_TV" = webos
+            git init -q lg
+            revision=407a1307bf6bf19041674ea7ee1fbbc2fb33577c
+            git -C lg fetch -q --depth=1 --no-tags https://github.com/jellyfin/jellyfin-webos.git "$revision"
+            git -C lg checkout -q --detach FETCH_HEAD
+            test "$(git -C lg rev-parse HEAD)" = "$revision"
+            test "$(git -C lg rev-parse HEAD:frontend/js/webOS.js)" = 6877188bef2ffdb43498189baf021904059ab957
+          fi
+          curl -fsSL --retry 3 --retry-all-errors --max-time 180 -o chrome.zip \
+            "https://storage.googleapis.com/chrome-for-testing-public/$TV_CHROME_VERSION/linux64/chrome-linux64.zip"
+          echo 'bab3d35844e4db61a3393fef2347fb6c8f41d2e8a5eaafb2aa87e4696684d859  chrome.zip' | sha256sum -c -
+          unzip -q chrome.zip
+          rm -- chrome.zip
+          ./chrome-linux64/chrome --version | grep -F "$TV_CHROME_VERSION"
+          if ! command -v tesseract >/dev/null || ! tesseract --list-langs | grep -Fxq eng; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends -y tesseract-ocr tesseract-ocr-eng
+          fi
+          tesseract --list-langs | grep -Fxq eng
+          npm install --prefix "$RUNNER_TEMP/driver" --no-fund --no-audit --ignore-scripts --no-save playwright-core@1.58.2
+          for script in "$GITHUB_WORKSPACE"/.github/tests/playback/smart-tv/*.cjs; do node --check "$script"; done
+      - name: Run the official TV client on the pinned Web release
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/tool/bin:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
+          export POLYFIN_TEST_FFMPEG="$RUNNER_TEMP/tool/bin/ffmpeg"
+          export NODE_PATH="$RUNNER_TEMP/driver/node_modules"
+          export VIVOAPK_TEST_UI="$GITHUB_WORKSPACE/.github/tests/playback/smart-tv/run.py"
+          export VIVOAPK_REPO="$RUNNER_TEMP/candidate"
+          export VIVOAPK_STAGE_FIXTURES="$RUNNER_TEMP/media" VIVOAPK_STAGE_WEB="$RUNNER_TEMP/web/web"
+          brand=LG
+          if [[ "$VIVOAPK_TEST_TV" = tizen ]]; then
+            export VIVOAPK_STAGE_WEB="$RUNNER_TEMP/tizen/www"
+            brand=SAMSUNG
+          fi
+          export PG_BIN=/usr/lib/postgresql/16/bin
+          python3 .github/tests/playback/signals.py "$RUNNER_TEMP/signals"
+          python3 .github/tests/stock/prepare.py "$RUNNER_TEMP/media"
+          # Keep the independent 30-track iOS control file intact. Use moving
+          # test patterns with identifiable text for the TV movie and episode.
+          cp "$RUNNER_TEMP/signals/movie.mkv" "$RUNNER_TEMP/media/03-MKV-SUBRIP-controlo.mkv"
+          cp "$RUNNER_TEMP/signals/episode.mp4" "$RUNNER_TEMP/media/02-MP4-video-texto-audio.mp4"
+          cp "$RUNNER_TEMP"/signals/part*.ts "$RUNNER_TEMP/media/"
+          export VIVOAPK_STAGE_LIVE=1
+          export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
+          bash .github/tests/stock/run.sh | tee "$RUNNER_TEMP/tv.log"
+          grep -q "^${brand}_UI_PLAYBACK_PASS" "$RUNNER_TEMP/tv.log"
+          grep -q "^${brand}_LIVE_OK" "$RUNNER_TEMP/tv.log"
+          test "$(grep -c "^${brand}_DECODED live-" "$RUNNER_TEMP/tv.log")" = 3
+          grep -q "^${brand}_TX3G_OK 22" "$RUNNER_TEMP/tv.log"
+          test "$(grep -c "^${brand}_SCREEN " "$RUNNER_TEMP/tv.log")" = 6
+          grep -q "^${brand}_REMOTE_PT_SWITCH " "$RUNNER_TEMP/tv.log"
+          if [[ "$VIVOAPK_TEST_TV" = tizen ]]; then
+            grep -q "^SAMSUNG_SHELL Tizen panel=$VIVOAPK_TEST_PANEL " "$RUNNER_TEMP/tv.log"
+            test "$(grep -c '^SAMSUNG_KEY MediaPlayPause 10252' "$RUNNER_TEMP/tv.log")" = 2
+          fi
+          grep -q 'OFFICIAL_FORM_HTTP_STATUS=200' "$RUNNER_TEMP/tv.log"
+          grep -q 'SYNTHETIC_ORIGIN peak=1 ordered=[1-9].*interleaved=[1-9].*mkv=[1-9]' "$RUNNER_TEMP/tv.log"
+      - name: Remove temporary media and browser dependencies
+        if: always()
+        shell: bash
+        run: |
+          test -n "$RUNNER_TEMP"
+          rm -rf -- "$RUNNER_TEMP"/{media,signals,lg,tizen,web,driver,tool,tv.log,chrome-linux64,chrome.zip}
