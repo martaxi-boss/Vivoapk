@@ -5,6 +5,7 @@ const assert=require('node:assert/strict')
 module.exports=async function checkWeb({browser,base,login,password,step,report}){
   for(const [name,ua,width,height] of [
     ['desktop','',1440,900],
+    ['portrait-display','',900,1440],
     ['android','Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36',412,892],
     ['iphone','Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',844,390]
   ]){
@@ -31,7 +32,7 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
       assert.deepEqual(await tiles.evaluateAll(nodes=>nodes.map(n=>n.dataset.collectiontype)),['livetv','movies','tvshows'])
       // Measure the native links before clicking. A test that scrolls them
       // into view first would miss the original clipped row on the phone.
-      if(ua){
+      if(ua||name==='portrait-display'){
         for(const [w,h] of [[390,844],[844,390],[820,1180],[1180,820],[width,height]]){
           await page.setViewportSize({width:w,height:h})
           await page.waitForFunction(()=> {
@@ -43,7 +44,7 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
             return movie.right<=series.left+1&&Math.abs(movie.top-series.top)<2&&
               (innerHeight>innerWidth||(live.right<=movie.left+1&&Math.abs(live.top-movie.top)<2))
           })
-          report('MOBILE_LIBRARY_FIT',name,w+'x'+h,'visible=3')
+          report(ua?'MOBILE_LIBRARY_FIT':'PORTRAIT_DISPLAY_FIT',name,w+'x'+h,'visible=3')
         }
       }else assert.equal(await page.locator('[data-vivoapk-libraries]').count(),0)
       for(const type of ['movies','tvshows','livetv']){
