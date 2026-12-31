@@ -41,6 +41,14 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
   const forward=http.request({hostname:'127.0.0.1',port:root.port,path:u.pathname+u.search,
     method:req.method,headers},up=>{
     if(route.includes('/live/') && /\.(ts|m4s)$/.test(route) && [200,206].includes(up.statusCode))liveSegments++
+    if(/\.m3u8$/.test(route) && phase.startsWith('live-')){
+      // Record only the kind of response and status, never paths, tokens or headers.
+      let first=''
+      up.on('data',buf=>{if(first.length<2048)first+=buf.subarray(0,2048).toString()})
+      up.on('end',()=>report('PLAYLIST',up.statusCode,
+        first.includes('#EXT-X-STREAM-INF')?'master':first.includes('#EXTINF')?'segments':'other',
+        'init='+first.includes('#EXT-X-MAP'),'end='+first.includes('#EXT-X-ENDLIST')))
+    }
     if(up.statusCode>=400 && !route.includes('image')){
       report('REPLY',route.split('/')[1].replace(/[^a-z]/g,'').slice(0,14),up.statusCode)
     }
@@ -335,6 +343,24 @@ async function run(){
     const choice=req.postDataJSON()?.SubtitleStreamIndex
     report('REQUEST_TEXT',phase,/^-?\d+$/.test(String(choice))?Number(choice):'unspecified')
   })
+  page.on('response',async response=>{
+    const req=response.request()
+    if(req.method()!=='POST' || !new URL(req.url()).pathname.toLowerCase().endsWith('/playbackinfo'))return
+    const stage=phase
+    const data=req.postDataJSON()
+    const profile=data?.DeviceProfile
+    const safe=x=>/^[A-Za-z0-9_,.-]{1,80}$/.test(x||'')?x:'-'
+    const result=await response.json().catch(()=>null)
+    for(const src of result?.MediaSources||[]){
+      const params=new URL(src.TranscodingUrl||'/',base).searchParams
+      report('FORMAT',stage,JSON.stringify({
+        direct:src.SupportsDirectPlay,container:safe(src.Container),max:profile?.MaxStreamingBitrate,
+        hls:profile?.DirectPlayProfiles?.filter(p=>p.Type==='Video'&&p.Container==='hls').length,
+        output:safe(src.TranscodingContainer),video:safe(params.get('VideoCodec')),
+        audio:safe(params.get('AudioCodec')),reason:safe(params.get('TranscodeReasons'))
+      }))
+    }
+  })
   frame=page.mainFrame()
   frame=await shell.connect(page,base,step)
   step(platform+'-tvmode')
@@ -386,11 +412,11 @@ async function run(){
   await delay(850)
   await play('movie',film.id)
   await play('episode',ep.id)
+  await multi(longMenu.id)
   step('live-channel')
   const channels=await get('LiveTv/Channels',{AddCurrentProgram:false})
   assert.equal(channels.length,1)
   await live(channels[0].id)
-  await multi(longMenu.id)
   assert(profileHits>=4 && subtitleReads>=9 && stopped>=4 && outsideMedia===0)
   report('UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
 }
