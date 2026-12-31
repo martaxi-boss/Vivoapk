@@ -302,6 +302,30 @@ def confirm_landscape(where):
   time.sleep(.28)
  raise RuntimeError('No automatic landscape after login in '+where)
 
+def back_from_player(tag):
+ # One real Back. Require the previous details UI, with the player gone,
+ # before measuring. Do not navigate to Home to recover orientation.
+ sh('input','keyevent','KEYCODE_BACK')
+ deadline=time.monotonic()+18
+ last=[]
+ while time.monotonic()<deadline:
+  last=tree()
+  if dismiss_immersive_notice(last):continue
+  if ('jellyfin' in screen_package(last) and not any(byid('player_view')(n) for n in last)
+      and choose(last,square(is_play)) is not None):
+   frames=[screenshot()]
+   for _ in range(2):
+    time.sleep(.65)
+    frames.append(screenshot())
+   if all(im.width>im.height and film_rect(im) is None for im in frames):
+    print(f'ANDROID_LANDSCAPE_BACK_DETAILS_{tag}={frames[-1].width}x{frames[-1].height} samples=3',flush=True)
+    break
+  time.sleep(.25)
+ else:raise RuntimeError('No landscape details after one Back '+tag+' '+str(sig(last)))
+ sh('input','keyevent','KEYCODE_BACK')
+ find(square(lambda s:'continuar a ver' in s),14,'library after second Back')
+ confirm_landscape('BACK_LIBRARY_'+tag)
+
 def open_library(series):
  names=('series','shows','tv shows') if series else ('filmes','movies','films')
  card=find(square(lambda s:any(s==k or s.startswith(k+' ') for k in names)),12,'library card')
@@ -327,8 +351,7 @@ if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  for code in ('pt','pt2','off','en'):
   track("ordered",code)
   verify_visible(code)
- sh('input','keyevent','KEYCODE_BACK')
- time.sleep(1)
+ back_from_player('MP4')
  print("STOCK_DIRECT_TX3G_VISIBLE=PASS",flush=True)
  sys.exit(0)
 
@@ -355,4 +378,5 @@ for code in ('pt','ro','pl','off'):
  track("mkv",code)
  checks.append(observe_mkv(code))
 if not all(checks):raise RuntimeError('MKV SubRip selection did not match the decoded picture')
+back_from_player('MKV')
 print('STOCK_MKV_SUBRIP_VISIBLE=PASS',flush=True)

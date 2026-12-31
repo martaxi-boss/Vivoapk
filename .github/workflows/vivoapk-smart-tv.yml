@@ -170,7 +170,9 @@ jobs:
             test "$(grep -c "^${brand}_PANEL_KEYS " "$RUNNER_TEMP/tv.log")" = 3
           fi
           if [[ "$VIVOAPK_TEST_TV" = webos ]]; then
-            test "$(grep -c '^LG_WEB_PANEL ' "$RUNNER_TEMP/tv.log")" = 9
+            test "$(grep -c '^LG_WEB_PANEL ' "$RUNNER_TEMP/tv.log")" = 12
+            test "$(grep -c '^LG_PORTRAIT_DISPLAY_FIT portrait-display .* visible=3' "$RUNNER_TEMP/tv.log")" = 5
+            test "$(grep -c '^LG_MOBILE_LIBRARY_FIT .* visible=3' "$RUNNER_TEMP/tv.log")" = 10
           fi
       - name: Keep the tested Tizen directory for local signing
         if: success() && matrix.tv == 'tizen' && matrix.panel == 'FHD' && matrix.stock != '1'
