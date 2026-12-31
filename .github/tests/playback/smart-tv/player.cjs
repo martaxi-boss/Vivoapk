@@ -552,7 +552,8 @@ async function run(){
   assert(profileHits>=5 && subtitleReads>=10 && stopped>=5 && outsideMedia===0 && loginCount===1)
   if(platform==='webos'){
     await require('./layouts.cjs')({browser,base,login,password,step,report})
-    assert.equal(loginCount,4)
+    // TV plus desktop, portrait display, Android and iPhone logins.
+    assert.equal(loginCount,5)
   }
   report('UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
 }
