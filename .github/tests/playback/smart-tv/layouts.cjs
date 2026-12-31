@@ -36,9 +36,11 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
       if(await page.locator('.btnManual:visible').count())await page.locator('.btnManual:visible').first().click()
       await page.locator('#txtManualName').fill(login)
       await page.locator('#txtManualPassword').fill(password)
-      const auth=page.waitForResponse(r=>new URL(r.url()).pathname.toLowerCase()==='/users/authenticatebyname'&&r.request().method()==='POST')
-      await page.locator('.manualLoginForm button[type=submit]').click()
-      assert.equal((await auth).status(),200)
+      const [auth]=await Promise.all([
+        page.waitForResponse(r=>new URL(r.url()).pathname.toLowerCase()==='/users/authenticatebyname'&&r.request().method()==='POST'),
+        page.locator('.manualLoginForm button[type=submit]').click()
+      ])
+      assert.equal(auth.status(),200)
       const tiles=page.locator('#homeTab .card[data-collectiontype]:visible')
       await tiles.nth(2).waitFor()
       const mode=await page.evaluate(()=>document.documentElement.classList.contains('layout-mobile')?'mobile':document.documentElement.classList.contains('layout-desktop')?'desktop':'other')
@@ -124,7 +126,7 @@ async function pageState(p){
     transform:getComputedStyle(document.body).transform,
     ancestors:(()=>{
       const out=[]
-      let n=document.querySelector('#indexPage:not(.hide) #homeTab [data-vivoapk-libraries="1"] .card .cardContent')
+      let n=document.querySelector('#indexPage:not(.hide) #homeTab [data-vivoapk-libraries="1"] .card .cardContent')||document.querySelector('.manualLoginForm button[type=submit]')
       while(n&&out.length<24){
         const b=n.getBoundingClientRect(),s=getComputedStyle(n)
         out.push([n.tagName,n.classList[0]||'-',Math.round(b.left),Math.round(b.right),n.scrollTop,n.scrollHeight,n.clientHeight,s.transform,s.position])
