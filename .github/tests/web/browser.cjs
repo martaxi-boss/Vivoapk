@@ -105,8 +105,21 @@ server.listen(0,'127.0.0.1',()=>{
   let errors = ''
   child.stderr.on('data', chunk=>{errors=(errors+chunk).slice(-600)})
   child.on('error',finish)
-  child.on('exit',code=>{
+  child.on('close',async code=>{
+    // A renderer or network process may still be closing SQLite files
+    // after the main browser process has exited. Wait for the whole
+    // profile to disappear rather than reporting a false playback error.
     if (!finished) finish(new Error('Browser exit '+code+' '+errors))
-    fs.rmSync(fixture,{recursive:true,force:true,maxRetries:5,retryDelay:200})
+    for (let attempt=0; ; ++attempt) {
+      await new Promise(resolve=>setTimeout(resolve,300))
+      try {
+        await fs.promises.rm(fixture,{recursive:true,force:true})
+        break
+      } catch (e) {
+        if (!['EBUSY','EPERM','ENOTEMPTY','EACCES'].includes(e.code) || attempt>=25) throw e
+      }
+    }
+    assert.ok(!fs.existsSync(fixture))
+    console.log('WEB_TEXT_PROFILE_REMOVED')
   })
 })
