@@ -358,12 +358,14 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
  t.Logf("OFFICIAL_FORM_ATTEMPTS=%d",uiAttempts.Load())
  t.Logf("SYNTHETIC_ORIGIN peak=%d ordered=%d interleaved=%d mkv=%d",originPeak.Load(),counts[a].Load(),counts[b].Load(),counts[control].Load())
  if originPeak.Load()!=1 {t.Errorf("synthetic single-connection contract: got %d",originPeak.Load())}
- if runErr!=nil {t.Fatalf("official Android acceptance: %v",runErr)}
 	if live {
 		t.Logf("TV_LIVE playlists=%d segments=%d sequence=%d", playlists.Load(), segments.Load(), latest.Load())
 		if playlists.Load() < 2 || segments.Load() < 3 || latest.Load() < 2 {
 			t.Error("channel did not advance")
 		}
+	}
+	if runErr != nil {
+		t.Fatalf("official playback driver: %v", runErr)
 	}
 	if mkvOnly {
 		if counts[control].Load() == 0 || counts[a].Load() != 0 || counts[b].Load() != 0 {

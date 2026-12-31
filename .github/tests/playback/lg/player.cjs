@@ -32,6 +32,7 @@ const assets = ['index.html','js/ajax.js','js/storage.js','js/index.js','js/webO
   'assets/banner-dark.png','css/main.css','css/webOS.css']
 const ext = fs.readFileSync(path.join(process.env.VIVOAPK_REPO,'third_party/polyfin-core/internal/server/vivoapk-text-web.js'),'utf8')
 let stopped=0, loginCount=0, profileHits=0, subtitleReads=0, lgAuth=false
+let liveSegments=0, outsideMedia=0
 const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()},(req,res)=>{
   const u=new URL(req.url,'https://127.0.0.1')
   if (u.pathname.startsWith('/lg/')) {
@@ -47,8 +48,14 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
   }
   const route=u.pathname.toLowerCase()
   if(route.endsWith('/playbackinfo') && req.method==='POST') profileHits++
+  // Polyfin uses the reverse proxy's authority and protocol to build
+  // absolute stream and live segment URLs. Only this local TLS listener
+  // may receive them. Do not copy forwarding headers from the client.
+  const authority='127.0.0.1:'+server.address().port
+  const headers={...req.headers,host:authority,'x-forwarded-host':authority,'x-forwarded-proto':'https'}
   const forward=http.request({hostname:'127.0.0.1',port:root.port,path:u.pathname+u.search,
-    method:req.method,headers:{...req.headers,host:root.host}},up=>{
+    method:req.method,headers},up=>{
+    if(route.includes('/live/') && /\.(ts|m4s)$/.test(route) && [200,206].includes(up.statusCode))liveSegments++
     if(up.statusCode>=400 && !route.includes('image')){
       console.log('LG_REPLY',route.split('/')[1].replace(/[^a-z]/g,'').slice(0,14),up.statusCode)
     }
@@ -108,8 +115,20 @@ async function menu(button,id,expectedCount) {
       nodes.map(n=>n.dataset.id).filter(k=>/^\d+$/.test(k)))
     assert.equal(new Set(choices).size,expectedCount)
   }
-  // Focus the target in the official action sheet and confirm with Enter.
-  await enter(sel)
+  if(button==='.btnSubtitles' && id===22) {
+    // The TV sheet sorts tracks. Move from the selected Portuguese entry
+    // using the displayed order, without focusing the destination by ID.
+    const options=frame.locator('.actionSheetMenuItem:visible')
+    const ids=await options.evaluateAll(nodes=>nodes.map(n=>n.dataset.id))
+    const offset=ids.indexOf('22')-ids.indexOf('21')
+    assert(ids.includes('21') && Math.abs(offset)===1)
+    const previous=frame.locator('.actionSheetMenuItem[autofocus][data-id="21"]:visible')
+    await previous.focus()
+    await page.keyboard.press(offset>0?'ArrowDown':'ArrowUp')
+    await frame.locator(sel+':focus').waitFor({state:'visible',timeout:3500})
+    await page.keyboard.press('Enter')
+    console.log('LG_REMOTE_PT_SWITCH',offset)
+  } else await enter(sel)
   await frame.locator(sel).first().waitFor({state:'hidden'})
   await delay(350)
 }
@@ -240,6 +259,31 @@ async function play(kind,id) {
   }
   await stop(kind,before)
 }
+// The control clip has a uniform blue background below the title bar.
+// Check the composited frame as well as the active text cues. Pass the
+// image through memory only, after Jellyfin's on-screen controls fade.
+async function readCaption(index,marker) {
+  await frame.waitForFunction(()=>{
+    const bar=document.querySelector('#videoOsdPage .videoOsdBottom-maincontrols')
+    return bar && (bar.classList.contains('videoOsdBottom-hidden') || !bar.getClientRects().length)
+  },null,{timeout:8500})
+  await delay(550)
+  await cue(marker)
+  const png=await page.screenshot({clip:{x:120,y:460,width:1680,height:620}})
+  const mask=execFileSync(process.env.POLYFIN_TEST_FFMPEG,
+    ['-v','error','-i','pipe:0','-frames:v','1','-vf',"format=gray,lut=y='if(gt(val,165),0,255)'",
+     '-c:v','png','-f','image2pipe','pipe:1'],{input:png})
+  const raw=execFileSync('tesseract',['stdin','stdout','--psm','6','-l','eng'],
+    {input:mask,encoding:'utf8',stdio:['pipe','pipe','ignore']})
+  const words=raw.toUpperCase().replace(/[^A-Z]/g,'')
+  const labels=['ENGLISH','PORTUGUES','BRASIL'].filter(x=>words.includes(x))
+  const expected=marker?marker.split(' ').find(w=>['ENGLISH','PORTUGUES','BRASIL'].includes(w)):null
+  console.log('LG_SCREEN',index,'matches='+labels.join(','),'letters='+words.length)
+  if(marker){
+    assert(expected)
+    assert.deepEqual(labels,[expected])
+  } else assert.equal(words,'')
+}
 async function multi(id) {
   const before=await start('multitrack',id)
   await sample('multitrack',440)
@@ -248,8 +292,7 @@ async function multi(id) {
     step('tx3g-'+index)
     await menu('.btnSubtitles',index,30)
     await cue(marker)
-    await delay(550)
-    await cue(marker)
+    await readCaption(index,marker)
     console.log('LG_TX3G_OK',index)
   }
   await stop('multitrack',before)
@@ -264,7 +307,8 @@ async function live(id) {
   const ms=Math.round(((await clock())-initial)*1000)
   assert(ms>=6500)
   await stop('live',before)
-  console.log('LG_LIVE_OK elapsedMs='+ms)
+  console.log('LG_LIVE_OK elapsedMs='+ms,'relayedSegments='+liveSegments)
+  assert.equal(outsideMedia,0)
 }
 async function run(){
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
@@ -273,10 +317,24 @@ async function run(){
     args:['--ignore-certificate-errors-spki-list='+pin,'--autoplay-policy=no-user-gesture-required']})
   const ctx=await browser.newContext({locale:'en-US',serviceWorkers:'block',viewport:{width:1920,height:1080},
     userAgent:'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.215 Safari/537.36 WebAppManager'})
-  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
+  await ctx.route('**/*',r=>{
+    const u=new URL(r.request().url())
+    if(u.origin===base)return r.continue()
+    if(r.request().resourceType()==='media' || /\.(ts|m3u8|m4s)$/i.test(u.pathname)){
+      outsideMedia++
+      console.log('LG_MEDIA_BLOCKED',u.protocol,'stage='+(u.origin===root.origin))
+    }
+    return r.abort()
+  })
   await ctx.addInitScript({content:ext})
   page=await ctx.newPage()
   page.setDefaultTimeout(10500)
+  await page.addInitScript(()=>{
+    window.addEventListener('error',e=>{
+      if(e.target instanceof HTMLVideoElement)console.log('LG_VIDEO_ERROR '+e.target.error?.code)
+    },true)
+  })
+  page.on('console',m=>{if(/^LG_VIDEO_ERROR [1-4]$/.test(m.text()))console.log(m.text(),phase)})
   page.on('pageerror',err=>console.log('LG_PAGE_ERROR',err.name,err.message.match(/reading '([a-zA-Z]{2,30})'/)?.[1]||'other'))
   page.on('request',req=>{
     if(req.method()!=='POST' || !new URL(req.url()).pathname.toLowerCase().endsWith('/playbackinfo'))return
@@ -328,12 +386,12 @@ async function run(){
   await delay(850)
   await play('movie',film.id)
   await play('episode',ep.id)
-  await multi(longMenu.id)
   step('live-channel')
   const channels=await get('LiveTv/Channels',{AddCurrentProgram:false})
   assert.equal(channels.length,1)
   await live(channels[0].id)
-  assert(profileHits>=4 && subtitleReads>=9 && stopped>=4)
+  await multi(longMenu.id)
+  assert(profileHits>=4 && subtitleReads>=9 && stopped>=4 && outsideMedia===0)
   console.log('LG_UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
 }
 run().catch(async err=>{

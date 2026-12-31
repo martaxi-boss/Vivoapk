@@ -56,6 +56,11 @@ jobs:
           test "$(git -C lg rev-parse HEAD)" = "$revision"
           test "$(git -C lg rev-parse HEAD:frontend/js/webOS.js)" = 6877188bef2ffdb43498189baf021904059ab957
           google-chrome --version
+          if ! command -v tesseract >/dev/null || ! tesseract --list-langs | grep -Fxq eng; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends -y tesseract-ocr tesseract-ocr-eng
+          fi
+          tesseract --list-langs | grep -Fxq eng
           npm install --prefix "$RUNNER_TEMP/driver" --no-fund --no-audit --ignore-scripts --no-save playwright-core@1.58.2
           node --check "$GITHUB_WORKSPACE/.github/tests/playback/lg/player.cjs"
       - name: Run the official Jellyfin webOS frontend around the pinned Web release
