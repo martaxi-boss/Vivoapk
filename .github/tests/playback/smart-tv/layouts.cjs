@@ -50,13 +50,26 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
       // Measure the native links before clicking. A test that scrolls them
       // into view first would miss the original clipped row on the phone.
       if(ua||name==='portrait-display'){
-        for(const [w,h] of [[390,844],[844,390],[820,1180],[1180,820],[width,height]]){
+        // Include the wide phone aspect ratio in both directions, at
+        // physical resolution and at its equivalent 360px CSS width.
+        for(const [w,h] of [[390,844],[844,390],[820,1180],[1180,820],
+          [864,1920],[1920,864],[360,800],[800,360],[width,height]]){
           step('web-'+name+'-fit-'+w+'x'+h)
           await frame(w,h)
+          // OffsetAppBar's resize callback must not reserve the transformed
+          // width as a vertical margin, even when no ResizeObserver fires.
+          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>{
+            dispatchEvent(new Event('resize'))
+            requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))
+          })))
           await page.waitForFunction(()=> {
             const row=document.querySelector('#indexPage:not(.hide) #homeTab [data-vivoapk-libraries="1"]')
             if(!row)return false
             const turned=innerHeight>innerWidth
+            const bar=document.querySelector('#reactRoot > .MuiBox-root > .MuiAppBar-root.MuiAppBar-positionFixed')
+            const main=row.closest('main.MuiBox-root')
+            if(bar && main && (main.clientHeight<1 ||
+               Math.abs(main.offsetTop-bar.offsetHeight)>2))return false
             const cards=[...row.querySelectorAll('.card .cardContent')].map(n=>{
               const b=n.getBoundingClientRect()
               const hit=document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2)
@@ -70,6 +83,14 @@ module.exports=async function checkWeb({browser,base,login,password,step,report}
             return movie.x+movie.width<=series.x+1&&Math.abs(movie.y-series.y)<2&&
               live.x+live.width<=movie.x+1&&Math.abs(live.y-movie.y)<2
           })
+          if(h>w){
+            const geometry=await page.evaluate(()=>{
+              const bar=document.querySelector('#reactRoot > .MuiBox-root > .MuiAppBar-root.MuiAppBar-positionFixed')
+              const body=document.querySelector('#indexPage:not(.hide) #homeTab')?.closest('main.MuiBox-root')
+              return bar && body ? [bar.offsetHeight,body.offsetTop,body.clientHeight] : null
+            })
+            if(geometry)report('ROTATED_TOOLBAR',name,w+'x'+h,geometry.join('/'))
+          }
           if(h>w)report('LANDSCAPE_LAYOUT',name,w+'x'+h,'hit=3')
           report(ua?'MOBILE_LIBRARY_FIT':'PORTRAIT_DISPLAY_FIT',name,w+'x'+h,'visible=3')
         }

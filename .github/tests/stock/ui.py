@@ -5,6 +5,7 @@ No UI dumps, credentials, device logs or screenshots are uploaded.
 import io, os, re, threading, subprocess as sp, sys, time, unicodedata, xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit
+from http.client import HTTPConnection
 from PIL import Image,ImageOps
 BASE,USER=sys.argv[1:3]
 PW=sys.stdin.readline().rstrip('\n')
@@ -282,6 +283,9 @@ def hosted_menu():
  scripts='<script src="polyfin.js"></script>'
  for name,file in [('vivoapkChannelsOnly','vivoapk-channels-web.js'),('vivoapkWebText','vivoapk-text-web.js')]:
   scripts+='<script id="'+name+'">'+(source/file).read_text()+'</script>'
+ probe=Path(__file__).with_name('check_layout.js').read_text()
+ assert '</script' not in probe.lower()
+ scripts+='<script id="test-only-layout">'+probe+'</script>'
  if 'vivoapkChannelsOnly' not in html:
   assert html.count('</head>')==1
   (web/'polyfin.js').write_bytes((source/'webclient.min.js').read_bytes())
@@ -302,6 +306,17 @@ def confirm_landscape(where):
   time.sleep(.28)
  raise RuntimeError('No automatic landscape after login in '+where)
 
+def layout_counts():
+ # Only talk to the same loopback fixture. No proxy or redirects.
+ conn=HTTPConnection('127.0.0.1',addr.port,timeout=4)
+ try:
+  conn.request('GET','/__test_layout/counts')
+  reply=conn.getresponse()
+  data=reply.read(128).split()
+  assert reply.status==200 and len(data)==4 and all(s.isdigit() for s in data)
+  return [int(s) for s in data]
+ finally:conn.close()
+
 def watch_back(where):
  # Sample from *before* Back, including the transition. Keep only the
  # dimensions. A native OS rotation is distinct from a settled details UI.
@@ -316,17 +331,36 @@ def watch_back(where):
     stop.wait(.035)
   except Exception:errors.append(True)
  observer=threading.Thread(target=sample,daemon=True)
+ before=layout_counts()
  observer.start()
  try:
   sh('input','keyevent','KEYCODE_BACK')
-  time.sleep(2.2)
+  time.sleep(3.2)
  finally:
   stop.set();observer.join(14)
  assert not observer.is_alive() and not errors and len(sizes)>=3,('screen sampling failed',where)
  portrait=sum(h>=w for w,h in sizes)
  print(f'ANDROID_BACK_TRANSITION {where} samples={len(sizes)} system_portrait={portrait}',flush=True)
 
+ wide,turned,narrow,clipped=[b-a for a,b in zip(before,layout_counts())]
+ print(f'ANDROID_PAGE_TRANSITION {where} wide={wide} turned={turned} narrow={narrow} clipped={clipped}',flush=True)
+ assert wide>=1 and narrow==clipped==0,('missing or incomplete landscape page',where)
+
 def back_from_player(tag):
+ # The emulator boots with animation disabled for login and OCR.
+ # Exercise both Back events at normal speed. Never change rotation.
+ keys=('window_animation_scale','transition_animation_scale','animator_duration_scale')
+ original=[sh('settings','get','global',k).decode().strip() for k in keys]
+ assert all(v in ('0','0.0') for v in original)
+ try:
+  for key in keys:sh('settings','put','global',key,'1')
+  assert all(float(sh('settings','get','global',k))==1 for k in keys)
+  print('ANDROID_BACK_ANIMATIONS=1x',flush=True)
+  check_returns(tag)
+ finally:
+  for key,val in zip(keys,original):sh('settings','put','global',key,val)
+
+def check_returns(tag):
  # One real Back. Require the previous details UI, with the player gone,
  # before measuring. Do not navigate to Home to recover orientation.
  watch_back('DETAILS_'+tag)

@@ -171,8 +171,11 @@ jobs:
           fi
           if [[ "$VIVOAPK_TEST_TV" = webos ]]; then
             test "$(grep -c '^LG_WEB_PANEL ' "$RUNNER_TEMP/tv.log")" = 12
-            test "$(grep -c '^LG_PORTRAIT_DISPLAY_FIT portrait-display .* visible=3' "$RUNNER_TEMP/tv.log")" = 5
-            test "$(grep -c '^LG_MOBILE_LIBRARY_FIT .* visible=3' "$RUNNER_TEMP/tv.log")" = 10
+            test "$(grep -c '^LG_PORTRAIT_DISPLAY_FIT portrait-display .* visible=3' "$RUNNER_TEMP/tv.log")" = 9
+            test "$(grep -c '^LG_MOBILE_LIBRARY_FIT .* visible=3' "$RUNNER_TEMP/tv.log")" = 18
+            test "$(grep -c '^LG_ROTATED_TOOLBAR ' "$RUNNER_TEMP/tv.log")" = 14
+            test "$(grep -c '^LG_LANDSCAPE_LAYOUT .* hit=3' "$RUNNER_TEMP/tv.log")" = 14
+            test "$(grep -c '^LG_LANDSCAPE_RETURN .* visible=3' "$RUNNER_TEMP/tv.log")" = 9
           fi
       - name: Keep the tested Tizen directory for local signing
         if: success() && matrix.tv == 'tizen' && matrix.panel == 'FHD' && matrix.stock != '1'
