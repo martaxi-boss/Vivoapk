@@ -163,16 +163,26 @@ async function sample(label,hz) {
       if(prev>=0 && Math.abs(px-prev)>150)changed++
       prev=px
     }
-    return {match,changed,peak,elapsed:Math.round((v.currentTime-start)*1000),frames:v.getVideoPlaybackQuality().totalVideoFrames-frames}
+    return {match,changed,peak,red:prev,elapsed:Math.round((v.currentTime-start)*1000),frames:v.getVideoPlaybackQuality().totalVideoFrames-frames}
   },hz)
   console.log('LG_DECODED',label,JSON.stringify(out))
-  assert(out.match>=15 && out.changed>=1 && out.frames>=20 && out.elapsed>=1500)
+  assert(out.match>=15 && out.frames>=20 && out.elapsed>=1500)
+  // The multitrack control is a fixed test card with a pink swatch.
+  assert(label==='multitrack'?out.red>180:out.changed>=1)
 }
 async function start(kind,id) {
   step(kind+'-details')
   assert(/^[a-zA-Z0-9_-]+$/.test(id))
   const before=stopped
   await frame.evaluate(id=>{location.hash='#/details?id='+id},id)
+  const play=frame.locator('.btnPlay:visible').first()
+  await play.waitFor()
+  const selection=await play.evaluate(n=>{
+    const el=n.closest('.page')?.querySelector('.selectSubtitles')
+    if(!el)return {options:0}
+    return {options:el.options.length, track:/^-?\d+$/.test(el.value)?Number(el.value):null}
+  })
+  console.log('LG_DETAILS',kind,JSON.stringify(selection))
   await enter('.btnPlay')
   step(kind+'-video')
   await frame.waitForFunction(()=>{const v=document.querySelector('video');return v && !v.paused && v.currentTime>0.6},null,{timeout:25000})
@@ -232,6 +242,7 @@ async function play(kind,id) {
 }
 async function multi(id) {
   const before=await start('multitrack',id)
+  await sample('multitrack',440)
   for(const [index,marker] of [[20,'TEST ENGLISH EN-02'],[21,'TESTE PORTUGUES PT-01'],
       [22,'SEGUNDA LEGENDA BRASIL PT02'],[23,'TEST ENGLISH EN-02'],[-1,null],[21,'TESTE PORTUGUES PT-01']]) {
     step('tx3g-'+index)
@@ -242,6 +253,18 @@ async function multi(id) {
     console.log('LG_TX3G_OK',index)
   }
   await stop('multitrack',before)
+}
+async function live(id) {
+  const before=await start('live',id)
+  const clock=()=>frame.evaluate(()=>document.querySelector('video').currentTime)
+  const initial=await clock()
+  await sample('live-start',440)
+  await frame.waitForFunction(t=>document.querySelector('video').currentTime>t+5,initial,{timeout:15000})
+  await sample('live-end',440)
+  const ms=Math.round(((await clock())-initial)*1000)
+  assert(ms>=6500)
+  await stop('live',before)
+  console.log('LG_LIVE_OK elapsedMs='+ms)
 }
 async function run(){
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
@@ -255,6 +278,11 @@ async function run(){
   page=await ctx.newPage()
   page.setDefaultTimeout(10500)
   page.on('pageerror',err=>console.log('LG_PAGE_ERROR',err.name,err.message.match(/reading '([a-zA-Z]{2,30})'/)?.[1]||'other'))
+  page.on('request',req=>{
+    if(req.method()!=='POST' || !new URL(req.url()).pathname.toLowerCase().endsWith('/playbackinfo'))return
+    const choice=req.postDataJSON()?.SubtitleStreamIndex
+    console.log('LG_REQUEST_TEXT',phase,/^-?\d+$/.test(String(choice))?Number(choice):'unspecified')
+  })
   step('webos-connect')
   await page.goto(base+'/lg/index.html')
   await page.locator('#baseurl').fill(base)
@@ -301,7 +329,11 @@ async function run(){
   await play('movie',film.id)
   await play('episode',ep.id)
   await multi(longMenu.id)
-  assert(profileHits>=3 && subtitleReads>=9 && stopped>=3)
+  step('live-channel')
+  const channels=await get('LiveTv/Channels',{AddCurrentProgram:false})
+  assert.equal(channels.length,1)
+  await live(channels[0].id)
+  assert(profileHits>=4 && subtitleReads>=9 && stopped>=4)
   console.log('LG_UI_PLAYBACK_PASS','sessions='+stopped,'textResponses='+subtitleReads,'profiles='+profileHits)
 }
 run().catch(async err=>{

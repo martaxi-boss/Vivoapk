@@ -2,7 +2,7 @@ name: VivoAPK - LG Jellyfin webOS shell and player on Chrome (synthetic)
 on:
   pull_request:
     branches: [main]
-    paths: ['.github/workflows/vivoapk-lg-web.yml', '.github/tests/playback/lg/**', '.github/tests/playback/signals.py', 'docs/PENDING_RELEASE.json']
+    paths: ['.github/workflows/vivoapk-lg-web.yml', '.github/tests/playback/lg/**', '.github/tests/playback/signals.py', '.github/tests/stock/stage_test.go', '.github/tests/stock/prepare.py', '.github/tests/stock/run.sh', 'docs/PENDING_RELEASE.json']
 permissions:
   contents: read
 jobs:
@@ -75,11 +75,15 @@ jobs:
           # test patterns with identifiable text for the LG movie and episode.
           cp "$RUNNER_TEMP/signals/movie.mkv" "$RUNNER_TEMP/media/03-MKV-SUBRIP-controlo.mkv"
           cp "$RUNNER_TEMP/signals/episode.mp4" "$RUNNER_TEMP/media/02-MP4-video-texto-audio.mp4"
+          cp "$RUNNER_TEMP"/signals/part*.ts "$RUNNER_TEMP/media/"
+          export VIVOAPK_STAGE_LIVE=1
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
           bash .github/tests/stock/run.sh | tee "$RUNNER_TEMP/lg.log"
           grep -q '^LG_UI_PLAYBACK_PASS' "$RUNNER_TEMP/lg.log"
+          grep -q '^LG_LIVE_OK' "$RUNNER_TEMP/lg.log"
+          grep -q '^LG_TX3G_OK 22' "$RUNNER_TEMP/lg.log"
           grep -q 'OFFICIAL_FORM_HTTP_STATUS=200' "$RUNNER_TEMP/lg.log"
-          grep -q 'SYNTHETIC_ORIGIN peak=1 .*interleaved=[1-9].*mkv=[1-9]' "$RUNNER_TEMP/lg.log"
+          grep -q 'SYNTHETIC_ORIGIN peak=1 ordered=[1-9].*interleaved=[1-9].*mkv=[1-9]' "$RUNNER_TEMP/lg.log"
       - name: Remove temporary media and browser dependencies
         if: always()
         shell: bash
