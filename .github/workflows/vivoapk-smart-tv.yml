@@ -124,6 +124,10 @@ jobs:
           if [[ "$VIVOAPK_TEST_TV" = tizen ]]; then
             grep -q "^SAMSUNG_SHELL Tizen panel=$VIVOAPK_TEST_PANEL " "$RUNNER_TEMP/tv.log"
             test "$(grep -c '^SAMSUNG_KEY MediaPlayPause 10252' "$RUNNER_TEMP/tv.log")" = 2
+            if [[ "$VIVOAPK_TEST_PANEL" = FHD ]]; then
+              grep -q '^SAMSUNG_PREFERENCE preferFmp4HlsContainer=true' "$RUNNER_TEMP/tv.log"
+              grep -Eq '^SAMSUNG_FORMAT live-.*"output":"mp4"' "$RUNNER_TEMP/tv.log"
+            fi
           fi
           grep -q 'OFFICIAL_FORM_HTTP_STATUS=200' "$RUNNER_TEMP/tv.log"
           grep -q 'SYNTHETIC_ORIGIN peak=1 ordered=[1-9].*interleaved=[1-9].*mkv=[1-9]' "$RUNNER_TEMP/tv.log"

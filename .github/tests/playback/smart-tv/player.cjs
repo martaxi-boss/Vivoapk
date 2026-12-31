@@ -50,7 +50,7 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
       up.on('data',buf=>{if(first.length<16384)first+=buf.subarray(0,16384-first.length).toString()})
       up.on('end',()=>report('PLAYLIST',up.statusCode,
         first.includes('#EXT-X-STREAM-INF')?'master':first.includes('#EXTINF')?'segments':'other',
-        'target='+first.match(/#EXT-X-TARGETDURATION:(\d+)/)?.[1],
+        'target='+(first.match(/#EXT-X-TARGETDURATION:(\d+)/)?.[1]||'-'),
         'parts='+[...first.matchAll(/#EXTINF:([\d.]+)/g)].map(x=>Number(x[1])).slice(0,16).join(','),
         'init='+first.includes('#EXT-X-MAP'),'end='+first.includes('#EXT-X-ENDLIST'),
         'codecs='+(first.match(/CODECS="([a-zA-Z0-9.,-]{1,55})"/)?.[1]||'-')))
@@ -437,6 +437,7 @@ async function run(){
   step('catalogue-episodes')
   const ep=(await get('Shows/'+show.id+'/Episodes'))[0]
   await delay(850)
+  if(shell.configure)await shell.configure(frame,page,step)
   await play('movie',film.id)
   await play('episode',ep.id)
   await multi(longMenu.id)
