@@ -1,0 +1,191 @@
+// An isolated iPhone simulator. Check the noise-free reference signals during
+// playback at the AVPlayer audio tap, and obtain decoded video pixel buffers.
+#import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
+#import <MediaToolbox/MediaToolbox.h>
+#import <stdatomic.h>
+
+static atomic_long hits440, hits880;
+struct Format { AudioStreamBasicDescription asbd; };
+static void tapInit(MTAudioProcessingTapRef tap,void *info,void **store) {
+    *store=calloc(1,sizeof(struct Format));
+}
+static void tapFree(MTAudioProcessingTapRef tap) { free(MTAudioProcessingTapGetStorage(tap)); }
+static void prepare(MTAudioProcessingTapRef tap,CMItemCount maxFrames,const AudioStreamBasicDescription *format) {
+    ((struct Format *)MTAudioProcessingTapGetStorage(tap))->asbd=*format;
+}
+static void releaseTap(MTAudioProcessingTapRef tap) {}
+static void process(MTAudioProcessingTapRef tap,CMItemCount frames,MTAudioProcessingTapFlags flags,
+                    AudioBufferList *buffers,CMItemCount *returned,MTAudioProcessingTapFlags *outFlags) {
+    if (MTAudioProcessingTapGetSourceAudio(tap,frames,buffers,outFlags,NULL,returned)!=noErr) {
+        *returned=0;
+        return;
+    }
+    const AudioStreamBasicDescription f=((struct Format *)MTAudioProcessingTapGetStorage(tap))->asbd;
+    if (*returned<200 || !buffers->mNumberBuffers || f.mFormatID!=kAudioFormatLinearPCM) return;
+    AudioBuffer b=buffers->mBuffers[0];
+    if (!b.mData || f.mBytesPerFrame==0 || b.mDataByteSize/f.mBytesPerFrame<*returned) return;
+    int up=0;
+    double last=0,power=0;
+    for (CMItemCount i=0;i<*returned;i++) {
+        const void *base=(const char *)b.mData+i*f.mBytesPerFrame;
+        double v;
+        if ((f.mFormatFlags & kAudioFormatFlagIsFloat) && f.mBitsPerChannel==32) v=*(const float *)base;
+        else if (f.mBitsPerChannel==16) v=*(const int16_t *)base/32768.0;
+        else return;
+        if (v>0 && last<=0) up++;
+        last=v;
+        power+=v*v;
+    }
+    double hz=up*f.mSampleRate / *returned;
+    if (power / *returned < 0.0001) return;
+    if (fabs(hz-440)<180) atomic_fetch_add(&hits440,*returned);
+    if (fabs(hz-880)<180) atomic_fetch_add(&hits880,*returned);
+}
+
+@interface Playback : UIResponder<UIApplicationDelegate,AVPlayerItemLegibleOutputPushDelegate>
+@property(nonatomic,strong) UIWindow *window;
+@property(nonatomic,strong) AVPlayer *player;
+@property(nonatomic,strong) AVPlayerItemLegibleOutput *sub;
+@property(nonatomic,strong) AVPlayerItemVideoOutput *video;
+@property(nonatomic,strong) AVMediaSelectionGroup *group;
+@property(nonatomic,strong) NSMutableString *log;
+@property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic,copy) NSString *seen;
+@property(nonatomic) int sample, phase, ticks, frames;
+@property(nonatomic) double pauseAt;
+@property(nonatomic) BOOL restored, tapped;
+@end
+
+@implementation Playback
+- (void)write:(NSString*)msg {
+    [self.log appendFormat:@"%@\n",msg];
+    NSURL *docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    [self.log writeToURL:[docs URLByAppendingPathComponent:@"status.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    self.window=[[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window.rootViewController=[[UIViewController alloc] init];
+    [self.window makeKeyAndVisible];
+    self.log=[NSMutableString string];
+    [self open];
+    return YES;
+}
+- (void)open {
+    if (self.sample==5) { [self write:@"IPHONE_AV_PASS"]; return; }
+    self.seen=@"";
+    self.phase=self.ticks=self.frames=0;
+    self.restored=self.tapped=NO;
+    NSString *name=@[@"movie0",@"movie1",@"episode0",@"episode1",@"live"][self.sample];
+    BOOL live=self.sample==4;
+    NSURL *url=live?[NSURL URLWithString:@"http://127.0.0.1:28980/channel.m3u8"]:
+                    [NSBundle.mainBundle URLForResource:name withExtension:@"mp4"];
+    if(!url){ [self write:@"FAIL missing local media"]; return; }
+    AVURLAsset *asset=[AVURLAsset URLAssetWithURL:url options:nil];
+    AVPlayerItem *item=[AVPlayerItem playerItemWithAsset:asset];
+    if (!live) {
+        AVAssetTrack *track=[asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+        if (!track) { [self write:@"FAIL no audio track"]; return; }
+        AVMutableAudioMixInputParameters *ip=[AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
+        MTAudioProcessingTapCallbacks cb={kMTAudioProcessingTapCallbacksVersion_0,NULL,tapInit,tapFree,prepare,releaseTap,process};
+        MTAudioProcessingTapRef tap=NULL;
+        if(MTAudioProcessingTapCreate(kCFAllocatorDefault,&cb,kMTAudioProcessingTapCreationFlag_PostEffects,&tap)!=noErr) {
+            [self write:@"FAIL audio tap"]; return;
+        }
+        ip.audioTapProcessor=tap;
+        CFRelease(tap);
+        AVMutableAudioMix *mix=[AVMutableAudioMix audioMix];
+        mix.inputParameters=@[ip];
+        item.audioMix=mix;
+        self.group=[asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
+        self.sub=[[AVPlayerItemLegibleOutput alloc] init];
+        [self.sub setDelegate:self queue:dispatch_get_main_queue()];
+        [item addOutput:self.sub];
+    }
+    atomic_store(&hits440,0);
+    atomic_store(&hits880,0);
+    self.video=[[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:
+                  @{(id)kCVPixelBufferPixelFormatTypeKey:@(kCVPixelFormatType_32BGRA)}];
+    [item addOutput:self.video];
+    self.player=[AVPlayer playerWithPlayerItem:item];
+    self.player.appliesMediaSelectionCriteriaAutomatically=NO;
+    self.player.automaticallyWaitsToMinimizeStalling=NO;
+    [self write:[NSString stringWithFormat:@"OPEN %@ options=%lu",name,(unsigned long)self.group.options.count]];
+    self.timer=[NSTimer scheduledTimerWithTimeInterval:0.09 target:self selector:@selector(check:) userInfo:nil repeats:YES];
+}
+- (void)legibleOutput:(AVPlayerItemLegibleOutput *)output didOutputAttributedStrings:(NSArray<NSAttributedString *> *)strings nativeSampleBuffers:(NSArray *)samples forItemTime:(CMTime)time {
+    if (output==self.sub && strings.count>0) self.seen=strings.firstObject.string;
+}
+- (void)check:(NSTimer *)timer {
+    AVPlayerItem *item=self.player.currentItem;
+    BOOL live=self.sample==4;
+    int which=self.sample%2;
+    double t=CMTimeGetSeconds(item.currentTime);
+    self.ticks++;
+    if (item.status==AVPlayerItemStatusFailed || self.ticks>400) {
+        [timer invalidate];
+        [self write:[NSString stringWithFormat:@"FAIL phase=%d t=%.2f frames=%d audio=%ld/%ld cue=%@ status=%ld %@",
+            self.phase,t,self.frames,atomic_load(&hits440),atomic_load(&hits880),self.seen,(long)item.status,item.error]];
+        return;
+    }
+    if(item.status!=AVPlayerItemStatusReadyToPlay) return;
+    if(self.phase==0) {
+        if (!live) {
+            if (self.group.options.count!=2) { [self write:@"FAIL missing subtitle choices"]; [timer invalidate]; return; }
+            [item selectMediaOption:self.group.options[which] inMediaSelectionGroup:self.group];
+        }
+        [self.player play];
+        self.phase=1;
+        return;
+    }
+    if ([self.video hasNewPixelBufferForItemTime:item.currentTime]) {
+        CVPixelBufferRef buffer=[self.video copyPixelBufferForItemTime:item.currentTime itemTimeForDisplay:NULL];
+        if (buffer) {
+            if (CVPixelBufferGetWidth(buffer)==320 && CVPixelBufferGetHeight(buffer)==180) self.frames++;
+            CVPixelBufferRelease(buffer);
+        }
+    }
+    if (live) {
+        if (self.frames>=55 && isfinite(t) && t>7 && CMTIME_IS_INDEFINITE(item.duration)) [self close];
+        return;
+    }
+    long pcm=which?atomic_load(&hits880):atomic_load(&hits440);
+    NSString *prefix=[NSString stringWithFormat:@"%@-%@-",self.sample<2?@"movie":@"episode",which?@"B":@"A"];
+    BOOL right=[self.seen containsString:prefix];
+    if (self.phase==1 && t>1.3 && pcm>16000 && right && self.frames>=6) {
+        [self.player pause];
+        [item selectMediaOption:nil inMediaSelectionGroup:self.group];
+        self.phase=2;
+        self.pauseAt=t;
+        self.ticks=0;
+    } else if (self.phase==2 && self.ticks>7) {
+        if (fabs(t-self.pauseAt)>0.2 || [item.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:self.group]!=nil) {
+            [self write:@"FAIL pause/off"]; [timer invalidate]; return;
+        }
+        self.seen=@"";
+        [item selectMediaOption:self.group.options[which] inMediaSelectionGroup:self.group];
+        [self.player seekToTime:CMTimeMake(18,1) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+        [self.player play];
+        self.phase=3;
+    } else if(self.phase==3 && t>=18.5 && right && [self.seen hasSuffix:@"18"]) {
+        self.seen=@"";
+        [self.player seekToTime:CMTimeMake(4,1) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+        self.phase=4;
+    } else if(self.phase==4 && t>=4.6 && t<6 && right && [self.seen hasSuffix:@"04"]) {
+        [self close];
+    }
+}
+- (void)close {
+    [self.timer invalidate];
+    [self.player pause];
+    [self write:[NSString stringWithFormat:@"STOP sample=%d frames=%d pcm440=%ld pcm880=%ld cue=%@",
+        self.sample,self.frames,atomic_load(&hits440),atomic_load(&hits880),self.seen]];
+    [self.player replaceCurrentItemWithPlayerItem:nil];
+    self.player=nil; self.sub=nil; self.group=nil; self.video=nil;
+    self.sample++;
+    [self open];
+}
+@end
+int main(int argc,char **argv) {
+    @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass(Playback.class)); }
+}
