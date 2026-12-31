@@ -107,9 +107,8 @@ def verify():
  adb('reverse','tcp:28096','tcp:'+str(addr.port))
  sh('am','start','-W','-n',pkg+'/.ui.startup.StartupActivity')
  sent=False
- selected=False
- opened=False
- played=False
+ nav=0
+ last_action=0
  last=''
  until=time.monotonic()+145
  while time.monotonic()<until:
@@ -157,17 +156,40 @@ def verify():
    activate(one('use_credentials'))
   elif one('add_user_button') is not None and not sent:
    activate(one('add_user_button'))
-  elif sent and not played and bytext(lambda x:x in ('play','play movie','resume','reproduzir','play from beginning','play from start')) is not None:
-   activate(bytext(lambda x:x in ('play','play movie','resume','reproduzir','play from beginning','play from start')))
-   played=True
-  elif sent and not opened and bytext(lambda x:'03 mkv' in x) is not None:
-   activate(bytext(lambda x:'03 mkv' in x))
-   opened=True
-  elif sent and not selected and bytext(lambda x:x.startswith(('movies','filmes'))) is not None:
-   activate(bytext(lambda x:x.startswith(('movies','filmes'))))
-   selected=True
-  elif sent and bytext(lambda x:x=='skip') is not None:
-   activate(bytext(lambda x:x=='skip'))
+  elif sent and ns and time.monotonic()-last_action>4:
+   # Televisions focus a Leanback row independently of touch. Use the same
+   # DPAD and media buttons as the remote. The only movie is the local MKV.
+   def focused_text(word):
+    return any(n.get("focused")=="true" and any(word in norm(label(k)) for k in n.iter("node")) for n in ns)
+   movie=bytext(lambda x:'03 mkv' in x)
+   play=bytext(lambda x:x in ('play','play movie','resume','reproduzir','play from beginning','play from start'))
+   home=bytext(lambda x:x in ('home','movies','filmes','tv shows')) is not None
+   print("TV_FOCUS",nav,"home",home,"movie",movie is not None,"play",play is not None,
+         "tile",focused_text('03 mkv'),"library",focused_text('movies'),
+         "focus",[(ident(x),x.get("class","").split('.')[-1],bbox(x)) for x in ns if x.get("focused")=="true"][:3],flush=True)
+   if play is not None and not home and nav<7:
+    key("MEDIA_PLAY")
+   elif movie is not None and nav<7:
+    if nav==0 and home and not focused_text('03 mkv'):
+     key("DPAD_DOWN")
+     time.sleep(1.0)
+     key("MEDIA_PLAY")
+    elif nav in (1,4):
+     key("DPAD_CENTER")
+    elif nav==3:
+     tap(movie)
+     time.sleep(1)
+     key("MEDIA_PLAY")
+    else:key("MEDIA_PLAY")
+   elif home and nav==0:
+    key("DPAD_CENTER")
+   elif bytext(lambda x:x=='skip') is not None:
+    activate(bytext(lambda x:x=='skip'))
+   else:
+    time.sleep(.5)
+    continue
+   nav+=1
+   last_action=time.monotonic()
   time.sleep(1.0)
  raise RuntimeError('TV controls timed out')
 try:
