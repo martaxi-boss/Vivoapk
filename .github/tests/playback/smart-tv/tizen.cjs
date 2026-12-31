@@ -4,6 +4,9 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
+const panel=process.env.VIVOAPK_TEST_PANEL
+assert(['FHD','UHD'].includes(panel))
+const uhd=panel==='UHD'
 const dir = path.join(process.env.RUNNER_TEMP,'tizen')
 const version = fs.readFileSync(path.join(dir,'config.xml'),'utf8')
   .match(/<widget\b[^>]*\bversion="([0-9.]+)"/)[1]
@@ -17,7 +20,7 @@ function serve(u,res) {
   // The SDK resolves $WEBAPIS locally on the TV.
   if(u.pathname==='/www/$WEBAPIS/webapis/webapis.js') {
     res.writeHead(200,{'Content-Type':'application/javascript'})
-    res.end('window.webapis={productinfo:{is8KPanelSupported:()=>false,isUdPanelSupported:()=>false}}')
+    res.end('window.webapis={productinfo:{is8KPanelSupported:()=>false,isUdPanelSupported:()=>'+uhd+'}}')
     return true
   }
   const file=files.get(u.pathname)
@@ -54,17 +57,17 @@ async function connect(page,base,step) {
   step('tizen-launch')
   await page.goto(base+'/index.html')
   await page.waitForURL(u=>u.pathname.startsWith('/www/'))
-  await page.waitForFunction(()=>window.NativeShell?.AppHost?.screen?.()?.width===1920)
-  const ready=await page.evaluate(()=>{
+  await page.waitForFunction(width=>window.NativeShell?.AppHost?.screen?.()?.width===width,uhd?3840:1920)
+  const ready=await page.evaluate(height=>{
     const host=window.NativeShell.AppHost
     return window.appMode==='cordova' && host.appName()==='Jellyfin for Tizen' &&
-      host.deviceName()==='Samsung Smart TV' && host.screen().height===1080 &&
+      host.deviceName()==='Samsung Smart TV' && host.screen().height===height &&
       ['MediaPlay','MediaPause','MediaStop','MediaRewind','MediaFastForward',
        'MediaTrackPrevious','MediaTrackNext'].every(window.testRemoteRegistered) &&
       !document.cookie.includes('__Host-VivoText=')
-  })
+  },uhd?2160:1080)
   assert(ready)
-  console.log('SAMSUNG_SHELL Tizen display=1920x1080 registered=7 hostedExtension=false')
+  console.log('SAMSUNG_SHELL Tizen panel='+panel,'ui=1920x1080 registered=7 hostedExtension=false')
   return page.mainFrame()
 }
 

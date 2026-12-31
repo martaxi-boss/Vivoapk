@@ -41,13 +41,19 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
   const forward=http.request({hostname:'127.0.0.1',port:root.port,path:u.pathname+u.search,
     method:req.method,headers},up=>{
     if(route.includes('/live/') && /\.(ts|m4s)$/.test(route) && [200,206].includes(up.statusCode))liveSegments++
+    if(phase.startsWith('live-') && /\.(m3u8|ts|m4s|mp4)$/.test(route)){
+      report('MEDIA',path.extname(route),up.statusCode,Number(up.headers['content-length']||0))
+    }
     if(/\.m3u8$/.test(route) && phase.startsWith('live-')){
       // Record only the kind of response and status, never paths, tokens or headers.
       let first=''
-      up.on('data',buf=>{if(first.length<2048)first+=buf.subarray(0,2048).toString()})
+      up.on('data',buf=>{if(first.length<16384)first+=buf.subarray(0,16384-first.length).toString()})
       up.on('end',()=>report('PLAYLIST',up.statusCode,
         first.includes('#EXT-X-STREAM-INF')?'master':first.includes('#EXTINF')?'segments':'other',
-        'init='+first.includes('#EXT-X-MAP'),'end='+first.includes('#EXT-X-ENDLIST')))
+        'target='+first.match(/#EXT-X-TARGETDURATION:(\d+)/)?.[1],
+        'parts='+[...first.matchAll(/#EXTINF:([\d.]+)/g)].map(x=>Number(x[1])).slice(0,16).join(','),
+        'init='+first.includes('#EXT-X-MAP'),'end='+first.includes('#EXT-X-ENDLIST'),
+        'codecs='+(first.match(/CODECS="([a-zA-Z0-9.,-]{1,55})"/)?.[1]||'-')))
     }
     if(up.statusCode>=400 && !route.includes('image')){
       report('REPLY',route.split('/')[1].replace(/[^a-z]/g,'').slice(0,14),up.statusCode)
@@ -330,6 +336,21 @@ async function run(){
   })
   await shell.prepare(ctx)
   page=await ctx.newPage()
+  const media=await ctx.newCDPSession(page)
+  media.on('Media.playerErrorsRaised',({errors})=>{
+    const codes=e=>[/^[A-Za-z0-9_]{1,60}$/.test(e.errorType||e.group)?e.errorType||e.group:'player',
+      e.code,...(e.stack||[]).map(f=>String(f.fileName||'').match(/[a-z_]+\.cc$/)?.[0]||'-'),...(e.cause||[]).map(codes)]
+    report('DECODER',phase,JSON.stringify(errors.map(codes)))
+  })
+  media.on('Media.playerMessagesLogged',({messages})=>{
+    if(!phase.startsWith('live-'))return
+    const terms=/\b(?:hls|parse|unsupported|rendition|buffer|empty|duration|target|codec|playlist|segment|timestamp|stream|audio|video|failed|append|manifest|demuxer|invalid|error|decode|stall|insufficient|exhausted|aborted|unexpected|pipeline|PIPELINE_ERROR_[A-Z_]+|DEMUXER_ERROR_[A-Z_]+)\b/gi
+    for(const msg of messages){
+      const reason=msg.message.match(terms)
+      if(reason)report('PLAYER',msg.level,reason.slice(0,14).join(','))
+    }
+  })
+  await media.send('Media.enable')
   page.setDefaultTimeout(10500)
   await page.addInitScript(()=>{
     window.addEventListener('error',e=>{
@@ -342,6 +363,12 @@ async function run(){
     if(req.method()!=='POST' || !new URL(req.url()).pathname.toLowerCase().endsWith('/playbackinfo'))return
     const choice=req.postDataJSON()?.SubtitleStreamIndex
     report('REQUEST_TEXT',phase,/^-?\d+$/.test(String(choice))?Number(choice):'unspecified')
+  })
+  page.on('requestfailed',req=>{
+    const route=new URL(req.url()).pathname
+    if(phase.startsWith('live-') && /\.(m3u8|ts|m4s|mp4)$/i.test(route)){
+      report('MEDIA_FAIL',path.extname(route),req.failure()?.errorText?.match(/^net::ERR_[A-Z_]+$/)?.[0]||'other')
+    }
   })
   page.on('response',async response=>{
     const req=response.request()
