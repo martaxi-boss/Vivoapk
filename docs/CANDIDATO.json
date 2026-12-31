@@ -4,28 +4,28 @@
   "status": "INSTALLED_ACTIVE",
   "canonical_branch": "main",
   "candidate_branch": "main",
-  "source_commit": "4be1635cd256b323b5ccc556b6c14789792e51b9",
-  "native_tree": "2b1e8aabc381658559fa0b967dd4e813fe475370",
+  "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+  "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
   "upstream": {
     "version": "v0.101.1",
     "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
     "license": "MIT"
   },
-  "ci_run": 52851557211,
-  "ci_head_commit": "ac3d4773c240667229b8f7c05aa07d5994b8d479",
-  "smoke_commit": "ac3d4773c240667229b8f7c05aa07d5994b8d479",
-  "smoke_run": 52851557211,
-  "delivery_commit": "ac3d4773c240667229b8f7c05aa07d5994b8d479",
-  "delivery_run": 52851557211,
+  "ci_run": 52876493070,
+  "ci_head_commit": "b9fbfe7c8517fd32bb86b9810429fa6405ed8f2f",
+  "smoke_commit": "b9fbfe7c8517fd32bb86b9810429fa6405ed8f2f",
+  "smoke_run": 52876493070,
+  "delivery_commit": "b9fbfe7c8517fd32bb86b9810429fa6405ed8f2f",
+  "delivery_run": 52876493070,
   "package": {
-    "artifact_id": 18284547113,
-    "sha256": "6cc18f621ec3dc28870fa7f49146a11433453d668a6c321e0a8dea84d0057488",
-    "zip_bytes": 22587423,
-    "binary_sha256": "92cf7356e611cd01cba9ff70e0607677df18266786e4a94e7b63de97ce17f6c5",
-    "binary_bytes": 63262880,
-    "release_tag": "vivoapk-acceptance-4be1635",
+    "artifact_id": 18295142927,
+    "sha256": "f8877f72de873ff1b5257da67a12bbf2ae06b3cc8d9e9f53c5db389218036eac",
+    "zip_bytes": 22590076,
+    "binary_sha256": "fa0ebe6ea96ef03f3af1284694382b6ed1c25cdef13d418a765eb6df9b3dc99a",
+    "binary_bytes": 63279264,
+    "release_tag": "vivoapk-acceptance-88ce303",
     "asset": "candidate.zip",
-    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-4be1635"
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-88ce303"
   },
   "web": {
     "version": "12.4",
@@ -51,38 +51,38 @@
     "checkout_present": false,
     "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
     "installation_evidence": "docs/RECIBO_INSTALACAO.json",
-    "installation_date": "2026-12-30",
+    "installation_date": "2026-12-31",
     "independent_hygiene_current": "PASS",
     "catalogue": {
       "users": 2,
-      "devices": 2,
-      "movies": 25135,
-      "series": 5960,
-      "channels": 6055,
+      "devices": 4,
+      "movies": 25141,
+      "series": 5962,
+      "channels": 6065,
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2026-12-30T23:02:31.775199+00:00",
-    "hygiene_run": 52858214362,
+    "catalogue_snapshot_at": "2026-12-31T01:56:09.697812+00:00",
+    "hygiene_run": 52882346192,
     "temporary_delivery_removed": true,
-    "vps_update_run": 52857929271,
+    "vps_update_run": 52881433816,
     "latest_physical_audit": {
-      "run": 52858214362,
-      "artifact": 18284703041,
-      "timestamp_utc": "2026-12-30T23:02:31.775199+00:00",
+      "run": 52882346192,
+      "artifact": 18294678710,
+      "timestamp_utc": "2026-12-31T01:56:09.697812+00:00",
       "status": "PASS",
       "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
   },
   "recovery": {
-    "source_commit": "67d0f24fd4fca4c3eb8dd0570fe667c16289a495",
-    "native_tree": "46c5fc995802043bee29d09a6099925a2f75fe5f",
-    "binary_sha256": "915ef36ec5ae4ec0842a0dea8c82f4ebece2539040eb6298caed84114486f2b0",
-    "manifest": "archive/67d0f24/CANDIDATO.json",
-    "preservation_receipt": "archive/67d0f24/RECIBO_CONSOLIDACAO.json",
-    "release_tag": "vivoapk-acceptance-67d0f24",
+    "source_commit": "4be1635cd256b323b5ccc556b6c14789792e51b9",
+    "native_tree": "2b1e8aabc381658559fa0b967dd4e813fe475370",
+    "binary_sha256": "92cf7356e611cd01cba9ff70e0607677df18266786e4a94e7b63de97ce17f6c5",
+    "manifest": "archive/4be1635/CANDIDATO.json",
+    "preservation_receipt": "archive/4be1635/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-4be1635",
     "verified": true,
-    "verified_by": 52858214362
+    "verified_by": 52882346192
   },
   "real_client_acceptance": "NOT_RUN",
   "installation_request": "COMPLETED",
@@ -90,19 +90,21 @@
   "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
   "github_hygiene": {
     "completed_request_removed": true,
-    "vps_cleanup_commit": "669e6d1b2be9a580ae771abcb02490c42c134d7c",
+    "vps_cleanup_commit": "e464a8762ce8a94020aa1dfce97531f3faf4e85f",
     "validated_release_consumed": true
   },
   "installed_correction": {
-    "source_commit": "4be1635cd256b323b5ccc556b6c14789792e51b9",
-    "native_tree": "2b1e8aabc381658559fa0b967dd4e813fe475370",
+    "source_commit": "88ce3038bf03058860a62edc06155e26091b5d30",
+    "native_tree": "8477927f023a40405d0499a77b32b1c39771865b",
     "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
-    "scope": "Match Android 2.7.3 embedded SubRip group order for a trailing V_MS/VFW/FOURCC MPNG video in Matroska. Keep the physical stream IDs for extraction and SRT URLs. Preserve device-specific track preferences, MP4, native Apple playback and sign-in.",
+    "scope": "Serve authorized timed text from an existing HLS remux to the hosted Jellyfin Web player. Preserve stock Android embedded subtitles, desktop stream selection, Apple HLS renditions, full files and grants.",
     "installed": true,
-    "validation_run": 52851557211,
-    "release_tag": "vivoapk-acceptance-4be1635",
+    "validation_run": 52876493070,
+    "release_tag": "vivoapk-acceptance-88ce303",
     "limitations": [
-      "Playback with live subscriber media on physical clients remains unverified."
+      "Physical devices and standalone desktop applications were not accessed. TV results cover negotiated profiles only.",
+      "The authenticated MP4 was 55m04s. The separate 54m24s layout was covered by a synthetic equivalent.",
+      "Recoverable HLS buffering events occurred during the authenticated browser test."
     ]
   }
 }

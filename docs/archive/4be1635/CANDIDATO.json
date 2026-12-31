@@ -1,0 +1,108 @@
+{
+  "schema": 2,
+  "project": "VivoAPK",
+  "status": "INSTALLED_ACTIVE",
+  "canonical_branch": "main",
+  "candidate_branch": "main",
+  "source_commit": "4be1635cd256b323b5ccc556b6c14789792e51b9",
+  "native_tree": "2b1e8aabc381658559fa0b967dd4e813fe475370",
+  "upstream": {
+    "version": "v0.101.1",
+    "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+    "license": "MIT"
+  },
+  "ci_run": 52851557211,
+  "ci_head_commit": "ac3d4773c240667229b8f7c05aa07d5994b8d479",
+  "smoke_commit": "ac3d4773c240667229b8f7c05aa07d5994b8d479",
+  "smoke_run": 52851557211,
+  "delivery_commit": "ac3d4773c240667229b8f7c05aa07d5994b8d479",
+  "delivery_run": 52851557211,
+  "package": {
+    "artifact_id": 18284547113,
+    "sha256": "6cc18f621ec3dc28870fa7f49146a11433453d668a6c321e0a8dea84d0057488",
+    "zip_bytes": 22587423,
+    "binary_sha256": "92cf7356e611cd01cba9ff70e0607677df18266786e4a94e7b63de97ce17f6c5",
+    "binary_bytes": 63262880,
+    "release_tag": "vivoapk-acceptance-4be1635",
+    "asset": "candidate.zip",
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-4be1635"
+  },
+  "web": {
+    "version": "12.4",
+    "artifact_id": 15556704676,
+    "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0",
+    "original_expires_at": "2026-12-09T00:48:50Z",
+    "durable_release": {
+      "tag": "vivoapk-acceptance-164633f",
+      "asset": "official-web.zip",
+      "url": "https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-164633f/official-web.zip",
+      "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
+    }
+  },
+  "ffmpeg": {
+    "version": "9.1-7-gb19b76de55",
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz",
+    "sha256": "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+  },
+  "runtime": {
+    "service": "vivoapk-bridge.service",
+    "schema": "vivoapk_native",
+    "public_address": "https://serveriptv.duckdns.org",
+    "checkout_present": false,
+    "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
+    "installation_evidence": "docs/RECIBO_INSTALACAO.json",
+    "installation_date": "2026-12-30",
+    "independent_hygiene_current": "PASS",
+    "catalogue": {
+      "users": 2,
+      "devices": 2,
+      "movies": 25135,
+      "series": 5960,
+      "channels": 6055,
+      "programmes": 0,
+      "migrations": 8
+    },
+    "catalogue_snapshot_at": "2026-12-30T23:02:31.775199+00:00",
+    "hygiene_run": 52858214362,
+    "temporary_delivery_removed": true,
+    "vps_update_run": 52857929271,
+    "latest_physical_audit": {
+      "run": 52858214362,
+      "artifact": 18284703041,
+      "timestamp_utc": "2026-12-30T23:02:31.775199+00:00",
+      "status": "PASS",
+      "receipt": "docs/RECIBO_CONSOLIDACAO.json"
+    }
+  },
+  "recovery": {
+    "source_commit": "67d0f24fd4fca4c3eb8dd0570fe667c16289a495",
+    "native_tree": "46c5fc995802043bee29d09a6099925a2f75fe5f",
+    "binary_sha256": "915ef36ec5ae4ec0842a0dea8c82f4ebece2539040eb6298caed84114486f2b0",
+    "manifest": "archive/67d0f24/CANDIDATO.json",
+    "preservation_receipt": "archive/67d0f24/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-67d0f24",
+    "verified": true,
+    "verified_by": 52858214362
+  },
+  "real_client_acceptance": "NOT_RUN",
+  "installation_request": "COMPLETED",
+  "new_installation_authorized": false,
+  "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
+  "github_hygiene": {
+    "completed_request_removed": true,
+    "vps_cleanup_commit": "669e6d1b2be9a580ae771abcb02490c42c134d7c",
+    "validated_release_consumed": true
+  },
+  "installed_correction": {
+    "source_commit": "4be1635cd256b323b5ccc556b6c14789792e51b9",
+    "native_tree": "2b1e8aabc381658559fa0b967dd4e813fe475370",
+    "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
+    "scope": "Match Android 2.7.3 embedded SubRip group order for a trailing V_MS/VFW/FOURCC MPNG video in Matroska. Keep the physical stream IDs for extraction and SRT URLs. Preserve device-specific track preferences, MP4, native Apple playback and sign-in.",
+    "installed": true,
+    "validation_run": 52851557211,
+    "release_tag": "vivoapk-acceptance-4be1635",
+    "limitations": [
+      "Playback with live subscriber media on physical clients remains unverified."
+    ]
+  }
+}

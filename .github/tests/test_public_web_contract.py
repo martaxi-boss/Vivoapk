@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from check_public_web import analyze, git_blob, ANCHORS, OBSOLETE, OPEN, CLOSE, MAX_PAGE_BYTES, SCRIPT
+from check_public_web import TEXT_OPEN, TEXT_SCRIPT, check_text_script, analyze, git_blob, ANCHORS, OBSOLETE, OPEN, CLOSE, MAX_PAGE_BYTES, SCRIPT
 
 POLYFIN = b'<script src="polyfin.js?v=fixture"></script>'
 
@@ -14,6 +14,17 @@ def page(source):
 class PublicWebContractTests(unittest.TestCase):
     def setUp(self):
         self.source = b"\n".join(ANCHORS) + b"\n"
+
+    def test_hosted_text_script(self):
+        src = TEXT_SCRIPT.read_bytes()
+        tag = TEXT_OPEN + src + CLOSE
+        html = page(self.source).replace(b"</head>", tag + b"</head>")
+        self.assertTrue(check_text_script(html, src)["pass"])
+        for bad in (html.replace(tag, b""), html.replace(tag, tag + tag),
+                    html.replace(tag, tag[:-1]), html.replace(tag, TEXT_OPEN + b" " + src + CLOSE),
+                    html + bytes(MAX_PAGE_BYTES)):
+            with self.subTest(length=len(bad)):
+                self.assertFalse(check_text_script(bad, src)["pass"])
 
     def test_exact_bytes(self):
         self.assertTrue(analyze(page(self.source), self.source)["pass"])

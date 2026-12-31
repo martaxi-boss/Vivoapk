@@ -97,10 +97,29 @@ def public_page():
             raise ValueError("public response too large")
         return page
 
+TEXT_SCRIPT = SCRIPT.with_name("vivoapk-text-web.js")
+TEXT_OPEN = b'<script id="vivoapkWebText">'
+
+
+def check_text_script(page, expected):
+    tail = page.partition(TEXT_OPEN)[2]
+    actual, close, _ = tail.partition(CLOSE)
+    return {
+        "bytes": len(actual),
+        "sha256": hashlib.sha256(actual).hexdigest(),
+        "git_blob": git_blob(actual),
+        "pass": bool(expected and close and len(page) <= MAX_PAGE_BYTES
+                     and page.count(TEXT_OPEN) == 1 and actual == expected),
+    }
+
+
 def main():
     try:
         source = SCRIPT.read_bytes()
-        result = analyze(public_page(), source)
+        page = public_page()
+        result = analyze(page, source)
+        result["web_text"] = check_text_script(page, TEXT_SCRIPT.read_bytes())
+        result["pass"] = result["pass"] and result["web_text"]["pass"]
     except (OSError, ValueError, urllib.error.URLError, ssl.SSLError) as exc:
         # Never output the page, headers, request URL parameters or exception text.
         result = {"pass": False, "error_type": type(exc).__name__}
