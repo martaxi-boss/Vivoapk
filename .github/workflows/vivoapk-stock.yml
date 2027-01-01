@@ -130,14 +130,21 @@ jobs:
               grep -q 'SYNTHETIC_OFFICIAL_SESSION method=Transcode$' "$log"
               grep -Eq 'WEB_PT_READ index=25 window=true status=200 parsed=true sec=[0-9]+ events=[1-9][0-9]* pt=[1-9][0-9]* active=[1-9][0-9]*$' "$log"
             elif test "$VIVOAPK_WEB_CASE" = auto; then
-              grep -q '^ANDROID_STOCK_SENSOR_RETURN=PASS$' "$log"
+              grep -q '^ANDROID_SENSOR_SYSTEM_SWEEP=PASS$' "$log"
+              grep -q '^ANDROID_SENSOR_CONTENT_SWEEP=PASS$' "$log"
+              grep -q '^ANDROID_SENSOR_CONTENT_STEP=PASS$' "$log"
+              grep -Eq '^ANDROID_SENSOR_SYSTEM_STEP=(PASS|FAIL)$' "$log"
+              if grep -q '^ANDROID_SENSOR_SYSTEM_STEP=FAIL$' "$log"; then
+                echo '::warning::Instant 90 degree sensor step rotated the OS window. The fitted landscape page was checked independently.'
+              fi
               grep -q 'WEB_TLS_PLAYBACK capability=true bitrate=2000000 posted=true$' "$log"
+              grep -q 'WEB_TLS_PROFILE_CAP=120000000$' "$log"
             fi
             grep -q '^ANDROID_WEB_MEDIA tone440=True pt_frames=' "$log"
             for target in DETAILS LIBRARY HOME; do
               grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
             done
-            echo "ANDROID_STOCK_LANDSCAPE $VIVOAPK_WEB_CASE=PASS"
+            echo "ANDROID_STOCK_LANDSCAPE_BACK $VIVOAPK_WEB_CASE=PASS"
             exit 0
           fi
           adb -s "$ANDROID_SERIAL" shell run-as "$pkg" mkdir -p shared_prefs

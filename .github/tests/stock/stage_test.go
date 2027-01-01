@@ -322,6 +322,8 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
         }
         c, e := r.Cookie("__Host-VivoText")
         t.Logf("WEB_TLS_PLAYBACK capability=%t bitrate=%d posted=%t", e == nil && c.Value == "1", posted.MaxStreamingBitrate.value, err == nil)
+        var caps struct { DeviceProfile struct { MaxStreamingBitrate int64 } }
+        if json.Unmarshal(requestBody,&caps)==nil { t.Logf("WEB_TLS_PROFILE_CAP=%d",caps.DeviceProfile.MaxStreamingBitrate) }
    }
    if json.Unmarshal(requestBody,&params)==nil {
     if quality!="" && params.DeviceProfile.Name=="Jellyfin for Android" {

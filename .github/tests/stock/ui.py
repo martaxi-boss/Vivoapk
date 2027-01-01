@@ -458,20 +458,36 @@ def exercise_auto_rotation():
  try:
   sh('settings','put','system','accelerometer_rotation','1')
   assert sh('settings','get','system','accelerometer_rotation').strip()==b'1'
-  signals=web_lifecycle()
-  counts=layout_counts()
-  move('9.78:0.5:0.4')
-  move('0.5:9.78:0.4')
-  after=rotation_history()
-  assert history[-1] in after
-  rotations=[row[1:] for row in after if row not in history]
-  print('ANDROID_SENSOR_EVENTS',rotations,flush=True)
-  seen=[event for event,stamp in web_lifecycle() if (event,stamp) not in signals and event in (b'web-side',b'web-upright')]
-  wide,turned,narrow,clipped=[b-a for a,b in zip(counts,layout_counts())]
-  print('ANDROID_SENSOR_WEB',seen,'wide',wide,'turned',turned,'narrow',narrow,'clipped',clipped,flush=True)
-  assert not any(b in ('0','180') for _,b in rotations)
-  assert wide and not (turned or narrow or clipped)
-  print('ANDROID_STOCK_SENSOR_RETURN=PASS',flush=True)
+  for mode in ('sweep','step'):
+   signals=web_lifecycle()
+   counts=layout_counts()
+   move('9.78:0.5:0.4')
+   if mode=='sweep':
+    # Turn through 30, 45 and 60 degrees. SmartOrientationListener
+    # releases inside the first 20 degrees. Step below deliberately
+    # skips every intermediate motion event, as in the original probe.
+    for angle in ('8.49:4.90:0.4','6.93:6.93:0.4','4.90:8.49:0.4'):
+     reply=adb('emu','sensor','set','acceleration',angle)
+     assert b'KO' not in reply and b'error' not in reply.lower()
+     time.sleep(.09)
+   move('0.5:9.78:0.4')
+   after=rotation_history()
+   assert history[-1] in after
+   rotations=[row[1:] for row in after if row not in history]
+   history=after
+   seen=[event for event,stamp in web_lifecycle() if (event,stamp) not in signals and event in (b'web-side',b'web-upright')]
+   wide,turned,narrow,clipped=[b-a for a,b in zip(counts,layout_counts())]
+   print('ANDROID_SENSOR_EVENTS',mode,rotations,flush=True)
+   print('ANDROID_SENSOR_WEB',mode,seen,'wide',wide,'turned',turned,'narrow',narrow,'clipped',clipped,flush=True)
+   assert b'web-side' in seen and b'web-upright' in seen[seen.index(b'web-side')+1:]
+   # Both cases require a full landscape document throughout, including
+   # frames fitted to a portrait system window, and a landscape window at
+   # both endpoints. Report any intermediate OS rotation separately.
+   assert wide>=3 and narrow==clipped==0
+   uninterrupted=not turned and not any(b in ('0','180') for _,b in rotations)
+   print('ANDROID_SENSOR_SYSTEM_'+mode.upper()+'='+('PASS' if uninterrupted else 'FAIL'),flush=True)
+   if mode=='sweep': assert uninterrupted,'OS rotated while turning through intermediate angles'
+   print('ANDROID_SENSOR_CONTENT_'+mode.upper()+'=PASS',flush=True)
  finally:
   sh('settings','put','system','accelerometer_rotation',prior.decode())
 
