@@ -234,6 +234,13 @@ def open_item(tag,web=False):
    if season is not None:tap(season);time.sleep(.4)
    ns=tree();ep=choose(ns,square(lambda s:('texto antes' in s or 'episode 1' in s) and 'caso' not in s))
    if ep is not None:tap(ep)
+ if web:
+  until=time.monotonic()+14
+  while time.monotonic()<until:
+   if any(event==b'web-pt' for event,_ in web_lifecycle()):break
+   time.sleep(.3)
+  else:raise RuntimeError('Web details picker did not select Portuguese SubRip')
+  print('ANDROID_WEB_PT_SELECTED=22',flush=True)
  play=find(square(is_play),15,'official Play')
  start=time.monotonic();tap(play)
  while time.monotonic()-start<40:
@@ -297,6 +304,8 @@ def hosted_menu():
   prefs=Path(__file__).with_name('network_fixture.js').read_text().replace('MODE_TAG',mode)
   assert '</script' not in prefs.lower() and '<head>' in html
   html=html.replace('<head>','<head><script>'+prefs+'</script>',1)
+ if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
+  probe+="\n;"+Path(__file__).with_name('web_audio.js').read_text()
  assert '</script' not in probe.lower()
  scripts+='<script id="test-only-layout">'+probe+'</script>'
  if 'vivoapkChannelsOnly' not in html:
@@ -340,7 +349,7 @@ def web_lifecycle():
  # This debug build forwards console messages to the WebView tag. Read only
  # fixed event labels from the synthetic page, never URLs, fields or log lines.
  raw=adb('shell',"logcat -d -b main -v epoch -s WebView:I | grep -F 'LAYOUT_PROBE '",check=False)
- return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video) (\d{13})\b',raw)
+ return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone) (\d{13})\b',raw)
 
 def navigation_evidence(where,history,signals):
  after=rotation_history()
@@ -452,7 +461,19 @@ open_library(False)
 if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
  assert os.environ.get('VIVOAPK_STAGE_MKV')=='1'
  open_item('mkv',web=True)
+ # Decode the marker from the composited screen, independently of the DOM.
+ until=time.monotonic()+20
+ matches=0
+ heard=False
+ while time.monotonic()<until:
+  im=screenshot()
+  matches=matches+1 if rendered(im) and ocr(im,mkv=True)=='pt' else 0
+  heard=heard or any(event==b'web-tone' for event,_ in web_lifecycle())
+  if matches>=3 and heard:break
+  time.sleep(.25)
+ print(f'ANDROID_WEB_MEDIA tone440={heard} pt_frames={matches}',flush=True)
  back_from_player('WEB_MKV')
+ if not heard or matches<3:raise RuntimeError('Web audio and visible PT not both confirmed')
  sys.exit(0)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  open_item("ordered")

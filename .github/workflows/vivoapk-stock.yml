@@ -142,6 +142,9 @@ jobs:
             adb -s "$ANDROID_SERIAL" shell -T "run-as $pkg sh -c 'set -Ce; cat > shared_prefs/${pkg}_preferences.xml'"
           VIVOAPK_TEST_ANDROID_WEB=1 VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/webplayer.log"
           grep -q '^ANDROID_WEB_PLAYER_COLOUR_FRAME=PASS' "$RUNNER_TEMP/webplayer.log"
+          grep -q '^ANDROID_WEB_PT_SELECTED=22$' "$RUNNER_TEMP/webplayer.log"
+          grep -q 'APK_SUBTITLE_INDEX=22$' "$RUNNER_TEMP/webplayer.log"
+          grep -q '^ANDROID_WEB_MEDIA tone440=True pt_frames=' "$RUNNER_TEMP/webplayer.log"
           for target in DETAILS LIBRARY HOME; do
             grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_WEB_MKV=PASS" "$RUNNER_TEMP/webplayer.log"
           done
