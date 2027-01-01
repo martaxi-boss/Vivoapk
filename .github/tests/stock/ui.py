@@ -489,7 +489,7 @@ if quality:
  track("mkv","pt")
  visible=observe_mkv("pt")
  print(f'ANDROID_QUALITY_SCREEN mode={quality} off={disabled} pt={visible}',flush=True)
- if not disabled or (quality=="4m" and not visible):raise RuntimeError("quality test failed")
+ if not disabled or (quality in ("4m","auto") and not visible):raise RuntimeError("quality test failed")
  sh('input','keyevent','KEYCODE_BACK')
  time.sleep(2)
  sys.exit(0)
