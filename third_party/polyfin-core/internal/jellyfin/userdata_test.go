@@ -137,6 +137,94 @@ func TestPlaybackReportsMoveTheResumePoint(t *testing.T) {
 	tr.user2(t)
 }
 
+func TestEarlyReportsKeepAnExistingResumePoint(t *testing.T) {
+	t.Parallel()
+	tr := newTracking(t)
+	for _, id := range []string{tr.movie, tr.episodes[0]} {
+		report := func(path string, seconds int64, paused bool) {
+			t.Helper()
+			tr.report(t, "/Sessions/Playing"+path, map[string]any{
+				"ItemId": id, "PositionTicks": seconds * 10_000_000, "IsPaused": paused,
+			})
+		}
+		check := func(seconds int64) {
+			t.Helper()
+			if got := tr.userData(t, id).PlaybackPositionTicks; got != seconds*10_000_000 {
+				t.Fatalf("resume point %d ticks, want %d seconds", got, seconds)
+			}
+			if got := slices.Contains(tr.list(t, "/UserItems/Resume"), id); got != (seconds > 0) {
+				t.Fatalf("Continue Watching contains item: %v, resume point %d", got, seconds)
+			}
+		}
+		report("", 0, false)
+		report("/Stopped", 42, false)
+		check(0)
+		report("", 0, false)
+		report("/Stopped", 1200, false)
+		check(1200)
+		report("", 0, false)
+		report("/Progress", 0, false)
+		check(1200)
+		report("/Progress", 42, true)
+		check(1200)
+		tr.report(t, "/Sessions/Playing/Stopped", map[string]any{"ItemId": id})
+		check(1200)
+		report("", 0, false)
+		report("/Stopped", 42, false)
+		check(1200)
+		// A genuine rewind past the resume threshold can move the point
+		// back. Removing it explicitly must still work.
+		report("/Progress", 600, false)
+		check(600)
+		report("/Stopped", 601, false)
+		tr.mark(t, http.MethodDelete, "/Polyfin/UserItems/"+id+"/Resume")
+		report("/Progress", 42, false)
+		check(0)
+	}
+}
+
+func TestSecondStopWithoutPositionKeepsMovieAndEpisode(t *testing.T) {
+	t.Parallel()
+	tr := newTracking(t)
+	for _, id := range []string{tr.movie, tr.episodes[0]} {
+		report := func(path string, millis int64) {
+			t.Helper()
+			body := map[string]any{"ItemId": id}
+			if millis >= 0 {
+				body["PositionTicks"] = millis * 10_000
+			}
+			tr.report(t, "/Sessions/Playing"+path, body)
+		}
+		check := func(wantMillis int64) {
+			t.Helper()
+			d := tr.userData(t, id)
+			if d.Played || d.PlaybackPositionTicks != wantMillis*10_000 || !slices.Contains(tr.list(t, "/UserItems/Resume?mediaTypes=Video"), id) {
+				t.Fatalf("want %d ms in Continue Watching, got %d ticks, played=%v", wantMillis, d.PlaybackPositionTicks, d.Played)
+			}
+		}
+		report("", 0)
+		report("/Progress", 1_200_000)
+		report("/Stopped", 1_200_000)
+		report("/Progress", 600_000)
+		check(1_200_000)
+		report("/Stopped", -1)
+		check(1_200_000)
+		report("", 0)
+		report("/Progress", 0)
+		report("/Stopped", 2_300)
+		check(1_200_000)
+		report("", 1_200_000)
+		report("/Progress", 1_300_000)
+		report("/Stopped", -1)
+		check(1_300_000)
+		report("", 1_300_000)
+		report("/Progress", 600_000)
+		report("/Stopped", 600_000)
+		check(600_000)
+	}
+	tr.user2(t)
+}
+
 func TestPlayedAndResumePercentsMoveTheThresholds(t *testing.T) {
 	t.Parallel()
 	tr := newTracking(t)

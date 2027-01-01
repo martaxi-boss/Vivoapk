@@ -187,6 +187,9 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	term := strings.ToLower(strings.TrimSpace(query(r, "searchTerm")))
+	// Continue Watching can describe several episodes from the same
+	// source, even without Next Up. Recheck it on the next request.
+	r = r.WithContext(iptv.CheckOnce(r.Context()))
 	var playing map[accounts.ID]bool
 	if excludeActive {
 		playing = h.playingItems(r, user)
