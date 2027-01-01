@@ -356,6 +356,7 @@
   }
   function releaseLandscape(state) {
     var shell=state.shell
+    if (state.motion) window.removeEventListener('devicemotion',state.motion)
     try {
       if (state.hold && shell && shell.disableFullscreen===state.hold) shell.disableFullscreen=state.release
       if (state.owned && shell) state.release.call(shell)
@@ -376,6 +377,31 @@
     // Only adapt this shell instance. Restore the exact method on pagehide.
     var shell=state.shell
     state.release=shell.disableFullscreen
+    // MainActivity uses SmartOrientationListener. With auto-rotate on, it
+    // clears SENSOR_LANDSCAPE as soon as the handset is within 20 degrees
+    // of either side. An orientationchange callback is already too late.
+    // On entry the platform can still have a portrait proposal. Ask once
+    // on each crossing with hysteresis. No polling, samples stored or
+    // permission requests. The rotated layout also covers skipped angles.
+    if (!state.motion && location.protocol==='https:' && window.NativeInterface &&
+        window.DeviceMotionEvent && typeof window.addEventListener==='function') {
+      state.motion=function(event) {
+        var g=event.accelerationIncludingGravity
+        if (document.hidden || suspended || state!==mobile || !state.owned ||
+            !g || typeof g.x!=='number' || typeof g.y!=='number') return
+        var x=Math.abs(g.x),y=Math.abs(g.y)
+        if (x*x+y*y<16) return
+        if (!state.sideways && y<=0.35*x) {
+          state.sideways=true
+          requestLandscape(state,true)
+        }
+        else if (state.sideways && y>0.48*x) {
+          state.sideways=false
+          requestLandscape(state,true)
+        }
+      }
+      window.addEventListener('devicemotion',state.motion,{passive:true})
+    }
     // The Java interface is not a mutable JS wrapper.
     if (shell===window.NativeInterface) return
     state.hold=function(){
