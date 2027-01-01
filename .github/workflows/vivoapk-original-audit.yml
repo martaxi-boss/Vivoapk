@@ -173,7 +173,7 @@ jobs:
           export POLYFIN_TEST_DATABASE_URL="postgresql://polyfin@127.0.0.1:29483/polyfin?sslmode=disable"
           python3 "$GITHUB_WORKSPACE/.github/tests/original-audit/position.py"
   inventory:
-    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss' && contains(github.event.head_commit.message, '[research]')
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss' && contains(github.event.head_commit.message, '[research]') && !contains(github.event.head_commit.message, '[baseline-only]')
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
@@ -209,15 +209,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - revision: installed
-            repository: martaxi-boss/Vivoapk
-            commit: 47b1b29b8e230018a0263c6e3ff60cc6184cb355
-            core: source/third_party/polyfin-core
-          - revision: original
-            repository: moodiness/polyfin
-            commit: 44a11c2061fe3ff6c9b95e622202f4808e0c72b0
-            core: source
+        include: ${{ fromJSON(contains(github.event.head_commit.message, '[baseline-only]') && '[{"revision":"original-base","repository":"moodiness/polyfin","commit":"0d5f5adbf1f13b9355c74187268a9356531df80e","core":"source"}]' || '[{"revision":"original-base","repository":"moodiness/polyfin","commit":"0d5f5adbf1f13b9355c74187268a9356531df80e","core":"source"},{"revision":"installed","repository":"martaxi-boss/Vivoapk","commit":"47b1b29b8e230018a0263c6e3ff60cc6184cb355","core":"source/third_party/polyfin-core"},{"revision":"original","repository":"moodiness/polyfin","commit":"44a11c2061fe3ff6c9b95e622202f4808e0c72b0","core":"source"}]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 13
     steps:
