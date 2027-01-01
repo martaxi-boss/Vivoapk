@@ -1,4 +1,4 @@
-name: VivoAPK - inventory of duplicate build bundles and generated fixtures
+name: VivoAPK - compare Tizen payloads without installing or signing
 on:
   push:
     branches: ['test/android-resume-toolbar-47b1b29']
@@ -7,40 +7,30 @@ permissions:
   contents: read
   actions: read
 jobs:
-  inventory:
+  compare:
     if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 14
     steps:
-      - name: Report only aggregate storage and byte-identical copies of release bundles
+      - name: Compare exact paths, permissions and content digests from original archives
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/objects.json"
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
           python3 -I -B - <<'PY'
-          from collections import Counter
-          import os, json, pathlib, re
-          root=pathlib.Path(os.environ["RUNNER_TEMP"])
-          releases={}
-          for page in json.loads((root/'releases.json').read_text()):
-              for rel in page:
-                  if rel.get('draft') or not re.fullmatch('vivoapk-acceptance-[0-9a-f]{7}',rel['tag_name']):continue
-                  for x in rel['assets']:
-                      if x['name']=='candidate.zip' and x['state']=='uploaded' and x.get('digest'):
-                          releases[x['digest'],x['size']]=rel['tag_name']
-          sizes=Counter()
-          counts=Counter()
+          import hashlib,io,os,json,pathlib,subprocess,zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
           for page in json.loads((root/'objects.json').read_text()):
               for a in page['artifacts']:
-                  if a.get('expired'):continue
-                  name=a['name']
-                  category=name if name in ('vivoapk-native-candidate-linux-amd64','vivoapk-tizen-unsigned','vivoapk-release-receipt') else 'TV' if name.startswith('tv-menus-') else 'other'
-                  counts[category]+=1
-                  sizes[category]+=a['size_in_bytes']
-                  key=(a.get('digest'),a['size_in_bytes'])
-                  if category=='vivoapk-native-candidate-linux-amd64' and key in releases and a.get('workflow_run',{}).get('head_branch')=='main':
-                      print("DUPLICATE="+json.dumps([a['id'],a['workflow_run']['id'],key[1],key[0],releases[key]],separators=(',',':')))
-          print("INVENTORY="+json.dumps({'sizes':sizes,'counts':counts}))
+                  if a.get('expired') or a['name']!='vivoapk-tizen-unsigned' or not a.get('digest') or a['size_in_bytes']>50000000:continue
+                  i=a['id']
+                  p=subprocess.run(['gh','api','repos/martaxi-boss/Vivoapk/actions/artifacts/'+str(i)+'/zip'],stdout=subprocess.PIPE)
+                  if p.returncode:continue
+                  assert len(p.stdout)==a['size_in_bytes'] and 'sha256:'+hashlib.sha256(p.stdout).hexdigest()==a['digest']
+                  with zipfile.ZipFile(io.BytesIO(p.stdout)) as z:
+                      assert len(set(z.namelist()))==len(z.namelist()) and sum(t.file_size for t in z.infolist())<300000000
+                      files=sorted([(t.filename,t.external_attr,t.file_size,hashlib.sha256(z.read(t)).hexdigest()) for t in z.infolist()])
+                  h=hashlib.sha256(json.dumps(files,separators=(',',':')).encode()).hexdigest()
+                  print('TIZEN='+json.dumps([i,a['workflow_run']['id'],a['size_in_bytes'],a['digest'],h],separators=(',',':')),flush=True)
           PY
