@@ -119,20 +119,6 @@
   // existing ItemsContainer. Jellyfin's delegated play action owns playback.
   var groupUI = null
   var groupFailure = null
-  // Web temporarily removes the library panel when it opens #/video.
-  // Keep only the selected filter and page for the immediate return.
-  // No titles, progress, tokens or changes to the router or the player.
-  var resumeReturn=null
-  function rememberResume(current) {
-    if (!/^#!?\/video(?:[?]|$)/.test(current)) {
-      if (resumeReturn && resumeReturn.hash!==current) resumeReturn=null
-      return
-    }
-    var ui=groupUI
-    if (ui && !ui.route.tv && ui.group && ui.group.Special==='resume') {
-      resumeReturn={hash:ui.hash,user:ui.user,server:ui.server,parent:ui.parent,start:ui.start}
-    }
-  }
 
   // Jellyfin 12.4 TV uses its legacy pages. Their tab order is stable, but
   // a generic .itemsContainer may be a suggestion row or a cached grid.
@@ -380,26 +366,10 @@
   function leaveMobile() {
     var state=mobile
     mobile=null
-    forgetRate()
     if (state) {
       document.documentElement.removeAttribute('data-vivoapk-reverse')
-      if (state.correcting) document.documentElement.removeAttribute('data-vivoapk-half-turn')
       releaseLandscape(state)
     }
-  }
-  // PlayerFragment.onDestroy drops SENSOR_LANDSCAPE. Android may restore
-  // the other landscape side without any resize. Keep the menu upright
-  // during the handoff and request the sensor once per mismatch. The video
-  // is a native surface outside the document. No timers or saved settings.
-  function alignAndroidMenu(state) {
-    var screen=window.screen && window.screen.orientation
-    var opposite=!!(state.sideAngle && screen && /^landscape/.test(screen.type) &&
-      Math.abs(state.sideAngle-screen.angle)===180)
-    if (opposite===!!state.correcting) return false
-    state.correcting=opposite
-    if (opposite) document.documentElement.setAttribute('data-vivoapk-half-turn','1')
-    else document.documentElement.removeAttribute('data-vivoapk-half-turn')
-    return opposite
   }
   function holdLandscape(state) {
     // Jellyfin Web 12.4 calls NativeShell.disableFullscreen on viewbeforehide.
@@ -420,15 +390,15 @@
         if (document.hidden || suspended || state!==mobile || !state.owned ||
             !g || typeof g.x!=='number' || typeof g.y!=='number') return
         var x=Math.abs(g.x),y=Math.abs(g.y)
-        // Only a well defined side on a portrait-natural handset qualifies.
-        // Use the existing entry/exit thresholds to reject diagonal jitter.
-        if (x>=7 && y<=0.35*x) state.sideAngle=g.x>0?90:270
-        else if (x<6 || y>0.48*x) state.sideAngle=0
-        var correct=alignAndroidMenu(state)
         if (x*x+y*y<16) return
-        var crossing=!state.sideways ? y<=0.35*x : y>0.48*x
-        if (crossing) state.sideways=!state.sideways
-        if (crossing || correct) requestLandscape(state,true)
+        if (!state.sideways && y<=0.35*x) {
+          state.sideways=true
+          requestLandscape(state,true)
+        }
+        else if (state.sideways && y>0.48*x) {
+          state.sideways=false
+          requestLandscape(state,true)
+        }
       }
       window.addEventListener('devicemotion',state.motion,{passive:true})
     }
@@ -488,20 +458,7 @@
     var url=new window.URL(e.name)
     if (url.origin===location.origin && /\/Playback\/BitrateTest$/.test(url.pathname)) return url.search
   }
-  // The pinned Web client's detectBitrate reuses its result for one hour.
-  // A later resume can see that same cap, with no second BitrateTest.
-  // Only extend a measurement already validated during playback of this
-  // item. Never extend the clock by resuming or persist playback history.
-  var priorRate=null
-  function forgetRate() {
-    var p=priorRate
-    priorRate=null
-    if (p) p.link.removeEventListener('change',forgetRate)
-  }
-  addEventListener('offline',forgetRate)
-  function androidVideoRate(settings,item,resume) {
-    var prior=priorRate
-    forgetRate()
+  function androidVideoRate(settings) {
     var rate=settings.maxStreamingBitrate(false,'Video')
     if (!settings.enableAutomaticBitrateDetection(false,'Video')) return
     var link=window.navigator.connection,clock=window.performance
@@ -519,27 +476,11 @@
       var bytes={'?Size=500000':524288,'?Size=1000000':1048576,'?Size=3000000':4194304}[ownProbe(e)]
       var elapsed=e.responseEnd-e.fetchStart,age=clock.now()-e.responseEnd
       if (!bytes || e.encodedBodySize!==bytes || !(e.transferSize>0) ||
-          !(elapsed>0 && age>=0) || (e.responseStatus && e.responseStatus!==200)) return
-      var api=window.ApiClient
-      var user=api && typeof api.getCurrentUserId==='function' && api.getCurrentUserId()
-      var server=api && typeof api.serverId==='function' && api.serverId()
-      var watch=!!(user && server && item.Id && typeof link.addEventListener==='function' &&
-        typeof link.removeEventListener==='function' && window.navigator.onLine!==false)
-      if (age>=60000 && !(age<3600000 && watch && resume && prior &&
-          prior.item===item.Id && prior.user===user && prior.server===server &&
-          prior.end===e.responseEnd && prior.link===link && prior.hint===hint &&
-          prior.type===link.type && prior.network===link.effectiveType)) return
+          !(elapsed>0 && age>=0 && age<60000) || (e.responseStatus && e.responseStatus!==200)) return
       // Retain 30% headroom on observed throughput, count latency as well
       // and never exceed the link hint or Jellyfin's signed integer limit.
       var limit=Math.floor(Math.min(2147483647,hint*1000000,bytes*8000*0.7/elapsed))
-      if (limit>rate) {
-        if (watch) {
-          priorRate={user:user,server:server,item:item.Id,link:link,hint:hint,end:e.responseEnd,
-            type:link.type,network:link.effectiveType}
-          link.addEventListener('change',forgetRate)
-        }
-        return limit
-      }
+      if (limit>rate) return limit
       return
     }
   }
@@ -565,9 +506,7 @@
       var settings=this.appSettings,limit
       try {
         var item=options && options.items && options.items[0]
-        if (item && (item.Type==='Movie' || item.Type==='Episode')) {
-          limit=androidVideoRate(settings,item,Number(options.startPositionTicks)>0)
-        } else forgetRate()
+        if (item && (item.Type==='Movie' || item.Type==='Episode')) limit=androidVideoRate(settings)
       } catch (ignore) {}
       if (!limit) return play.apply(this,arguments)
       // The stock 2.7.3 plugin reads both preferences synchronously before
@@ -585,8 +524,6 @@
   }
   function mobileFollow(force) {
     if (suspended || typeof window==='undefined' || localTV) return
-    if (priorRate && (!window.ApiClient || typeof window.ApiClient.getCurrentUserId!=='function' ||
-        window.ApiClient.getCurrentUserId()!==priorRate.user)) forgetRate()
     androidVideoPreferences()
     if (!landscapeClient()) {
       leaveMobile()
@@ -637,9 +574,7 @@
     // The local TV bundle may also be used for unrelated Jellyfin servers.
     if (localTV) return ''
     var appBar='body #reactRoot > .MuiBox-root > .MuiAppBar-root.MuiAppBar-positionFixed'
-    return '@media (min-aspect-ratio:1/1){html[data-vivoapk-half-turn] body{'+
-      'transform-origin:50% 50%!important;transform:rotate(180deg)!important;transition:none!important}}'+
-      '@media not all and (min-aspect-ratio:1/1){'+
+    return '@media not all and (min-aspect-ratio:1/1){'+
       'html{overflow:hidden!important}'+
       'html body{position:fixed!important;top:0!important;left:100%!important;margin:0!important;'+
         'width:100vh!important;width:100dvh!important;height:100vw!important;height:100dvw!important;'+
@@ -805,10 +740,6 @@
       if (!currentGroup(ui) || serial!==ui.serial) return
       if (group.Special==='recent' && Array.isArray(page)) page={Items:page,TotalRecordCount:page.length}
       if (!page || !Array.isArray(page.Items) || typeof page.TotalRecordCount!=='number') return groupFail(ui)
-      if (!ui.route.tv && group.Special==='resume' && start>0 && !page.Items.length && start>=page.TotalRecordCount) {
-        groupPage(ui,group,Math.max(0,Math.floor((page.TotalRecordCount-1)/100)*100))
-        return
-      }
       ui.group=group
       ui.start=start
       ui.total=page.TotalRecordCount
@@ -966,13 +897,6 @@
       if (r.kind==='live') ui.groups[0].Count=total
       else ui.groups=ui.groups.concat([{Name:'Recentemente adicionados',Special:'recent'},{Name:'Continuar a ver',Special:'resume'}])
       ui.groups=ui.groups.concat(groups)
-      var back=resumeReturn
-      resumeReturn=null
-      if (back && !ui.afterRefresh && !r.tv && r.kind!=='live' && back.hash===ui.hash &&
-          back.user===user && back.server===server && back.parent===ui.parent) {
-        var resume=ui.groups.filter(function(g){return g.Special==='resume'})[0]
-        if (resume) return groupPage(ui,resume,back.start)
-      }
       groupPage(ui,ui.afterRefresh || !groups.length ? ui.groups[0] : groups[0],0)
     }
     if (r.kind==='live') {
@@ -1077,7 +1001,6 @@
 
   function follow() {
     if (!enabled()) {
-      resumeReturn=null
       leaveMobile()
       if (homeObserver) homeObserver.disconnect()
       homeObserver=homeObserved=null
@@ -1093,7 +1016,6 @@
     observeHome()
     refreshFollow()
     var current=location.hash,r=route(current)
-    rememberResume(current)
     if (r && television()) selectTV(r)
     watchTV(r)
     if (!r || r.valid===false) {
@@ -1172,8 +1094,6 @@
   }
   function orientationChanged() {
     var orientation=window.screen && window.screen.orientation
-    if (!document.hidden && !suspended && mobile && mobile.owned && mobile.motion &&
-        alignAndroidMenu(mobile)) requestLandscape(mobile,true)
     // Some WebViews report the screen type before innerHeight changes.
     if (!document.hidden && mobile && mobile.shell && !mobile.portrait && orientation &&
         /^portrait/.test(orientation.type) && window.innerWidth>window.innerHeight) {

@@ -62,53 +62,27 @@ func (h *Handler) playbackRoutes(rt *router) {
 // user's data. A stop that gives no position was at the last position the
 // device's progress reports gave for the item, when they gave one: apps
 // that send no position on stopping keep their resume point, where
-// Jellyfin would mark the item played. An active play without progress
-// keeps Jellyfin's rule. With no active play, track protects an existing
-// resume point even when the server has restarted.
+// Jellyfin would mark the item played. An app that never reported its
+// progress keeps Jellyfin's rule.
 func (h *Handler) record(r *http.Request, event playbackEvent, state playback.PlayState, positionKnown bool) {
-	// The report is saved even if the app hangs up after sending it.
-	ctx := context.WithoutCancel(r.Context())
-	c := callerFrom(ctx)
-	played := h.titles.device(c.Device.ID)
-	played.mu.Lock()
-	defer played.mu.Unlock()
+	c := callerFrom(r.Context())
+	// Commercial sign-out also uses NowPlaying: do not store a session
+	// that this authenticated device is not allowed to control.
+	if h.SubscriptionUser != nil && state.PlaySessionID != "" && !h.ownsPlaySession(r.Context(), state.PlaySessionID) {
+		state.PlaySessionID = ""
+	}
 	before, had := h.sessions.Playing(c.Device.ID)
-	session := h.ownedSession(ctx, state.PlaySessionID)
-	title := state.Item
-	if title == (accounts.ID{}) && event != playbackStarted {
-		title = before.Item
-	}
-	title = h.titleOf(title)
-	// Keep the commercial device restriction before saving NowPlaying.
-	if h.SubscriptionUser != nil {
-		state.PlaySessionID = session
-	}
-	if !played.accept(event, session, title, had, h.now()) {
-		// An old stream can still have a conversion of its own to end.
-		if event == playbackStopped && session != played.latest {
-			h.stopConversion(played, session)
-		}
-		return
-	}
-	current, switched := true, false
-	if event != playbackStopped {
-		current, switched = h.leaveTitle(played, title, event, session)
-	}
-	var stop *endedTitle
 	switch event {
 	case playbackStarted:
 		h.sessions.Start(c.Device.ID, c.User.ID, state)
 	case playbackProgressed:
 		h.sessions.Progress(c.Device.ID, c.User.ID, state, positionKnown)
-		// A paused channel keeps its buffer growing.
-		if session != "" {
-			h.Playback.KeepWatching(session)
+		// A channel paused keeps its buffer growing for the session, whose
+		// player may ask for nothing meanwhile.
+		if state.PlaySessionID != "" && h.ownsPlaySession(r.Context(), state.PlaySessionID) {
+			h.Playback.KeepWatching(state.PlaySessionID)
 		}
 	case playbackStopped:
-		if had && session == "" && positionKnown {
-			stop = &played.ended[len(played.ended)-1]
-		}
-		h.stopConversion(played, session)
 		h.sessions.Stop(c.Device.ID)
 		// Another of the user's devices may go on from it at once.
 		h.served.stopped(c.User.ID, c.Device.ID)
@@ -116,37 +90,38 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 			state.Position, positionKnown = before.Reported, true
 		}
 	}
-	h.followTorrents(c.Device.ID, c.User.ID, event, current, switched, had)
-	h.recorded(ctx, event, state, positionKnown, before, stop)
+	// The report has arrived: it is recorded even when the app hangs up
+	// right after sending it, as when it closes once playback stops.
+	h.recorded(context.WithoutCancel(r.Context()), event, state, positionKnown, before, had)
 }
 
-// ownedSession leaves another user's conversions and buffers alone.
-func (h *Handler) ownedSession(ctx context.Context, session string) string {
-	if session != "" && h.ownsPlaySession(ctx, session) {
-		return session
-	}
-	return ""
-}
-
-func (h *Handler) stopConversion(played *titlePlay, session string) {
-	if session != "" {
-		h.Playback.StopRemux(session)
-		played.sessions = slices.DeleteFunc(played.sessions, func(s string) bool { return s == session })
-	}
-}
-
-// recorded follows a report accepted by the device, with its lock held.
-// stop identifies a stop with a position but no play session ID.
-func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playback.PlayState, positionKnown bool, before playback.NowPlaying, stop *endedTitle) {
+// recorded follows a playback report the device's session took, before
+// being what the session held before it: the playbacks the device left,
+// its torrents, and the user's data.
+func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playback.PlayState, positionKnown bool, before playback.NowPlaying, had bool) {
 	c := callerFrom(ctx)
-	if event == playbackStopped && h.Thumbnails != nil {
-		h.Thumbnails.Wake()
+	if event == playbackStopped {
+		// Images waiting for this playback may start.
+		if h.Thumbnails != nil {
+			h.Thumbnails.Wake()
+		}
+		if state.PlaySessionID != "" && h.ownsPlaySession(ctx, state.PlaySessionID) {
+			h.Playback.StopRemux(state.PlaySessionID)
+		}
 	}
+	// The device leaves only its user's own play sessions (see
+	// ownsPlaySession): another user's that a report names stops nothing.
+	session := state.PlaySessionID
+	if session != "" && !h.ownsPlaySession(ctx, session) {
+		session = ""
+	}
+	current, switched := h.leaveTitle(c.Device.ID, event, session)
+	h.followTorrents(c.Device.ID, c.User.ID, event, current, switched, had)
 	if event == playbackStopped && state.Failed {
 		h.failedStop(ctx, c.User, c.Device, state, positionKnown, before)
 		return
 	}
-	h.track(ctx, c.User, c.Device, event, state, positionKnown, before, stop)
+	h.track(ctx, c.User, c.Device, event, state, positionKnown, before)
 }
 
 // failedStop follows a stop the app reports as failed. As with Jellyfin,
@@ -695,7 +670,6 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	// FFmpeg starts as the app reads the answer (see startWithPlay).
 	fromStart := chosen.decision.HLS && !chosen.decision.Progressive && request.StartTimeTicks.value == 0
 	session, early := h.playSession(item.ID, grant, fromStart)
-	h.titles.offered(grant.Device, session)
 	chosenSource := h.decidedSource(r, p, *chosen, request, session)
 	// Every version listed is named for the profile sent: the one chosen
 	// from its decision, the others from what is known of them.
