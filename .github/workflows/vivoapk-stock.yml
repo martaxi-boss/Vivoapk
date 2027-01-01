@@ -59,7 +59,7 @@ jobs:
           grep -Eq "^package: name='org\.jellyfin\.mobile\.debug'.*versionName='2\.7\.3'" baseline.badging
           export PATH="$RUNNER_TEMP/tool/bin:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
           /usr/bin/python3 -c 'import numpy, PIL'
-          python3 "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/media"
+          VIVOAPK_QUALITY_FIXTURE=1 python3 "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/media"
           python3 -m py_compile "$GITHUB_WORKSPACE/.github/tests/stock/ui.py"
       - name: Sign in with an ephemeral synthetic user and verify Portuguese on the player surface
         shell: bash
@@ -98,6 +98,24 @@ jobs:
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
           bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
           export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
+          # Exercise the actual APK on a pending 32-track MKV. Keep this
+          # diagnostic separate from the untouched 29-track acceptance run.
+          test "$ANDROID_SERIAL" = emulator-5554
+          test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
+          installed=$(jq -er .source_commit docs/CANDIDATO.json)
+          [[ "$installed" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$installed" HEAD
+          test "$(git rev-parse "$installed:third_party/polyfin-core")" = "$(jq -er .native_tree docs/CANDIDATO.json)"
+          git worktree add --detach "$RUNNER_TEMP/installed-quality" "$installed"
+          for quality in 4m auto 175k; do
+            folder="$RUNNER_TEMP/quality-$quality"
+            cp -a "$VIVOAPK_STAGE_WEB" "$folder"
+            VIVOAPK_REPO="$RUNNER_TEMP/installed-quality" VIVOAPK_QUALITY_CASE="$quality" VIVOAPK_STAGE_WEB="$folder" VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/$quality.log"
+            grep -q "ANDROID_QUALITY_SCREEN mode=$quality " "$RUNNER_TEMP/$quality.log"
+            adb -s "$ANDROID_SERIAL" shell pm clear org.jellyfin.mobile.debug | grep -q Success
+          done
+          grep -q 'ANDROID_QUALITY_INPUT mode=4m bitrate=4000000' "$RUNNER_TEMP/4m.log"
+          grep -q 'ANDROID_QUALITY_INPUT mode=175k bitrate=175000' "$RUNNER_TEMP/175k.log"
           # Each scenario starts with an empty emulator app profile and a
           # fresh database. Never resume the MP4 when testing Matroska.
           VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/mkv.log"

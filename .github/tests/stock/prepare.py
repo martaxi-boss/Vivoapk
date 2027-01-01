@@ -100,3 +100,30 @@ assert [r['tags']['language'] for r in rows[2:-1]] == langs
 assert all(r['disposition']['default'] for r in rows[2:-1])
 assert not rows[-1]['disposition']['attached_pic']
 print('MKV_SUBRIP_29_SECOND_VIDEO=PASS tag=' + rows[-1]['codec_tag_string'])
+
+# Separate Android conversion case. Keep the 29-track direct-play control.
+if __name__ == '__main__' and __import__('os').environ.get('VIVOAPK_QUALITY_FIXTURE') == '1':
+    langs = 'eng ara eus cat zho hrv ces dan nld fil fin fra glg deu ell hun ind ita jpn kor msa nob pol por ron rus spa swe tha tur ukr vie'.split()
+    target = fixtures / '05-MKV-32.mkv'
+    with tempfile.TemporaryDirectory() as scratch:
+        args = ['-i', str(seed), '-i', str(cover)]
+        maps = ['-map', '0:v:0', '-map', '0:a:1']
+        labels = {'pol': 'POLSKI POLSKI PL03', 'por': 'TESTE PORTUGUES PT01', 'ron': 'ROMANA ROMANA RO04'}
+        for i, lang in enumerate(langs):
+            path = Path(scratch) / f'{lang}.srt'
+            marker = labels.get(lang, f'CONTROL {lang.upper()} {i}')
+            path.write_text(''.join(f'{j+1}\n00:{j*3//60:02}:{j*3%60:02},010 --> 00:{(j+1)*3//60:02}:{(j+1)*3%60:02},000\n{marker}\n\n' for j in range(23)),encoding='utf-8')
+            args.extend(['-i',str(path)])
+            maps.extend(['-map',f'{i+2}:s:0',f'-metadata:s:s:{i}',f'language={lang}',f'-disposition:s:{i}','default' if i==0 else '0'])
+        ff(*args, *maps, '-map','1:v:0','-c','copy','-c:v:0','libx264','-preset:v:0','veryfast','-threads:v:0','2',
+           '-filter:v:0','scale=1280:720','-profile:v:0','high','-g:v:0','48','-b:v:0','794k','-minrate:v:0','794k','-maxrate:v:0','794k',
+           '-bufsize:v:0','1588k','-x264-params:v:0','nal-hrd=cbr','-c:a','eac3','-ac:a','6','-b:a','640k',
+           '-disposition:v:1','0','-metadata:s:a:0','language=eng',str(target))
+    result=json.loads(call(a.ffprobe,['-v','error','-show_streams','-show_format','-of','json',str(target)]))
+    rows=result['streams']
+    assert [r['codec_name'] for r in rows]==['h264','eac3']+['subrip']*32+['png']
+    assert rows[-1]['codec_tag_string']=='MPNG' and not rows[-1]['disposition']['attached_pic']
+    assert rows[25]['tags']['language']=='por' and rows[1]['channels']==6
+    assert (rows[0]['width'],rows[0]['height'])==(1280,720)
+    assert 1350000 < int(result['format']['bit_rate']) < 1600000
+    print('ANDROID_32_MKV_PROBE=PASS bps='+result['format']['bit_rate'])
