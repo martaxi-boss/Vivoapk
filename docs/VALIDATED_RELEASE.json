@@ -1,11 +1,24 @@
 {
-  "schema": 2,
+  "schema": 1,
   "project": "VivoAPK",
-  "status": "VALIDATE_AND_PUBLISH",
+  "status": "APPROVED_NOT_INSTALLED",
   "deploy": false,
   "source_commit": "47b1b29b8e230018a0263c6e3ff60cc6184cb355",
   "native_tree": "242ac6e93cb01701c41d71f33e679ff5d7c37d16",
-  "reason": "Reassert the existing landscape request only on crossings of the Android orientation sensor's sideways sector in the secure hosted document. Keep the existing official Jellyfin player selection, native bitrate logic, stream negotiation and media delivery unchanged. Compare the deployed version with the candidate using the stock Android APK over HTTPS, with automatic rotation enabled and the device held sideways. Measure separate upright and portrait-locked exits. Distinguish PlaybackStopInfo from playback methods while verifying start, progress and stop. In the TV text client, confirm one empty ready window after seeking via the existing subtitle endpoint (Tizen run 53144942146). No APK changes.",
+  "ci_run": 53149788174,
+  "ci_head_commit": "03214c8846baa588239c93be14ca591fa64fd402",
+  "smoke_run": 53149788174,
+  "delivery_run": 53149788174,
+  "artifact_id": 18407066714,
+  "zip_sha256": "76c304890b33387b2ad3c884e269d8c2f512e677bfa18fcffe08908854e6b7ab",
+  "zip_bytes": 22603108,
+  "binary_sha256": "a798742175b71d3dd77374699c7d3a7251da5edaffbcbc7d3ff2e6e9a6b8d047",
+  "binary_bytes": 63320224,
+  "release_tag": "vivoapk-acceptance-47b1b29",
+  "deployment": "NOT_INSTALLED",
+  "real_client_acceptance": "NOT_RUN",
+  "fixture_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
+  "long_fixture_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",
@@ -52,20 +65,6 @@
     "TestVivoTVSubtitleCapability",
     "TestVivoTVSubtitleAudioPlan"
   ],
-  "fixture_evidence": {
-    "path": ".github/tests/vod_multitrack_test.go",
-    "git_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
-    "contract": "EMBED_AND_EXTERNAL_FALLBACK",
-    "previous_approved_source": "e9d3d3de498b94041b781d477478d3b297381185",
-    "previous_approved_run": 53081377242,
-    "previous_approved_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
-    "long_fixture": {
-      "path": ".github/tests/vod_startup_regression_test.go",
-      "git_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe"
-    },
-    "diagnosis_run": 53144942126,
-    "workflow_blob": "807bfde849fac7c84ba6bfc51bf0a305b143aa4e"
-  },
   "limitations": [
     "Jellyfin Android 2.7.3 clears the system orientation when the integrated player closes. If the device is upright or system auto-rotation is locked to portrait, the OS can show a portrait transition before the page regains control.",
     "The motion listener requires a secure Android WebView with motion support. An abrupt sensor jump can rotate the Android system window even with the content fitted. No setting is written on user devices.",
