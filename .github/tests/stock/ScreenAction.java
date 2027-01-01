@@ -94,6 +94,7 @@ public final class ScreenAction extends Instrumentation {
   if(button==null)return "no-caption-button-other-controls-"+sawControls;
   click(button);long end=now()+6200;boolean off=false,pt=false,en=false;
   int scrolls=0;boolean firstPage=false;
+  Rect previous=null;long stationarySince=0;
   while(now()<end){
    ns=nodes();AccessibilityNodeInfo selected=null;
    AccessibilityNodeInfo list=null;int portuguese=0;
@@ -101,7 +102,32 @@ public final class ScreenAction extends Instrumentation {
    for(AccessibilityNodeInfo n:ns){String k=kind(n);off|="off".equals(k);pt|="pt".equals(k);en|="en".equals(k);if("pt".equals(k))portuguese++;
     if(selected==null && (wanted.equals(k) || ("pt2".equals(wanted) && "pt".equals(k) && portuguese==2)))selected=n;}
    if(off && (pt||en))firstPage=true;
-   if(selected!=null && (firstPage || list!=null)){click(selected);return "selected-"+wanted+"-via-native-popup";}
+   if(selected!=null && (firstPage || list!=null)){
+    // The popup animates and reuses rows during a scroll. Hitting a stale
+    // coordinate can send the first language instead of the Off action.
+    Rect row=new Rect();selected.getBoundsInScreen(row);
+    if(row.isEmpty() || !selected.isEnabled()){previous=null;sleep(75);continue;}
+    if(!row.equals(previous)){previous=row;stationarySince=now();sleep(90);continue;}
+    if(now()-stationarySince<280){sleep(90);continue;}
+    String expected="pt2".equals(wanted)?"pt":wanted;
+    if(!selected.refresh() || !selected.isVisibleToUser() || !expected.equals(kind(selected))){
+     previous=null;sleep(90);continue;
+    }
+    Rect fresh=new Rect();selected.getBoundsInScreen(fresh);
+    if(!row.equals(fresh)){previous=null;continue;}
+    // Prefer the accessibility action on the row, not a tap on a text
+    // child's stale bounds. Never activate the list or the player itself.
+    AccessibilityNodeInfo control=selected;
+    for(int depth=0;control!=null && depth<4 && !control.isScrollable();depth++){
+     if(control.isClickable() && control.isEnabled() &&
+        control.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+      return "selected-"+wanted+"-via-native-popup";
+     control=control.getParent();
+    }
+    gesture(fresh.exactCenterX(),fresh.exactCenterY());
+    return "selected-"+wanted+"-via-native-popup";
+   }
+   previous=null;
    if(list!=null && scrolls<6 && (en||pt||off)){
     list.performAction("off".equals(wanted)||"en".equals(wanted) ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
     scrolls++;sleep(380);
