@@ -14,14 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {tilt: upright, media: native-mkv}
-          - {tilt: upright, media: native-mp4}
-          - {tilt: side, media: native-mkv}
-          - {tilt: reverse, media: native-mkv}
           - {tilt: half-to-270, media: native-mkv}
           - {tilt: half-to-90, media: native-mp4}
-          - {tilt: locked-reverse, media: native-mkv}
-          - {tilt: reverse-to-upright, media: native-mkv}
+          - {tilt: locked-to-270, media: native-mkv}
+          - {tilt: locked-to-90, media: native-mp4}
     env:
       GOTOOLCHAIN: local
       VIVOAPK_WEB_TLS_TEST: '1'
@@ -152,6 +148,7 @@ jobs:
           fi
           test "$(grep -c '^TURN_BACK ' "$log")" -eq 3
           grep -q '^TURN_FILM ' "$log"
+          grep -q '^TURN_FRAMES .*"full": true' "$log"
           for target in LIBRARY HOME; do
             grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
           done

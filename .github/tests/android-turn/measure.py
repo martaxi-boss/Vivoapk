@@ -17,6 +17,8 @@ cases = {
  'reverse': (270,270,1),
  'half-to-270': (90,270,1),
  'half-to-90': (270,90,1),
+ 'locked-to-270': (90,270,0),
+ 'locked-to-90': (270,90,0),
  'locked-reverse': (270,270,0),
  'reverse-to-upright': (270,0,0),
 }
@@ -93,15 +95,35 @@ def setup_turn():
 def turn_in_player(tag):
  start=rotation()
  hist=rotation_history()
+ base=screenshot()
+ base_rect=film_rect(base)
+ assert base.width>base.height and base_rect is not None
+ def full_picture(img,rect):
+  return img.size==base.size and rect is not None and all(abs(x-y)<=28 for x,y in zip(rect,(0,0,img.width,img.height)))
+ assert full_picture(base,base_rect),('initial video not full',base_rect)
  if initial!=final:tilt(initial,final)
  verify_sensor(final)
+ # A display event can arrive before the surface redraws at its new size.
+ # Keep only numeric dimensions and track three consecutive fitted frames.
+ begin=time.monotonic()
+ consecutive=0
+ frames=[]
+ for i in range(14):
+  image=screenshot()
+  film=film_rect(image)
+  consecutive=consecutive+1 if full_picture(image,film) else 0
+  frames.append([int((time.monotonic()-begin)*1000),image.size,film])
+  if consecutive==3:break
+  time.sleep(.28)
+ print('TURN_FRAMES',json.dumps(dict(base=base_rect,frames=frames,full=consecutive==3)),flush=True)
  measured=rotation()
- film=film_rect(screenshot())
  print('TURN_FILM',json.dumps(dict(case=turn_case,format=tag,auto=auto,first=start,
    end=measured,gravity=final,events=transitions(hist),picture=film is not None)),flush=True)
  assert film is not None,'synthetic video missing before Back'
  # The asymmetric colour bars must remain at top left in display coordinates.
  print('TURN_BARS',film,flush=True)
+ if consecutive!=3:
+  print('::warning::Video size did not settle to three full frames after turning')
  assert measured in (90,270) and start in (90,270),'movie not in landscape'
  if initial and start!=initial:
   print('::warning::The native movie started on the opposite landscape side')
