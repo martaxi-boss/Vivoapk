@@ -1,0 +1,158 @@
+name: VivoAPK - Android only - Back timing and half turns
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/vivoapk-android-turn.yml', '.github/tests/android-turn/**']
+permissions:
+  contents: read
+jobs:
+  turn:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {tilt: upright, media: native-mkv}
+          - {tilt: upright, media: native-mp4}
+          - {tilt: side, media: native-mkv}
+          - {tilt: reverse, media: native-mkv}
+          - {tilt: half-to-270, media: native-mkv}
+          - {tilt: half-to-90, media: native-mp4}
+          - {tilt: locked-reverse, media: native-mkv}
+          - {tilt: reverse-to-upright, media: native-mkv}
+    env:
+      GOTOOLCHAIN: local
+      VIVOAPK_WEB_TLS_TEST: '1'
+      VIVOAPK_WEB_CASE: ${{ matrix.media }}
+      TURN_TEST: ${{ matrix.tilt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Pin the installed source and prepare isolated Android instrumentation
+        run: |
+          set -euo pipefail
+          source=47b1b29b8e230018a0263c6e3ff60cc6184cb355
+          test "$(jq -er .source_commit docs/CANDIDATO.json)" = "$source"
+          test "$(jq -er .native_tree docs/CANDIDATO.json)" = 242ac6e93cb01701c41d71f33e679ff5d7c37d16
+          test "$(git rev-parse HEAD:third_party/polyfin-core)" = "$(git rev-parse "$source:third_party/polyfin-core")"
+          git diff --exit-code "$source" HEAD -- .github/tests/stock/
+          python3 .github/tests/android-turn/measure.py .github/tests/stock "$RUNNER_TEMP/turn/stock"
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree docs/CANDIDATO.json)"
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$source"
+          cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
+          go mod download
+          go mod verify
+          go test -mod=readonly -run "^$" ./internal/jellyfin
+      - name: Verify public APK, web and media tools, generate a fresh synthetic title
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y tesseract-ocr python3-numpy python3-pil > "$RUNNER_TEMP/apt.log"
+          cd "$RUNNER_TEMP"
+          mkdir tool
+          curl -fsSL --retry 1 --max-time 180 -o ff.tgz.xz 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
+          echo '85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  ff.tgz.xz' | sha256sum -c -
+          tar xJf ff.tgz.xz -C tool --strip-components=1 --no-same-owner
+          rm -- ff.tgz.xz
+          curl -fsSL --retry 1 --max-time 120 -o web.zip 'https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-164633f/official-web.zip'
+          echo '0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0  web.zip' | sha256sum -c -
+          unzip -q web.zip -d web; test -f web/web/index.html
+          rm -- web.zip
+          curl -fsSL --retry 1 --max-time 120 -o "$RUNNER_TEMP/baseline.apk" 'https://github.com/jellyfin/jellyfin-android/releases/download/v2.7.3/jellyfin-android-v2.7.3-libre-debug.apk'
+          echo 'aa46102d17fdc0786ac685023762a03a8acb8425b826b07bed3b0ac4b7a1ed9d  baseline.apk' | sha256sum -c -
+          bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$bt/apksigner" verify baseline.apk
+          "$bt/aapt" dump badging baseline.apk > baseline.badging
+          grep -Eq "^package: name='org\.jellyfin\.mobile\.debug'.*versionName='2\.7\.3'" baseline.badging
+          export PATH="$RUNNER_TEMP/tool/bin:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
+          /usr/bin/python3 -c 'import numpy, PIL'
+          VIVOAPK_QUALITY_FIXTURE=1 python3 "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/media"
+          python3 -m py_compile "$GITHUB_WORKSPACE/.github/tests/stock/ui.py"
+      - name: Sign in with an ephemeral synthetic user and verify Portuguese on the player surface
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          img='system-images;android-35;google_apis;x86_64'
+          sdkmanager "$img" > "$RUNNER_TEMP/sdk.log"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/user" ANDROID_EMULATOR_HOME="$RUNNER_TEMP/user" ANDROID_AVD_HOME="$RUNNER_TEMP/user/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force --name vivo --package "$img" --device pixel_2 --path "$ANDROID_AVD_HOME/vivo.avd"
+          test -s "$ANDROID_AVD_HOME/vivo.avd/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/vivo.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/vivo.avd" > "$ANDROID_AVD_HOME/vivo.ini"
+          fi
+          emulator -list-avds | grep -Fx vivo
+          adb start-server
+          emulator -avd vivo -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -memory 2048 -cores 2 -camera-front none -camera-back none >"$RUNNER_TEMP/emu.log" 2>&1 &
+          pid=$!
+          trap 'adb emu kill || true' EXIT
+          sleep 5
+          kill -0 "$pid" || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done' || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb install -t "$RUNNER_TEMP/baseline.apk"
+          export GO_BIN="$(command -v go)" PG_BIN=/usr/lib/postgresql/16/bin ANDROID_SERIAL=emulator-5554
+          export VIVOAPK_TEST_UI="$RUNNER_TEMP/turn/stock/ui.py" VIVOAPK_REPO="$RUNNER_TEMP/candidate"
+          export VIVOAPK_STAGE_FIXTURES="$RUNNER_TEMP/media" VIVOAPK_STAGE_WEB="$RUNNER_TEMP/web/web"
+          export POLYFIN_TEST_FFMPEG="$RUNNER_TEMP/tool/bin/ffmpeg" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
+          export PATH="$RUNNER_TEMP/tool/bin:/usr/bin:$PATH"
+          export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" = 1; then
+            python3 "$GITHUB_WORKSPACE/.github/tests/stock/https_fixture.py"
+          fi
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" != 1 || [[ "$VIVOAPK_WEB_CASE" == *-mkv || "$VIVOAPK_WEB_CASE" == native-mp4 ]]; then
+            bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+          fi
+          # The installed stock APK uses its default integrated player profile.
+          test "$ANDROID_SERIAL" = emulator-5554
+          test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
+          adb -s "$ANDROID_SERIAL" shell pm clear org.jellyfin.mobile.debug | grep -q Success
+          test "$VIVOAPK_WEB_TLS_TEST" = 1
+          [[ "$VIVOAPK_WEB_CASE" = native-mkv || "$VIVOAPK_WEB_CASE" = native-mp4 ]]
+          unset AV_SAMPLE_DIR VIVOAPK_TEST_ANDROID_WEB
+          log="$RUNNER_TEMP/native.log"
+          format=MP4
+          if [[ "$VIVOAPK_WEB_CASE" == *-mkv ]]; then
+            format=MKV
+            export VIVOAPK_STAGE_MKV=1 VIVOAPK_QUALITY_CASE=auto
+          fi
+          bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
+          grep -q 'SYNTHETIC_OFFICIAL_SESSION method=DirectPlay$' "$log"
+          grep -q 'SYNTHETIC_OFFICIAL_EVENT start method=DirectPlay$' "$log"
+          grep -q 'SYNTHETIC_OFFICIAL_EVENT progress method=DirectPlay$' "$log"
+          grep -q 'SYNTHETIC_OFFICIAL_STOP$' "$log"
+          if grep 'SYNTHETIC_OFFICIAL_SESSION method=' "$log" | grep -v 'method=DirectPlay$'; then
+            echo '::error::The native direct-play fixture changed delivery method'
+            exit 1
+          fi
+          grep -q 'SYNTHETIC_ORIGIN peak=1 ' "$log"
+          if test "$format" = MKV; then
+            grep -q 'ANDROID_QUALITY_INPUT mode=auto bitrate=2000000$' "$log"
+            grep -q 'ANDROID_QUALITY_SCREEN mode=auto off=True pt=True' "$log"
+            grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$log" | grep -q '26:T:srt:embed'
+          else
+            grep -q 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$log"
+            grep -q 'STOCK_DIRECT_TX3G_VISIBLE=PASS' "$log"
+            grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$log" | grep -q '21:T:tx3g:embed'
+          fi
+          test "$(grep -c '^TURN_BACK ' "$log")" -eq 3
+          grep -q '^TURN_FILM ' "$log"
+          for target in LIBRARY HOME; do
+            grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
+          done
+          echo "ANDROID_MEASUREMENT_COMPLETE $TURN_TEST $format"
