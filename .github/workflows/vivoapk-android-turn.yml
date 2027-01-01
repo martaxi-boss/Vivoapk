@@ -1,4 +1,4 @@
-name: VivoAPK - Official Android player - extended playback and settled menu checks
+name: VivoAPK - Android 13 - verify rotation with Mesa on the CI emulator
 on:
   push:
     branches: ['test/android-resume-toolbar-47b1b29']
@@ -15,11 +15,8 @@ jobs:
       matrix:
         include:
           - {tilt: upright, media: native-mp4, variant: sensor, sdk: 33, app: official}
-          - {tilt: upright, media: native-mkv, variant: sensor, sdk: 35, app: official}
           - {tilt: locked-to-270, media: native-mp4, variant: sensor, sdk: 33, app: official}
-          - {tilt: locked-to-90, media: native-mkv, variant: sensor, sdk: 35, app: official}
           - {tilt: half-to-90, media: native-mp4, variant: sensor, sdk: 33, app: official}
-          - {tilt: half-to-270, media: native-mkv, variant: sensor, sdk: 35, app: official}
     env:
       TEST_APP: ${{ matrix.app }}
       TEST_SDK: ${{ matrix.sdk }}
@@ -150,14 +147,17 @@ jobs:
           fi
           emulator -list-avds | grep -Fx vivo
           adb start-server
-          graphics=()
-          if [[ "$TEST_SDK" == 33 ]]; then graphics=(-feature -Vulkan); fi
-          emulator -avd vivo "${graphics[@]}" -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -memory 2048 -cores 2 -camera-front none -camera-back none >"$RUNNER_TEMP/emu.log" 2>&1 &
+          # Isolate the API 33 SwiftShader host crash during rotation. Keep
+          # the same APK, input media, sensors, 1080x2400 surface and asserts.
+          test "$TEST_SDK" = 33
+          emulator -version | sed -n 1,2p
+          emulator -avd vivo -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu lavapipe -memory 2048 -cores 2 -camera-front none -camera-back none >"$RUNNER_TEMP/emu.log" 2>&1 &
           pid=$!
           trap 'adb emu kill || true' EXIT
           sleep 5
           kill -0 "$pid" || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
           timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done' || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          grep -iE 'GPU emulation|GPU mode|Graphics backend|lavapipe|llvmpipe' "$RUNNER_TEMP/emu.log" | tail -n 6 || true
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           adb shell settings put global window_animation_scale 0
