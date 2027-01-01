@@ -43,8 +43,18 @@ def check_video(route):
  raise AssertionError('missing three fitted frames for '+route)
 
 def single_exit(route,button,to):
- global exit_control
+ global exit_control,initial,final
  check_video(route)
+ if initial!=final:
+  # On a fresh play and each resume, change the gravity vector, never
+  # force orientation. Test both sides without restarting the application.
+  if route!='START':initial,final=final,initial
+  verify_sensor(initial)
+  assert rotation()==initial,'unexpected player orientation before turning'
+  tilt(initial,final)
+  check_video(route+'_AFTER_TURN')
+  assert rotation()==final,'player did not follow the half turn'
+  print('ROUTE_HALF_TURN',route,initial,final,flush=True)
  verify_sensor(final)
  before=rotation()
  assert before in (90,270)
@@ -91,7 +101,8 @@ def resume_item():
  tap(target)
 
 assert secure_native and scenario in ('native-mkv','native-mp4')
-assert variant in ('original','sensor') and initial==final
+assert variant in ('original','sensor')
+assert initial==final or (variant=='sensor' and {initial,final}=={90,270})
 hosted_menu()
 auth()
 confirm_landscape('HOME')
@@ -125,6 +136,17 @@ try:
  raw=adb('shell',"logcat -d -b main -s WebView:I | grep -F 'RESUME_AGE '",check=False)
  ages=[int(a) for a in re.findall(rb'RESUME_AGE (-?[0-9]+)',raw)]
  print('PROBE_AGE_ON_RESUME_MS',ages,flush=True)
+ # The system can pass through portrait even when the final menu is correct.
+ assert len(back_results)==5
+ for result in back_results:
+  stage=result['stage']
+  assert result['readings']>=2 and result['page'][-1][0]=='pageat'+str(result['start']),('incorrect final menu',stage)
+  assert result['end']==result['start']
+  if stage in ('LIBRARY_START','HOME_FINAL'):
+   assert not result['events'],('movement between menus',stage)
+  elif result['events']:
+   print('::warning::Temporary Android window movement on '+stage,flush=True)
+  print('ROUTE_MENU_OK',stage,'end='+str(result['end']),flush=True)
  print('ROUTES_COMPLETE',scenario,turn_case,variant,flush=True)
 finally:
  for key,val in zip(keys,original):sh('settings','put','global',key,val)
