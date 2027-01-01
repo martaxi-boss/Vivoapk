@@ -9,18 +9,19 @@ jobs:
   routes:
     if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 23
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {tilt: upright, media: native-mkv, variant: original, sdk: 35}
-          - {tilt: side, media: native-mkv, variant: original, sdk: 35}
-          - {tilt: locked-upright, media: native-mp4, variant: original, sdk: 35}
-          - {tilt: upright, media: native-mkv, variant: sensor, sdk: 35}
-          - {tilt: upright, media: native-mp4, variant: original, sdk: 33}
-          - {tilt: side, media: native-mp4, variant: original, sdk: 33}
+          - {tilt: upright, media: native-mkv, variant: original, sdk: 35, app: official}
+          - {tilt: side, media: native-mkv, variant: original, sdk: 35, app: official}
+          - {tilt: locked-upright, media: native-mp4, variant: original, sdk: 35, app: official}
+          - {tilt: upright, media: native-mkv, variant: original, sdk: 35, app: restore}
+          - {tilt: upright, media: native-mp4, variant: original, sdk: 33, app: official}
+          - {tilt: side, media: native-mp4, variant: original, sdk: 33, app: official}
     env:
+      TEST_APP: ${{ matrix.app }}
       TEST_SDK: ${{ matrix.sdk }}
       GOTOOLCHAIN: local
       VIVOAPK_WEB_TLS_TEST: '1'
@@ -92,6 +93,37 @@ jobs:
           /usr/bin/python3 -c 'import numpy, PIL'
           VIVOAPK_QUALITY_FIXTURE=1 python3 "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/media"
           python3 -m py_compile "$GITHUB_WORKSPACE/.github/tests/stock/ui.py"
+      - name: Fetch the exact upstream Android sources for the isolated comparison
+        if: matrix.app == 'restore'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: jellyfin/jellyfin-android
+          ref: 9a5f9be6a76da47ca07733b982a12dbd0f75539b
+          path: host-comparison
+          persist-credentials: false
+      - name: Build a test-only Android host for the disposable emulator
+        if: matrix.app == 'restore'
+        run: |
+          set -euo pipefail
+          cd host-comparison
+          test "$(git rev-parse HEAD)" = 9a5f9be6a76da47ca07733b982a12dbd0f75539b
+          patch="$RUNNER_TEMP/restore-web-fullscreen.patch"
+          git -C "$GITHUB_WORKSPACE" show 9b7acb6c49028d18f22202f73e039ce5f28f13f2:.github/tests/android-host/restore-web-fullscreen.patch > "$patch"
+          echo "1b22d85322388e977e7310f481c20c3e6b1ef29ecffd3873905df0e123e8ab9a  $patch" | sha256sum -c -
+          git apply --check "$patch"
+          git apply "$patch"
+          test "$(git diff --name-only | wc -l)" = 3
+          git diff --exit-code -- . ':!app/src/main/java/org/jellyfin/mobile/MainActivity.kt' ':!app/src/main/java/org/jellyfin/mobile/events/ActivityEventHandler.kt' ':!app/src/main/java/org/jellyfin/mobile/player/ui/PlayerFragment.kt'
+          export JAVA_HOME="$JAVA_HOME_21_X64" JELLYFIN_VERSION=2.7.3
+          ./gradlew --no-daemon --max-workers=2 :app:assembleLibreDebug
+          mapfile -t apk < <(find app/build/outputs/apk/libre/debug -name '*.apk' -type f)
+          test "${#apk[@]}" = 1
+          cp "${apk[0]}" "$RUNNER_TEMP/host-comparison.apk"
+          bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$bt/apksigner" verify "$RUNNER_TEMP/host-comparison.apk"
+          "$bt/aapt" dump badging "$RUNNER_TEMP/host-comparison.apk" > "$RUNNER_TEMP/comparison.badging"
+          grep -Eq "^package: name='org[.]jellyfin[.]mobile[.]debug'.*versionName='2[.]7[.]3'" "$RUNNER_TEMP/comparison.badging"
+          echo ANDROID_HOST_COMPARISON_DEBUG_ONLY
       - name: Sign in with an ephemeral synthetic user and verify Portuguese on the player surface
         shell: bash
         run: |
@@ -121,7 +153,12 @@ jobs:
           adb shell settings put global animator_duration_scale 0
           adb shell settings put global transition_animation_scale 0
           if [[ "$TEST_SDK" == 33 ]]; then adb shell wm size 1080x2400; fi
-          adb install -t "$RUNNER_TEMP/baseline.apk"
+          if [[ "$TEST_APP" = restore ]]; then
+            adb -s emulator-5554 install -t "$RUNNER_TEMP/host-comparison.apk"
+          else
+            test "$TEST_APP" = official
+            adb install -t "$RUNNER_TEMP/baseline.apk"
+          fi
           export GO_BIN="$(command -v go)" PG_BIN=/usr/lib/postgresql/16/bin ANDROID_SERIAL=emulator-5554
           export VIVOAPK_TEST_UI="$RUNNER_TEMP/turn/stock/ui.py" VIVOAPK_REPO="$RUNNER_TEMP/candidate"
           export VIVOAPK_STAGE_FIXTURES="$RUNNER_TEMP/media" VIVOAPK_STAGE_WEB="$RUNNER_TEMP/web/web"
@@ -132,7 +169,7 @@ jobs:
             python3 "$RUNNER_TEMP/turn/stock/https_fixture.py"
           fi
           if test "${VIVOAPK_WEB_TLS_TEST:-}" != 1 || [[ "$VIVOAPK_WEB_CASE" == *-mkv || "$VIVOAPK_WEB_CASE" == native-mp4 ]]; then
-            bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+            bash "$RUNNER_TEMP/turn/stock/install-ui-helper.sh"
           fi
           # The installed stock APK uses its default integrated player profile.
           test "$ANDROID_SERIAL" = emulator-5554
@@ -159,9 +196,14 @@ jobs:
           grep -q 'SYNTHETIC_ORIGIN peak=1 ' "$log"
           grep -q '^LOGIN_STOCK_OK' "$log"
           grep -q '^ROUTE_PT_VISIBLE' "$log"
-          test "$(grep -c '^EXIT_TOOLBAR_BOUNDS ' "$log")" -eq 2
+          test "$(grep -c '^EXIT_TOOLBAR_TAP ' "$log")" -eq 2
           test "$(grep -c '^ROUTE_RETURN ' "$log")" -eq 3
           grep -q '^ROUTES_COMPLETE ' "$log"
           python3 "$GITHUB_WORKSPACE/.github/tests/android-turn/routes.py" --check "$log"
           grep -E '^ANDROID_UNINTERRUPTED_LANDSCAPE|^ROUTE_RETURN|^ROUTE_PICTURE' "$log"
+          if [[ "$TEST_APP" = restore ]]; then
+            for target in START LIBRARY_START RESUME RESUME_CONTROL HOME_FINAL; do
+              grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}=PASS$" "$log"
+            done
+          fi
           echo "MEASUREMENT_COMPLETE $TURN_TEST $format sdk=$TEST_SDK variant=$TURN_VARIANT"

@@ -8,29 +8,16 @@ import shutil
 import measure
 
 PROBES = r'''
-def arrow_target():
- # The v2.7.3 Toolbar's navigation ImageButton has no resource-id.
- # Accept a unique enabled top-left image button inside the native player.
- w,h=screenshot().size
- assert w>h
- for attempt in range(3):
-  nodes=tree()
-  assert choose(nodes,byid('player_view')) is not None
-  choices=[]
-  for n in nodes:
-   b=bbox(n)
-   if (n.get('package')=='org.jellyfin.mobile.debug' and
-       n.get('class')=='android.widget.ImageButton' and
-       n.get('clickable')=='true' and n.get('enabled')=='true' and b and
-       b[0]<b[2]<w*.22 and b[1]<b[3]<h*.36):
-    choices.append(n)
-  if len(choices)==1:
-   print('EXIT_TOOLBAR_BOUNDS',bbox(choices[0]),flush=True)
-   return choices[0]
-  assert not choices,'ambiguous player navigation icon'
-  sh('input','tap',int(w*.48),int(h*.61))
-  time.sleep(.32)
- raise AssertionError('missing navigation icon in Jellyfin')
+def press_arrow():
+ # UIAutomator dumps wait for idleness, often past the player's hide delay.
+ # The existing self-targeted helper can tap a visible control immediately.
+ x1,y1,x2,y2=VIDEO_BOUNDS
+ raw=adb('shell','am','instrument','-w','-r','-e','select','arrow','-e','x',(x1+x2)//2,
+   '-e','y',int(y1+(y2-y1)*.62),'org.example.vivoapkscreenproof/.ScreenAction',timeout=24,check=False)
+ m=re.search(rb'INSTRUMENTATION_RESULT: result=([a-z0-9-]+)',raw)
+ result=m[1].decode() if m else 'missing'
+ print('EXIT_TOOLBAR_TAP',result,flush=True)
+ assert re.fullmatch(r'nav-(node|toolbar|controls)-[0-9]+-[0-9]+',result),result
 
 def fitted_frame(im):
  r=film_rect(im)
@@ -81,6 +68,10 @@ def single_exit(route,button,to):
  assert all(im.width>im.height and not film_rect(im) for im in frames)
  print('ROUTE_RETURN',route,'target='+back,'angle='+str(end),flush=True)
  assert back==to,(back,to)
+ if library and not detail:
+  selected=any('continuar a ver' in norm(label(n)) and
+    (n.get('checked')=='true' or n.get('selected')=='true' or '1–' in label(n)) for n in ns)
+  print('ROUTE_FILTER',route,'resume_selected='+str(selected),flush=True)
  if detail:
   exit_control='system'
   watch_back('LIBRARY_'+route)
@@ -142,10 +133,56 @@ def change(s, before, after):
 
 def generate(root, dest):
     measure.build(root,dest)
+    # Stage a fresh local CA only on the exact CI emulator and SDK selected
+    # by the test. Android 13 and 15 expose different Settings entry points.
+    tls=dest/'https_fixture.py'
+    cfg=change(tls.read_text(),"assert shell('getprop', 'ro.build.version.sdk') == '35'", """sdk=os.environ['TEST_SDK']
+assert sdk in ('33','35') and shell('getprop', 'ro.build.version.sdk') == sdk""")
+    cfg=change(cfg,"shell('am', 'start', '-W', '-a', 'com.android.settings.MORE_SECURITY_PRIVACY_SETTINGS')", """if sdk=='33':
+            shell('am', 'start', '-W', '-a', 'android.settings.SECURITY_SETTINGS')
+            try:
+                choose('more security', {'more security settings','more security & privacy','advanced','more security and privacy'},True)
+            except RuntimeError:
+                # AOSP API 33 may already expose Encryption & credentials.
+                if not any('credentials' in label(n) for n in screen()):raise
+        else:
+            shell('am', 'start', '-W', '-a', 'com.android.settings.MORE_SECURITY_PRIVACY_SETTINGS')""")
+    compile(cfg,'https_fixture.py','exec')
+    tls.write_text(cfg)
+    # Extend only the test instrument. Same APK guard, synthetic player
+    # bounds, native touch and original subtitle selector as the stock test.
+    java=(root/'ScreenAction.java').read_bytes()
+    assert hashlib.sha256(java).hexdigest()=='1fe80b7fee4037e8ac893f69c361a6d16a96d89e77b975e3e14ecdbffe8dda1f'
+    java=change(java.decode(),'if(!("pt".equals(wanted)', 'if(!("arrow".equals(wanted)||"pt".equals(wanted)')
+    java=change(java,'  click(button);sleep(280);',"""  if("arrow".equals(wanted)){
+   // The toolbar has exactly one navigation icon, at start in the LTR AVD.
+   // Android may omit this unlabeled ImageButton from its accessibility tree.
+   sleep(180);ns=nodes();
+   if(id(ns,"subtitles_button")==null || id(ns,"player_view")==null)return "player-hidden";
+   Rect bar=new Rect();AccessibilityNodeInfo tb=id(ns,"toolbar");
+   if(tb!=null)tb.getBoundsInScreen(bar);
+   for(AccessibilityNodeInfo node:ns){
+    Rect b=new Rect();node.getBoundsInScreen(b);
+    if(!node.isEnabled() || !node.isClickable() || b.isEmpty() || !bounds.contains(b))continue;
+    if(b.right>bounds.width()*.22 || b.bottom>bounds.height()*.32)continue;
+    if(!bar.isEmpty() && !bar.contains(b.centerX(),b.centerY()))continue;
+    if(!"android.widget.ImageButton".contentEquals(node.getClassName()) && bar.isEmpty())continue;
+    gesture(b.centerX(),b.centerY());
+    return "nav-node-"+b.centerX()+"-"+b.centerY();
+   }
+   int inset=Math.round(getContext().getResources().getDisplayMetrics().density*28);
+   int cx=bar.isEmpty()?bounds.left+inset:bar.left+bar.height()/2;
+   int cy=bar.isEmpty()?bounds.top+inset:bar.centerY();
+   if(!bounds.contains(cx,cy)||cx>bounds.width()*.15||cy>bounds.height()*.27)return "bad-toolbar";
+   gesture(cx,cy);
+   return "nav-"+(bar.isEmpty()?"controls":"toolbar")+"-"+cx+"-"+cy;
+  }
+  click(button);sleep(280);""")
+    (dest/'ScreenAction.java').write_text(java)
+    shutil.copyfile(root/'install-ui-helper.sh',dest/'install-ui-helper.sh')
     ui=(dest/'ui.py').read_text()
     ui=change(ui, "  sh('input','keyevent','KEYCODE_BACK')\n  time.sleep(3.2)",
-              "  if button is None:sh('input','keyevent','KEYCODE_BACK')\n  else:tap(button)\n  time.sleep(3.2)")
-    ui=change(ui, ' observer.start()\n', " button=arrow_target() if exit_control=='arrow' else None\n observer.start()\n")
+              "  if exit_control=='arrow':press_arrow()\n  else:sh('input','keyevent','KEYCODE_BACK')\n  time.sleep(3.2)")
     ui=change(ui,"|unfitted)","|unfitted|resume-card)")
     ui=change(ui," 'upright': (0,0,1),"," 'locked-upright': (0,0,0),\n 'upright': (0,0,1),")
     # Keep the existing login, library, markers, UI controls and observers.
@@ -179,6 +216,9 @@ def check(log):
     sessions=[]
     current=[]
     for event,n in events:
+        if event=='progress' and not current:
+            print('ROUTE_PRESTART',n)
+            continue
         if event=='start':
             assert not current,'playback overlapped'
         else:
