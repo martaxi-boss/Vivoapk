@@ -120,10 +120,18 @@ try:
  print('ROUTE_NEW_FROM_LIBRARY',tag,'animations=1x',flush=True)
  open_item(tag)
  time.sleep(3)
- track(tag,'pt')
- if mkv:assert observe_mkv('pt'),'missing Portuguese text on the decoded MKV'
- else:verify_visible('pt')
- print('ROUTE_PT_VISIBLE',tag,flush=True)
+ mode=os.environ['TEST_CAPTIONS']
+ assert mode in ('portuguese','native-default')
+ if mode=='portuguese':
+  track(tag,'pt')
+  if mkv:assert observe_mkv('pt'),'missing Portuguese text on the decoded MKV'
+  else:verify_visible('pt')
+  print('ROUTE_PT_VISIBLE',tag,flush=True)
+ else:
+  # Independent rotation control with Jellyfin's default selection.
+  # Allow the player to reach an actual resumable position with no seek.
+  time.sleep(8)
+  print('ROUTE_CAPTIONS_UNTOUCHED',flush=True)
  single_exit('START','arrow','details')
  resume_item()
  single_exit('RESUME','arrow','library')
@@ -203,9 +211,27 @@ assert sdk in ('33','35') and shell('getprop', 'ro.build.version.sdk') == sdk"""
    return "nav-"+(bar.isEmpty()?"controls":"toolbar")+"-"+cx+"-"+cy;
   }
   click(button);sleep(280);""")
+    # On a software renderer loading a 30-track popup can outlive
+    # a short timer. Only scroll the app's own language list, leave
+    # time to settle, and match the actual label and the decoded text.
+    java=change(java,'click(button);sleep(280);long end=now()+10500;',"""click(button);sleep(550);
+  long end=now()+34000,recheck=now()+3800;boolean reopened=false;""")
+    java=change(java,'if(list!=null && scrolls<6 && (en||pt||off)){',"""if(!reopened && !off && !pt && !en && list==null && now()>recheck && id(ns,"player_view")!=null) {
+    // Re-open only if no popup has ever been seen and the button is present.
+    AccessibilityNodeInfo visible=id(ns,"subtitles_button");
+    if(visible!=null && visible.isEnabled()){
+     reopened=true;click(visible);sleep(800);continue;
+    }
+   }
+   if(list!=null && scrolls<12 && (en||pt||off)){""")
+    java=change(java,'scrolls++;sleep(520);','scrolls++;sleep(1250);')
+    java=change(java,'sleep(180);ns=nodes();',"""sleep(180);ns=nodes();
+   long toolbarEnd=now()+1900;
+   while(id(ns,"subtitles_button")==null && now()<toolbarEnd){sleep(100);ns=nodes();}""")
     (dest/'ScreenAction.java').write_text(java)
     shutil.copyfile(root/'install-ui-helper.sh',dest/'install-ui-helper.sh')
     ui=(dest/'ui.py').read_text()
+    ui=change(ui,'timeout=25,check=False','timeout=55,check=False')
     ui=change(ui, "  sh('input','keyevent','KEYCODE_BACK')\n  time.sleep(3.2)",
               "  if exit_control=='arrow':press_arrow()\n  else:sh('input','keyevent','KEYCODE_BACK')\n  time.sleep(5.5)")
     # Require two fresh final WebView samples. The event log and all

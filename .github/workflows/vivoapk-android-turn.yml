@@ -1,4 +1,4 @@
-name: VivoAPK - Android 13 - verify rotation with Mesa on the CI emulator
+name: VivoAPK - Android 13 - compare 180 degree exits with default tracks and Portuguese
 on:
   push:
     branches: ['test/android-resume-toolbar-47b1b29']
@@ -14,9 +14,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {tilt: locked-to-270, media: native-mp4, variant: sensor, sdk: 33, app: official}
-          - {tilt: half-to-90, media: native-mp4, variant: sensor, sdk: 33, app: official}
+          - {tilt: locked-to-270, media: native-mp4, variant: sensor, sdk: 33, app: official, captions: native-default}
+          - {tilt: half-to-90, media: native-mp4, variant: sensor, sdk: 33, app: official, captions: native-default}
+          - {tilt: locked-to-270, media: native-mp4, variant: sensor, sdk: 33, app: official, captions: portuguese}
+          - {tilt: half-to-90, media: native-mp4, variant: sensor, sdk: 33, app: official, captions: portuguese}
     env:
+      TEST_CAPTIONS: ${{ matrix.captions }}
       TEST_APP: ${{ matrix.app }}
       TEST_SDK: ${{ matrix.sdk }}
       GOTOOLCHAIN: local
@@ -119,7 +122,7 @@ jobs:
             python3 -c 'import sys; assert 149.9<=float(sys.argv[1])<=151' "$duration"
           done
           python3 -m py_compile "$GITHUB_WORKSPACE/.github/tests/stock/ui.py"
-      - name: Sign in with an ephemeral synthetic user and verify Portuguese on the player surface
+      - name: Measure each exit in a disposable emulator using the assigned subtitle scenario
         shell: bash
         run: |
           set -euo pipefail
@@ -205,7 +208,19 @@ jobs:
             test "$(grep -c 'ANDROID_QUALITY_INPUT mode=auto bitrate=2000000$' "$log")" -eq 3
           fi
           grep -q '^LOGIN_STOCK_OK' "$log"
-          grep -q '^ROUTE_PT_VISIBLE' "$log"
+          case "$TEST_CAPTIONS" in
+            portuguese)
+              grep -q '^NATIVE_MENU case=ordered selection=pt outcome=selected-pt-via-native-popup$' "$log"
+              grep -q '^ROUTE_PT_VISIBLE ordered$' "$log"
+              grep -q '^SCREEN_OBSERVATIONS selection=pt .*consecutive_matches=3$' "$log"
+              ;;
+            native-default)
+              grep -q '^ROUTE_CAPTIONS_UNTOUCHED$' "$log"
+              if grep -q '^NATIVE_MENU ' "$log"; then exit 1; fi
+              ;;
+            *) exit 1 ;;
+          esac
+          test "$(grep -c '^ROUTE_HALF_TURN ' "$log")" -eq 3
           test "$(grep -c '^EXIT_TOOLBAR_TAP ' "$log")" -eq 2
           test "$(grep -c '^ROUTE_RETURN ' "$log")" -eq 3
           grep -q '^ROUTES_COMPLETE ' "$log"
@@ -222,6 +237,8 @@ jobs:
               rows=[json.loads(line.split(' ',1)[1]) for line in f if line.startswith('TURN_BACK ')]
           assert [r['stage'] for r in rows]==['START','LIBRARY_START','RESUME','RESUME_CONTROL','HOME_FINAL']
           print('### Official Android player, 3 DirectPlay starts and 2 verified resumes')
+          import os
+          print('Subtitle check:', 'Portuguese selected and read in 3 frames' if os.environ['TEST_CAPTIONS']=='portuguese' else 'Default selection left untouched, no language claim')
           print('The test checks the final menu. Temporary window changes are measured separately.\n')
           print('| Exit | Portrait (ms) | Opposite side (ms) | Window changes | Final page |')
           print('|---|---:|---:|---:|---|')
