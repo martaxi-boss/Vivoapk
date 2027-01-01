@@ -15,6 +15,12 @@ type Thresholds struct {
 	Resume, Played int
 }
 
+// BeforeResume reports whether a position is too early to save as a
+// resume point for a known runtime.
+func (t Thresholds) BeforeResume(position, runtime time.Duration) bool {
+	return runtime > 0 && float64(position)/float64(runtime)*100 < float64(t.Resume)
+}
+
 // Reaches reports whether position, against runtime, is far enough into
 // an item for Reach to mark it played.
 func (t Thresholds) Reaches(position, runtime time.Duration) bool {

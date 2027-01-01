@@ -1,44 +1,49 @@
 # VivoAPK em produção
 
-A [revisão 47b1b29](https://github.com/martaxi-boss/Vivoapk/commit/47b1b29b8e230018a0263c6e3ff60cc6184cb355) está instalada desde 2027-01-01. Mantém as aplicações oficiais do Jellyfin, o ExoPlayer e os perfis de qualidade já usados. A escolha do leitor continua a pertencer ao utilizador.
+A [versão 64b61e8](https://github.com/martaxi-boss/Vivoapk/commit/64b61e8d23fa56298a4601f85e704309d0b6d81d) entrou em serviço em 2027-01-01 às 23:07:06 UTC. A base é o Polyfin 0.101.1. A atualização adapta a retoma da versão 0.190.0 e mantém o login Mega OTT, a escolha de leitor do Jellyfin, as legendas e os limites de ligação. O esquema da base de dados manteve as oito migrações.
 
-## Versão validada a aguardar instalação
+## Continuar a ver
 
-O [pacote 64b61e8](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-64b61e8) passou a [validação integral](https://github.com/martaxi-boss/Vivoapk/actions/runs/53204402968). O [recibo](VALIDATED_RELEASE.json) identifica a versão exata. A versão instalada continua a ser 47b1b29 até à confirmação da entrega e da auditoria independente.
+Os [testes de retoma e sessão](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348256) verificaram filmes e episódios. Uma saída nos primeiros segundos preserva os 20 minutos guardados. Uma posição atrasada não substitui a sessão mais recente. Uma segunda paragem sem posição não dá o título como visto. Recuar de propósito e retirar o título da lista continuam a funcionar. O regresso imediato do vídeo Web à mesma biblioteca repõe o filtro e a página de «Continuar a ver».
 
-A [primeira validação](https://github.com/martaxi-boss/Vivoapk/actions/runs/53199028431) impediu a publicação de 0c99ec1. A revisão 64b61e8 corrige a saída quando o aparelho ainda não comunicou uma reprodução e mantém as regras de retoma do Polyfin 0.190.0. Os [testes do pedido de integração](https://github.com/martaxi-boss/Vivoapk/pull/70/checks) usaram dados sintéticos e simuladores. A aplicação oficial pode rodar brevemente ao sair do leitor.
+A [primeira validação](https://github.com/martaxi-boss/Vivoapk/actions/runs/53199028431) encontrou três falhas ao sair ou substituir um dispositivo que ainda não tinha iniciado a reprodução. O [pedido 70](https://github.com/martaxi-boss/Vivoapk/pull/70) trata a ausência de sessão e testa também a limpeza repetida e o isolamento entre dispositivos.
 
-## Apresentação horizontal e reprodução
+## Android e outros clientes
 
-### O que foi medido
+A página corrige o lado dos menus quando o telefone dá meia volta. O [ensaio de comparação](https://github.com/martaxi-boss/Vivoapk/actions/runs/53165957713) documenta o caso. O leitor integrado continua a ser o oficial. Ao regressar à ficha com o dispositivo ao alto, o Android ainda pode passar brevemente pela vertical. O enquadramento do conteúdo e a orientação do sistema são medições distintas.
 
-No Android 15 emulado com Jellyfin 2.7.3, o primeiro regresso sai do filme para a ficha. Os outros dois voltam à biblioteca e ao início. Os resultados distinguem a janela do Android do conteúdo que a página roda dentro dela.
+| Jellyfin Android 2.7.3 no emulador | Reprodução | Regressos sem rotação do sistema | Amostras com conteúdo cortado |
+| --- | --- | ---: | ---: |
+| [MKV de lado](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348269/job/164745820075) | DirectPlay | 3/3 | 0 |
+| [MP4 de lado](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348269/job/164745820304) | DirectPlay | 3/3 | 0 |
+| [MKV com rotação bloqueada](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348269/job/164745820131) | DirectPlay | 3/3 | 0 |
+| [MKV ao alto](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348269/job/164745820343) | DirectPlay | 2/3 | 0 |
 
-| Código e sensor | Sessão | Filme → ficha | Biblioteca e início |
-| --- | --- | --- | --- |
-| [Instalado, MKV de lado, automático](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712499) | DirectPlay | Horizontal | 2/2 horizontais |
-| [Proposta, MKV de lado, automático](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712540) | DirectPlay | Horizontal | 2/2 horizontais |
-| [Proposta, MP4 de lado, automático](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712538) | DirectPlay | Horizontal | 2/2 horizontais |
-| [Proposta, MKV de lado, bloqueio de rotação](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712619) | DirectPlay | Horizontal | 2/2 horizontais |
-| [Proposta, MKV ao alto, automático](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712466) | DirectPlay | **90° → 0° → 90°** | 2/2 horizontais |
+O [teste integrado](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348269/job/164745819899) registou o texto em português na seleção automática e a 4 Mbps. Com o limite manual de 175 kbps e a extração incompleta, a legenda pode faltar. A preferência de qualidade do cliente mantém-se. A [repetição da seleção de legendas](https://github.com/martaxi-boss/Vivoapk/actions/runs/53208883257/job/164778716761) confirmou três imagens seguidas em português, romeno, polaco e com o texto desligado. Na tentativa anterior, o vídeo terminou antes de haver imagens suficientes para a verificação final.
 
-**Limites.** A versão instalada já passou o regresso de lado com rotação automática. Sem comparação da versão instalada com o bloqueio ligado, esse caso não permite atribuir o resultado à alteração. Nos menus, os dois movimentos graduais fizeram a janela rodar na versão instalada. A proposta evitou ambas as rotações. Com uma mudança instantânea do sensor, a janela ainda rodou nas duas versões, com o conteúdo completo. Não há garantia de horizontal permanente nem aceitação em aparelhos físicos.
+Passaram as [dez verificações de clientes e compatibilidade](https://github.com/martaxi-boss/Vivoapk/pull/70/checks), com 32 tarefas. Incluem reprodução no Android, Android TV, Web, Windows, macOS e Linux, simulação no iPhone e iPad e [quatro perfis de televisão no Chrome](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348252). Os testes usaram dados e vídeos sintéticos. Falta a aceitação em aparelhos físicos e com a origem comercial.
 
-**Reprodução.** O início e o progresso usaram DirectPlay nos cinco ensaios integrados acima. Todos respeitaram uma ligação simultânea à origem. O MP4 passou também a verificação de ficheiro e intervalos de bytes. O teto de 2 Mbps do MKV corresponde à rede simulada, sem alteração da preferência real. Os controlos com escolha explícita do leitor Web registaram Transcode em [MP4](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712676) e [MKV a 175 kbps](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712536). A indicação de conversão, por si só, não identifica a pista recodificada.
+## Desempenho e catálogo
 
-**Outros clientes.** Passaram as verificações de [legendas e áudio](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157452), [apresentação Web](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157410), [iPhone e iPad em simulador](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157422) e [quatro perfis webOS e Tizen em Chrome](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157401). A regressão com a resposta vazia foi reproduzida no teste de código. Na simulação Samsung Full HD, a primeira resposta aos 29 segundos já trazia a legenda.
+A [validação dos vídeos longos](https://github.com/martaxi-boss/Vivoapk/actions/runs/53204402968/job/164758721088) confirmou os intervalos de bytes do vídeo e do avanço, a reprodução direta e o limite de uma ligação por cenário. Os tempos abaixo medem a preparação do servidor em laboratório. O tempo até aparecer imagem também depende da rede e do aparelho.
 
-O [ensaio integrado](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712270) reproduziu a passagem pela vertical ao fechar os dois formatos com o emulador ao alto. A ficha voltou depois à horizontal. As legendas portuguesas apareceram na seleção automática e a 4 Mbps. O limite manual de 175 kbps com extração pendente continuou sem mostrar a legenda. A preferência de qualidade foi preservada.
+| Cenário | Primeira preparação | Segunda preparação |
+| --- | ---: | ---: |
+| MKV com legenda | 306 ms | 7 ms |
+| MP4 com legendas desativadas | 1814 ms | 7 ms |
+| MP4 com legenda | 1788 ms | 6 ms |
 
-A proposta mantém a escolha original de leitor. O [cliente Android](https://github.com/jellyfin/jellyfin-android/blob/v2.7.3/app/src/main/java/org/jellyfin/mobile/player/ui/PlayerFragment.kt#L436-L444) liberta a orientação nativa ao fechar o leitor. A página Android segura pede novamente a horizontal nas mudanças graduais de posição e remove o observador ao sair. Na TV, a primeira resposta vazia já assinalada como pronta depois de avançar ou recuar recebe uma confirmação de texto. O [ensaio de reprodução no computador](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157455) cobre Windows, macOS e Linux.
+A consulta de pesquisa anterior foi mantida. A [alternativa medida](https://github.com/martaxi-boss/Vivoapk/actions/runs/53195193488) fez uma pesquisa de filmes passar de 149 para 2 778 ms. O [ensaio de referência](https://github.com/martaxi-boss/Vivoapk/actions/runs/53196029088) não justifica uma alteração à pesquisa ou à abertura de temporadas.
 
-## Instalação e recuperação
+## Entrega e recuperação
 
-O [pacote](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-47b1b29) passou a [validação integral](https://github.com/martaxi-boss/Vivoapk/actions/runs/53149788174). Nos seis cenários de [reprodução longa](https://github.com/martaxi-boss/Vivoapk/actions/runs/53149788174/job/164586192375), os bytes iniciais e os intervalos pedidos ao avançar coincidiram com a origem. O máximo de ligações simultâneas à origem foi um.
+O [pacote publicado](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-64b61e8) passou a [validação completa](https://github.com/martaxi-boss/Vivoapk/actions/runs/53204402968) antes da [instalação](https://github.com/martaxi-boss/VPS/actions/runs/53213786209). A [conferência do recibo](https://github.com/martaxi-boss/VPS/actions/runs/53213954832) confirmou a cópia da versão 47b1b29, seis amostras sem ligações nem processos auxiliares do leitor e sete minutos sem atividade recente. O instalador repetiu a verificação antes da troca e do reinício exclusivo do VivoAPK.
 
-A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/53156589480) preservou a revisão e9d3d3d. Antes da troca e do reinício exclusivo do VivoAPK, verificou a ausência de atividade recente, processos auxiliares e ligações em curso. A [verificação independente](https://github.com/martaxi-boss/VPS/actions/runs/53156910921) passou 53 controlos, incluindo o executável ativo, as cópias de recuperação, o catálogo, os serviços e o conteúdo local e público. O [manifesto](CANDIDATO.json), o [recibo](RECIBO_INSTALACAO.json) e a [consolidação](RECIBO_CONSOLIDACAO.json) registam as versões e os resultados.
+A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/53214013136) passou os [56 controlos](https://github.com/martaxi-boss/VPS/actions/runs/53214116874). O catálogo manteve 285 071 filmes, 114 053 séries e 41 627 canais. Os ficheiros Web locais e públicos coincidiram com os do código aprovado. O instalador retirou os ficheiros temporários e preservou a [versão anterior](archive/47b1b29/CANDIDATO.json).
 
-## Legendas no Android
+A [limpeza no GitHub](https://github.com/martaxi-boss/Vivoapk/actions/runs/53213419921) retirou 36 cópias temporárias repetidas, num total de 1 159 193 465 bytes. As versões publicadas e cada conjunto distinto de ficheiros Tizen foram preservados. Os [dados de instalação](RECIBO_INSTALACAO.json) e o [resultado consolidado](RECIBO_CONSOLIDACAO.json) identificam as revisões e as provas.
+
+## Ensaios anteriores de legendas no Android
 
 O Jellyfin Web pode dividir por oito uma velocidade que o aparelho já indica em megabits por segundo. Se o limite ficar abaixo do débito do filme, a conversão pode deixar o nome da faixa no menu enquanto o ficheiro externo de legendas ainda está incompleto.
 
@@ -55,7 +60,7 @@ O [ensaio inicial](https://github.com/martaxi-boss/Vivoapk/actions/runs/53074179
 
 Uma ligação lenta ou uma conversão obrigatória pode deixar a pista indisponível até existir uma legenda externa completa. Na sessão observada no servidor houve conversão e a extração da faixa estava incompleta. A leitura posterior das preferências não comprova o limite que estava em vigor no momento da reprodução. Fica por comprovar a reprodução do filme original no aparelho físico.
 
-## LG webOS e Samsung Tizen
+## Compatibilidade e ensaios anteriores em LG webOS e Samsung Tizen
 
 Os [quatro perfis de TV](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157401) apresentaram a legenda portuguesa depois de avançar e mantiveram a emissão em direto. O ensaio usa Chrome e os clientes oficiais. Falta a confirmação em televisores. A LG carrega a página do servidor. Num cliente Samsung que incorpore os ficheiros Web, a nova verificação de texto só estará ativa quando o pacote local incluir o ficheiro atualizado.
 
