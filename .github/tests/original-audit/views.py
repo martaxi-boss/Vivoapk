@@ -40,20 +40,39 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    loc.click(timeout=3600)
   def goes_home():
    p.goto(base+'/web/index.html#/home',wait_until='domcontentloaded')
-   p.wait_for_timeout(1750)
+   p.wait_for_timeout(2650)
   def home():
    if 'home' not in route().lower():goes_home()
    first('.card:visible, .homeSectionsContainer:visible,[data-type="CollectionFolder"]:visible',8000)
    p.wait_for_timeout(650)
-  def card(row):
+  def card(row,mode='edge'):
    ident=row['Id'].replace('-','')
    assert re.fullmatch('[a-zA-Z0-9]+',ident)
    selectors=[f'[data-id="{ident}" i]',f'[data-itemid="{ident}" i]',f'[data-id="{row["Id"]}" i]']
-   for sel in (', '.join(x+' .cardImageContainer:visible' for x in selectors), ', '.join(x+':visible' for x in selectors)):
-    try:click(sel,2200);return
-    except Exception:pass
-   named('^'+re.escape(row['Name'])+'$')
+   loc=p.locator(', '.join(x+':visible' for x in selectors)).first
+   try:loc.wait_for(state='visible',timeout=4800)
+   except Exception:
+    print('BTN',row.get('Type'),'title')
+    named('^'+re.escape(row['Name'])+'$');return
+   if mode=='resume':
+    button=loc.locator('[data-action="resume" i], .cardOverlayFab-primary, button[data-action="play" i]').first
+    loc.hover()
+    if button.count():
+     print('BTN',row.get('Type'),'overlay',button.get_attribute('data-action'))
+     button.click(timeout=3400);return
+    print('BTN',row.get('Type'),'no overlay')
+   art=loc.locator('.cardImageContainer:visible,.listItemImage:visible').first
+   tile=art if art.count() else loc
+   tile.scroll_into_view_if_needed()
+   p.wait_for_timeout(300)
+   box=tile.bounding_box()
+   x=box['x']+box['width']*.21;y=box['y']+box['height']*.30
+   p.mouse.move(x,y);p.wait_for_timeout(320)
+   target=p.evaluate("""([x,y])=>{let e=document.elementFromPoint(x,y);let n=e?.closest('[data-action]');return [e?.tagName,n?.getAttribute('data-action'),e?.closest('[data-type]')?.getAttribute('data-type')]}""",[x,y])
+   print('BTN',row.get('Type'),mode,target)
+   p.mouse.click(x,y)
   def play():
+   if 'video' in route() or active():return
    for sel in ['button.btnPlay:visible, .mainDetailButtons .btnPlay:visible, button[is="emby-button"].button-play:visible','button[title="Play"]:visible, button[title^="Resume"]:visible']:
     try:click(sel,1000);return
     except Exception:pass
@@ -69,7 +88,10 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     if not a:continue
     if before is None:before=a[0][0]
     elif a[0][0]>before+.6:break
-   else:raise RuntimeError('no-progress')
+   else:
+    state(kind+'-no-progress')
+    print('EVENT',kind,events[-4:])
+    raise RuntimeError('no-progress')
    print('PLAY',kind,route(),before,a[0])
    if kind.startswith('continue') and a[0][0]<240:raise RuntimeError('resume-reset')
    if seek:
@@ -104,6 +126,15 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    card(library)
    p.wait_for_timeout(2000)
    state(kind)
+   menu=first('button[aria-controls="library-view-menu"]:visible',4300)
+   current=menu.inner_text()
+   menu.click();p.wait_for_timeout(650)
+   names=p.locator('#library-view-menu [role="menuitem"]:visible').all_inner_texts()
+   print('MENU',kind,current,names)
+   if kind=='livetv':
+    p.locator('#library-view-menu [role="menuitem"]:visible').filter(has_text=re.compile('^Channels$',re.I)).first.click()
+   else:p.keyboard.press('Escape')
+   p.wait_for_timeout(720)
   failures=[]
   for kind in ['movies','tvshows','livetv']:
    try:
@@ -115,12 +146,11 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
      card(shows[0]);p.wait_for_timeout(1600);state('series-detail')
      try:card(seasons[0])
      except Exception:named('^Season 1$')
-     p.wait_for_timeout(1300);state('season')
-     card(episodes[0]);p.wait_for_timeout(1400);state('episode-detail')
+     p.wait_for_timeout(2150);state('season')
+     if 'video' not in route():
+      card(episodes[0]);p.wait_for_timeout(2250);state('episode-detail')
      if not active() and 'video' not in route():play()
     else:
-     try:named('^Channels$')
-     except Exception:pass
      p.wait_for_timeout(900);state('tv-channel-list')
      card(channels[0]);p.wait_for_timeout(2000);state('tv-click')
      if not active() and 'video' not in route():play()
@@ -131,7 +161,7 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     p.goto(base+'/web/index.html',wait_until='domcontentloaded');p.wait_for_timeout(1300)
    saved=items('/UserItems/Resume',MediaTypes='Video')
    print('RESUME',kind,[(s.get('Type'),round(s.get('UserData',{}).get('PlaybackPositionTicks',0)/1e7,2)) for s in saved])
-  goes_home();state('home-after')
+  goes_home();p.reload(wait_until='domcontentloaded');p.wait_for_timeout(4600);state('home-after')
   for kind,rows in [('film',movies),('episode',episodes)]:
    if not rows:continue
    try:
@@ -142,6 +172,17 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    except Exception as e:
     failures.append('continue-'+kind)
     print('RESULT',kind,'continue failed',type(e).__name__);state('continue-'+kind)
+    goes_home()
+  for kind,rows in [('film',movies),('episode',episodes)]:
+   if not rows:continue
+   try:
+    home()
+    card(rows[0],'resume');p.wait_for_timeout(1600);state(kind+'-overlay')
+    if not active() and 'video' not in route():play()
+    playing('continue-button-'+kind)
+   except Exception as e:
+    failures.append('button-'+kind)
+    print('RESULT',kind,'overlay failed',type(e).__name__);state('button-'+kind)
     goes_home()
   print('SUMMARY',len(failures),'routes missing',failures)
   b.close()
