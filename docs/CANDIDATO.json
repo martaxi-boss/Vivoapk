@@ -4,28 +4,28 @@
   "status": "INSTALLED_ACTIVE",
   "canonical_branch": "main",
   "candidate_branch": "main",
-  "source_commit": "47b1b29b8e230018a0263c6e3ff60cc6184cb355",
-  "native_tree": "242ac6e93cb01701c41d71f33e679ff5d7c37d16",
+  "source_commit": "64b61e8d23fa56298a4601f85e704309d0b6d81d",
+  "native_tree": "ca040c719d682269fb5307f9e0b581f76f98c5a8",
   "upstream": {
     "version": "v0.101.1",
     "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
     "license": "MIT"
   },
-  "ci_run": 53149788174,
-  "ci_head_commit": "03214c8846baa588239c93be14ca591fa64fd402",
-  "smoke_commit": "03214c8846baa588239c93be14ca591fa64fd402",
-  "smoke_run": 53149788174,
-  "delivery_commit": "03214c8846baa588239c93be14ca591fa64fd402",
-  "delivery_run": 53149788174,
+  "ci_run": 53204402968,
+  "ci_head_commit": "0c12174ee65cd5907573bcdf8ae03721efa8120d",
+  "smoke_commit": "0c12174ee65cd5907573bcdf8ae03721efa8120d",
+  "smoke_run": 53204402968,
+  "delivery_commit": "0c12174ee65cd5907573bcdf8ae03721efa8120d",
+  "delivery_run": 53204402968,
   "package": {
-    "artifact_id": 18407066714,
-    "zip_bytes": 22603108,
-    "binary_sha256": "a798742175b71d3dd77374699c7d3a7251da5edaffbcbc7d3ff2e6e9a6b8d047",
-    "binary_bytes": 63320224,
-    "release_tag": "vivoapk-acceptance-47b1b29",
-    "sha256": "76c304890b33387b2ad3c884e269d8c2f512e677bfa18fcffe08908854e6b7ab",
+    "artifact_id": 18428866806,
+    "zip_bytes": 22609358,
+    "binary_sha256": "6b7cd139a94d78bf394715d2f5bc2a09af5ac628f443ef131c2f31927d8f88d1",
+    "binary_bytes": 63336608,
+    "release_tag": "vivoapk-acceptance-64b61e8",
+    "sha256": "f8eb203e110f6dabde327e13d1364e022609bc91e6a78d0c14f41a73d26c370d",
     "asset": "candidate.zip",
-    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-47b1b29"
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-64b61e8"
   },
   "web": {
     "version": "12.4",
@@ -56,33 +56,33 @@
     "catalogue": {
       "users": 3,
       "devices": 5,
-      "movies": 285048,
-      "series": 114034,
-      "channels": 41732,
+      "movies": 285071,
+      "series": 114053,
+      "channels": 41627,
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2027-01-01T15:10:28.723803+00:00",
-    "hygiene_run": 53156806088,
+    "catalogue_snapshot_at": "2027-01-01T23:07:06.931920+00:00",
+    "hygiene_run": 53214013136,
     "temporary_delivery_removed": true,
-    "vps_update_run": 53156589480,
+    "vps_update_run": 53213786209,
     "latest_physical_audit": {
-      "run": 53156806088,
-      "artifact": 18408501795,
-      "timestamp_utc": "2027-01-01T15:11:55.092620+00:00",
+      "run": 53214013136,
+      "artifact": 18431716149,
+      "timestamp_utc": "2027-01-01T23:08:34.570394+00:00",
       "status": "PASS",
       "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
   },
   "recovery": {
-    "source_commit": "e9d3d3de498b94041b781d477478d3b297381185",
-    "native_tree": "614a3131ed059807887080686ffb738598d625f0",
-    "binary_sha256": "a1f427076aa04fb90305ffb41f7bed39a9acb2496c7b41925cd96f71e61d0138",
-    "manifest": "archive/e9d3d3d/CANDIDATO.json",
-    "preservation_receipt": "archive/e9d3d3d/RECIBO_CONSOLIDACAO.json",
-    "release_tag": "vivoapk-acceptance-e9d3d3d",
+    "source_commit": "47b1b29b8e230018a0263c6e3ff60cc6184cb355",
+    "native_tree": "242ac6e93cb01701c41d71f33e679ff5d7c37d16",
+    "binary_sha256": "a798742175b71d3dd77374699c7d3a7251da5edaffbcbc7d3ff2e6e9a6b8d047",
+    "manifest": "archive/47b1b29/CANDIDATO.json",
+    "preservation_receipt": "archive/47b1b29/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-47b1b29",
     "verified": true,
-    "verified_by": 53156806088
+    "verified_by": 53214013136
   },
   "real_client_acceptance": "NOT_RUN",
   "installation_request": "COMPLETED",
@@ -90,22 +90,25 @@
   "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
   "github_hygiene": {
     "completed_request_removed": true,
-    "vps_cleanup_commit": "e08d804dab0ea0b8e1ded1ec5708cfc87fb58750",
-    "validated_release_consumed": true
+    "vps_cleanup_commit": "c0fe9206a6850b0c4f6de0c52d5582b126d95598",
+    "validated_release_consumed": true,
+    "run": 53213419921,
+    "removed_copies": 36,
+    "removed_archive_bytes": 1159193465
   },
   "installed_correction": {
-    "source_commit": "47b1b29b8e230018a0263c6e3ff60cc6184cb355",
-    "native_tree": "242ac6e93cb01701c41d71f33e679ff5d7c37d16",
+    "source_commit": "64b61e8d23fa56298a4601f85e704309d0b6d81d",
+    "native_tree": "ca040c719d682269fb5307f9e0b581f76f98c5a8",
     "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
-    "scope": "Preserve official Jellyfin player selection and native bitrate negotiation. Reassert Android landscape during gradual tilt in the secure hosted document. Confirm a ready empty TV text window once after a seek.",
+    "scope": "Preserve valid resume positions through early exit, stale reports and a duplicate stop. Preserve manual seeking and device ownership. Keep the resume filter on immediate return and align Android menus after a half turn. Allow device sign-out before any playback report. Existing Mega OTT login, media negotiation and query strategy retained.",
     "installed": true,
-    "validation_run": 53149788174,
-    "release_tag": "vivoapk-acceptance-47b1b29",
+    "validation_run": 53204402968,
+    "release_tag": "vivoapk-acceptance-64b61e8",
     "limitations": [
-      "Jellyfin Android 2.7.3 clears the system orientation when the integrated player closes. If the device is upright or system auto-rotation is locked to portrait, the OS can show a portrait transition before the page regains control.",
-      "The motion listener requires a secure Android WebView with motion support. An abrupt sensor jump can rotate the Android system window even with the content fitted. No setting is written on user devices.",
-      "Synthetic emulator checks cannot certify physical devices or all media formats. The installed player preferences and the server's existing playback policy continue to apply. The TV text-only check has no physical TV certification.",
-      "Very low manual bitrate with pending subtitle extraction can still miss the Portuguese subtitle during conversion."
+      "Session comparisons use synthetic media. A restarted server cannot identify every out-of-order callback.",
+      "Android may briefly change the system orientation at native player exit. Horizontal recovery depends on WebView support for orientation and motion.",
+      "Laboratory client checks do not certify customer devices, provider throughput or every subtitle format.",
+      "Very low manual bitrate with a pending subtitle extraction can still miss the Portuguese subtitle during conversion."
     ]
   }
 }

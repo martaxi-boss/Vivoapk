@@ -1,0 +1,111 @@
+{
+  "schema": 2,
+  "project": "VivoAPK",
+  "status": "INSTALLED_ACTIVE",
+  "canonical_branch": "main",
+  "candidate_branch": "main",
+  "source_commit": "47b1b29b8e230018a0263c6e3ff60cc6184cb355",
+  "native_tree": "242ac6e93cb01701c41d71f33e679ff5d7c37d16",
+  "upstream": {
+    "version": "v0.101.1",
+    "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+    "license": "MIT"
+  },
+  "ci_run": 53149788174,
+  "ci_head_commit": "03214c8846baa588239c93be14ca591fa64fd402",
+  "smoke_commit": "03214c8846baa588239c93be14ca591fa64fd402",
+  "smoke_run": 53149788174,
+  "delivery_commit": "03214c8846baa588239c93be14ca591fa64fd402",
+  "delivery_run": 53149788174,
+  "package": {
+    "artifact_id": 18407066714,
+    "zip_bytes": 22603108,
+    "binary_sha256": "a798742175b71d3dd77374699c7d3a7251da5edaffbcbc7d3ff2e6e9a6b8d047",
+    "binary_bytes": 63320224,
+    "release_tag": "vivoapk-acceptance-47b1b29",
+    "sha256": "76c304890b33387b2ad3c884e269d8c2f512e677bfa18fcffe08908854e6b7ab",
+    "asset": "candidate.zip",
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-47b1b29"
+  },
+  "web": {
+    "version": "12.4",
+    "artifact_id": 15556704676,
+    "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0",
+    "original_expires_at": "2026-12-09T00:48:50Z",
+    "durable_release": {
+      "tag": "vivoapk-acceptance-164633f",
+      "asset": "official-web.zip",
+      "url": "https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-164633f/official-web.zip",
+      "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
+    }
+  },
+  "ffmpeg": {
+    "version": "9.1-7-gb19b76de55",
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz",
+    "sha256": "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+  },
+  "runtime": {
+    "service": "vivoapk-bridge.service",
+    "schema": "vivoapk_native",
+    "public_address": "https://serveriptv.duckdns.org",
+    "checkout_present": false,
+    "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
+    "installation_evidence": "docs/RECIBO_INSTALACAO.json",
+    "installation_date": "2027-01-01",
+    "independent_hygiene_current": "PASS",
+    "catalogue": {
+      "users": 3,
+      "devices": 5,
+      "movies": 285048,
+      "series": 114034,
+      "channels": 41732,
+      "programmes": 0,
+      "migrations": 8
+    },
+    "catalogue_snapshot_at": "2027-01-01T15:10:28.723803+00:00",
+    "hygiene_run": 53156806088,
+    "temporary_delivery_removed": true,
+    "vps_update_run": 53156589480,
+    "latest_physical_audit": {
+      "run": 53156806088,
+      "artifact": 18408501795,
+      "timestamp_utc": "2027-01-01T15:11:55.092620+00:00",
+      "status": "PASS",
+      "receipt": "docs/RECIBO_CONSOLIDACAO.json"
+    }
+  },
+  "recovery": {
+    "source_commit": "e9d3d3de498b94041b781d477478d3b297381185",
+    "native_tree": "614a3131ed059807887080686ffb738598d625f0",
+    "binary_sha256": "a1f427076aa04fb90305ffb41f7bed39a9acb2496c7b41925cd96f71e61d0138",
+    "manifest": "archive/e9d3d3d/CANDIDATO.json",
+    "preservation_receipt": "archive/e9d3d3d/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-e9d3d3d",
+    "verified": true,
+    "verified_by": 53156806088
+  },
+  "real_client_acceptance": "NOT_RUN",
+  "installation_request": "COMPLETED",
+  "new_installation_authorized": false,
+  "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
+  "github_hygiene": {
+    "completed_request_removed": true,
+    "vps_cleanup_commit": "e08d804dab0ea0b8e1ded1ec5708cfc87fb58750",
+    "validated_release_consumed": true
+  },
+  "installed_correction": {
+    "source_commit": "47b1b29b8e230018a0263c6e3ff60cc6184cb355",
+    "native_tree": "242ac6e93cb01701c41d71f33e679ff5d7c37d16",
+    "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
+    "scope": "Preserve official Jellyfin player selection and native bitrate negotiation. Reassert Android landscape during gradual tilt in the secure hosted document. Confirm a ready empty TV text window once after a seek.",
+    "installed": true,
+    "validation_run": 53149788174,
+    "release_tag": "vivoapk-acceptance-47b1b29",
+    "limitations": [
+      "Jellyfin Android 2.7.3 clears the system orientation when the integrated player closes. If the device is upright or system auto-rotation is locked to portrait, the OS can show a portrait transition before the page regains control.",
+      "The motion listener requires a secure Android WebView with motion support. An abrupt sensor jump can rotate the Android system window even with the content fitted. No setting is written on user devices.",
+      "Synthetic emulator checks cannot certify physical devices or all media formats. The installed player preferences and the server's existing playback policy continue to apply. The TV text-only check has no physical TV certification.",
+      "Very low manual bitrate with pending subtitle extraction can still miss the Portuguese subtitle during conversion."
+    ]
+  }
+}

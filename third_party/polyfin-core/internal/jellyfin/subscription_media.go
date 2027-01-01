@@ -78,9 +78,18 @@ func(h *Handler)stopSubscriptionPlayback(device accounts.SignedOutDevice){
  played:=h.titles.plays[device.ID]
  delete(h.titles.plays,device.ID)
  h.titles.mu.Unlock()
+ // A device can sign out before its first playback report. The title
+ // entry is optional, but the live session and served grants must always
+ // be released. Reports on other devices never wait for this device.
+ var sessions []string
+ if played!=nil{
+  played.mu.Lock()
+  defer played.mu.Unlock()
+  sessions=played.sessions
+ }
  if h.Playback!=nil{
   ctx:=context.WithValue(context.Background(),callerKey{},caller{User:accounts.User{ID:device.UserID},Device:accounts.Device{ID:device.ID}})
-  for _,session:=range played.sessions{
+  for _,session:=range sessions{
    if h.ownsPlaySession(ctx,session){h.Playback.StopRemux(session)}
   }
   if current,ok:=h.sessions.Playing(device.ID);ok&&current.PlaySessionID!=""&&h.ownsPlaySession(ctx,current.PlaySessionID){

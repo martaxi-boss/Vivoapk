@@ -10,6 +10,14 @@ A subscrição e o catálogo são comuns. O perfil enviado pelo leitor determina
 | Web alojado com legenda ainda incompleta durante HLS | O leitor pede apenas os eventos de texto próximos da posição atual, com a autorização da mesma reprodução. As páginas Web já abertas precisam de ser recarregadas para incluir a extensão. |
 | Reprodução direta sem extração ativa | Só há mudança para HLS por uma legenda selecionada quando o plano aceita copiar o vídeo e o áudio, preserva a escolha e dispõe de índice. O servidor conserva a reprodução direta nos restantes casos. |
 
+## Retoma e sessões na versão 64b61e8
+
+A [alteração instalada](https://github.com/martaxi-boss/Vivoapk/commit/64b61e8d23fa56298a4601f85e704309d0b6d81d) aproveita a ordenação de eventos e o limiar de retoma do Polyfin 0.190.0 sobre a base 0.101.1. Os testes cobrem a saída precoce, eventos atrasados, a segunda paragem sem posição, a remoção explícita e o recuo voluntário. Uma sessão expirada pode voltar a receber progresso válido. Um reinício do servidor pode apagar o contexto necessário para distinguir alguns eventos antigos.
+
+Ao terminar a sessão, o servidor liberta o dispositivo mesmo que não haja título ativo. O bloqueio por dispositivo preserva as sessões dos restantes aparelhos. A página guarda apenas o contexto da lista para o regresso imediato do vídeo à mesma biblioteca, conta e servidor. A posição é gerida pelo núcleo.
+
+No Android, a página compensa a diferença de 180° entre o sensor e a janela no regresso aos menus. A saída do leitor integrado continua sob controlo do cliente oficial. As [medições e limitações](ESTADO_PRODUCAO.md) distinguem a rotação do sistema do enquadramento do conteúdo.
+
 ## O que já vem no Polyfin
 
 A [seleção do formato](https://github.com/moodiness/polyfin/blob/dc6dcdb7d508341b6c96c42d442ecdc73c98f15b/internal/playback/decide.go#L857) já distingue legendas incorporadas, ficheiros externos, opções HLS e gravação do texto na imagem. Na [entrega ao Jellyfin](https://github.com/moodiness/polyfin/blob/dc6dcdb7d508341b6c96c42d442ecdc73c98f15b/internal/jellyfin/playback.go#L1466), a versão 0.183.0 ainda omite a entrega como ficheiro externo se o texto incorporado não estiver completo nem puder ser lido pelo índice. A [leitura da faixa inteira](https://github.com/moodiness/polyfin/blob/dc6dcdb7d508341b6c96c42d442ecdc73c98f15b/internal/playback/extracted.go#L305) verifica a cobertura de toda a duração. A [leitura do índice](https://github.com/moodiness/polyfin/blob/dc6dcdb7d508341b6c96c42d442ecdc73c98f15b/internal/playback/indexed.go#L195) trata o contentor Matroska.
