@@ -26,6 +26,26 @@
       break
     }
   }, 200)
+  if (pt === '25') {
+    var lastSecond = -1
+    document.addEventListener('timeupdate', function (e) {
+      var v = e.target
+      if (v.tagName !== 'VIDEO' || v.paused || !v.videoWidth) return
+      var second = Math.floor(v.currentTime)
+      if (second === lastSecond) return
+      lastSecond = second
+      var visible = Array.from(document.querySelectorAll('.videoSubtitlesInner')).some(function (n) {
+        return n.getClientRects().length && /PORTUGUES/.test(n.textContent)
+      })
+      var active = Array.from(v.textTracks || []).some(function (track) {
+        return track.mode === 'showing' && Array.from(track.activeCues || []).some(function (cue) {
+          return /PORTUGUES/.test(cue.text)
+        })
+      })
+      if (visible) report('web-dom-pt')
+      if (active) report('web-cue-pt')
+    }, true)
+  }
   function listen(event) {
     var video = event.target
     if (video.tagName !== 'VIDEO' || video.paused || video.currentTime < 0.6 ||

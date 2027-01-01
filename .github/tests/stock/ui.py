@@ -352,7 +352,7 @@ def web_lifecycle():
  # This debug build forwards console messages to the WebView tag. Read only
  # fixed event labels from the synthetic page, never URLs, fields or log lines.
  raw=adb('shell',"logcat -d -b main -v epoch -s WebView:I | grep -F 'LAYOUT_PROBE '",check=False)
- return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone) (\d{13})\b',raw)
+ return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone|web-dom-pt|web-cue-pt) (\d{13})\b',raw)
 
 def navigation_evidence(where,history,signals):
  after=rotation_history()
@@ -467,13 +467,22 @@ if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
  # Decode the marker from the composited screen, independently of the DOM.
  until=time.monotonic()+20
  matches=0
+ frames=0
+ seen={}
  heard=False
  while time.monotonic()<until:
   im=screenshot()
-  matches=matches+1 if rendered(im) and ocr(im,mkv=True)=='pt' else 0
+  picture=rendered(im)
+  frames+=int(picture)
+  marker=ocr(im,mkv=True)
+  seen[marker]=seen.get(marker,0)+1
+  matches=matches+1 if picture and marker=='pt' else 0
   heard=heard or any(event==b'web-tone' for event,_ in web_lifecycle())
   if matches>=3 and heard:break
   time.sleep(.25)
+ if secure_web:
+  labels=[event for event,_ in web_lifecycle()]
+  print('ANDROID_WEB_PROBE pictures',frames,'markers',seen,'dom',labels.count(b'web-dom-pt'),'active',labels.count(b'web-cue-pt'),flush=True)
  print(f'ANDROID_WEB_MEDIA tone440={heard} pt_frames={matches}',flush=True)
  back_from_player('WEB_32' if secure_web else 'WEB_MKV')
  if not heard or matches<3:raise RuntimeError('Web audio and visible PT not both confirmed')

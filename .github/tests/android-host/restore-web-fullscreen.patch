@@ -1,0 +1,51 @@
+--- a/app/src/main/java/org/jellyfin/mobile/MainActivity.kt
++++ b/app/src/main/java/org/jellyfin/mobile/MainActivity.kt
+@@ -43,6 +43,9 @@
+ import org.koin.androidx.viewmodel.ext.android.viewModel
+ 
+ class MainActivity : AppCompatActivity() {
++    // Scoped to the current host, including changes while a player is open.
++    internal var webFullscreenRequested = false
++
+     private val activityEventHandler: ActivityEventHandler = get()
+     val mainViewModel: MainViewModel by viewModel()
+     val bluetoothPermissionHelper: BluetoothPermissionHelper = BluetoothPermissionHelper(this, get())
+--- a/app/src/main/java/org/jellyfin/mobile/events/ActivityEventHandler.kt
++++ b/app/src/main/java/org/jellyfin/mobile/events/ActivityEventHandler.kt
+@@ -46,6 +46,7 @@
+     private fun MainActivity.handleEvent(event: ActivityEvent) {
+         when (event) {
+             is ActivityEvent.ChangeFullscreen -> {
++                webFullscreenRequested = event.isFullscreen
+                 val fullscreenHelper = PlayerFullscreenHelper(window)
+                 if (event.isFullscreen) {
+                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+--- a/app/src/main/java/org/jellyfin/mobile/player/ui/PlayerFragment.kt
++++ b/app/src/main/java/org/jellyfin/mobile/player/ui/PlayerFragment.kt
+@@ -29,6 +29,7 @@
+ import androidx.media3.ui.PlayerView
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.launch
++import org.jellyfin.mobile.MainActivity
+ import org.jellyfin.mobile.R
+ import org.jellyfin.mobile.app.AppPreferences
+ import org.jellyfin.mobile.databinding.ExoPlayerControlViewBinding
+@@ -436,9 +437,15 @@
+     override fun onDestroy() {
+         super.onDestroy()
+         with(requireActivity()) {
+-            // Reset screen orientation
+-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+-            playerFullscreenHelper.disableFullscreen()
++            // A Web fullscreen request outlives this player. Switching to
++            // UNSPECIFIED even briefly lets the system rotate before Web resumes.
++            if (this is MainActivity && webFullscreenRequested && !isFinishing && !isChangingConfigurations) {
++                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
++                playerFullscreenHelper.enableFullscreen()
++            } else {
++                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
++                playerFullscreenHelper.disableFullscreen()
++            }
+             // Reset screen brightness
+             window.brightness = BRIGHTNESS_OVERRIDE_NONE
+         }

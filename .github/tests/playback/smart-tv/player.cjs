@@ -65,6 +65,23 @@ const server = https.createServer({key:fs.readFileSync(key),cert:leaf.toString()
       tvAuth=shell.client.test(req.headers.authorization||req.headers['x-emby-authorization']||'')
     }
     if(route==='/sessions/playing/stopped' && up.statusCode===204) stopped++
+    // During the synthetic seek report counts only. The first caption
+    // ending at 18 s cannot prove the one at 26-49 s was served.
+    if(phase==='subrip-play' && route.endsWith('/subtitles/6/0/stream.js') &&
+       u.searchParams.get('vivoWindow')==='1' && up.statusCode===200) {
+      const ms=Number(u.searchParams.get('vivoAt'))
+      let payload=''
+      up.on('data',part=>{if(payload.length<32768)payload+=part.toString('utf8')})
+      up.on('end',()=>{
+        let events
+        try { events=JSON.parse(payload).TrackEvents } catch {}
+        const parsed=Array.isArray(events)
+        report('SUBRIP_WINDOW',Number.isFinite(ms)?Math.floor(ms/1000):-1,
+          'ready='+(up.headers['x-vivo-ready']==='true'),
+          'events='+(parsed?events.length:-1),
+          'afterSeek='+(parsed && events.some(e=>e.StartPositionTicks<=290000000 && e.EndPositionTicks>290000000)))
+      })
+    }
     if(route.includes('/subtitles/') && up.statusCode===200) subtitleReads++
     res.writeHead(up.statusCode,up.headers)
     up.pipe(res)

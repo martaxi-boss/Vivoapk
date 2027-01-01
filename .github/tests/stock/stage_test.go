@@ -260,7 +260,24 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
             r.RemoteAddr="192.0.2.11:4444"
         }
         if tlsCase && uiActive.Load() && r.TLS != nil && strings.HasSuffix(r.URL.Path, "/Subtitles/25/0/Stream.js") {
-            t.Logf("WEB_PT_READ index=25 window=%t",r.URL.Query().Get("vivoWindow")=="1")
+            rec := httptest.NewRecorder()
+            s.handler.ServeHTTP(rec,r)
+            var reply struct { TrackEvents []struct { StartPositionTicks, EndPositionTicks int64; Text string } }
+            parsed := json.Unmarshal(rec.Body.Bytes(), &reply) == nil
+            var at int64
+            _, _ = fmt.Sscan(r.URL.Query().Get("vivoAt"), &at)
+            pt, active := 0, 0
+            for _, cue := range reply.TrackEvents {
+                if strings.Contains(cue.Text,"PORTUGUES") {
+                    pt++
+                    if cue.StartPositionTicks <= at*10000 && cue.EndPositionTicks > at*10000 { active++ }
+                }
+            }
+            t.Logf("WEB_PT_READ index=25 window=%t status=%d parsed=%t sec=%d events=%d pt=%d active=%d", r.URL.Query().Get("vivoWindow")=="1", rec.Code, parsed, at/1000, len(reply.TrackEvents), pt, active)
+            for k, values := range rec.Header() {for _, value := range values {w.Header().Add(k,value)}}
+            w.WriteHeader(rec.Code)
+            _,_ = w.Write(rec.Body.Bytes())
+            return
         }
         if androidUI && uiActive.Load() && strings.HasPrefix(r.URL.Path, "/__test_layout/") {
 			w.Header().Set("Cache-Control", "no-store")
@@ -295,13 +312,18 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
    if err!=nil {http.Error(w,"test input",400);return}
    r.Body=io.NopCloser(bytes.NewReader(requestBody))
    var params struct {SubtitleStreamIndex *int;MediaSourceId string; MaxStreamingBitrate *int; DeviceProfile struct{Name string}}
+   if tlsCase && r.TLS != nil {
+        // The Web SDK can post strings for stream indices and caps.
+        var posted playbackInfoRequest
+        err := unmarshalBody(requestBody,&posted)
+        if !posted.MaxStreamingBitrate.set {
+            b := bindErrors{}
+            if value, ok := b.int32(r,"maxStreamingBitrate"); ok { posted.MaxStreamingBitrate = looseInt{int64(value), true} }
+        }
+        c, e := r.Cookie("__Host-VivoText")
+        t.Logf("WEB_TLS_PLAYBACK capability=%t bitrate=%d posted=%t", e == nil && c.Value == "1", posted.MaxStreamingBitrate.value, err == nil)
+   }
    if json.Unmarshal(requestBody,&params)==nil {
-    if tlsCase && r.TLS != nil {
-        c, err := r.Cookie("__Host-VivoText")
-        bps := 0
-        if params.MaxStreamingBitrate != nil { bps = *params.MaxStreamingBitrate }
-        t.Logf("WEB_TLS_PLAYBACK capability=%t bitrate=%d",err == nil && c.Value == "1",bps)
-    }
     if quality!="" && params.DeviceProfile.Name=="Jellyfin for Android" {
         bps:=0; if params.MaxStreamingBitrate!=nil {bps=*params.MaxStreamingBitrate}
         t.Logf("ANDROID_QUALITY_INPUT mode=%s bitrate=%d",quality,bps)

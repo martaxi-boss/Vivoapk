@@ -2,7 +2,7 @@ name: VivoAPK - Jellyfin Android 2.7.3 stock playback
 on:
   pull_request:
     branches: [main]
-    paths: ['docs/PENDING_RELEASE.json', '.github/tests/stock/**', '.github/tests/apple/**', '.github/workflows/vivoapk-apple.yml', '.github/workflows/vivoapk-stock.yml']
+    paths: ['docs/PENDING_RELEASE.json', '.github/tests/stock/**', '.github/tests/android-host/**', '.github/tests/apple/**', '.github/workflows/vivoapk-apple.yml', '.github/workflows/vivoapk-stock.yml']
 permissions:
   contents: read
 jobs:
@@ -61,6 +61,35 @@ jobs:
           /usr/bin/python3 -c 'import numpy, PIL'
           VIVOAPK_QUALITY_FIXTURE=1 python3 "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/media"
           python3 -m py_compile "$GITHUB_WORKSPACE/.github/tests/stock/ui.py"
+      - name: Fetch the exact upstream Android sources for the isolated comparison
+        if: env.VIVOAPK_TEST_HOST == '1'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: jellyfin/jellyfin-android
+          ref: 9a5f9be6a76da47ca07733b982a12dbd0f75539b
+          path: host-comparison
+          persist-credentials: false
+      - name: Build a test-only Android host for the disposable emulator
+        if: env.VIVOAPK_TEST_HOST == '1'
+        run: |
+          set -euo pipefail
+          cd host-comparison
+          test "$(git rev-parse HEAD)" = 9a5f9be6a76da47ca07733b982a12dbd0f75539b
+          patch="$GITHUB_WORKSPACE/.github/tests/android-host/restore-web-fullscreen.patch"
+          git apply --check "$patch"
+          git apply "$patch"
+          test "$(git diff --name-only | wc -l)" = 3
+          git diff --exit-code -- . ':!app/src/main/java/org/jellyfin/mobile/MainActivity.kt' ':!app/src/main/java/org/jellyfin/mobile/events/ActivityEventHandler.kt' ':!app/src/main/java/org/jellyfin/mobile/player/ui/PlayerFragment.kt'
+          export JAVA_HOME="$JAVA_HOME_21_X64" JELLYFIN_VERSION=2.7.3
+          ./gradlew --no-daemon --max-workers=2 :app:assembleLibreDebug
+          mapfile -t apk < <(find app/build/outputs/apk/libre/debug -name '*.apk' -type f)
+          test "${#apk[@]}" = 1
+          cp "${apk[0]}" "$RUNNER_TEMP/host-comparison.apk"
+          bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$bt/apksigner" verify "$RUNNER_TEMP/host-comparison.apk"
+          "$bt/aapt" dump badging "$RUNNER_TEMP/host-comparison.apk" > "$RUNNER_TEMP/comparison.badging"
+          grep -Eq "^package: name='org[.]jellyfin[.]mobile[.]debug'.*versionName='2[.]7[.]3'" "$RUNNER_TEMP/comparison.badging"
+          echo ANDROID_HOST_COMPARISON_DEBUG_ONLY
       - name: Sign in with an ephemeral synthetic user and verify Portuguese on the player surface
         shell: bash
         run: |
@@ -89,7 +118,12 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell settings put global transition_animation_scale 0
-          adb install -t "$RUNNER_TEMP/baseline.apk"
+          if test "${VIVOAPK_TEST_HOST:-}" = 1; then
+            test "$(adb -s emulator-5554 emu avd name | head -1 | tr -d '\r')" = vivo
+            adb -s emulator-5554 install -t "$RUNNER_TEMP/host-comparison.apk"
+          else
+            adb install -t "$RUNNER_TEMP/baseline.apk"
+          fi
           export GO_BIN="$(command -v go)" PG_BIN=/usr/lib/postgresql/16/bin ANDROID_SERIAL=emulator-5554
           export VIVOAPK_TEST_UI="$GITHUB_WORKSPACE/.github/tests/stock/ui.py" VIVOAPK_REPO="$RUNNER_TEMP/candidate"
           export VIVOAPK_STAGE_FIXTURES="$RUNNER_TEMP/media" VIVOAPK_STAGE_WEB="$RUNNER_TEMP/web/web"
@@ -100,6 +134,25 @@ jobs:
             python3 "$GITHUB_WORKSPACE/.github/tests/stock/https_fixture.py"
           else
             bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+          fi
+          if test "${VIVOAPK_TEST_HOST:-}" = 1; then
+            # Reuse the stock MKV and MP4 checks, then require a clean first Back.
+            for format in MKV MP4; do
+              log="$RUNNER_TEMP/host-$format.log"
+              adb -s "$ANDROID_SERIAL" shell pm clear org.jellyfin.mobile.debug | grep -q Success
+              if test "$format" = MKV; then
+                VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
+                grep -q '^STOCK_MKV_SUBRIP_VISIBLE=PASS' "$log"
+              else
+                bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
+                grep -q '^STOCK_DIRECT_TX3G_VISIBLE=PASS' "$log"
+              fi
+              for target in DETAILS LIBRARY HOME; do
+                grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
+              done
+            done
+            echo ANDROID_HOST_RESTORE_ALL_SIX=PASS
+            exit 0
           fi
           export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
           # An additional local debug profile exercises the stock Web player.
@@ -120,7 +173,7 @@ jobs:
             VIVOAPK_QUALITY_CASE=175k VIVOAPK_STAGE_WEB="$RUNNER_TEMP/webplayer-page" VIVOAPK_TEST_ANDROID_WEB=1 VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
             grep -q '^ANDROID_WEB_PLAYER_COLOUR_FRAME=PASS' "$log"
             grep -q '^ANDROID_WEB_PT_SELECTED=25$' "$log"
-            grep -q 'WEB_TLS_PLAYBACK capability=true bitrate=175000$' "$log"
+            grep -q 'WEB_TLS_PLAYBACK capability=true bitrate=175000 posted=true$' "$log"
             grep -q 'APK_SUBTITLE_INDEX=25$' "$log"
             grep -q 'SYNTHETIC_OFFICIAL_SESSION method=Transcode$' "$log"
             grep -q 'WEB_PT_READ index=25 window=true$' "$log"
@@ -173,7 +226,7 @@ jobs:
           test "$(grep -c 'AVPLAYER_SYNTHETIC sample=' "$RUNNER_TEMP/stock.log")" = 2
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: env.VIVOAPK_WEB_TLS_TEST != '1'
+        if: env.VIVOAPK_WEB_TLS_TEST != '1' && env.VIVOAPK_TEST_HOST != '1'
         id: samples
         with:
           name: synthetic-dual-pt-hls
@@ -190,6 +243,14 @@ jobs:
     env:
       GOTOOLCHAIN: local
       VIVOAPK_WEB_TLS_TEST: '1'
+    steps: *stock-android
+  android-host-return:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss' && startsWith(github.head_ref, 'chore/vivoapk-android-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      VIVOAPK_TEST_HOST: '1'
     steps: *stock-android
   apple:
     needs: integrated
