@@ -2,7 +2,33 @@
 
 A [revisão e9d3d3d](https://github.com/martaxi-boss/Vivoapk/commit/e9d3d3de498b94041b781d477478d3b297381185) está instalada desde 2027-01-01. A aplicação oficial continua a usar o leitor escolhido pelo utilizador. A alteração é servida pelo VivoAPK quando o Jellyfin carrega a página do servidor.
 
-## Legendas no Android
+## Atualização validada e por instalar
+
+O [pacote 47b1b29](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-47b1b29) passou os [seis trabalhos de validação](https://github.com/martaxi-boss/Vivoapk/actions/runs/53149788174). A página pública ainda corresponde à revisão instalada acima. O [recibo](VALIDATED_RELEASE.json) identifica a versão testada.
+
+### O que foi medido
+
+No Android 15 emulado com Jellyfin 2.7.3, o primeiro regresso sai do filme para a ficha. Os outros dois voltam à biblioteca e ao início. Os resultados distinguem a janela do Android do conteúdo que a página roda dentro dela.
+
+| Código e sensor | Sessão | Filme → ficha | Biblioteca e início |
+| --- | --- | --- | --- |
+| [Instalado, MKV de lado, automático](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712499) | DirectPlay | Horizontal | 2/2 horizontais |
+| [Proposta, MKV de lado, automático](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712540) | DirectPlay | Horizontal | 2/2 horizontais |
+| [Proposta, MP4 de lado, automático](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712538) | DirectPlay | Horizontal | 2/2 horizontais |
+| [Proposta, MKV de lado, bloqueio de rotação](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712619) | DirectPlay | Horizontal | 2/2 horizontais |
+| [Proposta, MKV ao alto, automático](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712466) | DirectPlay | **90° → 0° → 90°** | 2/2 horizontais |
+
+**Limites.** A versão instalada já passou o regresso de lado com rotação automática. Sem comparação da versão instalada com o bloqueio ligado, esse caso não permite atribuir o resultado à alteração. Nos menus, os dois movimentos graduais fizeram a janela rodar na versão instalada. A proposta evitou ambas as rotações. Com uma mudança instantânea do sensor, a janela ainda rodou nas duas versões, com o conteúdo completo. Não há garantia de horizontal permanente nem aceitação em aparelhos físicos.
+
+**Reprodução.** O início e o progresso usaram DirectPlay nos cinco ensaios integrados acima. Todos respeitaram uma ligação simultânea à origem. O MP4 passou também a verificação de ficheiro e intervalos de bytes. O teto de 2 Mbps do MKV corresponde à rede simulada, sem alteração da preferência real. Os controlos com escolha explícita do leitor Web registaram Transcode em [MP4](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712676) e [MKV a 175 kbps](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712536). A indicação de conversão, por si só, não identifica a pista recodificada.
+
+**Outros clientes.** Passaram as verificações de [legendas e áudio](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157452), [apresentação Web](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157410), [iPhone e iPad em simulador](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157422) e [quatro perfis webOS e Tizen em Chrome](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157401). A regressão com a resposta vazia foi reproduzida no teste de código. Na simulação Samsung Full HD, a primeira resposta aos 29 segundos já trazia a legenda.
+
+O [ensaio integrado](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157405/job/164574712270) reproduziu a passagem pela vertical ao fechar os dois formatos com o emulador ao alto. A ficha voltou depois à horizontal. As legendas portuguesas apareceram na seleção automática e a 4 Mbps. O limite manual de 175 kbps com extração pendente continuou sem mostrar a legenda. A preferência de qualidade foi preservada.
+
+A proposta mantém a escolha original de leitor. O [cliente Android](https://github.com/jellyfin/jellyfin-android/blob/v2.7.3/app/src/main/java/org/jellyfin/mobile/player/ui/PlayerFragment.kt#L436-L444) liberta a orientação nativa ao fechar o leitor. A página Android segura pede novamente a horizontal nas mudanças graduais de posição e remove o observador ao sair. Na TV, a primeira resposta vazia já assinalada como pronta depois de avançar ou recuar recebe uma confirmação de texto. O [ensaio de reprodução no computador](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157455) cobre Windows, macOS e Linux.
+
+## Legendas no Android na revisão instalada
 
 O Jellyfin Web pode dividir por oito uma velocidade que o aparelho já indica em megabits por segundo. Se o limite ficar abaixo do débito do filme, a conversão pode deixar o nome da faixa no menu enquanto o ficheiro externo de legendas ainda está incompleto.
 
