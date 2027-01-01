@@ -7,14 +7,14 @@ permissions:
   contents: read
 jobs:
   compare:
-    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss' && !contains(github.event.head_commit.message, '[resume-api]')
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
         server: [jellyfin, polyfin]
-        client: [web]
+        client: [web, android]
     env:
       CLIENT: ${{ matrix.client }}
       PROJECT: ${{ matrix.server }}
@@ -123,3 +123,36 @@ jobs:
         run: |
           docker rm -fv demo pg >/dev/null 2>&1 || true
           docker network rm originals >/dev/null 2>&1 || true
+  position:
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss' && contains(github.event.head_commit.message, '[resume-api]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Observe existing and experimental progress rules with disposable local data
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=47b1b29b8e230018a0263c6e3ff60cc6184cb355
+          test "$(jq -er .source_commit docs/CANDIDATO.json)" = "$source"
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = 242ac6e93cb01701c41d71f33e679ff5d7c37d16
+          git worktree add --detach "$RUNNER_TEMP/isolated" "$source"
+          cd "$RUNNER_TEMP/isolated/third_party/polyfin-core"
+          go mod download
+          go mod verify
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          dbdir="$RUNNER_TEMP/shortrun"
+          initdb -A trust -D "$dbdir" -U postgres --locale=C --encoding=UTF8 >/dev/null
+          pg_ctl -D "$dbdir" -l "$RUNNER_TEMP/test.log" -o "-p 29483 -h 127.0.0.1 -k ''" -w start >/dev/null
+          trap 'pg_ctl -D "$dbdir" -m fast -w stop >/dev/null' EXIT
+          createuser -h 127.0.0.1 -p 29483 -U postgres --createdb --no-superuser polyfin
+          createdb -h 127.0.0.1 -p 29483 -U postgres -O polyfin polyfin
+          export POLYFIN_TEST_DATABASE_URL="postgresql://polyfin@127.0.0.1:29483/polyfin?sslmode=disable"
+          python3 "$GITHUB_WORKSPACE/.github/tests/original-audit/position.py"
