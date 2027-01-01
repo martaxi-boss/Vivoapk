@@ -1,28 +1,27 @@
-name: VivoAPK - Android only - Back timing and half turns
+name: VivoAPK - Android - Start, Continue Watching and two exit controls
 on:
-  pull_request:
-    branches: [main]
-    paths: ['.github/workflows/vivoapk-android-turn.yml', '.github/tests/android-turn/**']
+  push:
+    branches: ['test/android-resume-toolbar-47b1b29']
+    paths: ['.github/workflows/vivoapk-android-turn.yml', '.github/tests/android-turn/routes.py']
 permissions:
   contents: read
 jobs:
-  turn:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+  routes:
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {tilt: locked-to-270, media: native-mkv, variant: sensor}
-          - {tilt: locked-to-90, media: native-mp4, variant: sensor}
-          - {tilt: locked-to-270, media: native-mkv, variant: original}
-          - {tilt: locked-to-90, media: native-mp4, variant: original}
-          - {tilt: half-to-270, media: native-mkv, variant: sensor}
-          - {tilt: half-to-90, media: native-mp4, variant: sensor}
-          - {tilt: upright, media: native-mkv, variant: sensor}
-          - {tilt: upright, media: native-mp4, variant: sensor}
+          - {tilt: upright, media: native-mkv, variant: original, sdk: 35}
+          - {tilt: side, media: native-mkv, variant: original, sdk: 35}
+          - {tilt: locked-upright, media: native-mp4, variant: original, sdk: 35}
+          - {tilt: upright, media: native-mkv, variant: sensor, sdk: 35}
+          - {tilt: upright, media: native-mp4, variant: original, sdk: 33}
+          - {tilt: side, media: native-mp4, variant: original, sdk: 33}
     env:
+      TEST_SDK: ${{ matrix.sdk }}
       GOTOOLCHAIN: local
       VIVOAPK_WEB_TLS_TEST: '1'
       VIVOAPK_WEB_CASE: ${{ matrix.media }}
@@ -45,7 +44,7 @@ jobs:
           test "$(jq -er .native_tree docs/CANDIDATO.json)" = 242ac6e93cb01701c41d71f33e679ff5d7c37d16
           test "$(git rev-parse HEAD:third_party/polyfin-core)" = "$(git rev-parse "$source:third_party/polyfin-core")"
           git diff --exit-code "$source" HEAD -- .github/tests/stock/
-          python3 .github/tests/android-turn/measure.py .github/tests/stock "$RUNNER_TEMP/turn/stock"
+          python3 .github/tests/android-turn/routes.py .github/tests/stock "$RUNNER_TEMP/turn/stock"
           git merge-base --is-ancestor "$source" HEAD
           test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree docs/CANDIDATO.json)"
           git worktree add --detach "$RUNNER_TEMP/candidate" "$source"
@@ -99,14 +98,14 @@ jobs:
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          img='system-images;android-35;google_apis;x86_64'
+          img="system-images;android-$TEST_SDK;google_apis;x86_64"
           sdkmanager "$img" > "$RUNNER_TEMP/sdk.log"
           export ANDROID_USER_HOME="$RUNNER_TEMP/user" ANDROID_EMULATOR_HOME="$RUNNER_TEMP/user" ANDROID_AVD_HOME="$RUNNER_TEMP/user/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd --force --name vivo --package "$img" --device pixel_2 --path "$ANDROID_AVD_HOME/vivo.avd"
           test -s "$ANDROID_AVD_HOME/vivo.avd/config.ini"
           if ! test -s "$ANDROID_AVD_HOME/vivo.ini"; then
-            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/vivo.avd" > "$ANDROID_AVD_HOME/vivo.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$ANDROID_AVD_HOME/vivo.avd" "$TEST_SDK" > "$ANDROID_AVD_HOME/vivo.ini"
           fi
           emulator -list-avds | grep -Fx vivo
           adb start-server
@@ -121,6 +120,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell settings put global transition_animation_scale 0
+          if [[ "$TEST_SDK" == 33 ]]; then adb shell wm size 1080x2400; fi
           adb install -t "$RUNNER_TEMP/baseline.apk"
           export GO_BIN="$(command -v go)" PG_BIN=/usr/lib/postgresql/16/bin ANDROID_SERIAL=emulator-5554
           export VIVOAPK_TEST_UI="$RUNNER_TEMP/turn/stock/ui.py" VIVOAPK_REPO="$RUNNER_TEMP/candidate"
@@ -147,7 +147,7 @@ jobs:
             format=MKV
             export VIVOAPK_STAGE_MKV=1 VIVOAPK_QUALITY_CASE=auto
           fi
-          bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
+          bash "$RUNNER_TEMP/turn/stock/run.sh" | tee "$log"
           grep -q 'SYNTHETIC_OFFICIAL_SESSION method=DirectPlay$' "$log"
           grep -q 'SYNTHETIC_OFFICIAL_EVENT start method=DirectPlay$' "$log"
           grep -q 'SYNTHETIC_OFFICIAL_EVENT progress method=DirectPlay$' "$log"
@@ -157,20 +157,11 @@ jobs:
             exit 1
           fi
           grep -q 'SYNTHETIC_ORIGIN peak=1 ' "$log"
-          if test "$format" = MKV; then
-            grep -q 'ANDROID_QUALITY_INPUT mode=auto bitrate=2000000$' "$log"
-            grep -q 'ANDROID_QUALITY_SCREEN mode=auto off=True pt=True' "$log"
-            grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$log" | grep -q '26:T:srt:embed'
-          else
-            grep -q 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$log"
-            grep -q 'STOCK_DIRECT_TX3G_VISIBLE=PASS' "$log"
-            grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$log" | grep -q '21:T:tx3g:embed'
-          fi
-          test "$(grep -c '^TURN_BACK ' "$log")" -eq 3
-          grep -q '^TURN_FILM ' "$log"
-          grep -q '^TURN_FRAMES .*"full": true' "$log"
-          for target in LIBRARY HOME; do
-            grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
-          done
-          grep -q "^TURN_RESULT $TURN_VARIANT " "$log"
-          echo "ANDROID_MEASUREMENT_COMPLETE $TURN_VARIANT $TURN_TEST $format"
+          grep -q '^LOGIN_STOCK_OK' "$log"
+          grep -q '^ROUTE_PT_VISIBLE' "$log"
+          test "$(grep -c '^EXIT_TOOLBAR_BOUNDS ' "$log")" -eq 2
+          test "$(grep -c '^ROUTE_RETURN ' "$log")" -eq 3
+          grep -q '^ROUTES_COMPLETE ' "$log"
+          python3 "$GITHUB_WORKSPACE/.github/tests/android-turn/routes.py" --check "$log"
+          grep -E '^ANDROID_UNINTERRUPTED_LANDSCAPE|^ROUTE_RETURN|^ROUTE_PICTURE' "$log"
+          echo "MEASUREMENT_COMPLETE $TURN_TEST $format sdk=$TEST_SDK variant=$TURN_VARIANT"
