@@ -3,7 +3,7 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "2b19863dea362da7cd1496bd85068231cc306ce4",
+  "source_commit": "5de0f9b402bf86c61a594c94e5e3d3b3e5397181",
   "native_tree": "614a3131ed059807887080686ffb738598d625f0",
   "reason": "Preserve the validated 9a747f7 landscape behaviour. Android 2.7.3 ExoPlayer receives a remote automatic video ceiling from Jellyfin Web. Correct its downlinkMax unit error only when the exact cap matches and a recent, same-origin stock throughput probe supports the higher rate. Respect manual settings and measured capacity. Test the original 32-track MKV layout and check visible Portuguese cues on screen, plus the 29-track, MP4 and Web controls.",
   "required_tests": [
