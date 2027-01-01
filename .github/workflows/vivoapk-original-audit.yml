@@ -1,66 +1,46 @@
-name: VivoAPK - compare exact search pages and startup byte ranges
+name: VivoAPK - inventory of duplicate build bundles and generated fixtures
 on:
   push:
     branches: ['test/android-resume-toolbar-47b1b29']
-    paths: ['.github/workflows/vivoapk-original-audit.yml', 'third_party/polyfin-core/**']
+    paths: ['.github/workflows/vivoapk-original-audit.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
-  diagnostics:
+  inventory:
     if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
-    timeout-minutes: 36
-    env:
-      GOTOOLCHAIN: local
-      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version-file: third_party/polyfin-core/go.mod
-          cache: false
-      - name: Fetch and verify the exact original Polyfin FFmpeg 9.1 toolchain
+      - name: Report only aggregate storage and byte-identical copies of release bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/native-ffmpeg"
-          archive="$RUNNER_TEMP/native-ffmpeg.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$archive" 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
-          echo "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  $archive" | sha256sum -c -
-          tar -xJf "$archive" -C "$RUNNER_TEMP/native-ffmpeg" --strip-components=1 --no-same-owner
-          "$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" -version
-          "$RUNNER_TEMP/native-ffmpeg/bin/ffprobe" -version
-          echo "POLYFIN_TEST_FFMPEG=$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/native-ffmpeg/bin" >> "$GITHUB_PATH"
-          rm -- "$archive"
-
-
-      - name: Prepare disposable PostgreSQL and confirm candidate identity
-        run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$(git rev-parse HEAD:third_party/polyfin-core)" = 'd061183876d38a9e07c81308b718c9d99d10b0c6'
-          sudo pg_ctlcluster 16 main start || pg_isready -q
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
-          sudo -u postgres createdb -O polyfin polyfin
-          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
-          cd third_party/polyfin-core
-          go mod download
-          go mod verify
-      - name: Count distinct bytes read before PlaybackInfo for the two index positions
-        run: |
-          set -euo pipefail
-          cd third_party/polyfin-core
-          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_startdiag.py"
-      - name: Compare original and new queries on generated content in the same process
-        if: success() || failure()
-        run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          cd third_party/polyfin-core
-          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_bench.py"
-          gofmt -w internal/iptv/vivo_comparison_test.go
-          go test -mod=readonly -v -count=1 -timeout=22m ./internal/iptv -run '^TestVivoCompareScale$' | tee "$RUNNER_TEMP/compare.log"
-          grep -F -- '--- PASS: TestVivoCompareScale (' "$RUNNER_TEMP/compare.log"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/objects.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 -I -B - <<'PY'
+          from collections import Counter
+          import os, json, pathlib, re
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          releases={}
+          for page in json.loads((root/'releases.json').read_text()):
+              for rel in page:
+                  if rel.get('draft') or not re.fullmatch('vivoapk-acceptance-[0-9a-f]{7}',rel['tag_name']):continue
+                  for x in rel['assets']:
+                      if x['name']=='candidate.zip' and x['state']=='uploaded' and x.get('digest'):
+                          releases[x['digest'],x['size']]=rel['tag_name']
+          sizes=Counter()
+          counts=Counter()
+          for page in json.loads((root/'objects.json').read_text()):
+              for a in page['artifacts']:
+                  if a.get('expired'):continue
+                  name=a['name']
+                  category=name if name in ('vivoapk-native-candidate-linux-amd64','vivoapk-tizen-unsigned','vivoapk-release-receipt') else 'TV' if name.startswith('tv-menus-') else 'other'
+                  counts[category]+=1
+                  sizes[category]+=a['size_in_bytes']
+                  key=(a.get('digest'),a['size_in_bytes'])
+                  if category=='vivoapk-native-candidate-linux-amd64' and key in releases and a.get('workflow_run',{}).get('head_branch')=='main':
+                      print("DUPLICATE="+json.dumps([a['id'],a['workflow_run']['id'],key[1],key[0],releases[key]],separators=(',',':')))
+          print("INVENTORY="+json.dumps({'sizes':sizes,'counts':counts}))
+          PY
