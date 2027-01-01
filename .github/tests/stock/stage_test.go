@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
  "fmt"
@@ -249,6 +250,7 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
  var uiAttempts atomic.Int64
 	// Only the emulator driver receives these counters from its own loopback
 	// fixture. The original handler and the production server have no probe.
+	tlsCase := os.Getenv("VIVOAPK_WEB_TLS_TEST") == "1"
 	androidUI := strings.HasSuffix(os.Getenv("VIVOAPK_TEST_UI"), "/stock/ui.py")
 	var wide, turned, narrow, clipped atomic.Int64
  stage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -256,6 +258,9 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
             // Simulate a remote network only for the endpoint classification.
             // Still use the official handler, the loopback transport and credentials.
             r.RemoteAddr="192.0.2.11:4444"
+        }
+        if tlsCase && uiActive.Load() && r.TLS != nil && strings.HasSuffix(r.URL.Path, "/Subtitles/25/0/Stream.js") {
+            t.Logf("WEB_PT_READ index=25 window=%t",r.URL.Query().Get("vivoWindow")=="1")
         }
         if androidUI && uiActive.Load() && strings.HasPrefix(r.URL.Path, "/__test_layout/") {
 			w.Header().Set("Cache-Control", "no-store")
@@ -291,6 +296,12 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
    r.Body=io.NopCloser(bytes.NewReader(requestBody))
    var params struct {SubtitleStreamIndex *int;MediaSourceId string; MaxStreamingBitrate *int; DeviceProfile struct{Name string}}
    if json.Unmarshal(requestBody,&params)==nil {
+    if tlsCase && r.TLS != nil {
+        c, err := r.Cookie("__Host-VivoText")
+        bps := 0
+        if params.MaxStreamingBitrate != nil { bps = *params.MaxStreamingBitrate }
+        t.Logf("WEB_TLS_PLAYBACK capability=%t bitrate=%d",err == nil && c.Value == "1",bps)
+    }
     if quality!="" && params.DeviceProfile.Name=="Jellyfin for Android" {
         bps:=0; if params.MaxStreamingBitrate!=nil {bps=*params.MaxStreamingBitrate}
         t.Logf("ANDROID_QUALITY_INPUT mode=%s bitrate=%d",quality,bps)
@@ -396,7 +407,7 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 			ids[control] = movie.Id
 		}
 	}
-	if os.Getenv("VIVOAPK_TEST_ANDROID_WEB") == "1" {
+	if os.Getenv("VIVOAPK_TEST_ANDROID_WEB") == "1" && quality == "" {
         // The details picker needs the original tracks before Play. Probe the
         // short control through Polyfin. No subtitle or selection is seeded.
         id, err := accounts.ParseID(ids[control])
@@ -459,6 +470,20 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	// The driver receives only a local fixture account/passphrase and loopback URL.
 	// Use a single unchanged official APK and its normal visible UI. No external server.
 	driver:=exec.CommandContext(t.Context(),"python3",os.Getenv("VIVOAPK_TEST_UI"),stage.URL,userName)
+	if tlsCase {
+		if !androidUI || os.Getenv("VIVOAPK_TEST_ANDROID_WEB") != "1" || quality != "175k" {
+			t.Fatal("expected Android Web 32-track test")
+		}
+		base := filepath.Join(os.Getenv("RUNNER_TEMP"), "loopback-tls")
+		leaf, err := tls.LoadX509KeyPair(filepath.Join(base, "leaf.pem"), filepath.Join(base, "leaf.key"))
+		if err != nil { t.Fatal(err) }
+		secure := httptest.NewUnstartedServer(stage.Config.Handler)
+		secure.TLS = &tls.Config{Certificates: []tls.Certificate{leaf}, MinVersion: tls.VersionTLS12}
+		secure.StartTLS()
+		t.Cleanup(secure.Close)
+		// Host geometry counters remain on the existing local test listener.
+		driver.Env = append(os.Environ(), "VIVOAPK_WEB_TLS_ORIGIN="+secure.URL)
+	}
 	driver.Stdin=strings.NewReader(userPass+"\n")
 	driver.Stdout=os.Stdout
 	driver.Stderr=os.Stderr

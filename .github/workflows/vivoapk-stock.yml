@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
-    steps:
+    steps: &stock-android
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
@@ -96,7 +96,11 @@ jobs:
           export POLYFIN_TEST_FFMPEG="$RUNNER_TEMP/tool/bin/ffmpeg" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
           export PATH="$RUNNER_TEMP/tool/bin:/usr/bin:$PATH"
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
-          bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" = 1; then
+            python3 "$GITHUB_WORKSPACE/.github/tests/stock/https_fixture.py"
+          else
+            bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+          fi
           export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
           # An additional local debug profile exercises the stock Web player.
           # No changes to the APK, the two ExoPlayer probes or real devices.
@@ -111,6 +115,22 @@ jobs:
             adb -s "$ANDROID_SERIAL" shell -T "run-as $pkg sh -c 'set -Ce; cat > shared_prefs/${pkg}_preferences.xml'"
           # Each layout probe is bound to this WebView's exact test scripts.
           cp -a "$VIVOAPK_STAGE_WEB" "$RUNNER_TEMP/webplayer-page"
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" = 1; then
+            log="$RUNNER_TEMP/web-32.log"
+            VIVOAPK_QUALITY_CASE=175k VIVOAPK_STAGE_WEB="$RUNNER_TEMP/webplayer-page" VIVOAPK_TEST_ANDROID_WEB=1 VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
+            grep -q '^ANDROID_WEB_PLAYER_COLOUR_FRAME=PASS' "$log"
+            grep -q '^ANDROID_WEB_PT_SELECTED=25$' "$log"
+            grep -q 'WEB_TLS_PLAYBACK capability=true bitrate=175000$' "$log"
+            grep -q 'APK_SUBTITLE_INDEX=25$' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_SESSION method=Transcode$' "$log"
+            grep -q 'WEB_PT_READ index=25 window=true$' "$log"
+            grep -q '^ANDROID_WEB_MEDIA tone440=True pt_frames=' "$log"
+            for target in DETAILS LIBRARY HOME; do
+              grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_WEB_32=PASS" "$log"
+            done
+            echo ANDROID_WEB_PENDING_32_PT_175K=PASS
+            exit 0
+          fi
           VIVOAPK_STAGE_WEB="$RUNNER_TEMP/webplayer-page" VIVOAPK_TEST_ANDROID_WEB=1 VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/webplayer.log"
           grep -q '^ANDROID_WEB_PLAYER_COLOUR_FRAME=PASS' "$RUNNER_TEMP/webplayer.log"
           grep -q '^ANDROID_WEB_PT_SELECTED=22$' "$RUNNER_TEMP/webplayer.log"
@@ -153,6 +173,7 @@ jobs:
           test "$(grep -c 'AVPLAYER_SYNTHETIC sample=' "$RUNNER_TEMP/stock.log")" = 2
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: env.VIVOAPK_WEB_TLS_TEST != '1'
         id: samples
         with:
           name: synthetic-dual-pt-hls
@@ -162,6 +183,14 @@ jobs:
     outputs:
       sample_id: ${{ steps.samples.outputs.artifact-id }}
       sample_digest: ${{ steps.samples.outputs.artifact-digest }}
+  android-web-https:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GOTOOLCHAIN: local
+      VIVOAPK_WEB_TLS_TEST: '1'
+    steps: *stock-android
   apple:
     needs: integrated
     permissions:

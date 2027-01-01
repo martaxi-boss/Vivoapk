@@ -6,12 +6,14 @@
   function report(label) {
     console.info('LAYOUT_PROBE ' + label + ' ' + Date.now())
   }
+  // The pending 32-track test uses a separate HTTPS listener.
+  var pt = location.protocol === 'https:' ? '25' : '22'
   var choose = setInterval(function () {
     var selectors = document.querySelectorAll('.selectSubtitles')
     for (var i = 0; i < selectors.length; i++) {
       var select = selectors[i]
       if (!select.getClientRects().length || !select.options) continue
-      var option = select.querySelector('option[value="22"]')
+      var option = select.querySelector('option[value="' + pt + '"]')
       if (!option || !/portugu[eê]s.*subrip/i.test(option.textContent)) continue
       // The Web client uses the source index. Only the native Android
       // profile moves the trailing MPNG ahead of the subtitle groups.
@@ -19,7 +21,7 @@
       select.dispatchEvent(new Event('change', { bubbles: true }))
       clearInterval(choose)
       setTimeout(function () {
-        if (select.isConnected && select.value === '22') report('web-pt')
+        if (select.isConnected && select.value === pt) report('web-pt')
       }, 450)
       break
     }

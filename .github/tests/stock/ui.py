@@ -11,6 +11,9 @@ BASE,USER=sys.argv[1:3]
 PW=sys.stdin.readline().rstrip('\n')
 addr=urlsplit(BASE)
 assert addr.hostname=='127.0.0.1' and addr.scheme=='http' and len(PW)>=20
+secure_web=os.environ.get('VIVOAPK_WEB_TLS_TEST')=='1'
+player_addr=urlsplit(os.environ['VIVOAPK_WEB_TLS_ORIGIN']) if secure_web else addr
+assert player_addr.hostname=='127.0.0.1' and player_addr.port and player_addr.scheme==('https' if secure_web else 'http')
 serial=os.environ['ANDROID_SERIAL'];assert re.fullmatch(r'emulator-\d+',serial)
 def adb(*args,timeout=12,check=True):
  try:
@@ -108,7 +111,7 @@ def ocr(im, mkv=False):
   return ','.join(k for k,words in markers.items() if any(word in simple for word in words)) or 'none'
  return ('SEGUNDA' in simple or ('LEGENDA' in simple and 'BRASIL' in simple), 'PORTUGUES' in simple or ('TESTE' in simple and 'PT01' in simple),'ENGLISH' in simple or ('TEST' in simple and 'EN02' in simple))
 def auth():
- adb('reverse','tcp:28096','tcp:'+str(addr.port))
+ adb('reverse','tcp:28096','tcp:'+str(player_addr.port))
  sh('input','keyevent','KEYCODE_WAKEUP');sh('wm','dismiss-keyguard')
  sh('am','start','-W','-n','org.jellyfin.mobile.debug/org.jellyfin.mobile.MainActivity')
  raw=adb('shell','dumpsys','webviewupdate',check=False).decode(errors='ignore')
@@ -175,7 +178,7 @@ def auth():
   submit=choose(last,square(lambda s:s in ('manual login','enter manually')))
   if submit is not None and not fields:tap(submit);time.sleep(.8);continue
   if fields and not did['host'] and pw is None:
-   input_text(fields[0],'http://127.0.0.1:28096');sh('input','keyevent','KEYCODE_ENTER');print('ENTERED_LOOPBACK_ADDRESS',flush=True);did['host']=True;time.sleep(.9);continue
+   input_text(fields[0],player_addr.scheme+'://127.0.0.1:28096');sh('input','keyevent','KEYCODE_ENTER');print('ENTERED_LOOPBACK_ADDRESS',flush=True);did['host']=True;time.sleep(.9);continue
   connect=choose(last,square(lambda s:s in ('connect','add server','manual login','use a different server')))
   if connect is not None and pw is None:tap(connect);time.sleep(.8);continue
   time.sleep(.4)
@@ -240,7 +243,7 @@ def open_item(tag,web=False):
    if any(event==b'web-pt' for event,_ in web_lifecycle()):break
    time.sleep(.3)
   else:raise RuntimeError('Web details picker did not select Portuguese SubRip')
-  print('ANDROID_WEB_PT_SELECTED=22',flush=True)
+  print('ANDROID_WEB_PT_SELECTED='+('25' if secure_web else '22'),flush=True)
  play=find(square(is_play),15,'official Play')
  start=time.monotonic();tap(play)
  while time.monotonic()-start<40:
@@ -472,7 +475,7 @@ if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
   if matches>=3 and heard:break
   time.sleep(.25)
  print(f'ANDROID_WEB_MEDIA tone440={heard} pt_frames={matches}',flush=True)
- back_from_player('WEB_MKV')
+ back_from_player('WEB_32' if secure_web else 'WEB_MKV')
  if not heard or matches<3:raise RuntimeError('Web audio and visible PT not both confirmed')
  sys.exit(0)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
