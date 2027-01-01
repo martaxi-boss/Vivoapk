@@ -2,7 +2,7 @@ name: VivoAPK - video output and audio tap on iPhone
 on:
   pull_request:
     branches: [main]
-    paths: ['.github/workflows/vivoapk-iphone-av.yml', '.github/tests/playback/ios/**', '.github/tests/playback/signals.py', '.github/tests/playback/live.py']
+    paths: ['docs/PENDING_RELEASE.json', '.github/workflows/vivoapk-iphone-av.yml', '.github/tests/playback/ios/**', '.github/tests/playback/signals.py', '.github/tests/playback/live.py']
 permissions:
   contents: read
   actions: read

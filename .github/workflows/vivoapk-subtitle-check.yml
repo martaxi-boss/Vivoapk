@@ -1,4 +1,4 @@
-name: VivoAPK - candidate subtitle and audio check
+name: VivoAPK - resume, catalogue, subtitle and audio checks
 on:
   pull_request:
     branches: [main]
@@ -58,3 +58,17 @@ jobs:
           grep -F -- "--- PASS: TestVivoWebCaptionWindows" "$RUNNER_TEMP/play.log"
           grep -F -- "--- PASS: TestVivoWebCaptionNegotiation" "$RUNNER_TEMP/play.log"
           echo 'SYNTHETIC_ANDROID_PROFILE_PASS'
+
+      - name: Require saved progress and stable catalogue pages on the selected source
+        if: steps.plan.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd third_party/polyfin-core
+          export GOPROXY=off GOSUMDB=off
+          go test -mod=readonly -v -count=1 -timeout=5m ./internal/jellyfin -run '^(TestEarlyReportsKeepAnExistingResumePoint|TestSecondStopWithoutPositionKeepsMovieAndEpisode|TestLatePlaybackReportsKeepTheNewSessionAndResumePoint|TestProgressMayResumeAfterTheLastReportExpires|TestLateProgressWithoutSessionKeepsStoppedTitlesStopped|TestAStopAloneCanConfirmANewPlaybackInfo)$' | tee "$RUNNER_TEMP/position.log"
+          for test in TestEarlyReportsKeepAnExistingResumePoint TestSecondStopWithoutPositionKeepsMovieAndEpisode TestLatePlaybackReportsKeepTheNewSessionAndResumePoint TestProgressMayResumeAfterTheLastReportExpires TestLateProgressWithoutSessionKeepsStoppedTitlesStopped TestAStopAloneCanConfirmANewPlaybackInfo; do
+            grep -F -- "--- PASS: $test (" "$RUNNER_TEMP/position.log"
+          done
+          go test -mod=readonly -v -count=1 -timeout=5m ./internal/iptv -run '^TestShownTitlesAnswerAsBefore$' | tee "$RUNNER_TEMP/catalog.log"
+          grep -F -- '--- PASS: TestShownTitlesAnswerAsBefore (' "$RUNNER_TEMP/catalog.log"

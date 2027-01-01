@@ -2,7 +2,7 @@ name: VivoAPK - decoded audio and video on Android TV and phone
 on:
   pull_request:
     branches: [main]
-    paths: ['.github/workflows/vivoapk-android-av.yml', '.github/tests/playback/android/**', '.github/tests/playback/signals.py', '.github/tests/playback/live.py', '.github/tests/tx3g/build.gradle']
+    paths: ['docs/PENDING_RELEASE.json', '.github/workflows/vivoapk-android-av.yml', '.github/tests/playback/android/**', '.github/tests/playback/signals.py', '.github/tests/playback/live.py', '.github/tests/tx3g/build.gradle']
 permissions:
   contents: read
 jobs:
