@@ -27,7 +27,7 @@ def screen(tag):
  labels=[norm(label(n)) for n in ns if n.get('class')!='android.widget.EditText']
  keys=['info','details','my list','season 1','episode','upcoming','home','my media','latest','movies','shows','series','live tv','example','lantern','orbit','channel','programs','guide','season','episodes','1. ','episode 1','s1:e1','up next','next up','continue watching','resume','play','more','error','unsupported','failed','retry','record','favorites','genres','collections','trailers','suggestions']
  print('UI',tag,angle(),[t for t in keys if any(t in s for s in labels)],'native=',choose(ns,byid('player_view')) is not None,flush=True)
- if tag.startswith(('failed-','home','tvshows','series-detail','season','resume-list','movie-detail','channel-list','livetv','movies')):
+ if tag.startswith(('my-media','channel-','start-','back-','tv-menu','failed-','home','tvshows','series-detail','season','resume-list','movie-detail','channel-list','livetv','movies')):
   print('NAV',tag,[(next(k for k in keys if k in norm(label(n))),bbox(n),n.get('clickable')=='true') for n in ns if n.get('class')!='android.widget.EditText' and any(k in norm(label(n)) for k in keys)][:14])
  return ns
 
@@ -42,11 +42,41 @@ def move(ns,predicate,tries=3):
   sh('input','swipe',w//2,int(h*.78),w//2,int(h*.31),380);time.sleep(.8);ns=tree()
  raise RuntimeError('missing control')
 
+def art(ns,key,tag,min_y=0):
+ # The OS power hint covers the bottom of the WebView, including text
+ # labels. Use an upper point on the visible poster, outside its buttons.
+ for k in range(4):
+  cards=[]
+  for n in ns:
+   if key not in norm(label(n)) or not bbox(n):continue
+   x,y,r,b=bbox(n)
+   if x>=0 and y>=max(min_y,205) and r-x>64 and b-y>98 and y<1510 and b-y<1100:
+    cards.append((y,x,r,b))
+  if cards:
+   y,x,r,b=min(cards)
+   print('BTN poster',tag,(x,y,r,b))
+   sh('input','tap',int(x+(r-x)*.25),int(y+min(200,(b-y)*.26)))
+   return
+  if key=='live tv':
+   sh('input','swipe','965','610','94','610','310')
+  elif k==1 and key=='orbit':
+   sh('input','swipe','708','1221','710','669','460')
+  else:
+   if k>=1:break
+   sh('input','swipe','746','1322','746','858','420')
+   min_y=0
+  ns=screen('my-media-adjusted-'+tag)
+ raise RuntimeError('no visible poster')
+
 def home():
  for _ in range(6):
   ns=tree()
+  if 'jellyfin' not in screen_package(ns):
+   sh('am','start','-W','-n','org.jellyfin.mobile.debug/org.jellyfin.mobile.MainActivity');time.sleep(2);continue
   if choose(ns,square(lambda s:'my media' in s)) is not None:return ns
-  h=choose(ns,square(lambda s:s=='home'))
+  if any('my media' in norm(label(n)) for n in ns):
+   sh('input','swipe',700,470,700,1530,275);time.sleep(1);continue
+  h=choose(ns,lambda n:n.get('clickable')=='true' and norm(label(n))=='home')
   if h is not None:tap(h)
   else:sh('input','keyevent','KEYCODE_BACK')
   time.sleep(1)
@@ -79,14 +109,10 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     lib=next(v for v in views if v.get('CollectionType')==kind)
     key='live tv' if kind=='livetv' else norm(lib['Name'])
     step='library'
-    if choose(ns,square(lambda s:key in s and 'latest' not in s)) is None and kind=='livetv':
-     w,h=screenshot().size
-     anchor=choose(ns,square(lambda s:'movies' in s or 'shows' in s))
-     if anchor is not None:
-      box=bbox(anchor);y=(box[1]+box[3])//2
-      sh('input','swipe',int(w*.89),y,int(w*.11),y,480)
-      ns=screen('my-media-scrolled')
-    move(ns,[lambda s:s==key,lambda s:s.startswith(key),lambda s:key in s and 'latest' not in s])
+    if kind=='livetv':
+     art(ns,'live tv','tv')
+    else:
+     move(ns,[lambda s:s==key,lambda s:s.startswith(key),lambda s:key in s and 'latest' not in s],1)
     ns=screen(kind)
    step='card'
    if kind=='resume':
@@ -98,25 +124,18 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     heading=choose(ns,square(lambda s:'continue watching' in s))
     assert heading is not None
     y=bbox(heading)[1]
-    matches=[n for n in ns if 'lantern' in norm(label(n)) and bbox(n) and bbox(n)[1]>y and bbox(n)[2]>bbox(n)[0]+3]
-    assert matches
-    tap(min(matches,key=lambda n:bbox(n)[1]))
+    art(ns,'lantern','resume',y)
     ns=screen('resume-click')
    elif kind=='movies':
-    move(ns,[lambda s:'lantern' in s])
+    art(ns,'lantern','movie')
     ns=screen('movie-detail')
    elif kind=='tvshows':
-    move(ns,[lambda s:s=='example orbit',lambda s:'orbit' in s and 'play' not in s,lambda s:'orbit' in s])
+    art(ns,'orbit','series')
     ns=screen('series-detail')
-    step='season'
-    if choose(ns,square(lambda s:'season 1' in s)) is not None:
-     move(ns,[lambda s:s=='season 1',lambda s:s.startswith('season 1'),lambda s:'season 1' in s])
-     ns=screen('season')
-     step='episode'
-     if choose(ns,byid('player_view')) is None and choose(ns,square(lambda s:s.startswith('1. ') or 'episode 1' in s or 's01e01' in s)) is not None:
-      move(ns,[lambda s:s.startswith('1. ') or 'episode 1' in s or 's01e01' in s,lambda s:s=='1'])
-      ns=screen('episode-detail')
-    elif choose(ns,square(is_play)) is not None:print('NAV episode via Play on series')
+    step='first episode'
+    # Test the normal series Play shortcut. The web job covers the longer
+    # season, Info, individual episode and two Back route.
+    print('NAV episode via Play on series')
    else:
     step='channels'
     if choose(ns,square(lambda s:s.startswith('channels'))) is None:
@@ -125,15 +144,22 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     move(ns,[lambda s:s=='channels',lambda s:s.startswith('channels')],1)
     ns=screen('channel-list')
     step='tune'
-    move(ns,[lambda s:'example channel' in s,lambda s:s=='1'])
+    if choose(ns,square(lambda s:'example channel' in s)) is not None:
+     move(ns,[lambda s:'example channel' in s],1)
+    else:move(ns,[lambda s:s=='1',lambda s:s=='play'],1)
     ns=screen('channel-click')
    step='play'
-   if choose(ns,byid('player_view')) is None:
+   for i in range(4):
+    if choose(ns,byid('player_view')) is not None:break
     ctrl=choose(ns,square(is_play))
     if ctrl is None:ctrl=choose(ns,square(lambda s:s.startswith(('play ','resume ')) and 'all' not in s))
-    if ctrl is not None:tap(ctrl)
-   time.sleep(1.6)
-   ns=screen('start-'+kind)
+    if ctrl is not None and bbox(ctrl)[1]<1580:
+     print('BTN play',kind,bbox(ctrl),'resume' if 'resume' in norm(label(ctrl)) else 'play')
+     tap(ctrl);time.sleep(1.75)
+     ns=screen('start-'+kind)
+    else:
+     sh('input','swipe',702,1370,704,805,470);ns=screen('start-scroll-'+kind)
+   if choose(ns,byid('player_view')) is None:raise RuntimeError('no native view')
    start=time.monotonic();last=None;moving=0
    while time.monotonic()-start<27:
     size,img,colour=frame()
@@ -151,6 +177,8 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
       playing_type=x['NowPlayingItem'].get('Type')
    print('PLAY',kind,'moving=',moving,'size=',size,'angle=',angle(),'color=',round(colour,2),'method=',method,'type=',playing_type)
    if moving<2:raise RuntimeError('no frames')
+   if playing_type not in {'movies':['Movie'],'tvshows':['Episode'],'livetv':['TvChannel','Program'],'resume':['Movie']}[kind]:
+    fails.append(kind+'-session')
    if kind=='movies':
     before_click=rotation_history()
     raw=adb('shell','am','instrument','-w','-r','-e','select','fullscreen','-e','x',size[0]//2,'-e','y',size[1]//2,'org.example.vivoapkscreenproof/.ScreenAction',timeout=18,check=False)
