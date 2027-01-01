@@ -68,6 +68,26 @@ def art(ns,key,tag,min_y=0):
   ns=screen('my-media-adjusted-'+tag)
  raise RuntimeError('no visible poster')
 
+def library(ns,key):
+ # The same library may be first, middle or last. Swipe only within the
+ # My Media shelf. Never fall through to a Recently Added heading.
+ for side in ('left','left','right','right','done'):
+  choices=[]
+  for n in ns:
+   if key not in norm(label(n)) or not bbox(n):continue
+   x,y,r,b=bbox(n)
+   if 220<y<660 and 225<b-y<550 and r-x>90:
+    choices.append((x,y,r,b))
+  if choices:
+   x,y,r,b=choices[0]
+   print('BTN shelf',x,y,r,b)
+   sh('input','tap',(x+r)//2,(y+b)//2)
+   return
+  if side=='done':break
+  a,b=(945,125) if side=='left' else (125,945)
+  sh('input','swipe',a,550,b,550,360);time.sleep(.95);ns=tree()
+ raise RuntimeError('library outside visible shelf')
+
 def home():
  for _ in range(6):
   ns=tree()
@@ -109,16 +129,17 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     lib=next(v for v in views if v.get('CollectionType')==kind)
     key='live tv' if kind=='livetv' else norm(lib['Name'])
     step='library'
-    if kind=='livetv':
-     art(ns,'live tv','tv')
+    if kind=='livetv' or choose(ns,square(lambda s:s==key)) is None:
+     library(ns,key)
     else:
-     move(ns,[lambda s:s==key,lambda s:s.startswith(key),lambda s:key in s and 'latest' not in s],1)
+     move(ns,[lambda s:s==key],1)
     ns=screen(kind)
    step='card'
    if kind=='resume':
     saved=items('/UserItems/Resume',MediaTypes='Video')
     print('RESUME saved',[(v.get('Type'),round(v.get('UserData',{}).get('PlaybackPositionTicks',0)/1e7,2)) for v in saved])
-    assert any(v.get('Type')=='Movie' for v in saved)
+    savedpos=next(v['UserData']['PlaybackPositionTicks']/1e7 for v in saved if v.get('Type')=='Movie')
+    assert savedpos>=39
     ns=screen('resume-list')
     step='resume-card'
     heading=choose(ns,square(lambda s:'continue watching' in s))
@@ -151,8 +172,13 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    step='play'
    for i in range(4):
     if choose(ns,byid('player_view')) is not None:break
-    ctrl=choose(ns,square(is_play))
-    if ctrl is None:ctrl=choose(ns,square(lambda s:s.startswith(('play ','resume ')) and 'all' not in s))
+    if kind=='resume':
+     # A saved title has separate Resume and Play (from zero) actions.
+     # The smaller of those controls on the Polyfin page is Play.
+     ctrl=choose(ns,square(lambda s:s.startswith('resume')))
+    else:
+     ctrl=choose(ns,square(is_play))
+     if ctrl is None:ctrl=choose(ns,square(lambda s:s.startswith('play ') and 'all' not in s))
     if ctrl is not None and bbox(ctrl)[1]<1580:
      print('BTN play',kind,bbox(ctrl),'resume' if 'resume' in norm(label(ctrl)) else 'play')
      tap(ctrl);time.sleep(1.75)
@@ -193,10 +219,10 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     for k in range(10):
      current=call('/Sessions',quiet=True)
      secs=[round((q.get('PlayState',{}).get('PositionTicks') or 0)/1e7,1) for q in current if isinstance(q,dict) and (q.get('NowPlayingItem') or {}).get('Type')=='Movie']
-     if secs and max(secs)>39:break
+     if secs and max(secs)>=savedpos-1:break
      time.sleep(1)
     print('RESUME observed-seconds',secs)
-    if not secs or max(secs)<39:fails.append('play position')
+    if not secs or not savedpos-1<=max(secs)<=savedpos+32:fails.append('play position')
     # From upright turn to landscape and then flip to its other side.
     initial=angle()
     history=rotation_history()
