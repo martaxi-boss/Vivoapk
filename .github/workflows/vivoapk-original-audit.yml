@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   compare:
-    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss' && !contains(github.event.head_commit.message, '[resume-api]')
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss' && !contains(github.event.head_commit.message, '[resume-api]') && !contains(github.event.head_commit.message, '[research]')
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     strategy:
@@ -156,3 +156,83 @@ jobs:
           createdb -h 127.0.0.1 -p 29483 -U postgres -O polyfin polyfin
           export POLYFIN_TEST_DATABASE_URL="postgresql://polyfin@127.0.0.1:29483/polyfin?sslmode=disable"
           python3 "$GITHUB_WORKSPACE/.github/tests/original-audit/position.py"
+  inventory:
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss' && contains(github.event.head_commit.message, '[research]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: diagnostics
+          sparse-checkout: .github/tests/original-audit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: installed
+          persist-credentials: false
+          ref: 47b1b29b8e230018a0263c6e3ff60cc6184cb355
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: original
+          repository: moodiness/polyfin
+          ref: 0d5f5adbf1f13b9355c74187268a9356531df80e
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: upstream
+          repository: moodiness/polyfin
+          ref: 44a11c2061fe3ff6c9b95e622202f4808e0c72b0
+          persist-credentials: false
+      - name: Check committed trees and simulate text merges in memory
+        run: |
+          set -euo pipefail
+          test "$(git -C installed rev-parse HEAD:third_party/polyfin-core)" = 242ac6e93cb01701c41d71f33e679ff5d7c37d16
+          python3 diagnostics/.github/tests/original-audit/inventory.py
+  progress:
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss' && contains(github.event.head_commit.message, '[research]')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - revision: installed
+            repository: martaxi-boss/Vivoapk
+            commit: 47b1b29b8e230018a0263c6e3ff60cc6184cb355
+            core: source/third_party/polyfin-core
+          - revision: original
+            repository: moodiness/polyfin
+            commit: 44a11c2061fe3ff6c9b95e622202f4808e0c72b0
+            core: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: diagnostics
+          sparse-checkout: .github/tests/original-audit
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: source
+          ref: ${{ matrix.commit }}
+          repository: ${{ matrix.repository }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: ${{ matrix.core }}/go.mod
+          cache: false
+      - name: Compare resume handling on synthetic sessions with no customer credentials
+        working-directory: ${{ matrix.core }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          go mod download
+          go mod verify
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          dbdir="$RUNNER_TEMP/compare"
+          initdb -A trust -D "$dbdir" -U postgres --locale=C --encoding=UTF8 >/dev/null
+          pg_ctl -D "$dbdir" -l "$RUNNER_TEMP/state.log" -o "-p 29483 -h 127.0.0.1 -k ''" -w start >/dev/null
+          trap 'pg_ctl -D "$dbdir" -m fast -w stop >/dev/null' EXIT
+          createuser -h 127.0.0.1 -p 29483 -U postgres --createdb --no-superuser polyfin
+          createdb -h 127.0.0.1 -p 29483 -U postgres -O polyfin polyfin
+          export POLYFIN_TEST_DATABASE_URL="postgresql://polyfin@127.0.0.1:29483/polyfin?sslmode=disable"
+          python3 "$GITHUB_WORKSPACE/diagnostics/.github/tests/original-audit/sessioncheck.py"
