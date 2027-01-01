@@ -3,9 +3,9 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "bb4f1df70f3eaa38ebf379fe91c705600d950c55",
-  "native_tree": "daf7ad53b3bc9dbe8e346a87022cd40b3654621a",
-  "reason": "Reassert the existing landscape request only on crossings of the Android orientation sensor's sideways sector in the secure hosted document. Keep the existing official Jellyfin player selection, native bitrate logic, stream negotiation and media delivery unchanged. Compare the deployed version with the candidate using the stock Android APK over HTTPS, with automatic rotation enabled and the device held sideways. Measure a separate upright exit. No APK changes.",
+  "source_commit": "47b1b29b8e230018a0263c6e3ff60cc6184cb355",
+  "native_tree": "242ac6e93cb01701c41d71f33e679ff5d7c37d16",
+  "reason": "Reassert the existing landscape request only on crossings of the Android orientation sensor's sideways sector in the secure hosted document. Keep the existing official Jellyfin player selection, native bitrate logic, stream negotiation and media delivery unchanged. Compare the deployed version with the candidate using the stock Android APK over HTTPS, with automatic rotation enabled and the device held sideways. Measure separate upright and portrait-locked exits. Distinguish PlaybackStopInfo from playback methods while verifying start, progress and stop. In the TV text client, confirm one empty ready window after seeking via the existing subtitle endpoint (Tizen run 53144942146). No APK changes.",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",
@@ -63,12 +63,12 @@
       "path": ".github/tests/vod_startup_regression_test.go",
       "git_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe"
     },
-    "diagnosis_run": 53141959959,
+    "diagnosis_run": 53144942126,
     "workflow_blob": "807bfde849fac7c84ba6bfc51bf0a305b143aa4e"
   },
   "limitations": [
     "Jellyfin Android 2.7.3 clears the system orientation when the integrated player closes. If the device is upright or system auto-rotation is locked to portrait, the OS can show a portrait transition before the page regains control.",
     "The motion listener requires a secure Android WebView with motion support. An abrupt sensor jump can rotate the Android system window even with the content fitted. No setting is written on user devices.",
-    "Synthetic emulator checks cannot certify physical devices or all media formats. The installed player preferences and the server's existing playback policy continue to apply. Other clients are unchanged."
+    "Synthetic emulator checks cannot certify physical devices or all media formats. The installed player preferences and the server's existing playback policy continue to apply. The TV text-only check has no physical TV certification."
   ]
 }

@@ -80,7 +80,6 @@
     let last = initial
     let next = Date.now() + (ready ? 8000 : 650)
     let busy = false
-    let confirmTVSeek = false
     const known = new Map()
     const first = track && track.cues ? Array.from(track.cues) : []
     events.forEach((e, i) => known.set(eventKey(e), first[i] || null))
@@ -146,7 +145,6 @@
       const at = clock(video)
       const seek = e.type === 'seeked' || at < last - 1000 || at > last + 13000
       if (busy || (!seek && Date.now() < next)) return
-      if (seek) confirmTVSeek = document.documentElement.classList.contains('layout-tv')
       busy = true
       last = at
       try {
@@ -158,13 +156,7 @@
         if (Math.abs(clock(video) - at) > 12000) { next = 0; return }
         merge(data.TrackEvents, at)
         if (data.TrackEvents.length) { received = true; label() }
-        // Coverage can arrive before the selected track's first cue after
-        // seeking. Confirm an empty, ready TV window once, via the same
-        // text-only URL. Keep the normal interval for genuine silence.
-        const covered = res.headers.get('X-Vivo-Ready') === 'true'
-        const confirm = confirmTVSeek && covered && !data.TrackEvents.length
-        if (covered || data.TrackEvents.length) confirmTVSeek = false
-        next = Date.now() + (covered && !confirm ? 8000 : 850)
+        next = Date.now() + (res.headers.get('X-Vivo-Ready') === 'true' ? 8000 : 850)
       } catch (_) { next = Date.now() + 2500 } finally { busy = false }
     }
 
