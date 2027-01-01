@@ -14,13 +14,17 @@ jobs:
       fail-fast: false
       matrix:
         server: [jellyfin, polyfin]
+        client: [android]
     env:
+      CLIENT: ${{ matrix.client }}
       PROJECT: ${{ matrix.server }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          sparse-checkout: .github/tests/original-audit
+          sparse-checkout: |
+            .github/tests/original-audit
+            .github/tests/stock
       - name: Fetch official releases and prepare only generated media
         shell: bash
         run: |
@@ -42,8 +46,8 @@ jobs:
           echo "SERVERIMAGE=$chosen" >> "$GITHUB_ENV"
           docker image inspect --format 'IMAGE {{index .RepoDigests 0}}' "$chosen"
           sudo apt-get -qq update
-          sudo apt-get -qq install -y --no-install-recommends ffmpeg >/dev/null
-          python3 -m venv env
+          sudo apt-get -qq install -y --no-install-recommends ffmpeg socat python3-pil >/dev/null
+          python3 -m venv --system-site-packages env
           ./env/bin/pip -q install requests==2.32.5 playwright==1.56.0
           mkdir -p fixture/Movies 'fixture/Shows/Example Orbit (2023)/Season 01'
           ffmpeg -v error -f lavfi -i "testsrc2=s=480x270:r=12:d=12" -f lavfi -i "sine=f=337:r=48000:d=12" -c:v libx264 -preset veryfast -g 24 -threads 2 -pix_fmt yuv420p -b:v 160k -c:a aac -ac 2 -b:a 64k seed.mp4
@@ -56,6 +60,41 @@ jobs:
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
+          set -euo pipefail
+          if [[ "$CLIENT" = android ]]; then
+            curl -fsSL --retry 1 --max-time 120 -o "$RUNNER_TEMP/baseline.apk" 'https://github.com/jellyfin/jellyfin-android/releases/download/v2.7.3/jellyfin-android-v2.7.3-libre-debug.apk'
+            echo 'aa46102d17fdc0786ac685023762a03a8acb8425b826b07bed3b0ac4b7a1ed9d  baseline.apk' | sha256sum -c -
+            bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+            "$bt/apksigner" verify baseline.apk
+            "$bt/aapt" dump badging baseline.apk > baseline.badging
+            grep -Eq "^package: name='org\.jellyfin\.mobile\.debug'.*versionName='2\.7\.3'" baseline.badging
+            export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+            img="system-images;android-35;google_apis;x86_64"
+            sdkmanager "$img" > "$RUNNER_TEMP/sdk.log"
+            export ANDROID_USER_HOME="$RUNNER_TEMP/user" ANDROID_EMULATOR_HOME="$RUNNER_TEMP/user" ANDROID_AVD_HOME="$RUNNER_TEMP/user/avd"
+            mkdir -p "$ANDROID_AVD_HOME"
+            echo no | avdmanager create avd --force --name vivo --package "$img" --device pixel_2 --path "$ANDROID_AVD_HOME/vivo.avd"
+            test -s "$ANDROID_AVD_HOME/vivo.avd/config.ini"
+            if ! test -s "$ANDROID_AVD_HOME/vivo.ini"; then
+              printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$ANDROID_AVD_HOME/vivo.avd" "35" > "$ANDROID_AVD_HOME/vivo.ini"
+            fi
+            emulator -list-avds | grep -Fx vivo
+            adb start-server
+            emulator -avd vivo -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -memory 2048 -cores 2 -camera-front none -camera-back none >"$RUNNER_TEMP/emu.log" 2>&1 &
+            pid=$!
+            trap 'adb emu kill || true' EXIT
+            sleep 5
+            kill -0 "$pid" || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+            timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done' || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+            export ANDROID_SERIAL=emulator-5554
+            test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
+            test "$(adb -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+            adb -s "$ANDROID_SERIAL" install -t "$RUNNER_TEMP/baseline.apk"
+            socat TCP4-LISTEN:28096,bind=127.0.0.1,reuseaddr,fork TCP4:172.30.92.12:8096 >/dev/null 2>&1 &
+            proxy=$!
+            trap 'kill "$proxy" || true; adb -s emulator-5554 emu kill || true' EXIT
+          fi
           ./env/bin/python -u "$GITHUB_WORKSPACE/.github/tests/original-audit/audit.py"
       - name: Discard test containers and private network
         if: always()

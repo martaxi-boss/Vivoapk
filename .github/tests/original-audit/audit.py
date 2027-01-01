@@ -152,6 +152,7 @@ for t,rows in [('film',movies),('episode',episodes[:1]),('channel',channels)]:
  detail=call('/Items/'+id,params={'UserId':uid},quiet=True) or call('/Users/'+uid+'/Items/'+id,quiet=True)
  print('DETAIL',t,detail.get('Type'),(detail.get('RunTimeTicks') or 0)//10_000_000,detail.get('UserData',{}).get('PlaybackPositionTicks'))
 print('HOME_NEXT',len(items('/Shows/NextUp')),'HOME_RESUME',len(items('/UserItems/Resume')))
-from views import run
+if os.environ["CLIENT"]=="android":from native import run
+else:from views import run
 run(base,username,pw,views,movies,shows,seasons,episodes,channels,items,call,uid)
 assert movies and shows and channels and episodes,'missing route'
