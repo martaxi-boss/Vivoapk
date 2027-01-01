@@ -72,3 +72,15 @@ jobs:
           done
           go test -mod=readonly -v -count=1 -timeout=5m ./internal/iptv -run '^TestShownTitlesAnswerAsBefore$' | tee "$RUNNER_TEMP/catalog.log"
           grep -F -- '--- PASS: TestShownTitlesAnswerAsBefore (' "$RUNNER_TEMP/catalog.log"
+
+      - name: Require device replacement, active and idle logout and live TV on the selected source
+        if: steps.plan.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd third_party/polyfin-core
+          export GOPROXY=off GOSUMDB=off
+          go test -mod=readonly -race -v -count=1 -timeout=10m ./internal/jellyfin -run '^(TestSubscriptionPlaybackCleanup|TestSubscriptionDeviceSourcesNativePostgres|TestVivoAPKCommercialLiveHTTP|TestSubscriptionArtworkHTTP)$' | tee "$RUNNER_TEMP/signout.log"
+          for test in TestSubscriptionPlaybackCleanup TestSubscriptionDeviceSourcesNativePostgres TestVivoAPKCommercialLiveHTTP TestSubscriptionArtworkHTTP; do
+            grep -F -- "--- PASS: $test (" "$RUNNER_TEMP/signout.log"
+          done
