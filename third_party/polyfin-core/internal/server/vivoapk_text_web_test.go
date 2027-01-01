@@ -27,7 +27,9 @@ async function verify(custom) {
   if (!custom) video.textTracks[0] = track
   const props=new Map()
   const title={setAttribute(k,v){props.set(k,v)},removeAttribute(k){props.delete(k)}}
-  const document = {documentElement:{classList:{contains: val => val==='layout-tv'}},
+  let tv=true, now=0
+  const replies=[]
+  const document = {documentElement:{classList:{contains: val => tv && val==='layout-tv'}},
     querySelector(selector) { return selector.includes("osdTitle") ? title : video } }
   const location = new URL("https://example.test/web/index.html")
   class Cue {constructor(start,end,text){Object.assign(this,{startTime:start,endTime:end,text})}}
@@ -36,12 +38,15 @@ async function verify(custom) {
       const url = new URL(input, location)
       calls.push(url)
       const ms = Number(url.searchParams.get("vivoAt"))
+      if (replies.length) {
+        return new Response(JSON.stringify({TrackEvents:[]}), {headers:{"X-Vivo-Ready":replies.shift()}})
+      }
       return new Response(JSON.stringify({TrackEvents:[{
         StartPositionTicks:ms*10000,EndPositionTicks:(ms+2500)*10000,Text:"line"+ms
       }]}), {headers:{"X-Vivo-Ready":"true"}})
     }
   }
-  vm.runInNewContext(script, {window,document,location,URL,setTimeout})
+  vm.runInNewContext(script, {window,document,location,URL,setTimeout,Date:{now:()=>now}})
   assert.ok(document.cookie.includes("__Host-VivoText=1"))
   const path = "/Videos/aa/bb/Subtitles/22/0/Stream.js?test=1"
   await window.fetch(path)
@@ -65,6 +70,37 @@ async function verify(custom) {
   }
   await seek(1)
   if (!custom) assert.equal(track.cues[0].startTime,1)
+  // Tizen FHD: after a seek the window was pending then marked ready
+  // without the selected cue. The following read contained that cue.
+  async function advance(ms) {
+    now+=ms
+    video.currentTime+=ms/1000
+    video.dispatchEvent(new Event("timeupdate"))
+    await wait()
+  }
+  const before=calls.length
+  replies.push("false","true")
+  await seek(29)
+  await advance(900)
+  assert.equal(calls.length,before+2)
+  await advance(500)
+  assert.equal(calls.length,before+2)
+  await advance(500)
+  assert.equal(calls.length,before+3,"missing confirmation of the empty TV window")
+  const at=calls.at(-1).searchParams.get("vivoAt")
+  if(custom) assert.equal(data.TrackEvents[0].Text,"line"+at)
+  else assert.ok(track.cues.some(c=>c.text.includes("line"+at)))
+  // A genuinely silent interval must not start a fast polling loop.
+  replies.push("true","true")
+  await seek(50)
+  await advance(900)
+  await advance(1100)
+  assert.equal(calls.length,before+5)
+  tv=false
+  replies.push("true")
+  await seek(74)
+  await advance(900)
+  assert.equal(calls.length,before+6,"non-TV cadence changed")
   sub.isConnected=false
   track.mode="disabled"
   video.textTracks.dispatchEvent(new Event("change"))

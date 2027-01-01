@@ -516,8 +516,20 @@ def exercise_auto_rotation():
    print('ANDROID_SENSOR_CONTENT_'+mode.upper()+'=PASS',flush=True)
   if scenario!='baseline-mkv':
    assert not failed,('OS rotated while turning through intermediate angles',failed)
-  # Reproduce holding the handset sideways for playback. The other profile
-  # leaves it physically upright so a native release cannot be hidden.
+  # On a fresh portrait-default AVD, test the system's rotation lock
+  # separately from the physical tilt. Never set user_rotation or the
+  # display angle. The registered cleanup restores the prior setting.
+  if scenario=='locked-mkv':
+   assert sh('settings','get','system','user_rotation').strip() in (b'0',b'null')
+   sh('settings','put','system','accelerometer_rotation','0')
+   assert sh('settings','get','system','accelerometer_rotation').strip()==b'0'
+   time.sleep(.5)
+   assert b'mUserRotationMode=USER_ROTATION_LOCKED' in sh('dumpsys','window','displays')
+   print('ANDROID_PLAY_ROTATION=LOCKED_PORTRAIT',flush=True)
+  else:
+   assert sh('settings','get','system','accelerometer_rotation').strip()==b'1'
+   print('ANDROID_PLAY_ROTATION=AUTO',flush=True)
+  # Hold the handset sideways unless measuring an upright exit.
   if scenario!='upright-mkv':
    sweep('sweep',angles)
    move('9.78:0.5:0.4')

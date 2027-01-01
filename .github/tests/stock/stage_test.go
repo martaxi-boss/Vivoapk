@@ -350,9 +350,28 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
    };w.WriteHeader(rec.Code);_,_=w.Write(rec.Body.Bytes());return
   }
   if uiActive.Load() && r.Method=="POST" && strings.HasPrefix(strings.ToLower(r.URL.Path),"/sessions/playing") {
-   raw,e:=io.ReadAll(io.LimitReader(r.Body,1<<20));if e==nil {var state struct{PlayMethod string; SubtitleStreamIndex *int; AudioStreamIndex *int};if json.Unmarshal(raw,&state)==nil{
-    if state.SubtitleStreamIndex!=nil {t.Logf("APK_SUBTITLE_INDEX=%d",*state.SubtitleStreamIndex)} else {t.Log("APK_SUBTITLE_INDEX=none")};if state.AudioStreamIndex!=nil {t.Logf("APK_AUDIO_INDEX=%d",*state.AudioStreamIndex)};method:=map[string]string{"DirectPlay":"DirectPlay","DirectStream":"DirectStream","Transcode":"Transcode"}[state.PlayMethod];if method=="" {method="unreported"};t.Logf("SYNTHETIC_OFFICIAL_SESSION method=%s",method)
-   }};r.Body=io.NopCloser(bytes.NewReader(raw))
+   raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+   r.Body = io.NopCloser(bytes.NewReader(raw))
+   var state struct{ PlayMethod string; SubtitleStreamIndex, AudioStreamIndex *int }
+   if err != nil || json.Unmarshal(raw, &state) != nil {
+    if tlsCase && androidUI { t.Error("malformed Android playback report") }
+   } else {
+    if state.SubtitleStreamIndex != nil { t.Logf("APK_SUBTITLE_INDEX=%d", *state.SubtitleStreamIndex) } else { t.Log("APK_SUBTITLE_INDEX=none") }
+    if state.AudioStreamIndex != nil { t.Logf("APK_AUDIO_INDEX=%d", *state.AudioStreamIndex) }
+    // PlaybackStopInfo has no PlayMethod in the official Android SDK.
+    // Keep rejecting missing/unknown methods on start and progress, and
+    // check a method on Stop as well if a future client supplies one.
+    event := map[string]string{
+     "/sessions/playing":"start", "/sessions/playing/progress":"progress", "/sessions/playing/stopped":"stop",
+    }[strings.ToLower(strings.TrimSuffix(r.URL.Path, "/"))]
+    if event == "stop" { t.Log("SYNTHETIC_OFFICIAL_STOP") }
+    if event != "stop" || state.PlayMethod != "" {
+     method := map[string]string{"DirectPlay":"DirectPlay", "DirectStream":"DirectStream", "Transcode":"Transcode"}[state.PlayMethod]
+     if method == "" { method = "unreported" }
+     t.Logf("SYNTHETIC_OFFICIAL_EVENT %s method=%s", event, method)
+     t.Logf("SYNTHETIC_OFFICIAL_SESSION method=%s", method)
+    }
+   }
   }
   if uiActive.Load() && r.Method=="POST" && strings.EqualFold(r.URL.Path,"/Users/AuthenticateByName") {
    rw:=&uiLoginStatus{ResponseWriter:w,code:200};s.handler.ServeHTTP(rw,r);uiAttempts.Add(1);t.Logf("OFFICIAL_FORM_HTTP_STATUS=%d",rw.code);return
@@ -506,7 +525,7 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 		webPlayer := os.Getenv("VIVOAPK_TEST_ANDROID_WEB") == "1"
 		webValid := (scenario == "mp4" && !mkvOnly && quality == "") || (scenario == "175k" && mkvOnly && quality == "175k")
 		nativeValid := (scenario == "native-mp4" && !mkvOnly && quality == "") ||
-			((scenario == "native-mkv" || scenario == "baseline-mkv" || scenario == "upright-mkv") && mkvOnly && quality == "auto")
+			((scenario == "native-mkv" || scenario == "baseline-mkv" || scenario == "upright-mkv" || scenario == "locked-mkv") && mkvOnly && quality == "auto")
 		if !androidUI || (webPlayer && !webValid) || (!webPlayer && !nativeValid) {
 			t.Fatal("expected Android HTTPS playback fixture")
 		}

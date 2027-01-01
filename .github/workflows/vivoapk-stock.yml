@@ -122,6 +122,9 @@ jobs:
             fi
             bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
             grep -q 'SYNTHETIC_OFFICIAL_SESSION method=DirectPlay$' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_EVENT start method=DirectPlay$' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_EVENT progress method=DirectPlay$' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_STOP$' "$log"
             if grep 'SYNTHETIC_OFFICIAL_SESSION method=' "$log" | grep -v 'method=DirectPlay$'; then
               echo '::error::The native direct-play fixture changed delivery method'
               exit 1
@@ -147,14 +150,22 @@ jobs:
             for target in LIBRARY HOME; do
               grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
             done
+            if test "$VIVOAPK_WEB_CASE" = locked-mkv; then
+              grep -q '^ANDROID_PLAY_ROTATION=LOCKED_PORTRAIT$' "$log"
+            else
+              grep -q '^ANDROID_PLAY_ROTATION=AUTO$' "$log"
+            fi
             if test "$VIVOAPK_WEB_CASE" = upright-mkv; then
               grep -q '^ANDROID_PLAY_POSITION=UPRIGHT$' "$log"
-              grep -Eq '^ANDROID_UNINTERRUPTED_LANDSCAPE DETAILS_MKV=(PASS|FAIL)$' "$log"
-              if grep -q '^ANDROID_UNINTERRUPTED_LANDSCAPE DETAILS_MKV=FAIL$' "$log"; then
-                echo '::warning::Stock player released the OS orientation on Back with the device physically upright'
-              fi
             else
               grep -q '^ANDROID_PLAY_POSITION=SIDE$' "$log"
+            fi
+            if [[ "$VIVOAPK_WEB_CASE" == upright-mkv || "$VIVOAPK_WEB_CASE" == locked-mkv ]]; then
+              grep -Eq '^ANDROID_UNINTERRUPTED_LANDSCAPE DETAILS_MKV=(PASS|FAIL)$' "$log"
+              if grep -q '^ANDROID_UNINTERRUPTED_LANDSCAPE DETAILS_MKV=FAIL$' "$log"; then
+                echo "::warning::Stock player released the OS orientation on Back in $VIVOAPK_WEB_CASE"
+              fi
+            else
               grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE DETAILS_${format}=PASS$" "$log"
             fi
             echo "ANDROID_NATIVE_DIRECT_PLAY $VIVOAPK_WEB_CASE=PASS"
@@ -254,7 +265,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        media: [native-mkv, native-mp4, upright-mkv, baseline-mkv, '175k', mp4]
+        media: [native-mkv, native-mp4, upright-mkv, locked-mkv, baseline-mkv, '175k', mp4]
     env:
       VIVOAPK_WEB_CASE: ${{ matrix.media }}
       GOTOOLCHAIN: local
