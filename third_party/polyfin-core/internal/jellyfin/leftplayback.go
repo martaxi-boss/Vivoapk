@@ -3,10 +3,8 @@ package jellyfin
 import (
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
-	"github.com/moodiness/polyfin/internal/plays"
 )
 
 // maxTitleSessions bounds the play sessions remembered for a device's
@@ -24,136 +22,87 @@ const (
 // that playback (see leaveTitle).
 type titleSessions struct {
 	mu    sync.Mutex
-	plays map[accounts.ID]*titlePlay
+	plays map[accounts.ID]titlePlay
 }
 
-// titlePlay remembers the current title and its conversions, the
-// recently ended titles and a bounded set of session IDs for this device.
-// A player may reopen a title without first stopping its previous stream.
+// titlePlay is the title a device plays, and the play sessions it
+// reported for it, the latest last; latest is the play session of its
+// latest playback, and seen the play sessions it reported, of any title,
+// the latest last.
 type titlePlay struct {
-	mu    sync.Mutex
-	ended []endedTitle
-	title accounts.ID
-	// conversionTitle stays put until a start or a named session
-	// confirms a change of title.
-	conversionTitle accounts.ID
-	sessions        []string
-	latest          string
-	offered         string
-	seen            []string
-}
-
-// A delayed timer on a player without session IDs can outlive the next
-// playback too. Keep each title's own deadline, bounded like seen.
-type endedTitle struct {
-	title      accounts.ID
-	at         time.Time
-	keptResume bool
-}
-
-func (p *titlePlay) rememberEnd(title accounts.ID, now time.Time) {
-	p.ended = slices.DeleteFunc(p.ended, func(e endedTitle) bool {
-		return e.title == title || now.Sub(e.at) >= plays.TrailingAfterEnd
-	})
-	if len(p.ended) == maxSeenSessions {
-		p.ended = slices.Delete(p.ended, 0, 1)
-	}
-	p.ended = append(p.ended, endedTitle{title: title, at: now})
+	title    accounts.ID
+	sessions []string
+	latest   string
+	seen     []string
 }
 
 func newTitleSessions() *titleSessions {
-	return &titleSessions{plays: map[accounts.ID]*titlePlay{}}
+	return &titleSessions{plays: map[accounts.ID]titlePlay{}}
 }
 
-// A device's reports must update its session, resume point and history in
-// the same order. No other device waits while those changes are saved.
-func (s *titleSessions) device(id accounts.ID) *titlePlay {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.plays[id] == nil {
-		s.plays[id] = new(titlePlay)
-	}
-	return s.plays[id]
-}
-
-// offered remembers a new PlaybackInfo on a device already reporting.
-// Some players send only a stop for a new selection. The offer alone
-// never changes which stream the device is playing.
-func (s *titleSessions) offered(device accounts.ID, session string) {
-	s.mu.Lock()
-	p := s.plays[device]
-	s.mu.Unlock()
-	if p != nil {
-		p.mu.Lock()
-		p.offered = session
-		p.mu.Unlock()
-	}
-}
-
-// accept filters overtaken reports before they change the live session
-// or the resume point. Positions cannot order reports, as users seek.
-// A fresh session may first report progress or even stop (after a server
-// restart). Remember that stop too.
-func (p *titlePlay) accept(event playbackEvent, session string, title accounts.ID, active bool, now time.Time) bool {
-	recent := len(p.ended) > 0 && now.Sub(p.ended[len(p.ended)-1].at) < plays.TrailingAfterEnd
-	known := session != "" && slices.Contains(p.seen, session)
-	switch {
-	case active && known && session != p.latest:
-		return false
-	case active && event == playbackStopped:
-		if title != (accounts.ID{}) && p.title != (accounts.ID{}) && title != p.title {
-			return false
-		}
-		if session != "" && p.latest != "" && session != p.latest && session != p.offered {
-			return false
-		}
-	case session == "" && event == playbackProgressed && (!active || title != p.title):
-		// An early stop that preserved an older resume point can be
-		// followed by the player's actual seek. Never let it displace
-		// a different title that has started in the meantime.
-		if slices.ContainsFunc(p.ended, func(e endedTitle) bool {
-			return e.title == title && now.Sub(e.at) < plays.TrailingAfterEnd && (active || p.title != title || !e.keptResume)
-		}) {
-			return false
-		}
-	case !active && known && recent && event != playbackStarted:
-		return false
-	}
-	if session != "" && !known {
-		p.seen = append(p.seen, session)
-		if len(p.seen) > maxSeenSessions {
-			p.seen = slices.Delete(p.seen, 0, len(p.seen)-maxSeenSessions)
-		}
-	}
+// leaveTitle notes, from a report of the device's playback, the play
+// session it reports for the title it plays. A device that reports another
+// title than the one before, without having stopped it, left that title:
+// the repackaging and conversions of the play sessions it reported for it
+// stop, as the stop it did not send would have stopped them, rather than
+// reading their source until they are idle. A replay of the same title, as
+// for another audio track, stops nothing: the app stops what it leaves.
+// Only the device's own playbacks are concerned, not those of its other
+// devices, of DLNA devices, of guests or of converted downloads.
+//
+// Only a report of the device's latest playback may change its title: a
+// start, a report of its latest play session, or of one it never reported,
+// as from an app that sends no start. A late report of a play session the
+// device reported before, of a title it left since, changes nothing and
+// stops nothing: current is false then. switched tells that the report
+// changed the device's title.
+func (h *Handler) leaveTitle(device accounts.ID, event playbackEvent, session string) (current, switched bool) {
+	h.titles.mu.Lock()
 	if event == playbackStopped {
-		p.rememberEnd(title, now)
-		p.latest, p.offered = "", ""
-		return true
+		// The stop stopped its conversions.
+		if played, ok := h.titles.plays[device]; ok {
+			played.sessions = slices.DeleteFunc(played.sessions, func(s string) bool { return s == session })
+			h.titles.plays[device] = played
+		}
+		h.titles.mu.Unlock()
+		return true, false
 	}
-	if active && title != p.title {
-		p.rememberEnd(p.title, now)
+	h.titles.mu.Unlock()
+	playing, ok := h.sessions.Playing(device)
+	if !ok {
+		return true, false
 	}
-	if !active || title != p.title || event == playbackStarted || session != "" && session != p.latest {
-		p.latest, p.offered = session, ""
-	}
-	p.title = title
-	return true
-}
-
-// leaveTitle notes an accepted start or progress report. Switching titles
-// ends the conversions the device left behind, but replaying the same
-// title (for example to change audio tracks) leaves them to the player.
-// The device lock is held throughout.
-func (h *Handler) leaveTitle(played *titlePlay, title accounts.ID, event playbackEvent, session string) (current, switched bool) {
-	sameTitle := played.conversionTitle == title
-	if !sameTitle && session == "" && event == playbackProgressed && len(played.sessions) > 0 {
-		// Without a start or a session ID, do not stop a known conversion.
+	title := h.titleOf(playing.Item)
+	h.titles.mu.Lock()
+	played, known := h.titles.plays[device]
+	sameTitle := known && played.title == title
+	switch {
+	case session == played.latest, sameTitle:
+	case session == "":
+		// A start, or an app that names no play session.
+		if event != playbackStarted && played.latest != "" {
+			h.titles.mu.Unlock()
+			return false, false
+		}
+	case slices.Contains(played.seen, session):
+		// A late report of a title the device left.
+		h.titles.mu.Unlock()
 		return false, false
+	}
+	fresh := session != "" && !slices.Contains(played.seen, session)
+	if fresh {
+		played.seen = append(played.seen, session)
+		if len(played.seen) > maxSeenSessions {
+			played.seen = slices.Delete(played.seen, 0, len(played.seen)-maxSeenSessions)
+		}
+	}
+	if !sameTitle || fresh || event == playbackStarted {
+		played.latest = session
 	}
 	var left []string
 	if !sameTitle {
 		left = slices.DeleteFunc(played.sessions, func(s string) bool { return s == session })
-		played.conversionTitle, played.sessions = title, nil
+		played.title, played.sessions = title, nil
 	}
 	if session != "" && !slices.Contains(played.sessions, session) {
 		played.sessions = append(played.sessions, session)
@@ -161,6 +110,8 @@ func (h *Handler) leaveTitle(played *titlePlay, title accounts.ID, event playbac
 			played.sessions = slices.Delete(played.sessions, 0, len(played.sessions)-maxTitleSessions)
 		}
 	}
+	h.titles.plays[device] = played
+	h.titles.mu.Unlock()
 	for _, session := range left {
 		h.Playback.StopRemux(session)
 	}

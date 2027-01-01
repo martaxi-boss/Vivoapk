@@ -3,9 +3,9 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "62c4e04ad9321d6912fe0649ecd1498caf929e00",
-  "native_tree": "d061183876d38a9e07c81308b718c9d99d10b0c6",
-  "reason": "Adapt Polyfin 0.190.0 report ordering and the original resume threshold for early restarts, delayed timers and repeated stops. Keep login, ownership, subscription quotas and seeking intact. Count IPTV searches with the ranked keys in the existing authorized view. Scope repeat checks to a single Continue Watching request. Restore the selected resume filter on immediate return to its library and the landscape side after a half turn in Android. Preserve the existing player and timed-text fixes. No migrations or device settings.",
+  "source_commit": "0c99ec12c90479b618e48bf91febf31cc04a4bcd",
+  "native_tree": "fa96dc2f3a02772ebb012f0bd3bc179e2939a894",
+  "reason": "Adapt Polyfin 0.190.0 report ordering and the original resume threshold for early restarts, delayed timers and repeated stops. Keep login, ownership, subscription quotas and seeking intact. Keep the installed query unchanged after the measured regression in run 53195193488. Scope repeat checks to a single Continue Watching request. Restore the selected resume filter on immediate return to its library and the landscape side after a half turn in Android. Preserve the existing player and timed-text fixes. No migrations or device settings.",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",

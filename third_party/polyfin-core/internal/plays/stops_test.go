@@ -106,7 +106,7 @@ func TestAProgressTrailingItsStopStartsNothing(t *testing.T) {
 
 	c.advance(10 * time.Second)
 	tracker.Report(report(ReportStop, movie, 20*time.Second, false, ""))
-	c.advance(TrailingAfterEnd)
+	c.advance(trailingAfterEnd)
 	tracker.Report(report(ReportProgress, movie, 20*time.Second, false, ""))
 	if want := []string{Started, Stopped, Started, Stopped, Started, Stopped, Started}; !equal(kinds(*told), want) {
 		t.Errorf("told %v after a progress a minute after the stop, want %v", kinds(*told), want)

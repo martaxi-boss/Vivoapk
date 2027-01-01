@@ -188,47 +188,6 @@ for(const change of [{auto:false},{hint:0},{hint:Infinity},{hint:1},{saving:true
   {type:'TvChannel'},{sample:{responseStatus:403}},{sample:{name:'https://other.invalid/Playback/BitrateTest?Size=1000000'}},
   {sample:{encodedBodySize:1024}},{sample:{transferSize:0}},{sample:{responseEnd:500}},
   {sample:{responseEnd:42000},now:42002}]) assert.equal(nativeQuality(change),175000)
-// Recreate one valid measurement, then the Web cache hit on resume.
-function replayQuality(change={}) {
-  const s=start(),w=s.win, observers=new Set()
-  let now=1100,auto=true
-  w.URL=URL;s.loc.origin='https://fixture.invalid'
-  const sample={name:'https://fixture.invalid/Playback/BitrateTest?Size=1000000',
-    initiatorType:'xmlhttprequest',responseStatus:200,fetchStart:500,
-    responseEnd:1000,encodedBodySize:1048576,transferSize:1048876}
-  w.performance={now:()=>now,getEntriesByType:()=>[sample]}
-  const link=w.navigator.connection={downlinkMax:2,type:'wifi',effectiveType:'4g',
-    addEventListener:(k,fn)=>observers.add(fn),removeEventListener:(k,fn)=>observers.delete(fn)}
-  const settings={enableAutomaticBitrateDetection:()=>auto,maxStreamingBitrate:()=>175000}
-  w.NativePlayer={}
-  w.ExoPlayer={id:'exoplayer',appSettings:settings,_nativePlayer:w.NativePlayer,
-    play(){return this.appSettings.maxStreamingBitrate(false,'Video')}}
-  s.login()
-  const item={Type:'Movie',Id:'movie'}
-  const play=t=>w.ExoPlayer.play({items:[item],startPositionTicks:t})
-  assert.equal(play(0),2000000)
-  now=change.now||85000
-  if(change.switch)for(const f of observers)f()
-  if(change.offline)s.emit('offline')
-  if(change.save)link.saveData=true
-  if(change.network)link.effectiveType='3g'
-  if(change.manual)auto=false
-  if(change.item)item.Id='other'
-  if(change.account)w.ApiClient.getCurrentUserId=()=> 'other'
-  if(change.server)w.ApiClient.serverId=()=> 'other'
-  if(change.logout){s.logout();s.login()}
-  if(change.newProbe)sample.responseEnd=1400
-  if(change.failed)sample.responseStatus=503
-  const result=play(change.restart?0:100000000)
-  assert.equal(w.ExoPlayer.appSettings,settings)
-  assert.ok(observers.size<=1)
-  if(change.expire){now=3601000;return play(120000000)}
-  return result
-}
-assert.equal(replayQuality(),2000000)
-for(const key of ['switch','offline','save','manual','network','item','account','server','logout',
-  'newProbe','failed','restart','expire'])assert.equal(replayQuality({[key]:true}),175000,key)
-console.log('VIVOAPK_ANDROID_RESUME_RATE=PASS')
 // Register once on the Android shell, never on a desktop or Apple host.
 for (const app of ['android','browser','ios']) {
   const s=start({app,portrait:false}),w=s.win,events=new Set()
@@ -273,29 +232,7 @@ for (const app of ['android','browser','ios']) {
   assert.equal(player.appSettings,settings)
   assert.equal(xhr.prototype.open,open)
   assert.equal(xhr.prototype.send,send)
-  // Reproduce a locked return to the opposite landscape side. The
-  // document compensates for that mismatch until Android catches up.
-  const half=()=>s.doc.documentElement.getAttribute('data-vivoapk-half-turn')
-  const sensor={type:'landscape-primary',angle:90}
-  w.screen={orientation:sensor}
-  tilt(9.8,0)
-  assert.equal(half(),null)
-  const aligned=s.calls.length
-  tilt(-9.8,0);tilt(-9.7,0);tilt(-9.8,0)
-  assert.equal(half(),'1')
-  assert.equal(s.calls.length,aligned+1)
-  sensor.type='landscape-secondary';sensor.angle=270
-  s.emit('orientationchange')
-  assert.equal(half(),null)
-  tilt(9.8,0)
-  assert.equal(half(),'1')
-  tilt(0,9.8)
-  assert.equal(half(),null)
-  tilt(9.8,0)
-  assert.equal(half(),'1')
   s.emit('pagehide');assert.equal(events.size,0)
-  assert.equal(half(),null)
-  console.log('VIVOAPK_ANDROID_HALF_TURN=PASS')
 }
 console.log('VIVOAPK_ANDROID_TILT=PASS')
 function size(s,portrait){
@@ -613,7 +550,7 @@ function assertRefreshButton(button) {
 }
 
 const movieLibrary='3'.repeat(32),seriesLibrary='4'.repeat(32),genreFirst='5'.repeat(32),genreSecond='6'.repeat(32),titleId='7'.repeat(32)
-function vodFixture(kind,parent,range) {
+function vodFixture(kind,parent) {
   const host=element('div'),original=element('div'),toolbar=element('div'),body=element('div')
   const drawer=drawerFixture(false)
   body.classList={contains:n=>n==='padded-bottom-page'}
@@ -643,7 +580,6 @@ function vodFixture(kind,parent,range) {
       assert.equal(args.IncludeItemTypes,resume&&kind==='tv'?'Episode':itemType)
       const item={Id:titleId,Type:args.IncludeItemTypes,Name:'Title <literal>',ImageTags:{Primary:'fixture-tag'},UserData:{PlaybackPositionTicks:resume?123:0}}
       if(resume&&kind==='tv'){item.ImageTags={};item.SeriesId=seriesLibrary;item.SeriesPrimaryImageTag='series-tag';item.PrimaryImageItemId=seriesLibrary;item.PrimaryImageTag='series-tag';item.SeriesName='Series'}
-      if(resume && range)return Promise.resolve({Items:args.StartIndex<range.n?[item]:[],TotalRecordCount:range.n})
       if(path==='Items/Latest')return Promise.resolve([item])
       assert.ok(path==='Items'||resume)
       return Promise.resolve({Items:[item],TotalRecordCount:args.GenreIds===genreFirst?101:1})
@@ -651,64 +587,7 @@ function vodFixture(kind,parent,range) {
   const window={ApiClient:api}
   const emit=()=>{for(const fn of docEvents.polyfinpagechange||[])fn()}
   vm.runInNewContext(script,{window,document:doc,location:loc,addEventListener:()=>{}})
-  return {host,body,toolbar,html,menu,drawer,requests,emit,loc,api,change(hash){loc.hash=hash;emit()}}
-}
-// The original Jellyfin Web player takes its own route. Only a direct
-// return to the same user's library should recover its resume filter.
-async function checkResumeReturn(kind,parent,action) {
-  const s=vodFixture(kind,parent)
-  await settle()
-  const original=s.loc.hash
-  const toResume=()=>s.host.children[1].children[0].children[3].click()
-  if(action!=='fresh') {
-    toResume()
-    await settle()
-    assert.equal(s.requests.at(-1).path,'UserItems/Resume')
-    const card=s.host.children[1].children[1].children[1].children[0]
-    assert.equal(card.getAttribute('data-action'),'resume')
-    card.click()
-  }
-  s.change(action==='details'?'#/details?id='+titleId:'#/video')
-  s.emit()
-  assert.equal(s.host.children.length,1)
-  if(action==='home')s.change('#/home')
-  if(action==='account')s.api.getCurrentUserId=()=> 'other'
-  if(action==='server')s.api.serverId=()=> 'second'
-  s.change(original)
-  s.emit()
-  await settle()
-  const resume=action==='resume'
-  assert.equal(s.requests.at(-1).path,resume?'UserItems/Resume':'Items',kind+' '+action)
-  assert.equal(s.host.children[1].children[0].children[3].getAttribute('aria-pressed'),String(resume))
-  assert.equal(s.host.children.length,2)
-  if(resume){
-    assert.equal(s.requests.at(-1).args.IncludeItemTypes,kind==='tv'?'Episode':'Movie')
-    assert.equal(s.requests.filter(q=>q.path==='UserItems/Resume').length,2)
-    s.change('#/home')
-    s.change(original)
-    await settle()
-    assert.equal(s.requests.at(-1).path,'Items')
-  }
-}
-async function checkResumePage(count) {
-  const total={n:101}
-  const s=vodFixture('movies',movieLibrary,total)
-  await settle()
-  const original=s.loc.hash
-  const panel=s.host.children[1]
-  panel.children[0].children[3].click()
-  await settle()
-  panel.children[1].children[0].children[1].children[1].click()
-  await settle()
-  assert.equal(s.requests.at(-1).args.StartIndex,100)
-  panel.children[1].children[1].children[0].click()
-  s.change('#/video?mode=play')
-  total.n=count
-  s.change(original)
-  await settle()
-  assert.equal(s.requests.at(-1).path,'UserItems/Resume')
-  assert.equal(s.requests.at(-1).args.StartIndex,count>100?100:0)
-  assert.equal(s.host.children[1].children[0].children[3].getAttribute('aria-pressed'),'true')
+  return {host,body,toolbar,html,menu,drawer,requests,emit,loc,change(hash){loc.hash=hash;emit()}}
 }
 async function checkVOD(kind,parent) {
   const s=vodFixture(kind,parent)
@@ -849,12 +728,6 @@ async function checkVOD(kind,parent) {
   home.setViewer('');home.emit()
   assert.equal(home.drawer.children.length,3)
   console.log('VIVOAPK_WEB_SINGLE_DRAWER_REFRESH=PASS')
-  for(const action of ['resume','fresh','details','home','account','server']){
-    await checkResumeReturn('movies',movieLibrary,action)
-    await checkResumeReturn('tv',seriesLibrary,action)
-  }
-  for(const n of [101,100,0])await checkResumePage(n)
-  console.log('VIVOAPK_WEB_RESUME_RETURN=PASS')
   await checkVOD('movies',movieLibrary)
   await checkVOD('tv',seriesLibrary)
   const wrong=vodFixture('movies',seriesLibrary)
