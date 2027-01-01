@@ -139,6 +139,10 @@ def observe_turn(where,history,signals):
  first=next((t for e,t in labels if e=='turned'),None)
  wide=next((t for e,t in labels if e=='wide' and first is not None and t>=first),None)
  fitted=[e for e,t in labels if e in ('css90','css270','cssOther')]
+ # Independent readings: WebView screen angle plus the computed transform
+ # of the actual page. Include changes between the regular measurements.
+ samples=[(e,t) for e,t in labels if e.startswith(('pageat','flipped','unfitted'))]
+ changes=[(e,t-samples[0][1]) for i,(e,t) in enumerate(samples) if not i or samples[i-1][0]!=e]
  # Measure every upright interval strictly between recorded display events.
  initial_angle=rows[0][1] if rows else angle
  assert all(rows[i][2]==rows[i+1][1] for i in range(len(rows)-1))
@@ -149,6 +153,7 @@ def observe_turn(where,history,signals):
  verify_sensor(final)
  assert int(sh('settings','get','system','accelerometer_rotation').strip())==auto
  outcome=dict(stage=where,case=turn_case,start=initial_angle,end=angle,ms=elapsed,
+  page=changes,readings=len(samples),
   opposite_ms=wrong_ms if angle==final else None,
   opposite=abs(initial_angle-angle)==180,events=rows,
   css=fitted,web_span_ms=(wide-first if wide is not None else None))
@@ -167,6 +172,12 @@ def verify_return(player_angle):
    actual=sides,side_ok=correct,continuous=stable)),flush=True)
  if variant=='sensor':
   assert correct,'a menu settled on the wrong side'
+  for r in back_results:
+   assert r['readings']>=2 and r['page'][-1][0]=='pageat'+str(expected),'wrong or missing final page orientation'
+   if any(label not in ('pageat'+str(expected),'flipped'+str(expected)) for label,t in r['page']):
+    print('::warning::An intermediate WebView sample did not match the final side')
+  if final and back_results[0]['opposite_ms']:
+   assert any(e=='flipped'+str(expected) for e,t in back_results[0]['page']),'no page compensation during the inversion'
   assert not any(r['events'] for r in back_results[1:]),'rotation between menus'
   if final:assert not any(b in (0,180) for r in back_results for _,a,b in r['events'])
   if not stable:print('::warning::An Android window rotation was still recorded on Back')
@@ -186,13 +197,30 @@ def build(root, dest):
         ('if secure_native:exercise_auto_rotation()', 'if secure_native:setup_turn()'),
         ('  check_returns(tag)\n', '  player_angle=turn_in_player(tag)\n  check_returns(tag)\n  verify_return(player_angle)\n'),
         (' changed=navigation_evidence(where,history,signals)', ' observe_turn(where,history,signals)\n changed=navigation_evidence(where,history,signals)'),
-        ('|web-inclined)', '|web-inclined|css90|css270|cssOther|pos90|neg90|pos270|neg270|neutral)'),
+        ('|web-inclined)', '|web-inclined|css90|css270|cssOther|pos90|neg90|pos270|neg270|neutral|pageat90|pageat270|flipped90|flipped270|unfitted)'),
     ]:
         assert ui.count(marker)==1,marker
         ui=ui.replace(marker,repl)
     compile(ui,'ui.py','exec')
     (dest/'ui.py').write_text(ui)
     js=layout.read_text()
+    # Measure geometry independently of the CSS selector, sensor logic and
+    # Android display history. Record transitions and periodic confirmations.
+    anchor='    if (state === previous && now - last < 240) return'
+    assert js.count(anchor)==1
+    js=js.replace('  function measure(now) {', '  var lastSide, reported=-Infinity\n  function measure(now) {')
+    js=js.replace(anchor,"""    var tx=getComputedStyle(document.body).transform
+    var mat=tx==='none'?new DOMMatrixReadOnly():new DOMMatrixReadOnly(tx)
+    var css=Math.round(Math.atan2(mat.b,mat.a)*180/Math.PI)
+    var net=(screen.orientation.angle+css+360)%360
+    var side=fits && wide && (net===90 || net===270)
+      ? (Math.abs(css)===180?'flipped':'pageat')+net : 'unfitted'
+    if (side!==lastSide || now-reported>250) {
+      signal(side)
+      lastSide=side
+      reported=now
+    }
+"""+anchor)
     # Independent observation of the signed axis and WebView angle. No
     # bridge calls, raw sensor data, display changes or screen contents.
     js+="""
@@ -216,6 +244,33 @@ def build(root, dest):
       signal(m.b > .99 ? 'css90' : m.b < -.99 ? 'css270' : 'cssOther')
     }""")
     (dest/'check_layout.js').write_text(js)
+    # Stay in the standard Settings UI in the fresh AVD. After cold boot
+    # the first tap can be lost and Documents may open an empty Recent list.
+    # Retry only navigation, before any certificate has been selected.
+    setup=root/'https_fixture.py'
+    assert hashlib.sha256(setup.read_bytes()).hexdigest()=='9b1074b53f3263236e4b4e4923444417d2e19549212e54c5f80039b7147824d6'
+    tls=setup.read_text()
+    start=tls.index("shell('am', 'start', '-W'")
+    end=tls.index("choose('ca',",start)
+    settings=tls[start:end]
+    tls=tls[:start]+"""time.sleep(2)
+for attempt in range(2):
+    try:
+"""+''.join('        '+line for line in settings.splitlines(True))+"""        break
+    except RuntimeError as err:
+        if attempt or str(err)!='missing loopback certificate step install':
+            raise
+        shell('input','keyevent','KEYCODE_HOME')
+        time.sleep(2)
+"""+tls[end:]
+    tls=tls.replace('        nodes = screen()\n','''        nodes = screen()
+        if step=='fixture' and attempt==4 and any(n.get('resource-id','').endswith('/empty') for n in nodes):
+            choose('roots', {'show roots', 'show navigation drawer'})
+            choose('downloads', {'downloads'})
+            continue
+''')
+    compile(tls,'https_fixture.py','exec')
+    (dest/'https_fixture.py').write_text(tls)
     for name in ('web_audio.js','network_fixture.js'):
         shutil.copyfile(root/name,dest/name)
 

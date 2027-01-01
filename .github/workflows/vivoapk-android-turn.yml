@@ -58,7 +58,7 @@ jobs:
           if [[ "$TURN_VARIANT" = sensor ]]; then
             git apply --include="$page" --whitespace=error "$patch"
             test "$(git diff --name-only)" = "$page"
-            echo "745c30158642e7e0da321cef92238bb2272f86fcf294d753bd4aeed29ed67d60  $page" | sha256sum -c -
+            echo "315a361da81b4cbb2dbc4694847201d22acedf10f286b503251f1afe3b88c3af  $page" | sha256sum -c -
             node --check "$page"
           else
             test "$TURN_VARIANT" = original
@@ -129,7 +129,7 @@ jobs:
           export PATH="$RUNNER_TEMP/tool/bin:/usr/bin:$PATH"
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
           if test "${VIVOAPK_WEB_TLS_TEST:-}" = 1; then
-            python3 "$GITHUB_WORKSPACE/.github/tests/stock/https_fixture.py"
+            python3 "$RUNNER_TEMP/turn/stock/https_fixture.py"
           fi
           if test "${VIVOAPK_WEB_TLS_TEST:-}" != 1 || [[ "$VIVOAPK_WEB_CASE" == *-mkv || "$VIVOAPK_WEB_CASE" == native-mp4 ]]; then
             bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"

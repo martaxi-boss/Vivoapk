@@ -1,24 +1,73 @@
 diff --git a/third_party/polyfin-core/internal/server/vivoapk-channels-web.js b/third_party/polyfin-core/internal/server/vivoapk-channels-web.js
-index f322594..482364d 100644
+index f322594..3f6ae32 100644
 --- a/third_party/polyfin-core/internal/server/vivoapk-channels-web.js
 +++ b/third_party/polyfin-core/internal/server/vivoapk-channels-web.js
-@@ -391,6 +391,19 @@
+@@ -368,9 +368,24 @@
+     mobile=null
+     if (state) {
+       document.documentElement.removeAttribute('data-vivoapk-reverse')
++      if (state.correcting) document.documentElement.removeAttribute('data-vivoapk-half-turn')
+       releaseLandscape(state)
+     }
+   }
++  // PlayerFragment.onDestroy drops SENSOR_LANDSCAPE. Android may restore
++  // the other landscape side without any resize. Keep the menu upright
++  // during the handoff and request the sensor once per mismatch. The video
++  // is a native surface outside the document. No timers or saved settings.
++  function alignAndroidMenu(state) {
++    var screen=window.screen && window.screen.orientation
++    var opposite=!!(state.sideAngle && screen && /^landscape/.test(screen.type) &&
++      Math.abs(state.sideAngle-screen.angle)===180)
++    if (opposite===!!state.correcting) return false
++    state.correcting=opposite
++    if (opposite) document.documentElement.setAttribute('data-vivoapk-half-turn','1')
++    else document.documentElement.removeAttribute('data-vivoapk-half-turn')
++    return opposite
++  }
+   function holdLandscape(state) {
+     // Jellyfin Web 12.4 calls NativeShell.disableFullscreen on viewbeforehide.
+     // The player can relinquish its request without dropping the document's.
+@@ -390,15 +405,15 @@
+         if (document.hidden || suspended || state!==mobile || !state.owned ||
              !g || typeof g.x!=='number' || typeof g.y!=='number') return
          var x=Math.abs(g.x),y=Math.abs(g.y)
++        // Only a well defined side on a portrait-natural handset qualifies.
++        // Use the existing entry/exit thresholds to reject diagonal jitter.
++        if (x>=7 && y<=0.35*x) state.sideAngle=g.x>0?90:270
++        else if (x<6 || y>0.48*x) state.sideAngle=0
++        var correct=alignAndroidMenu(state)
          if (x*x+y*y<16) return
-+        // PlayerFragment.onDestroy drops SENSOR_LANDSCAPE. With rotation
-+        // locked, Android can restore the other landscape side without a
-+        // resize. Ask the same native bridge once per stable mismatch.
-+        // Ignore flat, diagonal and landscape-natural displays.
-+        var screen=window.screen && window.screen.orientation
-+        var angle=screen && screen.angle
-+        var opposite=x>=7 && y<=0.35*x && screen && /^landscape/.test(screen.type) &&
-+          ((angle===90 && g.x<0) || (angle===270 && g.x>0))
-+        if (!opposite) state.correcting=false
-+        else if (state.sideways && !state.correcting) {
-+          state.correcting=true
-+          requestLandscape(state,true)
-+        }
-         if (!state.sideways && y<=0.35*x) {
-           state.sideways=true
-           requestLandscape(state,true)
+-        if (!state.sideways && y<=0.35*x) {
+-          state.sideways=true
+-          requestLandscape(state,true)
+-        }
+-        else if (state.sideways && y>0.48*x) {
+-          state.sideways=false
+-          requestLandscape(state,true)
+-        }
++        var crossing=!state.sideways ? y<=0.35*x : y>0.48*x
++        if (crossing) state.sideways=!state.sideways
++        if (crossing || correct) requestLandscape(state,true)
+       }
+       window.addEventListener('devicemotion',state.motion,{passive:true})
+     }
+@@ -574,7 +589,9 @@
+     // The local TV bundle may also be used for unrelated Jellyfin servers.
+     if (localTV) return ''
+     var appBar='body #reactRoot > .MuiBox-root > .MuiAppBar-root.MuiAppBar-positionFixed'
+-    return '@media not all and (min-aspect-ratio:1/1){'+
++    return '@media (min-aspect-ratio:1/1){html[data-vivoapk-half-turn] body{'+
++      'transform-origin:50% 50%!important;transform:rotate(180deg)!important;transition:none!important}}'+
++      '@media not all and (min-aspect-ratio:1/1){'+
+       'html{overflow:hidden!important}'+
+       'html body{position:fixed!important;top:0!important;left:100%!important;margin:0!important;'+
+         'width:100vh!important;width:100dvh!important;height:100vw!important;height:100dvw!important;'+
+@@ -1094,6 +1111,8 @@
+   }
+   function orientationChanged() {
+     var orientation=window.screen && window.screen.orientation
++    if (!document.hidden && !suspended && mobile && mobile.owned && mobile.motion &&
++        alignAndroidMenu(mobile)) requestLandscape(mobile,true)
+     // Some WebViews report the screen type before innerHeight changes.
+     if (!document.hidden && mobile && mobile.shell && !mobile.portrait && orientation &&
+         /^portrait/.test(orientation.type) && window.innerWidth>window.innerHeight) {
