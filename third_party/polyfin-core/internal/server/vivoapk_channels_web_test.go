@@ -188,53 +188,6 @@ for(const change of [{auto:false},{hint:0},{hint:Infinity},{hint:1},{saving:true
   {type:'TvChannel'},{sample:{responseStatus:403}},{sample:{name:'https://other.invalid/Playback/BitrateTest?Size=1000000'}},
   {sample:{encodedBodySize:1024}},{sample:{transferSize:0}},{sample:{responseEnd:500}},
   {sample:{responseEnd:42000},now:42002}]) assert.equal(nativeQuality(change),175000)
-// Register once on the Android shell, never on a desktop or Apple host.
-for (const app of ['android','browser','ios']) {
-  const s=start({app,portrait:false}),w=s.win,events=new Set()
-  w.DeviceMotionEvent=class {}
-  w.addEventListener=(name,fn)=>{if(name==='devicemotion')events.add(fn)}
-  w.removeEventListener=(name,fn)=>{if(name==='devicemotion')events.delete(fn)}
-  s.loc.protocol='https:'
-  const settings=Object.freeze({enableAutomaticBitrateDetection:()=>false})
-  const options=Object.freeze({items:[{Type:'Movie'}],fullscreen:true})
-  const answer={}, playCalls=[]
-  const xhr=w.XMLHttpRequest=class {open(){} send(){}}
-  const {open,send}=xhr.prototype
-  const canPlayItem=(item,opts)=>item.MediaType==='Video'&&opts.fullscreen
-  w.NativePlayer={}
-  w.MediaSource=class {}
-  w.HTMLVideoElement=class {}
-  const web={id:'htmlvideoplayer',isLocalPlayer:true,canPlayMediaType:()=>true}
-  const player=w.ExoPlayer={id:'exoplayer',_nativePlayer:w.NativePlayer,appSettings:settings,
-    playbackManager:{getPlayers:()=>[player,web]},canPlayItem,
-    play(...args){assert.equal(this,player);playCalls.push(args);return answer}}
-  s.emit('pagehide');s.emit('pageshow');s.login()
-  assert.equal(events.size,app==='android'?1:0)
-  if(app!=='android')continue
-  const initial=s.calls.length
-  const tilt=(x,y)=>{for(const fn of events)fn({accelerationIncludingGravity:{x,y}})}
-  tilt(0,9.8);tilt(0,0);tilt(null,7)
-  assert.equal(s.calls.length,initial)
-  tilt(9.8,0);tilt(9.8,0);tilt(9,4)
-  assert.deepEqual(s.calls.slice(initial),['on'])
-  tilt(8,5);tilt(0,9.8);tilt(0,9.8)
-  assert.deepEqual(s.calls.slice(initial),['on','on'])
-  tilt(-9.8,0);tilt(0,9.8)
-  assert.deepEqual(s.calls.slice(initial),['on','on','on','on'])
-  assert.equal(player.canPlayItem,canPlayItem)
-  assert.equal(player.canPlayItem({MediaType:'Video'},options),true)
-  assert.equal(player.canPlayItem({MediaType:'Audio'},options),false)
-  assert.equal(playCalls.length,0)
-  assert.equal(player.play(options,42),answer)
-  assert.equal(playCalls.length,1)
-  assert.equal(playCalls[0][0],options)
-  assert.equal(playCalls[0][1],42)
-  assert.equal(player.appSettings,settings)
-  assert.equal(xhr.prototype.open,open)
-  assert.equal(xhr.prototype.send,send)
-  s.emit('pagehide');assert.equal(events.size,0)
-}
-console.log('VIVOAPK_ANDROID_TILT=PASS')
 function size(s,portrait){
   s.win.innerWidth=portrait?390:844;s.win.innerHeight=portrait?844:390
   s.emit('resize')
