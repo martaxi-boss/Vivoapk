@@ -1,0 +1,64 @@
+name: VivoAPK - original Polyfin and Jellyfin in disposable networks
+on:
+  push:
+    branches: ['test/android-resume-toolbar-47b1b29']
+    paths: ['.github/workflows/vivoapk-original-audit.yml', '.github/tests/original-audit/**']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [jellyfin, polyfin]
+    env:
+      PROJECT: ${{ matrix.server }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/tests/original-audit
+      - name: Fetch official releases and prepare only generated media
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if [[ "$PROJECT" = polyfin ]]; then
+            choices=(ghcr.io/moodiness/polyfin:0.190.0 ghcr.io/moodiness/polyfin:v0.190.0)
+            pg=postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+            docker pull -q "$pg"
+            echo "PGIMAGE=$pg" >> "$GITHUB_ENV"
+          else
+            choices=(jellyfin/jellyfin:12.4 ghcr.io/jellyfin/jellyfin:12.4 jellyfin/jellyfin:12.4.0)
+          fi
+          chosen=
+          for image in "${choices[@]}"; do
+            if docker pull -q "$image"; then chosen=$image; break; fi
+          done
+          test -n "$chosen"
+          echo "SERVERIMAGE=$chosen" >> "$GITHUB_ENV"
+          docker image inspect --format 'IMAGE {{index .RepoDigests 0}}' "$chosen"
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends ffmpeg >/dev/null
+          python3 -m venv env
+          ./env/bin/pip -q install requests==2.32.5 playwright==1.56.0
+          mkdir -p fixture/Movies 'fixture/Shows/Example Orbit (2023)/Season 01'
+          ffmpeg -v error -f lavfi -i "testsrc2=s=480x270:r=12:d=12" -f lavfi -i "sine=f=337:r=48000:d=12" -c:v libx264 -preset veryfast -g 24 -threads 2 -pix_fmt yuv420p -b:v 160k -c:a aac -ac 2 -b:a 64k seed.mp4
+          ffmpeg -v error -stream_loop 64 -i seed.mp4 -t 780 -c copy -movflags faststart "fixture/Movies/Example Lantern (2023).mp4"
+          ln "fixture/Movies/Example Lantern (2023).mp4" "fixture/Shows/Example Orbit (2023)/Season 01/Example Orbit S01E01.mp4"
+          ln "fixture/Movies/Example Lantern (2023).mp4" "fixture/Shows/Example Orbit (2023)/Season 01/Example Orbit S01E02.mp4"
+          ffmpeg -v error -i "fixture/Movies/Example Lantern (2023).mp4" -c copy -muxrate 600k -f mpegts fixture/channel.ts
+          docker network create --internal --subnet=172.30.92.0/24 --gateway=172.30.92.1 originals
+      - name: Configure fresh servers with no outside media, inspect views, details, episodes and channels
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          ./env/bin/python -u "$GITHUB_WORKSPACE/.github/tests/original-audit/audit.py"
+      - name: Discard test containers and private network
+        if: always()
+        run: |
+          docker rm -fv demo pg >/dev/null 2>&1 || true
+          docker network rm originals >/dev/null 2>&1 || true
