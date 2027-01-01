@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
-    steps:
+    steps: &stock-android
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
@@ -27,6 +27,7 @@ jobs:
           manifest=docs/CANDIDATO.json
           if test -f docs/VALIDATED_RELEASE.json; then manifest=docs/VALIDATED_RELEASE.json; fi
           if test -f docs/PENDING_RELEASE.json; then manifest=docs/PENDING_RELEASE.json; fi
+          if test "${VIVOAPK_WEB_CASE:-}" = baseline-mkv; then manifest=docs/CANDIDATO.json; fi
           source=$(jq -er .source_commit "$manifest")
           [[ "$source" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$source" HEAD
@@ -96,7 +97,12 @@ jobs:
           export POLYFIN_TEST_FFMPEG="$RUNNER_TEMP/tool/bin/ffmpeg" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
           export PATH="$RUNNER_TEMP/tool/bin:/usr/bin:$PATH"
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
-          bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" = 1; then
+            python3 "$GITHUB_WORKSPACE/.github/tests/stock/https_fixture.py"
+          fi
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" != 1 || [[ "$VIVOAPK_WEB_CASE" == *-mkv || "$VIVOAPK_WEB_CASE" == native-mp4 ]]; then
+            bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+          fi
           export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
           # An additional local debug profile exercises the stock Web player.
           # No changes to the APK, the two ExoPlayer probes or real devices.
@@ -104,11 +110,100 @@ jobs:
           test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
           pkg=org.jellyfin.mobile.debug
           adb -s "$ANDROID_SERIAL" shell pm clear "$pkg" | grep -q Success
+          # Clean official APK. Do not select any player or change its preferences
+          # in the native runs. Assert actual sessions, decoded picture and text.
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" = 1 && [[ "$VIVOAPK_WEB_CASE" == *-mkv || "$VIVOAPK_WEB_CASE" == native-mp4 ]]; then
+            unset AV_SAMPLE_DIR VIVOAPK_TEST_ANDROID_WEB
+            log="$RUNNER_TEMP/native.log"
+            format=MP4
+            if [[ "$VIVOAPK_WEB_CASE" == *-mkv ]]; then
+              format=MKV
+              export VIVOAPK_STAGE_MKV=1 VIVOAPK_QUALITY_CASE=auto
+            fi
+            bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_SESSION method=DirectPlay$' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_EVENT start method=DirectPlay$' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_EVENT progress method=DirectPlay$' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_STOP$' "$log"
+            if grep 'SYNTHETIC_OFFICIAL_SESSION method=' "$log" | grep -v 'method=DirectPlay$'; then
+              echo '::error::The native direct-play fixture changed delivery method'
+              exit 1
+            fi
+            grep -q 'SYNTHETIC_ORIGIN peak=1 ' "$log"
+            if test "$format" = MKV; then
+              grep -q 'ANDROID_QUALITY_INPUT mode=auto bitrate=2000000$' "$log"
+              grep -q 'ANDROID_QUALITY_SCREEN mode=auto off=True pt=True' "$log"
+              grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$log" | grep -q '26:T:srt:embed'
+            else
+              grep -q 'MP4_EAC3_TX3G_FILE_AND_RANGE_EXACT' "$log"
+              grep -q 'STOCK_DIRECT_TX3G_VISIBLE=PASS' "$log"
+              grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$log" | grep -q '21:T:tx3g:embed'
+            fi
+            for turn in MEASURED SWEEP STEP; do
+              grep -q "^ANDROID_SENSOR_CONTENT_${turn}=PASS$" "$log"
+              grep -Eq "^ANDROID_SENSOR_SYSTEM_${turn}=(PASS|FAIL)$" "$log"
+              if grep -q "^ANDROID_SENSOR_SYSTEM_${turn}=FAIL$" "$log"; then
+                echo "::warning::Android rotated during $turn even though the document stayed wide"
+                [[ "$turn" == STEP || "$VIVOAPK_WEB_CASE" == baseline-mkv ]] || exit 1
+              fi
+            done
+            for target in LIBRARY HOME; do
+              grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
+            done
+            if test "$VIVOAPK_WEB_CASE" = locked-mkv; then
+              grep -q '^ANDROID_PLAY_ROTATION=LOCKED_PORTRAIT$' "$log"
+            else
+              grep -q '^ANDROID_PLAY_ROTATION=AUTO$' "$log"
+            fi
+            if test "$VIVOAPK_WEB_CASE" = upright-mkv; then
+              grep -q '^ANDROID_PLAY_POSITION=UPRIGHT$' "$log"
+            else
+              grep -q '^ANDROID_PLAY_POSITION=SIDE$' "$log"
+            fi
+            if [[ "$VIVOAPK_WEB_CASE" == upright-mkv || "$VIVOAPK_WEB_CASE" == locked-mkv ]]; then
+              grep -Eq '^ANDROID_UNINTERRUPTED_LANDSCAPE DETAILS_MKV=(PASS|FAIL)$' "$log"
+              if grep -q '^ANDROID_UNINTERRUPTED_LANDSCAPE DETAILS_MKV=FAIL$' "$log"; then
+                echo "::warning::Stock player released the OS orientation on Back in $VIVOAPK_WEB_CASE"
+              fi
+            else
+              grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE DETAILS_${format}=PASS$" "$log"
+            fi
+            echo "ANDROID_NATIVE_DIRECT_PLAY $VIVOAPK_WEB_CASE=PASS"
+            exit 0
+          fi
           adb -s "$ANDROID_SERIAL" shell run-as "$pkg" mkdir -p shared_prefs
           # Seed only the public player choice in a new, empty app sandbox.
           # AppPreferences and VideoPlayerType in Jellyfin Android v2.7.3.
           printf '%s\n' '<map><string name="pref_video_player_type">webui</string></map>' |
             adb -s "$ANDROID_SERIAL" shell -T "run-as $pkg sh -c 'set -Ce; cat > shared_prefs/${pkg}_preferences.xml'"
+          # Additional controls explicitly select the Web preference on the emulator only.
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" = 1; then
+            unset AV_SAMPLE_DIR
+            log="$RUNNER_TEMP/landscape.log"
+            export VIVOAPK_TEST_ANDROID_WEB=1
+            if test "$VIVOAPK_WEB_CASE" = mp4; then
+              expected=21; format=WEB_MP4
+            else
+              expected=25; format=WEB_32
+              export VIVOAPK_STAGE_MKV=1 VIVOAPK_QUALITY_CASE="$VIVOAPK_WEB_CASE"
+            fi
+            bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
+            grep -q '^ANDROID_WEB_PLAYER_COLOUR_FRAME=PASS$' "$log"
+            grep -q "^ANDROID_WEB_PT_SELECTED=$expected$" "$log"
+            grep -q "APK_SUBTITLE_INDEX=$expected$" "$log"
+            grep -Eq 'WEB_TLS_PLAYBACK capability=true bitrate=[0-9]+ posted=true$' "$log"
+            if test "$VIVOAPK_WEB_CASE" = 175k; then
+              grep -q 'WEB_TLS_PLAYBACK capability=true bitrate=175000 posted=true$' "$log"
+              grep -q 'SYNTHETIC_OFFICIAL_SESSION method=Transcode$' "$log"
+              grep -Eq 'WEB_PT_READ index=25 window=true status=200 parsed=true sec=[0-9]+ events=[1-9][0-9]* pt=[1-9][0-9]* active=[1-9][0-9]*$' "$log"
+            fi
+            grep -q '^ANDROID_WEB_MEDIA tone440=True pt_frames=' "$log"
+            for target in DETAILS LIBRARY HOME; do
+              grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
+            done
+            echo "ANDROID_STOCK_LANDSCAPE_BACK $VIVOAPK_WEB_CASE=PASS"
+            exit 0
+          fi
           # Each layout probe is bound to this WebView's exact test scripts.
           cp -a "$VIVOAPK_STAGE_WEB" "$RUNNER_TEMP/webplayer-page"
           VIVOAPK_STAGE_WEB="$RUNNER_TEMP/webplayer-page" VIVOAPK_TEST_ANDROID_WEB=1 VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/webplayer.log"
@@ -153,6 +248,7 @@ jobs:
           test "$(grep -c 'AVPLAYER_SYNTHETIC sample=' "$RUNNER_TEMP/stock.log")" = 2
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: env.VIVOAPK_WEB_TLS_TEST != '1'
         id: samples
         with:
           name: synthetic-dual-pt-hls
@@ -162,6 +258,19 @@ jobs:
     outputs:
       sample_id: ${{ steps.samples.outputs.artifact-id }}
       sample_digest: ${{ steps.samples.outputs.artifact-digest }}
+  android-https:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        media: [native-mkv, native-mp4, upright-mkv, locked-mkv, baseline-mkv, '175k', mp4]
+    env:
+      VIVOAPK_WEB_CASE: ${{ matrix.media }}
+      GOTOOLCHAIN: local
+      VIVOAPK_WEB_TLS_TEST: '1'
+    steps: *stock-android
   apple:
     needs: integrated
     permissions:

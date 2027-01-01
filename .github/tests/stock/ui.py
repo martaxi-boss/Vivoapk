@@ -2,7 +2,7 @@
 """Operate ONLY the fresh local Android emulator, using the official app UI.
 No UI dumps, credentials, device logs or screenshots are uploaded.
 """
-import io, os, re, threading, subprocess as sp, sys, time, unicodedata, xml.etree.ElementTree as ET
+import atexit, io, os, re, threading, subprocess as sp, sys, time, unicodedata, xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit
 from http.client import HTTPConnection
@@ -11,6 +11,14 @@ BASE,USER=sys.argv[1:3]
 PW=sys.stdin.readline().rstrip('\n')
 addr=urlsplit(BASE)
 assert addr.hostname=='127.0.0.1' and addr.scheme=='http' and len(PW)>=20
+secure_tls=os.environ.get('VIVOAPK_WEB_TLS_TEST')=='1'
+scenario=os.environ.get('VIVOAPK_WEB_CASE','')
+secure_web=secure_tls and os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1'
+secure_native=secure_tls and not secure_web
+web_mp4=secure_web and os.environ.get('VIVOAPK_WEB_CASE')=='mp4'
+web_index='21' if web_mp4 else '25' if secure_web else '22'
+player_addr=urlsplit(os.environ['VIVOAPK_WEB_TLS_ORIGIN']) if secure_tls else addr
+assert player_addr.hostname=='127.0.0.1' and player_addr.port and player_addr.scheme==('https' if secure_tls else 'http')
 serial=os.environ['ANDROID_SERIAL'];assert re.fullmatch(r'emulator-\d+',serial)
 def adb(*args,timeout=12,check=True):
  try:
@@ -91,11 +99,39 @@ def pixel_stats(im):
  arr=np.array(im.resize((300,180))).astype(int)
  def count(color):return int(((abs(arr-color).max(axis=2)<25)).sum())
  return count([236,57,129]),count([24,180,114])
-def rendered(im):return min(pixel_stats(im))>40
-def ocr(im, mkv=False):
+def web_fixture_rect(im):
+ # The transcoder and Android surface can convert YUV twice. One exact
+ # RGB cube loses the green marker. Check both rectangles at their actual
+ # positions in the fitted 16:9 image, their edges, gap and blue background.
+ if im.width<=im.height:return None
+ import numpy as np
+ scale=min(im.width/480,im.height/270)
+ x=(im.width-480*scale)/2
+ y=(im.height-270*scale)/2
+ box=tuple(round(n) for n in (x,y,x+480*scale,y+270*scale))
+ a=np.asarray(im.crop(box).resize((480,270)),dtype=np.int16)
+ r,g,b=a.transpose(2,0,1)
+ pink=(r>170)&(r>g+95)&(b>g+24)&(r>b+48)
+ green=(g>115)&(g>r+84)&(g>b+23)&(b>r+28)
+ blue=(b>g+9)&(g>r+6)&(b<126)
+ for mask,left in ((pink,12),(green,150)):
+  if mask[16:48,left+4:left+116].mean()<.90:return None
+  if mask[2:7,left:left+120].mean()>.05 or mask[58:63,left:left+120].mean()>.05:return None
+ if blue[16:48,137:145].mean()<.80 or blue[74:118,70:410].mean()<.85:return None
+ return box
+def rendered(im):
+ if secure_web:return web_fixture_rect(im) is not None
+ return min(pixel_stats(im))>40
+def ocr(im, mkv=False, *, bottom=False):
  # Full output is intentionally never logged, only presence/absence of fixed cues.
  small=im.crop((0,int(im.height*.26),im.width,im.height))
+ if bottom:
+  # WebView scales the subtitle font down on a small transcoded picture.
+  # Read the subtitle band at 2x and normalise its white-on-blue contrast.
+  small=im.crop((im.width//8,im.height//2,im.width*7//8,im.height))
+  small=small.resize((small.width*2,small.height*2))
  x=ImageOps.grayscale(small);x=x.point(lambda p:255 if p>132 else 0)
+ if bottom:x=ImageOps.invert(x)
  zz=io.BytesIO();x.save(zz,'PNG')
  # Share the runner with the emulator. Keep the full crop and three
  # consecutive matches. An OCR failure must never count as captions off.
@@ -108,7 +144,7 @@ def ocr(im, mkv=False):
   return ','.join(k for k,words in markers.items() if any(word in simple for word in words)) or 'none'
  return ('SEGUNDA' in simple or ('LEGENDA' in simple and 'BRASIL' in simple), 'PORTUGUES' in simple or ('TESTE' in simple and 'PT01' in simple),'ENGLISH' in simple or ('TEST' in simple and 'EN02' in simple))
 def auth():
- adb('reverse','tcp:28096','tcp:'+str(addr.port))
+ adb('reverse','tcp:28096','tcp:'+str(player_addr.port))
  sh('input','keyevent','KEYCODE_WAKEUP');sh('wm','dismiss-keyguard')
  sh('am','start','-W','-n','org.jellyfin.mobile.debug/org.jellyfin.mobile.MainActivity')
  raw=adb('shell','dumpsys','webviewupdate',check=False).decode(errors='ignore')
@@ -175,7 +211,7 @@ def auth():
   submit=choose(last,square(lambda s:s in ('manual login','enter manually')))
   if submit is not None and not fields:tap(submit);time.sleep(.8);continue
   if fields and not did['host'] and pw is None:
-   input_text(fields[0],'http://127.0.0.1:28096');sh('input','keyevent','KEYCODE_ENTER');print('ENTERED_LOOPBACK_ADDRESS',flush=True);did['host']=True;time.sleep(.9);continue
+   input_text(fields[0],player_addr.scheme+'://127.0.0.1:28096');sh('input','keyevent','KEYCODE_ENTER');print('ENTERED_LOOPBACK_ADDRESS',flush=True);did['host']=True;time.sleep(.9);continue
   connect=choose(last,square(lambda s:s in ('connect','add server','manual login','use a different server')))
   if connect is not None and pw is None:tap(connect);time.sleep(.8);continue
   time.sleep(.4)
@@ -239,18 +275,20 @@ def open_item(tag,web=False):
   while time.monotonic()<until:
    if any(event==b'web-pt' for event,_ in web_lifecycle()):break
    time.sleep(.3)
-  else:raise RuntimeError('Web details picker did not select Portuguese SubRip')
-  print('ANDROID_WEB_PT_SELECTED=22',flush=True)
+  else:raise RuntimeError('Web details picker did not select Portuguese')
+  print('ANDROID_WEB_PT_SELECTED='+web_index,flush=True)
  play=find(square(is_play),15,'official Play')
  start=time.monotonic();tap(play)
+ web_rects=0
  while time.monotonic()-start<40:
   im=screenshot()
-  rect=film_rect(im)
+  rect=web_fixture_rect(im) if secure_web else film_rect(im)
   if rect is not None:
    observed=int(1000*(time.monotonic()-start));VIDEO_BOUNDS=rect
    if web:
-    assert tag=='mkv' and im.width>im.height
+    assert tag==('ordered' if web_mp4 else 'mkv') and im.width>im.height
     assert choose(tree(),byid('player_view')) is None
+    web_rects+=1
     if not any(event==b'web-video' for event,_ in web_lifecycle()):continue
     print('ANDROID_WEB_PLAYER_COLOUR_FRAME=PASS',flush=True)
     return
@@ -259,6 +297,9 @@ def open_item(tag,web=False):
    assert im.width>im.height,'decoded picture is still in a portrait window'
    print(f'FIRST_COLOUR_FRAME case={tag} viewport={im.width}x{im.height} click_to_observed_frame_ms={observed} (sampling upper bound, digital emulator)',flush=True);return
   time.sleep(.13)
+ if secure_web:
+  labels=[event for event,_ in web_lifecycle()]
+  print('WEB_PICTURE_CHECK',web_rects,pixel_stats(im),{k:labels.count(k) for k in (b'web-video',b'web-dom-pt',b'web-cue-pt',b'web-tone')},flush=True)
  raise RuntimeError('synthetic decoded picture missing '+str(sig(tree())))
 def track(tag,code):
  if not VIDEO_BOUNDS:raise RuntimeError('missing checked picture bounds')
@@ -304,8 +345,8 @@ def hosted_menu():
   prefs=Path(__file__).with_name('network_fixture.js').read_text().replace('MODE_TAG',mode)
   assert '</script' not in prefs.lower() and '<head>' in html
   html=html.replace('<head>','<head><script>'+prefs+'</script>',1)
- if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
-  probe+="\n;"+Path(__file__).with_name('web_audio.js').read_text()
+ if secure_native or os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
+  probe+="\n;"+Path(__file__).with_name('web_audio.js').read_text().replace('FIXTURE_PT_INDEX','native' if secure_native else web_index)
  assert '</script' not in probe.lower()
  scripts+='<script id="test-only-layout">'+probe+'</script>'
  if 'vivoapkChannelsOnly' not in html:
@@ -349,7 +390,7 @@ def web_lifecycle():
  # This debug build forwards console messages to the WebView tag. Read only
  # fixed event labels from the synthetic page, never URLs, fields or log lines.
  raw=adb('shell',"logcat -d -b main -v epoch -s WebView:I | grep -F 'LAYOUT_PROBE '",check=False)
- return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone) (\d{13})\b',raw)
+ return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone|web-dom-pt|web-cue-pt|web-side|web-upright|web-inclined) (\d{13})\b',raw)
 
 def navigation_evidence(where,history,signals):
  after=rotation_history()
@@ -398,6 +439,110 @@ def watch_back(where):
  if where.startswith(('LIBRARY_', 'HOME_')):
   assert result=='PASS',('lost landscape on in-document navigation',where,result)
 
+def exercise_auto_rotation():
+ # On a disposable emulator only. Move the accelerometer into landscape
+ # and back upright while auto-rotate is enabled. Never force display rotation.
+ assert os.environ.get('GITHUB_ACTIONS')=='true' and serial=='emulator-5554'
+ assert adb('emu','avd','name').splitlines()[0]==b'vivo'
+ assert sh('getprop','ro.kernel.qemu').strip()==b'1'
+ prior=sh('settings','get','system','accelerometer_rotation').strip()
+ assert prior in (b'0',b'1')
+ history=rotation_history()
+ assert history
+ def move(value):
+  result=adb('emu','sensor','set','acceleration',value)
+  assert b'KO' not in result and b'error' not in result.lower()
+  readback=adb('emu','sensor','get','acceleration')
+  actual=[float(v) for v in re.findall(rb'-?\d+\.\d+',readback)]
+  assert len(actual)>=3 and abs(max(actual[:3])-9.78)<.2 and actual.index(max(actual[:3]))==(0 if value.startswith('9') else 1)
+  time.sleep(1.6)
+  im=screenshot()
+  assert im.width>im.height,'portrait while moving the sensor'
+ def restore():
+  try:adb('emu','sensor','set','acceleration','0.5:9.78:0.4')
+  finally:sh('settings','put','system','accelerometer_rotation',prior.decode())
+ atexit.register(restore)
+ try:
+  sh('settings','put','system','accelerometer_rotation','1')
+  assert sh('settings','get','system','accelerometer_rotation').strip()==b'1'
+  def snapshot(stage):
+   # Restrict the disposable emulator's WindowManager report to enums.
+   raw=sh('dumpsys','window','displays').decode(errors='ignore')
+   fields=re.findall(r'((?:mLastOrientation|mCurrentAppOrientation|mRotation|mLastSensorRotation|mLastOrientationSource|mUserRotationMode|mProposedRotation|mPredictedRotation|mCurrentOrientation)=(?:SCREEN_ORIENTATION_[A-Z_]+|USER_ROTATION_[A-Z_]+|ROTATION_\d+|-?\d+)\b)',raw)
+   print('ANDROID_WINDOW_STATE',stage,fields[:12],flush=True)
+  failed=[]
+  # Send intermediate sensor values in BOTH directions. Jumping straight
+  # to the side releases the native lock while the last OS proposal can
+  # still be portrait. Preserve that independent edge case below.
+  angles=('4.90:8.49:0.4','6.93:6.93:0.4','8.49:4.90:0.4')
+  def sweep(mode,values):
+   if mode=='step':return
+   for angle in values:
+    reply=adb('emu','sensor','set','acceleration',angle)
+    assert b'KO' not in reply and b'error' not in reply.lower()
+    time.sleep(.09)
+    if mode=='measured':
+     time.sleep(.42)
+     snapshot(angle)
+  for mode in ('measured','sweep','step'):
+   signals=web_lifecycle()
+   counts=layout_counts()
+   if mode=='measured':snapshot('initial')
+   sweep(mode,angles)
+   move('9.78:0.5:0.4')
+   if mode=='measured':snapshot('side')
+   sweep(mode,reversed(angles))
+   move('0.5:9.78:0.4')
+   if mode=='measured':snapshot('upright')
+   after=rotation_history()
+   assert history[-1] in after
+   rotations=[row[1:] for row in after if row not in history]
+   history=after
+   timeline=[(event.decode(),int(stamp)) for event,stamp in web_lifecycle() if (event,stamp) not in signals and event in (b'web-side',b'web-upright',b'web-inclined',b'portrait',b'landscape',b'turned',b'wide')]
+   print('ANDROID_SENSOR_TRACE',mode,[(event,stamp-timeline[0][1]) for event,stamp in timeline[:20]],flush=True)
+   seen=[event.encode() for event,_ in timeline if event in ('web-side','web-upright')]
+   wide,turned,narrow,clipped=[b-a for a,b in zip(counts,layout_counts())]
+   print('ANDROID_SENSOR_EVENTS',mode,rotations,flush=True)
+   print('ANDROID_SENSOR_WEB',mode,seen,'wide',wide,'turned',turned,'narrow',narrow,'clipped',clipped,flush=True)
+   assert b'web-side' in seen and b'web-upright' in seen[seen.index(b'web-side')+1:]
+   if mode!='step':assert sum(event=='web-inclined' for event,stamp in timeline)>=2
+   # Both cases require a full landscape document throughout, including
+   # frames fitted to a portrait system window, and a landscape window at
+   # both endpoints. Report any intermediate OS rotation separately.
+   assert wide>=3 and narrow==clipped==0
+   uninterrupted=not turned and not any(b in ('0','180') for _,b in rotations)
+   print('ANDROID_SENSOR_SYSTEM_'+mode.upper()+'='+('PASS' if uninterrupted else 'FAIL'),flush=True)
+   if mode!='step' and not uninterrupted:failed.append(mode)
+   print('ANDROID_SENSOR_CONTENT_'+mode.upper()+'=PASS',flush=True)
+  if scenario!='baseline-mkv':
+   assert not failed,('OS rotated while turning through intermediate angles',failed)
+  # On a fresh portrait-default AVD, test the system's rotation lock
+  # separately from the physical tilt. Never set user_rotation or the
+  # display angle. The registered cleanup restores the prior setting.
+  if scenario=='locked-mkv':
+   assert sh('settings','get','system','user_rotation').strip() in (b'0',b'null')
+   sh('settings','put','system','accelerometer_rotation','0')
+   assert sh('settings','get','system','accelerometer_rotation').strip()==b'0'
+   time.sleep(.5)
+   assert b'mUserRotationMode=USER_ROTATION_LOCKED' in sh('dumpsys','window','displays')
+   print('ANDROID_PLAY_ROTATION=LOCKED_PORTRAIT',flush=True)
+  else:
+   assert sh('settings','get','system','accelerometer_rotation').strip()==b'1'
+   print('ANDROID_PLAY_ROTATION=AUTO',flush=True)
+  # Hold the handset sideways unless measuring an upright exit.
+  if scenario!='upright-mkv':
+   sweep('sweep',angles)
+   move('9.78:0.5:0.4')
+   snapshot('play-side')
+   print('ANDROID_PLAY_POSITION=SIDE',flush=True)
+  else:
+   snapshot('play-upright')
+   print('ANDROID_PLAY_POSITION=UPRIGHT',flush=True)
+ except BaseException:
+  atexit.unregister(restore)
+  restore()
+  raise
+
 def back_from_player(tag):
  # The emulator boots with animation disabled for login and OCR.
  # Exercise both Back events at normal speed. Never change rotation.
@@ -427,7 +572,7 @@ def check_returns(tag):
    for _ in range(2):
     time.sleep(.65)
     frames.append(screenshot())
-   if all(im.width>im.height and film_rect(im) is None for im in frames):
+   if all(im.width>im.height and (web_fixture_rect(im) if secure_web else film_rect(im)) is None for im in frames):
     print(f'ANDROID_LANDSCAPE_BACK_DETAILS_{tag}={frames[-1].width}x{frames[-1].height} samples=3',flush=True)
     break
   time.sleep(.25)
@@ -452,6 +597,7 @@ def open_library(series):
 hosted_menu()
 auth()
 confirm_landscape("HOME")
+if secure_native:exercise_auto_rotation()
 print("LOGIN_STOCK_OK",flush=True)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  open_library(True)
@@ -459,20 +605,31 @@ if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  time.sleep(.8)
 open_library(False)
 if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
- assert os.environ.get('VIVOAPK_STAGE_MKV')=='1'
- open_item('mkv',web=True)
+ assert web_mp4 or os.environ.get('VIVOAPK_STAGE_MKV')=='1'
+ open_item('ordered' if web_mp4 else 'mkv',web=True)
  # Decode the marker from the composited screen, independently of the DOM.
  until=time.monotonic()+20
  matches=0
+ frames=0
+ seen={}
  heard=False
  while time.monotonic()<until:
   im=screenshot()
-  matches=matches+1 if rendered(im) and ocr(im,mkv=True)=='pt' else 0
+  picture=rendered(im)
+  frames+=int(picture)
+  marker=ocr(im,mkv=True)
+  if secure_web and picture and marker=='none':
+   marker=ocr(im,mkv=True,bottom=True)
+  seen[marker]=seen.get(marker,0)+1
+  matches=matches+1 if picture and marker=='pt' else 0
   heard=heard or any(event==b'web-tone' for event,_ in web_lifecycle())
   if matches>=3 and heard:break
   time.sleep(.25)
+ if secure_web:
+  labels=[event for event,_ in web_lifecycle()]
+  print('ANDROID_WEB_PROBE pictures',frames,'markers',seen,'dom',labels.count(b'web-dom-pt'),'active',labels.count(b'web-cue-pt'),flush=True)
  print(f'ANDROID_WEB_MEDIA tone440={heard} pt_frames={matches}',flush=True)
- back_from_player('WEB_MKV')
+ back_from_player('WEB_MP4' if web_mp4 else 'WEB_32' if secure_web else 'WEB_MKV')
  if not heard or matches<3:raise RuntimeError('Web audio and visible PT not both confirmed')
  sys.exit(0)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
@@ -511,6 +668,9 @@ if quality:
  visible=observe_mkv("pt")
  print(f'ANDROID_QUALITY_SCREEN mode={quality} off={disabled} pt={visible}',flush=True)
  if not disabled or (quality in ("4m","auto") and not visible):raise RuntimeError("quality test failed")
+ if secure_native:
+  back_from_player("MKV")
+  sys.exit(0)
  sh('input','keyevent','KEYCODE_BACK')
  time.sleep(2)
  sys.exit(0)
