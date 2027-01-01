@@ -151,6 +151,7 @@ jobs:
                 grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
               done
             done
+            grep -q '^ANDROID_HOST_SENSOR_RETURN=PASS$' "$RUNNER_TEMP/host-MP4.log"
             echo ANDROID_HOST_RESTORE_ALL_SIX=PASS
             exit 0
           fi
@@ -176,7 +177,7 @@ jobs:
             grep -q 'WEB_TLS_PLAYBACK capability=true bitrate=175000 posted=true$' "$log"
             grep -q 'APK_SUBTITLE_INDEX=25$' "$log"
             grep -q 'SYNTHETIC_OFFICIAL_SESSION method=Transcode$' "$log"
-            grep -q 'WEB_PT_READ index=25 window=true$' "$log"
+            grep -Eq 'WEB_PT_READ index=25 window=true status=200 parsed=true sec=[0-9]+ events=[1-9][0-9]* pt=[1-9][0-9]* active=[1-9][0-9]*$' "$log"
             grep -q '^ANDROID_WEB_MEDIA tone440=True pt_frames=' "$log"
             for target in DETAILS LIBRARY HOME; do
               grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_WEB_32=PASS" "$log"
