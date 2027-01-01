@@ -239,12 +239,12 @@ type endedPlayback struct {
 }
 
 const (
-	// TrailingAfterEnd is how long after a playback ended, by a stop
+	// trailingAfterEnd is how long after a playback ended, by a stop
 	// report or another title, a progress report of its title is the
 	// app's last progress, overtaking or trailing the stop or the switch:
 	// it starts nothing. A playback Sweep ended ended at its last report,
 	// longer ago.
-	TrailingAfterEnd = time.Minute
+	trailingAfterEnd = time.Minute
 	// forgetEndedAfter is how long a device's last ended playback is kept,
 	// so that its late stop is not told twice; devices that play once, as
 	// IPTV apps' streams, are forgotten then.
@@ -263,7 +263,7 @@ func NewTracker(listen func(Change)) *Tracker {
 // report while the device plays nothing starts a playback, as when
 // Polyfin started after the app's start report. A progress report of the
 // title the device's last playback, just ended, played changes nothing
-// (see TrailingAfterEnd). A stop ends the playback of its title alone: a
+// (see trailingAfterEnd). A stop ends the playback of its title alone: a
 // stop of what the device does not play is told as a playback that
 // played nothing, as after Polyfin restarted, unless the device's last
 // playback ended was of that title, whose stop was told. A progress
@@ -287,7 +287,7 @@ func (t *Tracker) Report(r Report) {
 		}
 		t.tell(changes)
 		return
-	case r.Kind == ReportProgress && !held && ended && now.Sub(last.at) < TrailingAfterEnd:
+	case r.Kind == ReportProgress && !held && ended && now.Sub(last.at) < trailingAfterEnd:
 		t.mu.Unlock()
 		return
 	}

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
-	"github.com/moodiness/polyfin/internal/playback"
 )
 
 const (
@@ -59,25 +58,13 @@ func (h *Handler) endIdlePlayback(ctx context.Context) {
 			// With no request, the app the device signed in as.
 			c.Device, c.Client = found, found.Client
 		}
-		h.stopIdle(ctx, c, playing)
+		// A report that came meanwhile keeps the playback.
+		if !h.sessions.StopIdle(device, playing.CheckedIn) {
+			continue
+		}
+		h.Logger.Info("A playback is stopped: its app stopped reporting it", "user", c.User.Name,
+			"device", c.Device.DeviceName, "app", c.Device.Client, "position", playing.Position.Round(time.Second),
+			"last_report", playing.CheckedIn.Format(time.TimeOnly))
+		h.recorded(context.WithValue(context.WithoutCancel(ctx), callerKey{}, c), playbackStopped, playing.PlayState, true, playing, true)
 	}
-}
-
-func (h *Handler) stopIdle(ctx context.Context, c caller, playing playback.NowPlaying) {
-	played := h.titles.device(c.Device.ID)
-	played.mu.Lock()
-	defer played.mu.Unlock()
-	// A report that came meanwhile keeps the playback. An idle device may
-	// resume reporting at any time, without an explicit new start.
-	if !h.sessions.StopIdle(c.Device.ID, playing.CheckedIn) {
-		return
-	}
-	h.Logger.Info("A playback is stopped: its app stopped reporting it", "user", c.User.Name,
-		"device", c.Device.DeviceName, "app", c.Device.Client, "position", playing.Position.Round(time.Second),
-		"last_report", playing.CheckedIn.Format(time.TimeOnly))
-	ctx = context.WithValue(context.WithoutCancel(ctx), callerKey{}, c)
-	played.latest, played.offered = "", ""
-	h.stopConversion(played, h.ownedSession(ctx, playing.PlaySessionID))
-	h.followTorrents(c.Device.ID, c.User.ID, playbackStopped, true, false, true)
-	h.recorded(ctx, playbackStopped, playing.PlayState, true, playing, nil)
 }

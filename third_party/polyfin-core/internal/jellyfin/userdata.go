@@ -2,7 +2,6 @@ package jellyfin
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -594,7 +593,7 @@ var savedReasons = map[playbackEvent]string{
 // played too. playing is what the device was known to play before the
 // report.
 // Every report, channels' too, goes to the playbacks Polyfin follows.
-func (h *Handler) track(ctx context.Context, user accounts.User, device accounts.Device, event playbackEvent, state playback.PlayState, positionKnown bool, playing playback.NowPlaying, stop *endedTitle) {
+func (h *Handler) track(ctx context.Context, user accounts.User, device accounts.Device, event playbackEvent, state playback.PlayState, positionKnown bool, playing playback.NowPlaying) {
 	deviceID := device.ID
 	id, mediaSource := state.Item, state.MediaSourceID
 	if id == (accounts.ID{}) {
@@ -658,7 +657,6 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 	if event == playbackStopped && positionKnown {
 		credits = h.creditsStart(ctx, user, item, mediaSource, runtime, thresholds)
 	}
-	var unmatchedStop bool
 	saved, err := h.UserData.Change(ctx, user.ID, []userdata.Item{stored(item)}, func(d *userdata.Data) {
 		switch {
 		case event == playbackStarted:
@@ -668,33 +666,14 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 			d.Reached(d.ReachSong(state.Position, runtime, thresholds), now)
 		case positionKnown && item.Kind == library.KindAudiobook:
 			d.Reached(d.ReachAudiobook(state.Position, runtime), now)
-		case positionKnown && d.Position > 0 && (item.Kind == library.KindMovie || item.Kind == library.KindEpisode) &&
-			(state.Position <= 0 || thresholds.BeforeResume(state.Position, cmp.Or(runtime, d.Runtime))):
-			// A player can report the beginning while it reopens or
-			// changes versions. Keep the saved point until there is
-			// another to save, or the user explicitly removes it.
-			if stop != nil {
-				stop.keptResume = true
-			}
-			return
 		case positionKnown:
 			d.Reached(d.ReachCredits(state.Position, runtime, credits, thresholds), now)
 		case event == playbackStopped:
-			// Without a position or a matching play, a duplicate stop
-			// cannot tell us the saved video was finished.
-			if playing.Item != id && d.Position > 0 && (item.Kind == library.KindMovie || item.Kind == library.KindEpisode) {
-				unmatchedStop = true
-				return
-			}
 			d.Finish(now)
 		}
 	})
 	if err != nil {
 		h.Logger.Warn("A playback report could not be recorded", "error", err)
-		return
-	}
-	if unmatchedStop {
-		// Trackers would interpret a stop with no position as 100% played.
 		return
 	}
 	// Like Jellyfin, apps are not told of every position a player reports:
