@@ -1,11 +1,24 @@
 {
-  "schema": 2,
+  "schema": 1,
   "project": "VivoAPK",
-  "status": "VALIDATE_AND_PUBLISH",
+  "status": "APPROVED_NOT_INSTALLED",
   "deploy": false,
   "source_commit": "64b61e8d23fa56298a4601f85e704309d0b6d81d",
   "native_tree": "ca040c719d682269fb5307f9e0b581f76f98c5a8",
-  "reason": "Adapt Polyfin 0.190.0 report ordering and the original resume threshold for early restarts, delayed timers and repeated stops. Keep login, ownership, subscription quotas and seeking intact. Keep the installed query unchanged after the measured regression in run 53195193488. Scope repeat checks to a single Continue Watching request. Restore the selected resume filter on immediate return to its library and the landscape side after a half turn in Android. Preserve the existing player and timed-text fixes. No migrations or device settings. Release a signed-out device even when it never sent a playback report, using the same per-device lock as the session tracker. Integration checks reproduced the missing title state in run 53199028431. No change to other devices, login or entitlement rules.",
+  "ci_run": 53204402968,
+  "ci_head_commit": "0c12174ee65cd5907573bcdf8ae03721efa8120d",
+  "smoke_run": 53204402968,
+  "delivery_run": 53204402968,
+  "artifact_id": 18428866806,
+  "zip_sha256": "f8eb203e110f6dabde327e13d1364e022609bc91e6a78d0c14f41a73d26c370d",
+  "zip_bytes": 22609358,
+  "binary_sha256": "6b7cd139a94d78bf394715d2f5bc2a09af5ac628f443ef131c2f31927d8f88d1",
+  "binary_bytes": 63336608,
+  "release_tag": "vivoapk-acceptance-64b61e8",
+  "deployment": "NOT_INSTALLED",
+  "real_client_acceptance": "NOT_RUN",
+  "fixture_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
+  "long_fixture_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",
@@ -62,24 +75,10 @@
     "TestVivoAPKCommercialLiveHTTP",
     "TestSubscriptionArtworkHTTP"
   ],
-  "fixture_evidence": {
-    "path": ".github/tests/vod_multitrack_test.go",
-    "git_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
-    "contract": "EMBED_AND_EXTERNAL_FALLBACK",
-    "previous_approved_source": "47b1b29b8e230018a0263c6e3ff60cc6184cb355",
-    "previous_approved_run": 53149788174,
-    "previous_approved_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
-    "long_fixture": {
-      "path": ".github/tests/vod_startup_regression_test.go",
-      "git_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe"
-    },
-    "diagnosis_run": 53193876901,
-    "workflow_blob": "807bfde849fac7c84ba6bfc51bf0a305b143aa4e",
-    "signout_regression_run": 53199028431
-  },
   "limitations": [
     "Session comparisons use synthetic media. A restarted server cannot identify every out-of-order callback.",
     "Android may briefly change the system orientation at native player exit. Horizontal recovery depends on WebView support for orientation and motion.",
-    "Laboratory client checks do not certify customer devices, provider throughput or every subtitle format."
+    "Laboratory client checks do not certify customer devices, provider throughput or every subtitle format.",
+    "Very low manual bitrate with a pending subtitle extraction can still miss the Portuguese subtitle during conversion."
   ]
 }

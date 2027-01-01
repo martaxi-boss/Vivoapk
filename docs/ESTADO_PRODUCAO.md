@@ -2,6 +2,12 @@
 
 A [revisão 47b1b29](https://github.com/martaxi-boss/Vivoapk/commit/47b1b29b8e230018a0263c6e3ff60cc6184cb355) está instalada desde 2027-01-01. Mantém as aplicações oficiais do Jellyfin, o ExoPlayer e os perfis de qualidade já usados. A escolha do leitor continua a pertencer ao utilizador.
 
+## Versão validada a aguardar instalação
+
+O [pacote 64b61e8](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-64b61e8) passou a [validação integral](https://github.com/martaxi-boss/Vivoapk/actions/runs/53204402968). O [recibo](VALIDATED_RELEASE.json) identifica a versão exata. A versão instalada continua a ser 47b1b29 até à confirmação da entrega e da auditoria independente.
+
+A [primeira validação](https://github.com/martaxi-boss/Vivoapk/actions/runs/53199028431) impediu a publicação de 0c99ec1. A revisão 64b61e8 corrige a saída quando o aparelho ainda não comunicou uma reprodução e mantém as regras de retoma do Polyfin 0.190.0. Os [testes do pedido de integração](https://github.com/martaxi-boss/Vivoapk/pull/70/checks) usaram dados sintéticos e simuladores. A aplicação oficial pode rodar brevemente ao sair do leitor.
+
 ## Apresentação horizontal e reprodução
 
 ### O que foi medido

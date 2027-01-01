@@ -33,7 +33,7 @@ jobs:
           [[ "$main" =~ ^[0-9a-f]{40}$ ]]
           # A new batch needs reviewed PR numbers in this exact workflow.
           # An empty batch checks and retires only the current maintenance PR.
-          prs=()
+          prs=(68 70)
           if test "$GITHUB_EVENT_NAME" = push; then
             test "$GITHUB_SHA" = "$main"
             own=$(gh api "$repo/commits/$main/pulls" | jq -er --arg sha "$main" --arg repo "$GITHUB_REPOSITORY" '
@@ -98,6 +98,32 @@ jobs:
             echo "INTEGRATION_VERIFIED=$pr method=$kind"
             printf '%s %s %s\n' "$pr" "$head" "$branch" >> "$plan"
           done
+          # Keep the diagnostic commits via their pull request refs. Their
+          # native trees must be exactly the tested source or its baseline.
+          # Any newer work, missing retained ref or extra file stops retirement.
+          baseline=7676d82361a947c5fa9cfbc345d517025199b1bc
+          source=0c99ec12c90479b618e48bf91febf31cc04a4bcd
+          git merge-base --is-ancestor "$source" "$main"
+          git merge-base --is-ancestor 64b61e8d23fa56298a4601f85e704309d0b6d81d "$main"
+          git merge-base --is-ancestor "$baseline" "$main"
+          for testpr in 67 69; do
+            case "$testpr" in
+              67) saved=88781185db32683e8f36a9f67b9b37177ccc458f; testbranch=chore/vivoapk-android-half-turn-47b1b29; tested="$baseline" ;;
+              69) saved=8f471a42fb51ff1ce3ef04c063d3136bfa9a6443; testbranch=test/android-resume-toolbar-47b1b29; tested="$source" ;;
+            esac
+            actual=$(git ls-remote origin "refs/heads/$testbranch" | cut -f1)
+            if test -z "$actual"; then continue; fi
+            test "$actual" = "$saved"
+            gh api "$repo/pulls/$testpr" | jq -e --arg b "$testbranch" --arg s "$saved" --arg repo "$GITHUB_REPOSITORY" '
+              .state=="closed" and .merged==false and .base.ref=="main" and .base.repo.full_name==$repo
+              and .head.repo.full_name==$repo and .head.ref==$b and .head.sha==$s' >/dev/null
+            test "$(git ls-remote origin "refs/pull/$testpr/head" | cut -f1)" = "$saved"
+            git merge-base --is-ancestor "$baseline" "$saved"
+            test "$(git rev-parse "$tested:third_party")" = "$(git rev-parse "$saved:third_party")"
+            git diff --exit-code "$baseline" "$saved" -- . ':!third_party' ':!.github/tests/android-turn' ':!.github/tests/original-audit' ':!.github/tests/diagnostic_bench.py' ':!.github/tests/diagnostic_startdiag.py' ':!.github/workflows/vivoapk-android-turn.yml' ':!.github/workflows/vivoapk-original-audit.yml'
+            printf '%s %s %s\n' "$testpr" "$saved" "$testbranch" >> "$plan"
+            echo "RETAINED_DIAGNOSTIC_PR=$testpr head=$saved"
+          done
           active=$(gh api --paginate "$repo/pulls?state=open&per_page=100" --jq '.[] | .head.ref,.base.ref')
           test "$(gh api "$repo/branches/main" --jq '.commit.sha')" = "$main"
           leases=()
@@ -128,3 +154,125 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: *verify
+  compare-copies:
+    if: github.event_name == 'pull_request' && github.actor == 'martaxi-boss' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Compare release packages and every file of each Tizen bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: &copies |
+          python3 -I -B - <<'PY'
+          """Verify the frozen list before retiring temporary CI copies. No release or run deletion."""
+          import hashlib
+          import io
+          import json
+          import os
+          import re
+          import subprocess
+          import zipfile
+
+          assert os.environ['GITHUB_REPOSITORY']=='martaxi-boss/Vivoapk'
+          repo='repos/martaxi-boss/Vivoapk/'
+          expected='64b61e8d23fa56298a4601f85e704309d0b6d81d'
+          inventory={"copies":[[18404132382,53146157401,35896074,"sha256:92ccb273c2c085e3e09583c3beda65d56f6ca5d19f224171522f61d5bfa8e08b","f23212077f7d85e7781b9b52a6c2c5796e685809e063b776fd904c46d76a857d",18407826129],[18401713211,53139885565,35897049,"sha256:174e33127a2dce00f541b637dbc48cf4427cdb20bb69d984a888b22897154c53","e53a6ff1c4590849b70fa8062eda8cc51511afa621de9b48639f75a6f002951d",18401568692],[18390467917,53112619962,35895435,"sha256:801fe1b045af5f4f9c2033126639c95bba545d2be0e97c20e5ad80d90f815af0","04dc01e92b70b3c55cfb99d7ff6bb061cf8e4d0510affcbcc0dd01c37b015266",18399144433],[18380364809,53088175305,35895435,"sha256:903377be13cebd4fcf6e5e834d99bec09995f9b4b75de85d8da2ef2a163efafb","04dc01e92b70b3c55cfb99d7ff6bb061cf8e4d0510affcbcc0dd01c37b015266",18399144433],[18378499198,53083033346,35895435,"sha256:3d2ffc2b9538323f122012b2999c5b5534d7e5ec86e387be2c66852abc73cac9","04dc01e92b70b3c55cfb99d7ff6bb061cf8e4d0510affcbcc0dd01c37b015266",18399144433],[18377908141,53081403914,35895435,"sha256:9e55c9fb7a07d51694f98275e8b186a03fdc5ddbf149b15a8d10f1914370e366","04dc01e92b70b3c55cfb99d7ff6bb061cf8e4d0510affcbcc0dd01c37b015266",18399144433],[18376603323,53078825880,35895435,"sha256:cb4f4896011642e22792c08849d6cafe39cc487b3182013b481edadac75387ac","04dc01e92b70b3c55cfb99d7ff6bb061cf8e4d0510affcbcc0dd01c37b015266",18399144433],[18375244725,53077971592,35895435,"sha256:1776af55e6f03a7eca3f6a78210ece9b77a4604704d0f31ec3706d26b55d94f6","04dc01e92b70b3c55cfb99d7ff6bb061cf8e4d0510affcbcc0dd01c37b015266",18399144433],[18376840430,53076339031,35895435,"sha256:ebacfc047fada575950b5221804af2982bbf30c5d2c7d9486d416afadc1631fd","04dc01e92b70b3c55cfb99d7ff6bb061cf8e4d0510affcbcc0dd01c37b015266",18399144433],[18369944114,53062329239,35894003,"sha256:4176965876cbe9833a5fc6695b6cd04c4420b7a0d50629ae060fc76edb7245c1","3e93403ac731c39b763c46c175f3c549cd356eb04cb3b7c7f97a932a1608028e",18374769421],[18369066335,53059609639,35894003,"sha256:f069b3b4b502494b98dbef25ab1d0de0d7b784fcee81b36c40977d061adaf212","3e93403ac731c39b763c46c175f3c549cd356eb04cb3b7c7f97a932a1608028e",18374769421],[18369415496,53058767553,35894003,"sha256:3931e355288de2e60c867fede2da74bf4275f789ffb1fa3edf2d14aedd473b3f","3e93403ac731c39b763c46c175f3c549cd356eb04cb3b7c7f97a932a1608028e",18374769421],[18367901638,53056935247,35894003,"sha256:882b70e7a9742699e3e5fe81c84cc63945da4679b651ace9d6909085aa93c516","3e93403ac731c39b763c46c175f3c549cd356eb04cb3b7c7f97a932a1608028e",18374769421],[18365844539,53052588907,35894003,"sha256:8b510b6da546ba6285094c496d74b39673fff5725792fbb9b75ce8e904466864","3e93403ac731c39b763c46c175f3c549cd356eb04cb3b7c7f97a932a1608028e",18374769421],[18362358412,53046084514,35893595,"sha256:8ac39d27186ad890c6ca1275ae48946be03f09428aa86c06641329c7240ac88b","7c593ba68beba7d523e2406258f69bdf84ddaf7172c8baacb837cebe72f8d48f",18364763640],[18362683096,53044459002,35893595,"sha256:82abd44d852f1881dd645339e69e9d9b97830413392a761ea7e15e693070fae6","7c593ba68beba7d523e2406258f69bdf84ddaf7172c8baacb837cebe72f8d48f",18364763640],[18360561104,53037802585,35893595,"sha256:688228aa4f4bcd33f725437ef2240ed4729d4041e014a121def3044f9dd16c0c","7c593ba68beba7d523e2406258f69bdf84ddaf7172c8baacb837cebe72f8d48f",18364763640],[18359811609,53036968214,35893595,"sha256:51d5199e69c894ded1c4f9a7af1adb568cd9ad492280c53a6ef88018b412da51","7c593ba68beba7d523e2406258f69bdf84ddaf7172c8baacb837cebe72f8d48f",18364763640],[18358283150,53033975525,35893392,"sha256:efe4c0f07e559a197784e900d3aff0f4d51ce887e2cd4cc0edf85b70016abd65","c8ebc29bf68deddc89e9be43245bb5bca47439cc7f6bd4876bf850104da9911d",18359527101],[18351298603,53015872211,35893204,"sha256:5dcd212e3d9751b157977b94b07ff7de87831e1f495256a3a06e1fe4af77d9fc","56eec2a1d7ba698b57fc056556e79f61af588fcc81863c9f5bcbd61313f2f291",18354418326],[18350049763,53014912135,35893204,"sha256:a4751bddfd65c51b1f51956174ee27a1e3403493dbe8197d74e476c02f77cb8c","56eec2a1d7ba698b57fc056556e79f61af588fcc81863c9f5bcbd61313f2f291",18354418326],[18342870177,52993553464,35892932,"sha256:e111290e8b45bdbe05fa9db41a249c6525bff78499839b130f421f5a38d1018f","53d6ea8b6868afd8bbc0b9c42b2e9c605121096b3c2bc72d03babaf1e131cec9",18346504513],[18340383909,52990821056,35892932,"sha256:23de9dae3d6fb69512a0723e63e1437bc45da629a6a1ea51702e026cab6f9327","53d6ea8b6868afd8bbc0b9c42b2e9c605121096b3c2bc72d03babaf1e131cec9",18346504513],[18339914132,52989664464,35892932,"sha256:fff5aaed36f438b82174aa66e9e0c26781ce4935aef1c78b6eaee05fb4997eb4","53d6ea8b6868afd8bbc0b9c42b2e9c605121096b3c2bc72d03babaf1e131cec9",18346504513],[18332629357,52974813624,35890920,"sha256:6585b6b2f5b4daf4c7414d6fbe1695a119315b50ef3c5bef0530c131b14b64c2","e3cdcba60bfd80b1ef3a610c24d71780be6530f6531f20ffb6799b48120d8d58",18336404961],[18324433276,52952809524,35887371,"sha256:af4471271c3cf5ba6e827fbc4ccc4ed60afa063307d8fc5d076a9254455f9339","5ac6a1e80d35d7ce8c07a96c1da93996dd113ab58a3693c6c5ee148e93f268ee",18330456653]],"keep":[[18407826129,53153156635,35896074,"sha256:cb75662164d4081dfe8d36786ece26a976440c840abf7f6b62907cd56777ee96","f23212077f7d85e7781b9b52a6c2c5796e685809e063b776fd904c46d76a857d"],[18401568692,53140725165,35897049,"sha256:cb0de11527a1d82382ff2af94270efada96768e13ad374ff951bf3ddb3ed7183","e53a6ff1c4590849b70fa8062eda8cc51511afa621de9b48639f75a6f002951d"],[18399144433,53136151653,35895435,"sha256:70e2e11aaeb7497eba2bb869b42b461af5cfaf567c7b2ac721138f03da565ac5","04dc01e92b70b3c55cfb99d7ff6bb061cf8e4d0510affcbcc0dd01c37b015266"],[18374769421,53074179985,35894003,"sha256:260ad8b77a7e729fc1ef8bf280bb6484f2467d6205834149ad26259abe26ceac","3e93403ac731c39b763c46c175f3c549cd356eb04cb3b7c7f97a932a1608028e"],[18364763640,53051779648,35893595,"sha256:cd8be928b993784aa5acd37c00e5e734483052c94204a16f7c0e9b6865933bf6","7c593ba68beba7d523e2406258f69bdf84ddaf7172c8baacb837cebe72f8d48f"],[18359527101,53035864342,35893392,"sha256:c1f8ade01d1121439fc12b2db8daf9bc1f52eadc4994414c4fdcd270df6ff493","c8ebc29bf68deddc89e9be43245bb5bca47439cc7f6bd4876bf850104da9911d"],[18354418326,53024488089,35893204,"sha256:f30d3aa24f54fef07840aeb2b6e0ef4bd2f5d130753867c50e05f9c79f30f3a5","56eec2a1d7ba698b57fc056556e79f61af588fcc81863c9f5bcbd61313f2f291"],[18346504513,53007744649,35892932,"sha256:42352d911fcc56e71de8a37b2f031923681e2b6cfaf2bed4a1fbf59869feb870","53d6ea8b6868afd8bbc0b9c42b2e9c605121096b3c2bc72d03babaf1e131cec9"],[18336404961,52984745796,35890920,"sha256:0e13732be0b61408b855148b6741da28f69a75ebb09607c832d6f81b90e2d3f7","e3cdcba60bfd80b1ef3a610c24d71780be6530f6531f20ffb6799b48120d8d58"],[18330456653,52965819371,35887371,"sha256:f845be5ca8a5fc8e38c3e03fdccd9d09c88e2c2bcec90b59d8ce7efa98574ef3","5ac6a1e80d35d7ce8c07a96c1da93996dd113ab58a3693c6c5ee148e93f268ee"]],"dupl":[[18369374874,53058703820,22601149,"sha256:e4f4322ec4ba211efedffedb963831035b59af9892750e374dba9a3261199911","vivoapk-acceptance-9a747f7"],[18361617579,53040169097,22600217,"sha256:7abaa9c1883cddbfddc81d02c89e718836d4388f603f84b638fe2d993d38e8e3","vivoapk-acceptance-ab7b0ae"],[18360797244,53035435506,22600139,"sha256:9fb01d33d89a4b9045cd378ab6eb8b99a0a718904ac5414612c630253c492964","vivoapk-acceptance-fa5726e"],[18354695099,53019535219,22599619,"sha256:46a3638096e45110f162f1a643ccd1318df370eef2577d46da1892751ed363f4","vivoapk-acceptance-fd0862b"],[18346331474,52998618350,22599475,"sha256:614d52dfa8dff8778aaaf9617126aa2abf69b8476774ad9e637737205e7cc9a6","vivoapk-acceptance-debb9d1"],[18336229606,52979260454,22596697,"sha256:eced843d05ff26338d9cf9f802a43a9ca565f03da0d6eb6d2b13ed36541f1090","vivoapk-acceptance-c1c8fc7"],[18329283080,52960094080,22592919,"sha256:3c1e736f555e34b3e8f6b407793fd0c261a69eea270d886517ab16c4d645cac7","vivoapk-acceptance-878d666"],[18295142927,52876493070,22590076,"sha256:f8877f72de873ff1b5257da67a12bbf2ae06b3cc8d9e9f53c5db389218036eac","vivoapk-acceptance-88ce303"],[18284547113,52851557211,22587423,"sha256:6cc18f621ec3dc28870fa7f49146a11433453d668a6c321e0a8dea84d0057488","vivoapk-acceptance-4be1635"],[18273693836,52828147686,22583301,"sha256:5a00b1a2e60d2168be8607f499e8a0285a30c3d40bdc85fba1e80db14918278e","vivoapk-acceptance-67d0f24"]],"total":1159193465}
+          def gh(path, *, raw=False):
+              data=subprocess.check_output(['gh','api',repo+path])
+              return data if raw else json.loads(data)
+          def gate():
+              assert gh('actions/runs/53204402968')['conclusion']=='success'
+              assert gh('releases/tags/vivoapk-acceptance-64b61e8')['target_commitish']==expected or gh('git/ref/tags/vivoapk-acceptance-64b61e8')['object']['sha']==expected
+              main=gh('branches/main')
+              assert main['protected']
+              if os.environ['GITHUB_EVENT_NAME']=='push':
+                  assert os.environ['GITHUB_REF']=='refs/heads/main'
+                  assert main['commit']['sha']==os.environ['GITHUB_SHA']
+              else:
+                  assert os.environ['GITHUB_EVENT_NAME']=='pull_request'
+          def filelist(record):
+              ident,run,size,digest,signature=record[:5]
+              data=gh('actions/artifacts/%d/zip'%ident,raw=True)
+              assert len(data)==size and 'sha256:'+hashlib.sha256(data).hexdigest()==digest
+              with zipfile.ZipFile(io.BytesIO(data)) as z:
+                  members=z.infolist()
+                  assert 0<len(members)<20000
+                  assert sum(t.file_size for t in members)<256*1024**2
+                  assert len(set(m.filename for m in members))==len(members)
+                  files=sorted([(t.filename,t.external_attr,t.file_size,hashlib.sha256(z.read(t)).hexdigest()) for t in members])
+              assert hashlib.sha256(json.dumps(files,separators=(',',':')).encode()).hexdigest()==signature
+              return files
+          def check_artifact(record,name):
+              ident,run,size,digest=record[:4]
+              assert isinstance(ident,int) and isinstance(run,int) and re.fullmatch('sha256:[0-9a-f]{64}',digest)
+              meta=gh('actions/artifacts/%d'%ident)
+              assert meta['id']==ident and meta['workflow_run']['id']==run and meta['name']==name
+              assert meta['size_in_bytes']==size and meta['digest']==digest and meta['expired'] is False
+              return meta['expires_at']
+          def durable(record):
+              tag=record[4]
+              assert re.fullmatch(r'vivoapk-acceptance-[0-9a-f]{7}',tag)
+              assert tag[-7:] not in ('64b61e8','47b1b29','e9d3d3d')
+              rel=gh('releases/tags/'+tag)
+              assert not rel['draft'] and rel['tag_name']==tag
+              asset,=[x for x in rel['assets'] if x['name']=='candidate.zip']
+              assert asset['state']=='uploaded' and asset['digest']==record[3] and asset['size']==record[2]
+          def main():
+              gate()
+              copies=inventory['copies']
+              keep=inventory['keep']
+              dupl=inventory['dupl']
+              assert len(copies)==26 and len(dupl)==10 and len(keep)==10
+              assert len(set(row[0] for row in copies+keep+dupl))==46
+              assert sum(r[2] for r in copies+dupl)==inventory['total']==1159193465
+              tv='vivoapk-tizen-unsigned'
+              native='vivoapk-native-candidate-linux-amd64'
+              saved={r[0]:(r,check_artifact(r,tv),filelist(r)) for r in keep}
+              for record in copies:
+                  retained,expiry,listing=saved[record[5]]
+                  assert retained[4]==record[4] and retained[0]!=record[0]
+                  assert check_artifact(record,tv)<=expiry
+                  assert filelist(record)==listing
+              for record in dupl:
+                  check_artifact(record,native)
+                  durable(record)
+              print('VERIFIED_TEMPORARY_COPIES',len(copies)+len(dupl),'ARCHIVE_BYTES',inventory['total'],flush=True)
+              gate()
+              if os.environ['GITHUB_EVENT_NAME']!='push':
+                  return
+              total=0
+              for record in copies+dupl:
+                  if len(record)==6:
+                      retained=saved[record[5]][0]
+                      assert check_artifact(record,tv)<=check_artifact(retained,tv)
+                  else:
+                      check_artifact(record,native)
+                      durable(record)
+                  subprocess.run(['gh','api','-X','DELETE',repo+'actions/artifacts/%d'%record[0]],check=True,stdout=subprocess.DEVNULL)
+                  total+=record[2]
+                  print('RETIRED_DUPLICATE',record[0],'PRESERVED',record[-1],flush=True)
+              for record in keep:
+                  check_artifact(record,tv)
+              for record in dupl:
+                  durable(record)
+              assert total==inventory['total']
+              print('PRESERVED_ALL_UNIQUE_OUTPUTS REMOVED_ARCHIVE_BYTES',total)
+          main()
+
+          PY
+  retire-copies:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'martaxi-boss'
+    needs: retire
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Recheck preserved outputs and retire only verified temporary copies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: *copies
