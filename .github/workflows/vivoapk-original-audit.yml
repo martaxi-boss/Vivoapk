@@ -65,7 +65,11 @@ jobs:
             echo '85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  ff.tgz.xz' | sha256sum -c -
             tar xJf ff.tgz.xz -C tool --strip-components=1 --no-same-owner
             rm -- ff.tgz.xz
-            PATH="$RUNNER_TEMP/tool/bin:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib" ./env/bin/python "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/probes"
+            # The 70-second control can end before the last menu action.
+            # Keep codec order and language markers, with new cues every 3s.
+            cp "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" short.py
+            ./env/bin/python "$GITHUB_WORKSPACE/.github/tests/original-audit/long_cues.py"
+            PATH="$RUNNER_TEMP/tool/bin:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib" ./env/bin/python long.py "$RUNNER_TEMP/probes"
           fi
           docker network create --internal --subnet=172.30.92.0/24 --gateway=172.30.92.1 originals
       - name: Configure fresh servers with no outside media, inspect views, details, episodes and channels

@@ -48,19 +48,21 @@ def observe(call):
    print('OBS',fmt,code,'selection-unconfirmed')
    playing()
    break
-  values=[]
+  values=[];light=[]
   for i in range(8):
    im=n.screenshot()
    if min(n.pixel_stats(im))>40:
     crop=im.crop(n.PLAYER_BOUNDS)
     if fmt=='mkv':value=n.ocr(crop,mkv=True)
     else:value=','.join(k for k,v in zip(('pt2','pt','en'),n.ocr(crop)) if v) or 'none'
+    field=crop.crop((crop.width//8,crop.height//2,crop.width*7//8,crop.height))
+    light.append(sum(field.convert('L').histogram()[180:]))
     values.append(value)
     if len(values)>=3 and len(set(values[-3:]))==1 and (value!='none' or code=='off' or i>=5):break
    time.sleep(.22)
   playing()
   final=values[-1] if len(values)>=3 and len(set(values[-3:]))==1 else 'inconclusive'
-  print('OBS',fmt,code,'samples',values,'observed',final,flush=True)
+  print('OBS',fmt,code,'samples',values,'observed',final,'light-pixels',light,flush=True)
   if final!='inconclusive':measured+=1
  print('SUMMARY',fmt,'stable observations',measured,'of',len(codes),flush=True)
  if measured!=len(codes):raise RuntimeError('incomplete measurements')
