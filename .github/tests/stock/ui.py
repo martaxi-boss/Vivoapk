@@ -202,7 +202,7 @@ def film_rect(im):
  return (max(0,int(left)),max(0,int(top)),min(im.width,int(left+480*scale)),min(im.height,int(top+270*scale)))
 def is_play(s):
  return s in ('play','resume','play from beginning','play from start') or any(s.startswith(word) for word in ('play from ','play s1','play next','play episode','play season','resume s1'))
-def open_item(tag):
+def open_item(tag,web=False):
  global PLAYER_BOUNDS,VIDEO_BOUNDS
  PLAYER_BOUNDS=None;VIDEO_BOUNDS=None
  # Search within the official web app. Use library cards as a fallback.
@@ -241,6 +241,12 @@ def open_item(tag):
   rect=film_rect(im)
   if rect is not None:
    observed=int(1000*(time.monotonic()-start));VIDEO_BOUNDS=rect
+   if web:
+    assert tag=='mkv' and im.width>im.height
+    assert choose(tree(),byid('player_view')) is None
+    if not any(event==b'web-video' for event,_ in web_lifecycle()):continue
+    print('ANDROID_WEB_PLAYER_COLOUR_FRAME=PASS',flush=True)
+    return
    node=find(byid('player_view'),7,'official native player view for frame');PLAYER_BOUNDS=bbox(node)
    print(f'PICTURE case={tag} video={tuple(VIDEO_BOUNDS)} native_view={tuple(PLAYER_BOUNDS)}',flush=True)
    assert im.width>im.height,'decoded picture is still in a portrait window'
@@ -327,7 +333,7 @@ def web_lifecycle():
  # This debug build forwards console messages to the WebView tag. Read only
  # fixed event labels from the synthetic page, never URLs, fields or log lines.
  raw=adb('shell',"logcat -d -b main -v epoch -s WebView:I | grep -F 'LAYOUT_PROBE '",check=False)
- return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped) (\d{13})\b',raw)
+ return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video) (\d{13})\b',raw)
 
 def navigation_evidence(where,history,signals):
  after=rotation_history()
@@ -436,6 +442,11 @@ if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  sh('input','keyevent','KEYCODE_BACK')
  time.sleep(.8)
 open_library(False)
+if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
+ assert os.environ.get('VIVOAPK_STAGE_MKV')=='1'
+ open_item('mkv',web=True)
+ back_from_player('WEB_MKV')
+ sys.exit(0)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  open_item("ordered")
  time.sleep(3)
