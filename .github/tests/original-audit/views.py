@@ -116,11 +116,16 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     if p.locator('input[type=password]:visible').count():break
     if p.get_by_text(re.compile('^(manual login|enter manually)$',re.I)).filter(visible=True).count():named('^(manual login|enter manually)$')
     elif p.get_by_text(user,exact=True).filter(visible=True).count():named('^'+user+'$')
+   p.wait_for_timeout(1300)
    field=p.locator('input[autocomplete=username]:visible, input#txtManualName:visible,input[type=text]:visible')
-   if field.count():field.first.fill(user)
-   secret=first('input[type=password]:visible')
-   secret.fill(pw);secret.press('Enter')
-   p.wait_for_timeout(2500);home();state('home')
+   if field.count() and field.first.is_editable():field.first.fill(user)
+   secret=first('input[type=password]:visible',8500)
+   secret.fill(pw);p.wait_for_timeout(400)
+   submit=p.locator('button[type=submit]:visible').filter(has_text=re.compile('sign in',re.I))
+   if submit.count():submit.first.click()
+   else:secret.press('Enter')
+   first('[data-type="CollectionFolder"]:visible',20000)
+   home();state('home')
   except Exception as e:
    print('LOGIN failed',type(e).__name__);state('login');raise SystemExit(4)
   def openlibrary(kind):
