@@ -1,4 +1,4 @@
-name: VivoAPK - Android - Start, Continue Watching and two exit controls
+name: VivoAPK - Android - Check resumed quality and two exit controls in isolation
 on:
   push:
     branches: ['test/android-resume-toolbar-47b1b29']
@@ -14,12 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {tilt: upright, media: native-mkv, variant: original, sdk: 35, app: restore}
+          - {tilt: upright, media: native-mp4, variant: original, sdk: 33, app: restore}
           - {tilt: upright, media: native-mkv, variant: original, sdk: 35, app: official}
           - {tilt: side, media: native-mkv, variant: original, sdk: 35, app: official}
-          - {tilt: locked-upright, media: native-mp4, variant: original, sdk: 35, app: official}
-          - {tilt: upright, media: native-mkv, variant: original, sdk: 35, app: restore}
-          - {tilt: upright, media: native-mp4, variant: original, sdk: 33, app: official}
-          - {tilt: side, media: native-mp4, variant: original, sdk: 33, app: official}
     env:
       TEST_APP: ${{ matrix.app }}
       TEST_SDK: ${{ matrix.sdk }}
@@ -49,21 +47,29 @@ jobs:
           git merge-base --is-ancestor "$source" HEAD
           test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree docs/CANDIDATO.json)"
           git worktree add --detach "$RUNNER_TEMP/candidate" "$source"
-          # Only the disposable hosted page changes. Pin both files so that
-          # a modified patch cannot introduce any other files into the test.
-          page=third_party/polyfin-core/internal/server/vivoapk-channels-web.js
-          patch="$GITHUB_WORKSPACE/.github/tests/android-turn/android-landscape.patch"
+          # Apply the two reviewed changes only in the temporary worktree.
+          src=third_party/polyfin-core/internal/server
+          page="$src/vivoapk-channels-web.js"
+          checks="$src/vivoapk_channels_web_test.go"
+          patches="$GITHUB_WORKSPACE/.github/tests/android-turn"
           cd "$RUNNER_TEMP/candidate"
           echo "3d54639a5a5c87686cc965b2e8d03ef0395c05fd5a91a1a58e1da5f03cc2a211  $page" | sha256sum -c -
-          if [[ "$TURN_VARIANT" = sensor ]]; then
-            git apply --include="$page" --whitespace=error "$patch"
-            test "$(git diff --name-only)" = "$page"
-            echo "315a361da81b4cbb2dbc4694847201d22acedf10f286b503251f1afe3b88c3af  $page" | sha256sum -c -
-            node --check "$page"
-          else
-            test "$TURN_VARIANT" = original
-            git diff --exit-code
-          fi
+          echo "62f22e288b2ced81c24c2af242e0c0bbff8dd5d93d657b04197bb6727f052768  $patches/resume-filter.patch" | sha256sum -c -
+          echo "24d6e8d89e904595fe7b7946bf97fcceaa1f43c9bfc0779944cd70836e0b7e3a  $patches/resume-rate.patch" | sha256sum -c -
+          for patch in "$patches/resume-rate.patch" "$patches/resume-filter.patch"; do
+            git apply --whitespace=error --include="$page" --include="$checks" "$patch"
+          done
+          echo "a54f8e5a3f8e3f13a6679dd5f8d315b9693047dcd70460e5ce16083eb382dc91  $page" | sha256sum -c -
+          echo "ee6195bf1e8ccdcad19e19bebad76e653de5767221f632deca9e5146c7d6e70b  $checks" | sha256sum -c -
+          test "$(git diff --name-only | wc -l)" = 2
+          node --check "$page"
+          python3 - "$checks" "$page" <<'PYTHON'
+          import sys, pathlib, subprocess
+          tests, page = [pathlib.Path(x).read_text() for x in sys.argv[1:]]
+          for name in ('scenario','groupHarness'):
+              script = tests.split('const '+name+' = '+chr(96))[1].split(chr(96))[0]
+              subprocess.run(['node','-e',script],input=page,text=True,check=True)
+          PYTHON
           cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
           go mod download
           go mod verify
@@ -194,6 +200,9 @@ jobs:
             exit 1
           fi
           grep -q 'SYNTHETIC_ORIGIN peak=1 ' "$log"
+          if test "$format" = MKV; then
+            test "$(grep -c 'ANDROID_QUALITY_INPUT mode=auto bitrate=2000000$' "$log")" -eq 3
+          fi
           grep -q '^LOGIN_STOCK_OK' "$log"
           grep -q '^ROUTE_PT_VISIBLE' "$log"
           test "$(grep -c '^EXIT_TOOLBAR_TAP ' "$log")" -eq 2
@@ -206,4 +215,4 @@ jobs:
               grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}=PASS$" "$log"
             done
           fi
-          echo "MEASUREMENT_COMPLETE $TURN_TEST $format sdk=$TEST_SDK variant=$TURN_VARIANT"
+          echo "MEASUREMENT_COMPLETE $TURN_TEST $format sdk=$TEST_SDK app=$TEST_APP"

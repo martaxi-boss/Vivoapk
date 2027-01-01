@@ -122,6 +122,9 @@ try:
  watch_back('HOME_FINAL')
  confirm_landscape('HOME_FINAL')
  find(square(lambda s:s.startswith(('my media','o meu conteudo','a minha biblioteca'))),15,'home')
+ raw=adb('shell',"logcat -d -b main -s WebView:I | grep -F 'RESUME_AGE '",check=False)
+ ages=[int(a) for a in re.findall(rb'RESUME_AGE (-?[0-9]+)',raw)]
+ print('PROBE_AGE_ON_RESUME_MS',ages,flush=True)
  print('ROUTES_COMPLETE',scenario,turn_case,variant,flush=True)
 finally:
  for key,val in zip(keys,original):sh('settings','put','global',key,val)
@@ -198,6 +201,22 @@ assert sdk in ('33','35') and shell('getprop', 'ro.build.version.sdk') == sdk"""
       signal('resume-card')
     }
     var w = innerWidth, h = innerHeight""")
+    # Sample the timing age in this synthetic page. Neither URL nor body
+    # nor stack/credentials is stored. Emit a bounded integer per tap.
+    js+="""
+;(function () {
+  if (location.hostname!=='127.0.0.1') return
+  addEventListener('click',function(e) {
+    var card=e.target.closest && e.target.closest('.vivoapkGroupCard[data-action="resume"]')
+    if (!card) return
+    var probes=performance.getEntriesByType('resource').filter(function(r) {
+      return r.initiatorType==='xmlhttprequest' && r.name.indexOf('/Playback/BitrateTest?')>0
+    })
+    var age=probes.length?Math.round(performance.now()-probes[probes.length-1].responseEnd):-1
+    console.info('RESUME_AGE '+age)
+  },true)
+})()
+"""
     layout.write_text(js)
     # Only numbers and fixed labels from the disposable loopback account.
     stage=(root/'stage_test.go').read_bytes()

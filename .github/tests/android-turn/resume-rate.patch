@@ -1,0 +1,136 @@
+diff --git a/third_party/polyfin-core/internal/server/vivoapk-channels-web.js b/third_party/polyfin-core/internal/server/vivoapk-channels-web.js
+index f322594..b9dc848 100644
+--- a/third_party/polyfin-core/internal/server/vivoapk-channels-web.js
++++ b/third_party/polyfin-core/internal/server/vivoapk-channels-web.js
+@@ -366,6 +366,7 @@
+   function leaveMobile() {
+     var state=mobile
+     mobile=null
++    forgetRate()
+     if (state) {
+       document.documentElement.removeAttribute('data-vivoapk-reverse')
+       releaseLandscape(state)
+@@ -458,7 +459,20 @@
+     var url=new window.URL(e.name)
+     if (url.origin===location.origin && /\/Playback\/BitrateTest$/.test(url.pathname)) return url.search
+   }
+-  function androidVideoRate(settings) {
++  // The pinned Web client's detectBitrate reuses its result for one hour.
++  // A later resume can see that same cap, with no second BitrateTest.
++  // Only extend a measurement already validated during playback of this
++  // item. Never extend the clock by resuming or persist playback history.
++  var priorRate=null
++  function forgetRate() {
++    var p=priorRate
++    priorRate=null
++    if (p) p.link.removeEventListener('change',forgetRate)
++  }
++  addEventListener('offline',forgetRate)
++  function androidVideoRate(settings,item,resume) {
++    var prior=priorRate
++    forgetRate()
+     var rate=settings.maxStreamingBitrate(false,'Video')
+     if (!settings.enableAutomaticBitrateDetection(false,'Video')) return
+     var link=window.navigator.connection,clock=window.performance
+@@ -476,11 +490,27 @@
+       var bytes={'?Size=500000':524288,'?Size=1000000':1048576,'?Size=3000000':4194304}[ownProbe(e)]
+       var elapsed=e.responseEnd-e.fetchStart,age=clock.now()-e.responseEnd
+       if (!bytes || e.encodedBodySize!==bytes || !(e.transferSize>0) ||
+-          !(elapsed>0 && age>=0 && age<60000) || (e.responseStatus && e.responseStatus!==200)) return
++          !(elapsed>0 && age>=0) || (e.responseStatus && e.responseStatus!==200)) return
++      var api=window.ApiClient
++      var user=api && typeof api.getCurrentUserId==='function' && api.getCurrentUserId()
++      var server=api && typeof api.serverId==='function' && api.serverId()
++      var watch=!!(user && server && item.Id && typeof link.addEventListener==='function' &&
++        typeof link.removeEventListener==='function' && window.navigator.onLine!==false)
++      if (age>=60000 && !(age<3600000 && watch && resume && prior &&
++          prior.item===item.Id && prior.user===user && prior.server===server &&
++          prior.end===e.responseEnd && prior.link===link && prior.hint===hint &&
++          prior.type===link.type && prior.network===link.effectiveType)) return
+       // Retain 30% headroom on observed throughput, count latency as well
+       // and never exceed the link hint or Jellyfin's signed integer limit.
+       var limit=Math.floor(Math.min(2147483647,hint*1000000,bytes*8000*0.7/elapsed))
+-      if (limit>rate) return limit
++      if (limit>rate) {
++        if (watch) {
++          priorRate={user:user,server:server,item:item.Id,link:link,hint:hint,end:e.responseEnd,
++            type:link.type,network:link.effectiveType}
++          link.addEventListener('change',forgetRate)
++        }
++        return limit
++      }
+       return
+     }
+   }
+@@ -506,7 +536,9 @@
+       var settings=this.appSettings,limit
+       try {
+         var item=options && options.items && options.items[0]
+-        if (item && (item.Type==='Movie' || item.Type==='Episode')) limit=androidVideoRate(settings)
++        if (item && (item.Type==='Movie' || item.Type==='Episode')) {
++          limit=androidVideoRate(settings,item,Number(options.startPositionTicks)>0)
++        } else forgetRate()
+       } catch (ignore) {}
+       if (!limit) return play.apply(this,arguments)
+       // The stock 2.7.3 plugin reads both preferences synchronously before
+@@ -524,6 +556,8 @@
+   }
+   function mobileFollow(force) {
+     if (suspended || typeof window==='undefined' || localTV) return
++    if (priorRate && (!window.ApiClient || typeof window.ApiClient.getCurrentUserId!=='function' ||
++        window.ApiClient.getCurrentUserId()!==priorRate.user)) forgetRate()
+     androidVideoPreferences()
+     if (!landscapeClient()) {
+       leaveMobile()
+diff --git a/third_party/polyfin-core/internal/server/vivoapk_channels_web_test.go b/third_party/polyfin-core/internal/server/vivoapk_channels_web_test.go
+index 0293e16..e0c73ef 100644
+--- a/third_party/polyfin-core/internal/server/vivoapk_channels_web_test.go
++++ b/third_party/polyfin-core/internal/server/vivoapk_channels_web_test.go
+@@ -188,6 +188,47 @@ for(const change of [{auto:false},{hint:0},{hint:Infinity},{hint:1},{saving:true
+   {type:'TvChannel'},{sample:{responseStatus:403}},{sample:{name:'https://other.invalid/Playback/BitrateTest?Size=1000000'}},
+   {sample:{encodedBodySize:1024}},{sample:{transferSize:0}},{sample:{responseEnd:500}},
+   {sample:{responseEnd:42000},now:42002}]) assert.equal(nativeQuality(change),175000)
++// Recreate one valid measurement, then the Web cache hit on resume.
++function replayQuality(change={}) {
++  const s=start(),w=s.win, observers=new Set()
++  let now=1100,auto=true
++  w.URL=URL;s.loc.origin='https://fixture.invalid'
++  const sample={name:'https://fixture.invalid/Playback/BitrateTest?Size=1000000',
++    initiatorType:'xmlhttprequest',responseStatus:200,fetchStart:500,
++    responseEnd:1000,encodedBodySize:1048576,transferSize:1048876}
++  w.performance={now:()=>now,getEntriesByType:()=>[sample]}
++  const link=w.navigator.connection={downlinkMax:2,type:'wifi',effectiveType:'4g',
++    addEventListener:(k,fn)=>observers.add(fn),removeEventListener:(k,fn)=>observers.delete(fn)}
++  const settings={enableAutomaticBitrateDetection:()=>auto,maxStreamingBitrate:()=>175000}
++  w.NativePlayer={}
++  w.ExoPlayer={id:'exoplayer',appSettings:settings,_nativePlayer:w.NativePlayer,
++    play(){return this.appSettings.maxStreamingBitrate(false,'Video')}}
++  s.login()
++  const item={Type:'Movie',Id:'movie'}
++  const play=t=>w.ExoPlayer.play({items:[item],startPositionTicks:t})
++  assert.equal(play(0),2000000)
++  now=change.now||85000
++  if(change.switch)for(const f of observers)f()
++  if(change.offline)s.emit('offline')
++  if(change.save)link.saveData=true
++  if(change.network)link.effectiveType='3g'
++  if(change.manual)auto=false
++  if(change.item)item.Id='other'
++  if(change.account)w.ApiClient.getCurrentUserId=()=> 'other'
++  if(change.server)w.ApiClient.serverId=()=> 'other'
++  if(change.logout){s.logout();s.login()}
++  if(change.newProbe)sample.responseEnd=1400
++  if(change.failed)sample.responseStatus=503
++  const result=play(change.restart?0:100000000)
++  assert.equal(w.ExoPlayer.appSettings,settings)
++  assert.ok(observers.size<=1)
++  if(change.expire){now=3601000;return play(120000000)}
++  return result
++}
++assert.equal(replayQuality(),2000000)
++for(const key of ['switch','offline','save','manual','network','item','account','server','logout',
++  'newProbe','failed','restart','expire'])assert.equal(replayQuality({[key]:true}),175000,key)
++console.log('VIVOAPK_ANDROID_RESUME_RATE=PASS')
+ // Register once on the Android shell, never on a desktop or Apple host.
+ for (const app of ['android','browser','ios']) {
+   const s=start({app,portrait:false}),w=s.win,events=new Set()
