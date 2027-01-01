@@ -108,6 +108,7 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    p.wait_for_timeout(2250)
    print('BACK',kind,how,route(),'active',bool(active()),'events',events[-6:]);events.clear()
    state(kind+'-back')
+   assert not active()
   try:
    p.goto(base+'/web/index.html',wait_until='domcontentloaded')
    for _ in range(20):
@@ -169,8 +170,10 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
      p.evaluate('history.back()');p.wait_for_timeout(1920);state('second-back-'+kind)
      if kind=='livetv' and 'livetv' in route():
       card(channels[0],'resume');p.wait_for_timeout(1750);state('tv-button')
-      if 'video' not in route() and not active():play()
+      # The channel overlay is itself Play. Loading the live stream can
+      # finish after the menu is drawn. Wait for moving frames directly.
       playing('tv-button')
+      assert 'livetv' in route()
    except Exception as e:
     failures.append(kind)
     print('RESULT',kind,'failed',type(e).__name__);state('failed-'+kind)
@@ -212,7 +215,9 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    def movie_position():
     entry=call('/Items/'+movies[0]['Id'],params={'UserId':uid},quiet=True) or call('/Users/'+uid+'/Items/'+movies[0]['Id'],quiet=True)
     return round((entry.get('UserData',{}).get('PlaybackPositionTicks') or 0)/1e7,2)
-   print('RESUME before-start-over',movie_position())
+   point=movie_position()
+   print('RESUME before-start-over',point)
+   assert point>=240
    restart=p.locator('button.btnReplay[data-action=play]:visible').first
    if restart.count():
     restart.click()
@@ -224,6 +229,8 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     playing('restart-seek','begin')
    p.wait_for_timeout(1700)
    print('RESUME after-start-over',movie_position(),'in-row',any(v.get('Type')=='Movie' for v in items('/UserItems/Resume',MediaTypes='Video')))
+   goes_home();p.reload(wait_until='domcontentloaded');p.wait_for_timeout(4100)
+   state('home-after-restart')
   except Exception as e:
    print('RESULT restart failed',type(e).__name__);failures.append('restart')
   print('SUMMARY',len(failures),'routes missing',failures)
