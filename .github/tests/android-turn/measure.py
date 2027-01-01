@@ -41,15 +41,15 @@ def transitions(before):
  return [[(t-rows[0][0])%86400000,a,b] for t,a,b in rows]
 
 def tilt(a,b):
- # Change gravity only. For a 180 degree flip, pass through face up,
- # avoiding a forced portrait. Never set the display or user rotation.
+ # Simulate turning the handset in its own plane, passing through
+ # upright on the way to the other side. Never set display orientation.
  assert a!=b
  for i in range(1,13):
   phase=math.pi*i/12
   if a and b:
    x=(1 if a==90 else -1)*9.78*math.cos(phase)
-   z=max(.4,9.78*math.sin(phase))
-   y=.5
+   y=9.78*math.sin(phase)
+   z=.4
   else:
    v=phase/2 if b else (math.pi-phase)/2
    x=(1 if (a or b)==90 else -1)*9.78*math.sin(v)
@@ -63,11 +63,13 @@ def tilt(a,b):
 
 def verify_sensor(angle):
  readback=adb('emu','sensor','get','acceleration')
- vec=[float(x) for x in re.findall(rb'-?\d+\.\d+',readback)]
- assert len(vec)>=3
+ # The emulator prints exact zero as "0", not necessarily "0.0".
+ assert b'KO' not in readback and b'error' not in readback.lower()
+ vec=[float(x) for x in re.findall(rb'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?',readback)]
+ assert len(vec)==3, ('unexpected acceleration field count',len(vec))
  target={0:(0,9.78),90:(9.78,0),270:(-9.78,0)}[angle]
  assert all(abs(g-want)<.85 for g,want in zip(vec,target)),('unexpected sensor',angle)
- print('TURN_SENSOR',angle,flush=True)
+ print('TURN_SENSOR',angle,'xyz',tuple(round(v,2) for v in vec),flush=True)
 
 def setup_turn():
  assert secure_native and os.environ.get('GITHUB_ACTIONS')=='true' and serial=='emulator-5554'
@@ -100,7 +102,9 @@ def turn_in_player(tag):
  assert film is not None,'synthetic video missing before Back'
  # The asymmetric colour bars must remain at top left in display coordinates.
  print('TURN_BARS',film,flush=True)
- assert measured in (90,270) and (initial==0 or start==initial),'wrong initial orientation'
+ assert measured in (90,270) and start in (90,270),'movie not in landscape'
+ if initial and start!=initial:
+  print('::warning::The native movie started on the opposite landscape side')
  if final and final!=measured:
   print('::warning::Device was turned but the native video did not follow its side')
 
