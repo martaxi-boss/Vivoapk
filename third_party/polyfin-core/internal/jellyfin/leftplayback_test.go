@@ -223,14 +223,15 @@ func TestAStopAloneCanConfirmANewPlaybackInfo(t *testing.T) {
 		return p.ask(t, p.token, p.movie, profile, nil).PlaySessionId
 	}
 	started := offer()
-	reportPlayback(t, p.testServer, p.token, "/Sessions/Playing", map[string]any{"ItemId": p.movie, "PlaySessionId": started})
+	tr := tracking{testServer: p.testServer, token: p.token}
+	tr.report(t, "/Sessions/Playing", map[string]any{"ItemId": p.movie, "PlaySessionId": started})
 	skipped, selected := offer(), offer()
 	if started == "" || skipped == "" || selected == "" || started == skipped || skipped == selected {
 		t.Fatal("expected three play sessions")
 	}
 	stop := func(session string, at int64) {
 		t.Helper()
-		reportPlayback(t, p.testServer, p.token, "/Sessions/Playing/Stopped", map[string]any{
+		tr.report(t, "/Sessions/Playing/Stopped", map[string]any{
 			"ItemId": p.movie, "PlaySessionId": session, "PositionTicks": at * 10_000_000,
 		})
 	}
