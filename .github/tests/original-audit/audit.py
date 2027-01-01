@@ -108,7 +108,9 @@ if poly:
  post('/admin/api/scopes/shared/iptv',{'name':'Example','kind':'m3u','url':source+'/all.m3u','options':{'liveTv':True,'movies':True,'series':True,'enrichment':False}})
 else:
  for _ in range(60):
-  if client.get(base+'/Startup/User',timeout=6,allow_redirects=False).status_code==200:break
+  try:
+   if client.get(base+'/Startup/User',timeout=6,allow_redirects=False).status_code==200:break
+  except requests.RequestException:pass
   time.sleep(1)
  else:raise RuntimeError('wizard not ready')
  post('/Startup/Configuration',{'ServerName':'Example','UICulture':'en-US','MetadataCountryCode':'US','PreferredMetadataLanguage':'en'})

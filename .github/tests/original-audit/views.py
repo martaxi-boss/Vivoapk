@@ -98,7 +98,7 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    if kind.startswith('continue') and a[0][0]<240:raise RuntimeError('resume-reset')
    if seek:
     # Use the normal seekable media control. The original client reports progress.
-    p.evaluate("""t=>{let v=[...document.querySelectorAll('video')].find(v=>v.videoWidth&&!v.paused); if(v&&v.duration>360)v.currentTime=t}""",734 if seek=="end" else 244)
+    p.evaluate("""t=>{let v=[...document.querySelectorAll('video')].find(v=>v.videoWidth&&!v.paused); if(v&&v.duration>360)v.currentTime=t}""",734 if seek=="end" else 1 if seek=="begin" else 244)
     p.wait_for_timeout(2200)
     print('POSITION',kind,active())
    p.mouse.move(70,50)
@@ -167,6 +167,10 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     playing(kind,kind!='livetv')
     if 'details' in route():
      p.evaluate('history.back()');p.wait_for_timeout(1920);state('second-back-'+kind)
+     if kind=='livetv' and 'livetv' in route():
+      card(channels[0],'resume');p.wait_for_timeout(1750);state('tv-button')
+      if 'video' not in route() and not active():play()
+      playing('tv-button')
    except Exception as e:
     failures.append(kind)
     print('RESULT',kind,'failed',type(e).__name__);state('failed-'+kind)
@@ -202,6 +206,26 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     failures.append('button-'+kind)
     print('RESULT',kind,'overlay failed',type(e).__name__);state('button-'+kind)
     goes_home()
+  try:
+   goes_home();p.reload(wait_until='domcontentloaded');p.wait_for_timeout(3600)
+   card(movies[0]);p.wait_for_timeout(2000)
+   def movie_position():
+    entry=call('/Items/'+movies[0]['Id'],params={'UserId':uid},quiet=True) or call('/Users/'+uid+'/Items/'+movies[0]['Id'],quiet=True)
+    return round((entry.get('UserData',{}).get('PlaybackPositionTicks') or 0)/1e7,2)
+   print('RESUME before-start-over',movie_position())
+   restart=p.locator('button.btnReplay[data-action=play]:visible').first
+   if restart.count():
+    restart.click()
+    print('BTN restart play')
+    playing('restart')
+   else:
+    print('BTN restart via manual seek')
+    play()
+    playing('restart-seek','begin')
+   p.wait_for_timeout(1700)
+   print('RESUME after-start-over',movie_position(),'in-row',any(v.get('Type')=='Movie' for v in items('/UserItems/Resume',MediaTypes='Video')))
+  except Exception as e:
+   print('RESULT restart failed',type(e).__name__);failures.append('restart')
   print('SUMMARY',len(failures),'routes missing',failures)
   b.close()
   if failures:raise SystemExit(5)
