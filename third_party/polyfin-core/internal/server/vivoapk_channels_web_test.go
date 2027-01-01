@@ -188,6 +188,88 @@ for(const change of [{auto:false},{hint:0},{hint:Infinity},{hint:1},{saving:true
   {type:'TvChannel'},{sample:{responseStatus:403}},{sample:{name:'https://other.invalid/Playback/BitrateTest?Size=1000000'}},
   {sample:{encodedBodySize:1024}},{sample:{transferSize:0}},{sample:{responseEnd:500}},
   {sample:{responseEnd:42000},now:42002}]) assert.equal(nativeQuality(change),175000)
+// Real 2.7.3 selection contract. The original player's isEnabled and SyncPlay
+// checks run first. Do not write a preference or call play to pick a player.
+function chooseOnAndroid(change={}) {
+  const s=start({mode:change.tv?'tv':'mobile',app:change.ios?'ios':'android'})
+  const w=s.win
+  s.loc.protocol=change.protocol||'https:'
+  w.NativePlayer={}
+  w.HTMLVideoElement=class {}
+  if (!change.noMedia) w.MediaSource=class {}
+  let calls=0
+  const web={id:'htmlvideoplayer',isLocalPlayer:!change.remote,play(){assert.fail()},
+    canPlayMediaType:kind=>kind==='Video'&&!change.disabled}
+  const p=w.ExoPlayer={id:'exoplayer',_nativePlayer:w.NativePlayer,appSettings:{},play(){assert.fail()},
+    playbackManager:{getPlayers(){if(change.error)throw Error('missing');return change.missing?[p]:[p,web]}},
+    canPlayItem(item,opts){calls++;assert.equal(this,p);return !change.off&&opts.fullscreen}}
+  s.login()
+  const method=p.canPlayItem
+  s.follow()
+  assert.equal(p.canPlayItem,method)
+  if(change.left)s.emit('pagehide')
+  const item=Object.freeze({Id:'42',Type:change.type||'Movie',MediaType:change.audio?'Audio':'Video'})
+  const result=p.canPlayItem(item,Object.freeze({fullscreen:!change.small}))
+  assert.equal(calls,1)
+  return result
+}
+for(const type of ['Movie','Episode','TvChannel']) assert.equal(chooseOnAndroid({type}),false)
+for(const opts of [{noMedia:true},{tv:true},{ios:true},{remote:true},{disabled:true},{error:true},
+    {protocol:'http:'},{missing:true},{audio:true},{left:true}])assert.equal(chooseOnAndroid(opts),true)
+for(const opts of [{off:true},{small:true}])assert.equal(chooseOnAndroid(opts),false)
+console.log('VIVOAPK_ANDROID_LANDSCAPE_PLAYER=PASS')
+// Register once on the Android shell, never on a desktop or Apple host.
+for (const app of ['android','browser','ios']) {
+  const s=start({app,portrait:false}),w=s.win,events=new Set()
+  w.DeviceMotionEvent=class {}
+  w.addEventListener=(name,fn)=>{if(name==='devicemotion')events.add(fn)}
+  w.removeEventListener=(name,fn)=>{if(name==='devicemotion')events.delete(fn)}
+  s.loc.protocol='https:'
+  s.emit('pagehide');s.emit('pageshow');s.login()
+  assert.equal(events.size,app==='android'?1:0)
+  if(app!=='android')continue
+  const initial=s.calls.length
+  const tilt=(x,y)=>{for(const fn of events)fn({accelerationIncludingGravity:{x,y}})}
+  tilt(0,9.8);tilt(0,0);tilt(null,7)
+  assert.equal(s.calls.length,initial)
+  tilt(9.8,0);tilt(9.8,0);tilt(9,4)
+  assert.deepEqual(s.calls.slice(initial),['on'])
+  tilt(8,5);tilt(0,9.8);tilt(0,9.8)
+  assert.deepEqual(s.calls.slice(initial),['on','on'])
+  tilt(-9.8,0);tilt(0,9.8)
+  assert.deepEqual(s.calls.slice(initial),['on','on','on','on'])
+  s.emit('pagehide');assert.equal(events.size,0)
+}
+function webQuality(change={}) {
+  const s=start({portrait:false}),w=s.win
+  const origin='https://fixture.invalid',id='1'.repeat(32),path='/Items/'+id+'/PlaybackInfo'
+  Object.assign(s.loc,{protocol:'https:',origin,href:origin+'/web/'})
+  const settings={maxStreamingBitrate(){return 175000},enableAutomaticBitrateDetection(){return !change.manual}}
+  w.URL=URL;w.NativePlayer={};w.HTMLVideoElement=class {};w.MediaSource=class {}
+  w.navigator.connection={downlinkMax:2,saveData:change.saving}
+  w.performance={now(){return 1100},getEntriesByType(){return [{
+    name:origin+'/Playback/BitrateTest?Size=1000000',initiatorType:'xmlhttprequest',
+    responseStatus:200,fetchStart:500,responseEnd:1000,encodedBodySize:1048576,transferSize:1048876
+  }]}}
+  w.XMLHttpRequest=class {open(){} send(body){return body}}
+  const web={id:'htmlvideoplayer',isLocalPlayer:true,play(){},canPlayMediaType(){return true}}
+  const p=w.ExoPlayer={id:'exoplayer',appSettings:settings,_nativePlayer:w.NativePlayer,play(){},
+    playbackManager:{getPlayers(){return [p,web]}},canPlayItem(){return true}}
+  s.login()
+  assert.equal(p.canPlayItem({Id:id,MediaType:'Video',Type:change.type||'Movie'},{fullscreen:true}),false)
+  const xhr=new w.XMLHttpRequest()
+  xhr.open(change.method||'POST',(change.foreign?'https://other.invalid':origin)+(change.other?path.replace(id,'2'.repeat(32)):path))
+  if(change.reopen)xhr.open('POST','/Users')
+  if(change.left)s.emit('pagehide')
+  if(change.manualAfter)settings.enableAutomaticBitrateDetection=()=>false
+  const body=change.reversed?'{"DeviceProfile":{"MaxStreamingBitrate":120000000},"MaxStreamingBitrate":175000}':
+    '{"MaxStreamingBitrate":175000,"StartTimeTicks":99999999999999999,"DeviceProfile":{"Name":"fixture","MaxStreamingBitrate":120000000}}'
+  assert.equal(xhr.send(body),Object.keys(change).length?body:body.replace('175000','2000000'))
+}
+webQuality()
+for (const c of [{manual:true},{saving:true},{type:'TvChannel'},{foreign:true},{other:true},
+  {method:'GET'},{reopen:true},{left:true},{manualAfter:true},{reversed:true}])webQuality(c)
+console.log('VIVOAPK_ANDROID_TILT_AND_WEB_QUALITY=PASS')
 function size(s,portrait){
   s.win.innerWidth=portrait?390:844;s.win.innerHeight=portrait?844:390
   s.emit('resize')

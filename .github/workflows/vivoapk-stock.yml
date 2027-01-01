@@ -130,6 +130,8 @@ jobs:
               grep -q 'SYNTHETIC_OFFICIAL_SESSION method=Transcode$' "$log"
               grep -Eq 'WEB_PT_READ index=25 window=true status=200 parsed=true sec=[0-9]+ events=[1-9][0-9]* pt=[1-9][0-9]* active=[1-9][0-9]*$' "$log"
             elif test "$VIVOAPK_WEB_CASE" = auto; then
+              grep -q '^ANDROID_SENSOR_SYSTEM_MEASURED=PASS$' "$log"
+              grep -q '^ANDROID_SENSOR_CONTENT_MEASURED=PASS$' "$log"
               grep -q '^ANDROID_SENSOR_SYSTEM_SWEEP=PASS$' "$log"
               grep -q '^ANDROID_SENSOR_CONTENT_SWEEP=PASS$' "$log"
               grep -q '^ANDROID_SENSOR_CONTENT_STEP=PASS$' "$log"

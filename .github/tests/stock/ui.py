@@ -387,7 +387,7 @@ def web_lifecycle():
  # This debug build forwards console messages to the WebView tag. Read only
  # fixed event labels from the synthetic page, never URLs, fields or log lines.
  raw=adb('shell',"logcat -d -b main -v epoch -s WebView:I | grep -F 'LAYOUT_PROBE '",check=False)
- return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone|web-dom-pt|web-cue-pt|web-side|web-upright|web-request|web-inclined) (\d{13})\b',raw)
+ return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone|web-dom-pt|web-cue-pt|web-side|web-upright|web-inclined) (\d{13})\b',raw)
 
 def navigation_evidence(where,history,signals):
  after=rotation_history()
@@ -464,36 +464,41 @@ def exercise_auto_rotation():
    fields=re.findall(r'((?:mLastOrientation|mCurrentAppOrientation|mRotation|mLastSensorRotation|mLastOrientationSource|mUserRotationMode|mProposedRotation|mPredictedRotation|mCurrentOrientation)=(?:SCREEN_ORIENTATION_[A-Z_]+|USER_ROTATION_[A-Z_]+|ROTATION_\d+|-?\d+)\b)',raw)
    print('ANDROID_WINDOW_STATE',stage,fields[:12],flush=True)
   failed=[]
+  # Send intermediate sensor values in BOTH directions. Jumping straight
+  # to the side releases the native lock while the last OS proposal can
+  # still be portrait. Preserve that independent edge case below.
+  angles=('4.90:8.49:0.4','6.93:6.93:0.4','8.49:4.90:0.4')
+  def sweep(mode,values):
+   if mode=='step':return
+   for angle in values:
+    reply=adb('emu','sensor','set','acceleration',angle)
+    assert b'KO' not in reply and b'error' not in reply.lower()
+    time.sleep(.09)
+    if mode=='measured':
+     time.sleep(.42)
+     snapshot(angle)
   for mode in ('measured','sweep','step'):
    signals=web_lifecycle()
    counts=layout_counts()
    if mode=='measured':snapshot('initial')
+   sweep(mode,angles)
    move('9.78:0.5:0.4')
    if mode=='measured':snapshot('side')
-   if mode!='step':
-    # Turn through 30, 45 and 60 degrees. SmartOrientationListener
-    # releases inside the first 20 degrees. Step below deliberately
-    # skips every intermediate motion event, as in the original probe.
-    for angle in ('8.49:4.90:0.4','6.93:6.93:0.4','4.90:8.49:0.4'):
-     reply=adb('emu','sensor','set','acceleration',angle)
-     assert b'KO' not in reply and b'error' not in reply.lower()
-     time.sleep(.09)
-     if mode=='measured':
-      time.sleep(.42)
-      snapshot(angle)
+   sweep(mode,reversed(angles))
    move('0.5:9.78:0.4')
    if mode=='measured':snapshot('upright')
    after=rotation_history()
    assert history[-1] in after
    rotations=[row[1:] for row in after if row not in history]
    history=after
-   timeline=[(event.decode(),int(stamp)) for event,stamp in web_lifecycle() if (event,stamp) not in signals and event in (b'web-side',b'web-upright',b'web-request',b'web-inclined',b'portrait',b'landscape',b'turned',b'wide')]
+   timeline=[(event.decode(),int(stamp)) for event,stamp in web_lifecycle() if (event,stamp) not in signals and event in (b'web-side',b'web-upright',b'web-inclined',b'portrait',b'landscape',b'turned',b'wide')]
    print('ANDROID_SENSOR_TRACE',mode,[(event,stamp-timeline[0][1]) for event,stamp in timeline[:20]],flush=True)
    seen=[event.encode() for event,_ in timeline if event in ('web-side','web-upright')]
    wide,turned,narrow,clipped=[b-a for a,b in zip(counts,layout_counts())]
    print('ANDROID_SENSOR_EVENTS',mode,rotations,flush=True)
    print('ANDROID_SENSOR_WEB',mode,seen,'wide',wide,'turned',turned,'narrow',narrow,'clipped',clipped,flush=True)
    assert b'web-side' in seen and b'web-upright' in seen[seen.index(b'web-side')+1:]
+   if mode!='step':assert sum(event=='web-inclined' for event,stamp in timeline)>=2
    # Both cases require a full landscape document throughout, including
    # frames fitted to a portrait system window, and a landscape window at
    # both endpoints. Report any intermediate OS rotation separately.

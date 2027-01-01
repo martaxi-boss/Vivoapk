@@ -30,19 +30,6 @@
     // Report only a transition in this disposable emulator. This observes
     // the sensor independently and must never request fullscreen.
     var across = false, previous = ''
-    // Record calls made by the unmodified hosted page. Forward the same
-    // arguments synchronously and never request an orientation in this probe.
-    document.addEventListener('timeupdate', function watch(e) {
-      var shell = window.NativeShell
-      if (e.target.tagName !== 'VIDEO' || !shell || typeof shell.enableFullscreen !== 'function') return
-      document.removeEventListener('timeupdate', watch, true)
-      var original = shell.enableFullscreen
-      shell.enableFullscreen = function () {
-        var result = original.apply(this, arguments)
-        report('web-request')
-        return result
-      }
-    }, true)
     window.addEventListener('devicemotion', function (e) {
       var g = e.accelerationIncludingGravity
       if (!g) return
