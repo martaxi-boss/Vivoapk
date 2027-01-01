@@ -29,10 +29,27 @@
   if (location.protocol === 'https:') {
     // Report only a transition in this disposable emulator. This observes
     // the sensor independently and must never request fullscreen.
-    var across = false
+    var across = false, previous = ''
+    // Record calls made by the unmodified hosted page. Forward the same
+    // arguments synchronously and never request an orientation in this probe.
+    document.addEventListener('timeupdate', function watch(e) {
+      var shell = window.NativeShell
+      if (e.target.tagName !== 'VIDEO' || !shell || typeof shell.enableFullscreen !== 'function') return
+      document.removeEventListener('timeupdate', watch, true)
+      var original = shell.enableFullscreen
+      shell.enableFullscreen = function () {
+        var result = original.apply(this, arguments)
+        report('web-request')
+        return result
+      }
+    }, true)
     window.addEventListener('devicemotion', function (e) {
       var g = e.accelerationIncludingGravity
       if (!g) return
+      var sector = Math.abs(g.y) < Math.abs(g.x) * .4 ? 'side' :
+        Math.abs(g.y) > Math.abs(g.x) * 2 ? 'up' : 'inclined'
+      if (sector === 'inclined' && previous !== sector) report('web-inclined')
+      previous = sector
       if (!across && Math.abs(g.x) > 8 && Math.abs(g.y) < 2) {
         across = true
         report('web-side')

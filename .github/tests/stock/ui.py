@@ -387,7 +387,7 @@ def web_lifecycle():
  # This debug build forwards console messages to the WebView tag. Read only
  # fixed event labels from the synthetic page, never URLs, fields or log lines.
  raw=adb('shell',"logcat -d -b main -v epoch -s WebView:I | grep -F 'LAYOUT_PROBE '",check=False)
- return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone|web-dom-pt|web-cue-pt|web-side|web-upright) (\d{13})\b',raw)
+ return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone|web-dom-pt|web-cue-pt|web-side|web-upright|web-request|web-inclined) (\d{13})\b',raw)
 
 def navigation_evidence(where,history,signals):
  after=rotation_history()
@@ -458,11 +458,19 @@ def exercise_auto_rotation():
  try:
   sh('settings','put','system','accelerometer_rotation','1')
   assert sh('settings','get','system','accelerometer_rotation').strip()==b'1'
-  for mode in ('sweep','step'):
+  def snapshot(stage):
+   # Restrict the disposable emulator's WindowManager report to enums.
+   raw=sh('dumpsys','window','displays').decode(errors='ignore')
+   fields=re.findall(r'((?:mLastOrientation|mCurrentAppOrientation|mRotation|mLastSensorRotation|mLastOrientationSource|mUserRotationMode|mProposedRotation|mPredictedRotation|mCurrentOrientation)=(?:SCREEN_ORIENTATION_[A-Z_]+|USER_ROTATION_[A-Z_]+|ROTATION_\d+|-?\d+)\b)',raw)
+   print('ANDROID_WINDOW_STATE',stage,fields[:12],flush=True)
+  failed=[]
+  for mode in ('measured','sweep','step'):
    signals=web_lifecycle()
    counts=layout_counts()
+   if mode=='measured':snapshot('initial')
    move('9.78:0.5:0.4')
-   if mode=='sweep':
+   if mode=='measured':snapshot('side')
+   if mode!='step':
     # Turn through 30, 45 and 60 degrees. SmartOrientationListener
     # releases inside the first 20 degrees. Step below deliberately
     # skips every intermediate motion event, as in the original probe.
@@ -470,12 +478,18 @@ def exercise_auto_rotation():
      reply=adb('emu','sensor','set','acceleration',angle)
      assert b'KO' not in reply and b'error' not in reply.lower()
      time.sleep(.09)
+     if mode=='measured':
+      time.sleep(.42)
+      snapshot(angle)
    move('0.5:9.78:0.4')
+   if mode=='measured':snapshot('upright')
    after=rotation_history()
    assert history[-1] in after
    rotations=[row[1:] for row in after if row not in history]
    history=after
-   seen=[event for event,stamp in web_lifecycle() if (event,stamp) not in signals and event in (b'web-side',b'web-upright')]
+   timeline=[(event.decode(),int(stamp)) for event,stamp in web_lifecycle() if (event,stamp) not in signals and event in (b'web-side',b'web-upright',b'web-request',b'web-inclined',b'portrait',b'landscape',b'turned',b'wide')]
+   print('ANDROID_SENSOR_TRACE',mode,[(event,stamp-timeline[0][1]) for event,stamp in timeline[:20]],flush=True)
+   seen=[event.encode() for event,_ in timeline if event in ('web-side','web-upright')]
    wide,turned,narrow,clipped=[b-a for a,b in zip(counts,layout_counts())]
    print('ANDROID_SENSOR_EVENTS',mode,rotations,flush=True)
    print('ANDROID_SENSOR_WEB',mode,seen,'wide',wide,'turned',turned,'narrow',narrow,'clipped',clipped,flush=True)
@@ -486,8 +500,9 @@ def exercise_auto_rotation():
    assert wide>=3 and narrow==clipped==0
    uninterrupted=not turned and not any(b in ('0','180') for _,b in rotations)
    print('ANDROID_SENSOR_SYSTEM_'+mode.upper()+'='+('PASS' if uninterrupted else 'FAIL'),flush=True)
-   if mode=='sweep': assert uninterrupted,'OS rotated while turning through intermediate angles'
+   if mode!='step' and not uninterrupted:failed.append(mode)
    print('ANDROID_SENSOR_CONTENT_'+mode.upper()+'=PASS',flush=True)
+  assert not failed,('OS rotated while turning through intermediate angles',failed)
  finally:
   sh('settings','put','system','accelerometer_rotation',prior.decode())
 
