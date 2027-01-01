@@ -92,8 +92,9 @@ public final class ScreenAction extends Instrumentation {
    }
   }
   if(button==null)return "no-caption-button-other-controls-"+sawControls;
-  click(button);long end=now()+6200;boolean off=false,pt=false,en=false;
+  click(button);sleep(280);long end=now()+10500;boolean off=false,pt=false,en=false;
   int scrolls=0;boolean firstPage=false;
+  Rect previousOff=null;
   while(now()<end){
    ns=nodes();AccessibilityNodeInfo selected=null;
    AccessibilityNodeInfo list=null;int portuguese=0;
@@ -101,10 +102,22 @@ public final class ScreenAction extends Instrumentation {
    for(AccessibilityNodeInfo n:ns){String k=kind(n);off|="off".equals(k);pt|="pt".equals(k);en|="en".equals(k);if("pt".equals(k))portuguese++;
     if(selected==null && (wanted.equals(k) || ("pt2".equals(wanted) && "pt".equals(k) && portuguese==2)))selected=n;}
    if(off && (pt||en))firstPage=true;
-   if(selected!=null && (firstPage || list!=null)){click(selected);return "selected-"+wanted+"-via-native-popup";}
+   if(selected!=null && (firstPage || list!=null)){
+    // Returning from a lower language can recycle the first cell while
+    // the popup scrolls. Read Off from two distinct accessibility trees
+    // at the same bounds. Do not retain or refresh a recycled row.
+    if("off".equals(wanted)){
+     Rect row=new Rect();selected.getBoundsInScreen(row);
+     if(row.isEmpty() || !row.equals(previousOff)){
+      previousOff=row;sleep(320);continue;
+     }
+    }
+    click(selected);return "selected-"+wanted+"-via-native-popup";
+   }
+   previousOff=null;
    if(list!=null && scrolls<6 && (en||pt||off)){
     list.performAction("off".equals(wanted)||"en".equals(wanted) ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
-    scrolls++;sleep(380);
+    scrolls++;sleep(520);
    }
    sleep(60);
   }

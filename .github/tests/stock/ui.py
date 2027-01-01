@@ -285,11 +285,18 @@ def verify_visible(code):
 def hosted_menu():
  web=Path(os.environ['VIVOAPK_STAGE_WEB'])
  source=Path(os.environ['VIVOAPK_REPO'])/'third_party/polyfin-core/internal/server'
+ mode=os.environ.get('VIVOAPK_QUALITY_CASE','')
  html=(web/'index.html').read_text()
  scripts='<script src="polyfin.js"></script>'
  for name,file in [('vivoapkChannelsOnly','vivoapk-channels-web.js'),('vivoapkWebText','vivoapk-text-web.js')]:
   scripts+='<script id="'+name+'">'+(source/file).read_text()+'</script>'
  probe=Path(__file__).with_name('check_layout.js').read_text()
+ if mode:
+  assert mode in ('auto','4m','175k')
+  # The network hint and preferences only exist in the disposable emulator.
+  prefs=Path(__file__).with_name('network_fixture.js').read_text().replace('MODE_TAG',mode)
+  assert '</script' not in prefs.lower() and '<head>' in html
+  html=html.replace('<head>','<head><script>'+prefs+'</script>',1)
  assert '</script' not in probe.lower()
  scripts+='<script id="test-only-layout">'+probe+'</script>'
  if 'vivoapkChannelsOnly' not in html:
@@ -475,6 +482,17 @@ def observe_mkv(code):
 
 open_item("mkv")
 time.sleep(3)
+quality=os.environ.get("VIVOAPK_QUALITY_CASE")
+if quality:
+ track("mkv","off")
+ disabled=observe_mkv("off")
+ track("mkv","pt")
+ visible=observe_mkv("pt")
+ print(f'ANDROID_QUALITY_SCREEN mode={quality} off={disabled} pt={visible}',flush=True)
+ if not disabled or (quality in ("4m","auto") and not visible):raise RuntimeError("quality test failed")
+ sh('input','keyevent','KEYCODE_BACK')
+ time.sleep(2)
+ sys.exit(0)
 checks=[]
 for code in ('pt','ro','pl','off'):
  track("mkv",code)

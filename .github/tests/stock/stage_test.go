@@ -54,7 +54,12 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	const a, b, control = "/movie/fixture/fixture/14.mp4", "/series/fixture/fixture/13.mp4", "/movie/fixture/fixture/11.mkv"
 	fixtures := map[string]string{a: "01-MP4-video-audio-texto.mp4", b: "02-MP4-video-texto-audio.mp4", control: "03-MKV-SUBRIP-controlo.mkv"}
 	const waiting = "/movie/fixture/fixture/15.mkv"
-	tvCase := os.Getenv("VIVOAPK_TEST_TV") != ""
+	quality := os.Getenv("VIVOAPK_QUALITY_CASE")
+    if quality != "" {
+        if !mkvOnly || (quality != "auto" && quality != "4m" && quality != "175k") { t.Fatal("bad quality control") }
+        fixtures[control]="05-MKV-32.mkv"
+    }
+    tvCase := os.Getenv("VIVOAPK_TEST_TV") != ""
 	if tvCase {
 		expectedMovies = 3
 		fixtures[waiting] = "04-tv-subrip.mkv"
@@ -247,7 +252,12 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	androidUI := strings.HasSuffix(os.Getenv("VIVOAPK_TEST_UI"), "/stock/ui.py")
 	var wide, turned, narrow, clipped atomic.Int64
  stage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if androidUI && uiActive.Load() && strings.HasPrefix(r.URL.Path, "/__test_layout/") {
+		if androidUI && quality!="" && strings.EqualFold(r.URL.Path,"/System/Endpoint") {
+            // Simulate a remote network only for the endpoint classification.
+            // Still use the official handler, the loopback transport and credentials.
+            r.RemoteAddr="192.0.2.11:4444"
+        }
+        if androidUI && uiActive.Load() && strings.HasPrefix(r.URL.Path, "/__test_layout/") {
 			w.Header().Set("Cache-Control", "no-store")
 			if r.Method == http.MethodGet && r.URL.Path == "/__test_layout/counts" {
 				fmt.Fprintln(w, wide.Load(), turned.Load(), narrow.Load(), clipped.Load())
@@ -279,9 +289,13 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
    requestBody,err:=io.ReadAll(io.LimitReader(r.Body,2<<20))
    if err!=nil {http.Error(w,"test input",400);return}
    r.Body=io.NopCloser(bytes.NewReader(requestBody))
-   var params struct {SubtitleStreamIndex *int;MediaSourceId string}
+   var params struct {SubtitleStreamIndex *int;MediaSourceId string; MaxStreamingBitrate *int; DeviceProfile struct{Name string}}
    if json.Unmarshal(requestBody,&params)==nil {
-    idx:="missing"
+    if quality!="" && params.DeviceProfile.Name=="Jellyfin for Android" {
+        bps:=0; if params.MaxStreamingBitrate!=nil {bps=*params.MaxStreamingBitrate}
+        t.Logf("ANDROID_QUALITY_INPUT mode=%s bitrate=%d",quality,bps)
+       }
+       idx:="missing"
     if params.SubtitleStreamIndex!=nil {idx=fmt.Sprint(*params.SubtitleStreamIndex)}
     t.Logf("CLIENT_SUBTITLE_REQUEST=%s named=%t",idx,params.MediaSourceId!="")
    }
@@ -294,7 +308,7 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
      if m.DefaultSubtitleStreamIndex!=nil {t.Logf("SERVER_DEFAULT_SUBTITLE=%d",*m.DefaultSubtitleStreamIndex)};var summary []string
      for _,st:=range m.MediaStreams {typ:=map[string]string{"Video":"V","Audio":"A","Subtitle":"T"}[st.Type];if typ=="" {typ="?"}
       codec:=map[string]string{"h264":"h264","aac":"aac","eac3":"eac3","mov_text":"tx3g","subrip":"srt","webvtt":"vtt"}[st.Codec];if codec==""{codec="other"}
-      dm:=map[string]string{"Embed":"embed","External":"external","Encode":"encode","":"-"}[st.DeliveryMethod];if dm==""{dm="other"}
+      dm:=map[string]string{"Embed":"embed","External":"external","Encode":"encode","Drop":"drop","":"-"}[st.DeliveryMethod];if dm==""{dm="other"}
       summary=append(summary,fmt.Sprintf("%d:%s:%s:%s",st.Index,typ,codec,dm))
      };t.Logf("SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=%t tracks=%s",m.SupportsDirectPlay,strings.Join(summary,","))
     }}
@@ -382,8 +396,19 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 			ids[control] = movie.Id
 		}
 	}
-	if tvCase {
-		// The detail page already knows the streams. Seed only the index
+	if quality!="" {
+        id,e:=accounts.ParseID(ids[control]); if e!=nil {t.Fatal("missing quality fixture")}
+        session:=accounts.WithSubscriptionSource(ctx,user.ID,origin.ID)
+        vs,e:=s.handler.Library.Versions(session,user,id)
+        if e!=nil || len(vs)!=1 {t.Fatal("expected one fixture version")}
+        av,e:=s.handler.Playback.Analyze(session,vs[0])
+        if e!=nil || len(av.Streams)!=35 || av.Streams[25].Language!="por" {t.Fatal("missing original PT index")}
+        // Match a pending text index without making a second media request.
+        if _,e:=s.pool.Exec(ctx,"INSERT INTO media_subtitle_index (version_id,located,awaiting) VALUES ($1,'{}',ARRAY(SELECT generate_series(2,33))) ON CONFLICT (version_id) DO UPDATE SET located=EXCLUDED.located, awaiting=EXCLUDED.awaiting",vs[0].ID); e!=nil {t.Fatal(e)}
+        t.Logf("ANDROID_QUALITY_FIXTURE mode=%s rate=%d pt=25",quality,av.Bitrate)
+    }
+    if tvCase {
+        // The detail page already knows the streams. Seed only the index
 		// state in this private test database, never the text or a play.
 		id, err := accounts.ParseID(ids[waiting])
 		if err != nil { t.Fatal("missing TV fixture") }
