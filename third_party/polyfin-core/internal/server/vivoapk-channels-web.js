@@ -356,7 +356,6 @@
   }
   function releaseLandscape(state) {
     var shell=state.shell
-    if (state.motion) window.removeEventListener('devicemotion',state.motion)
     try {
       if (state.hold && shell && shell.disableFullscreen===state.hold) shell.disableFullscreen=state.release
       if (state.owned && shell) state.release.call(shell)
@@ -366,7 +365,6 @@
   function leaveMobile() {
     var state=mobile
     mobile=null
-    webRate=null
     if (state) {
       document.documentElement.removeAttribute('data-vivoapk-reverse')
       releaseLandscape(state)
@@ -378,27 +376,6 @@
     // Only adapt this shell instance. Restore the exact method on pagehide.
     var shell=state.shell
     state.release=shell.disableFullscreen
-    // MainActivity uses SmartOrientationListener. With auto-rotate on, it
-    // clears SENSOR_LANDSCAPE as soon as the handset is within 20 degrees
-    // of either side. An orientationchange callback is already too late.
-    // Reassert once on leaving that sector, before Android changes the
-    // window. No polling, sensor samples stored, or permission requests.
-    if (!state.motion && location.protocol==='https:' && window.NativeInterface &&
-        window.DeviceMotionEvent && typeof window.addEventListener==='function') {
-      state.motion=function(event) {
-        var g=event.accelerationIncludingGravity
-        if (document.hidden || suspended || state!==mobile || !state.owned ||
-            !g || typeof g.x!=='number' || typeof g.y!=='number') return
-        var x=Math.abs(g.x),y=Math.abs(g.y)
-        if (x*x+y*y<16) return
-        if (y<=0.4*x) state.sideways=true
-        else if (state.sideways && y>0.48*x) {
-          state.sideways=false
-          requestLandscape(state,true)
-        }
-      }
-      window.addEventListener('devicemotion',state.motion,{passive:true})
-    }
     // The Java interface is not a mutable JS wrapper.
     if (shell===window.NativeInterface) return
     state.hold=function(){
@@ -481,94 +458,12 @@
       return
     }
   }
-  // The HTML player sends its detected rate in the SDK PlaybackInfo POST
-  // instead of reading the native preference. Reuse the same measured
-  // correction for this item only. Leave manual limits and the entire
-  // device profile alone, including any numeric fields with high precision.
-  var webRate=null,watchingRate=false
-  function androidWebRate(player,item) {
-    if ((item.Type!=='Movie' && item.Type!=='Episode') ||
-        !/^[a-f0-9]{32}$/i.test(item.Id) || !window.XMLHttpRequest) return
-    var rate=androidVideoRate(player.appSettings)
-    if (!rate) return
-    webRate={path:'/Items/'+item.Id+'/PlaybackInfo',player:player,expiry:Date.now()+15000}
-    if (watchingRate) return
-    var proto=window.XMLHttpRequest.prototype,open=proto.open,send=proto.send
-    var relevant=new WeakMap()
-    proto.open=function(method,input) {
-      relevant.delete(this)
-      try {
-        if (webRate && method==='POST' && typeof input==='string' && input.indexOf('/PlaybackInfo')>=0) {
-          var url=new window.URL(input,location.href)
-          if (url.origin===location.origin && url.pathname===webRate.path &&
-              !url.username && !url.password) relevant.set(this,webRate)
-        }
-      } catch (ignore) {}
-      return open.apply(this,arguments)
-    }
-    proto.send=function(body) {
-      var choice=relevant.get(this)
-      relevant.delete(this)
-      if (choice && choice===webRate && choice.player===window.ExoPlayer &&
-          mobile && mobile.owned && !suspended && Date.now()<choice.expiry && typeof body==='string') {
-        try {
-          var settings=choice.player.appSettings,limit=androidVideoRate(settings)
-          // Jellyfin 12.4 constructs MaxStreamingBitrate first and appends
-          // DeviceProfile (with its own 120 Mbps cap) last. Confirm that
-          // the single token changed really is the top-level value.
-          var field=/"MaxStreamingBitrate"\s*:\s*\d+(?=\s*[,}])/
-          if (limit && field.test(body)) {
-            var info=JSON.parse(body)
-            if (info.DeviceProfile && info.MaxStreamingBitrate===Number(settings.maxStreamingBitrate(false,'Video'))) {
-              var revised=body.replace(field,'"MaxStreamingBitrate":'+limit)
-              if (JSON.parse(revised).MaxStreamingBitrate===limit) arguments[0]=revised
-            }
-          }
-        } catch (ignore) {}
-      }
-      return send.apply(this,arguments)
-    }
-    watchingRate=true
-  }
-  // Jellyfin Android 2.7.3 clears the Activity orientation in PlayerFragment
-  // when ExoPlayer closes. Keep eligible fullscreen videos in this document.
-  // Jellyfin Web 12.4 getPlayer already walks the local players in priority
-  // order. Decline the native handoff only if its built-in HTML player exists.
-  // Do not change the user's preferences, playback options or device profile.
-  var landscapeChoice=null
-  function androidLandscapePlayer(player) {
-    if (location.protocol!=='https:' || !window.NativeInterface ||
-        typeof player.canPlayItem!=='function' || player.canPlayItem===landscapeChoice) return
-    var accepts=player.canPlayItem
-    landscapeChoice=function (item,options) {
-      var selected=accepts.apply(this,arguments)
-      webRate=null
-      if (selected!==true || this!==player || !item || !item.Id || item.MediaType!=='Video' ||
-          !options || !options.fullscreen || !mobile || !mobile.owned || !mobile.shell ||
-          suspended || localTV || television() || this._nativePlayer!==window.NativePlayer ||
-          !window.HTMLVideoElement || !window.MediaSource) return selected
-      try {
-        var players=this.playbackManager.getPlayers()
-        for (var i=0;i<players.length;i++) {
-          var web=players[i]
-          if (web.id==='htmlvideoplayer' && web.isLocalPlayer && typeof web.play==='function' &&
-              web.canPlayMediaType('Video') && (!web.canPlayItem || web.canPlayItem(item,options))) {
-            try { androidWebRate(player,item) } catch (ignore) {}
-            return false
-          }
-        }
-      } catch (ignore) {}
-      return selected
-    }
-    player.canPlayItem=landscapeChoice
-  }
   var nativePlay=null
   function androidVideoPreferences() {
     var player=window.ExoPlayer
     if (!player || player.id!=='exoplayer' || !window.NativePlayer ||
-        player._nativePlayer!==window.NativePlayer || typeof player.play!=='function' || !player.appSettings) return
-    androidLandscapePlayer(player)
-    if (player.play===nativePlay) return
+        player._nativePlayer!==window.NativePlayer || typeof player.play!=='function' ||
+        player.play===nativePlay || !player.appSettings) return
     // A catalogue with many posters can fill the browser's timing buffer.
     // Keep only the most recent local probe, without clearing that buffer.
     if (!probeObserver && window.PerformanceObserver && window.URL) {
