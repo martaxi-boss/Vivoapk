@@ -15,6 +15,18 @@
     screen.orientation.addEventListener('change',function(){
       signal(/^portrait/.test(screen.orientation.type)?'portrait':'landscape')
     })
+  // This event distinguishes decoded Web playback from a native view.
+  function playing(e) {
+    var v=e.target
+    if (v.tagName!=='VIDEO' || v.paused || !(v.currentTime>0.6) ||
+        v.readyState<2 || !(v.videoWidth>v.videoHeight && v.videoHeight>0)) return
+    var b=v.getBoundingClientRect()
+    if (b.width<=b.height || b.height<=0 || b.left< -2 || b.top< -2 ||
+        b.right>innerWidth+2 || b.bottom>innerHeight+2) return
+    signal('web-video')
+    document.removeEventListener('timeupdate',playing,true)
+  }
+  document.addEventListener('timeupdate',playing,true)
   var previous = '', last = -Infinity
   function measure(now) {
     requestAnimationFrame(measure)
