@@ -27,6 +27,20 @@
     }
   }, 200)
   if (location.protocol === 'https:') {
+    // Report only a transition in this disposable emulator. This observes
+    // the sensor independently and must never request fullscreen.
+    var across = false
+    window.addEventListener('devicemotion', function (e) {
+      var g = e.accelerationIncludingGravity
+      if (!g) return
+      if (!across && Math.abs(g.x) > 8 && Math.abs(g.y) < 2) {
+        across = true
+        report('web-side')
+      } else if (across && Math.abs(g.y) > 8 && Math.abs(g.x) < 2) {
+        across = false
+        report('web-upright')
+      }
+    })
     var lastSecond = -1
     document.addEventListener('timeupdate', function (e) {
       var v = e.target

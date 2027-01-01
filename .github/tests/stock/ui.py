@@ -387,7 +387,7 @@ def web_lifecycle():
  # This debug build forwards console messages to the WebView tag. Read only
  # fixed event labels from the synthetic page, never URLs, fields or log lines.
  raw=adb('shell',"logcat -d -b main -v epoch -s WebView:I | grep -F 'LAYOUT_PROBE '",check=False)
- return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone|web-dom-pt|web-cue-pt) (\d{13})\b',raw)
+ return re.findall(rb'LAYOUT_PROBE (boot|pop|hash|page-out|sub-out|page-in|show|hide|full|exit|portrait|landscape|wide|turned|narrow|clipped|web-video|web-pt|web-tone|web-dom-pt|web-cue-pt|web-side|web-upright) (\d{13})\b',raw)
 
 def navigation_evidence(where,history,signals):
  after=rotation_history()
@@ -458,13 +458,19 @@ def exercise_auto_rotation():
  try:
   sh('settings','put','system','accelerometer_rotation','1')
   assert sh('settings','get','system','accelerometer_rotation').strip()==b'1'
+  signals=web_lifecycle()
+  counts=layout_counts()
   move('9.78:0.5:0.4')
   move('0.5:9.78:0.4')
   after=rotation_history()
   assert history[-1] in after
   rotations=[row[1:] for row in after if row not in history]
   print('ANDROID_SENSOR_EVENTS',rotations,flush=True)
+  seen=[event for event,stamp in web_lifecycle() if (event,stamp) not in signals and event in (b'web-side',b'web-upright')]
+  wide,turned,narrow,clipped=[b-a for a,b in zip(counts,layout_counts())]
+  print('ANDROID_SENSOR_WEB',seen,'wide',wide,'turned',turned,'narrow',narrow,'clipped',clipped,flush=True)
   assert not any(b in ('0','180') for _,b in rotations)
+  assert wide and not (turned or narrow or clipped)
   print('ANDROID_STOCK_SENSOR_RETURN=PASS',flush=True)
  finally:
   sh('settings','put','system','accelerometer_rotation',prior.decode())

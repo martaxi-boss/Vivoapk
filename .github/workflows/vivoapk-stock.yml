@@ -129,6 +129,9 @@ jobs:
               grep -q 'WEB_TLS_PLAYBACK capability=true bitrate=175000 posted=true$' "$log"
               grep -q 'SYNTHETIC_OFFICIAL_SESSION method=Transcode$' "$log"
               grep -Eq 'WEB_PT_READ index=25 window=true status=200 parsed=true sec=[0-9]+ events=[1-9][0-9]* pt=[1-9][0-9]* active=[1-9][0-9]*$' "$log"
+            elif test "$VIVOAPK_WEB_CASE" = auto; then
+              grep -q '^ANDROID_STOCK_SENSOR_RETURN=PASS$' "$log"
+              grep -q 'WEB_TLS_PLAYBACK capability=true bitrate=2000000 posted=true$' "$log"
             fi
             grep -q '^ANDROID_WEB_MEDIA tone440=True pt_frames=' "$log"
             for target in DETAILS LIBRARY HOME; do
