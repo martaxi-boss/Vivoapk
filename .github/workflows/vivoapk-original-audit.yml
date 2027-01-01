@@ -1,4 +1,4 @@
-name: VivoAPK - original Polyfin resume rules with preserved subscription checks
+name: VivoAPK - compare exact search pages and startup byte ranges
 on:
   push:
     branches: ['test/android-resume-toolbar-47b1b29']
@@ -6,10 +6,10 @@ on:
 permissions:
   contents: read
 jobs:
-  resume:
+  diagnostics:
     if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 36
     env:
       GOTOOLCHAIN: local
       POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
@@ -22,11 +22,26 @@ jobs:
         with:
           go-version-file: third_party/polyfin-core/go.mod
           cache: false
-      - name: Check upstream resume, isolation, removal, genuine rewind and both landscape directions
-        shell: bash
+      - name: Fetch and verify the exact original Polyfin FFmpeg 9.1 toolchain
         run: |
           set -euo pipefail
-          if ! command -v ffmpeg; then sudo apt-get -qq update; sudo apt-get -qq install -y ffmpeg; fi
+          mkdir -p "$RUNNER_TEMP/native-ffmpeg"
+          archive="$RUNNER_TEMP/native-ffmpeg.tar.xz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$archive" 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
+          echo "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP/native-ffmpeg" --strip-components=1 --no-same-owner
+          "$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" -version
+          "$RUNNER_TEMP/native-ffmpeg/bin/ffprobe" -version
+          echo "POLYFIN_TEST_FFMPEG=$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/native-ffmpeg/bin" >> "$GITHUB_PATH"
+          rm -- "$archive"
+
+
+      - name: Prepare disposable PostgreSQL and confirm candidate identity
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD:third_party/polyfin-core)" = 'd061183876d38a9e07c81308b718c9d99d10b0c6'
           sudo pg_ctlcluster 16 main start || pg_isready -q
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
           sudo -u postgres createdb -O polyfin polyfin
@@ -34,11 +49,18 @@ jobs:
           cd third_party/polyfin-core
           go mod download
           go mod verify
-          export POLYFIN_TEST_FFMPEG="$(command -v ffmpeg)"
-          go test -mod=readonly -v -count=1 -timeout=6m ./internal/iptv -run '^TestShownTitlesAnswerAsBefore$' | tee "$RUNNER_TEMP/catalog.log"
-          grep -F -- '--- PASS: TestShownTitlesAnswerAsBefore (' "$RUNNER_TEMP/catalog.log"
-          go test -mod=readonly -v -count=1 -timeout=6m ./internal/jellyfin -run '^(TestEarlyReportsKeepAnExistingResumePoint|TestSecondStopWithoutPositionKeepsMovieAndEpisode|TestLatePlaybackReportsKeepTheNewSessionAndResumePoint|TestProgressMayResumeAfterTheLastReportExpires|TestLateProgressWithoutSessionKeepsStoppedTitlesStopped|TestAStopAloneCanConfirmANewPlaybackInfo|TestPlaybackReportsMoveTheResumePoint|TestPlayedAndResumePercentsMoveTheThresholds|TestPlaybackReportsAreRecordedWhenTheAppHangsUp|TestNextUpFollowsTheFurthestPlayedEpisode|TestVivoAPKSealedPlaySessionOwnership|TestAnotherMembersPlaySessionLeavesTheirSessionAsItWas|TestAnotherMembersPlaySessionIsNotStopped|TestWhoOwnsAPlaySession)$' | tee "$RUNNER_TEMP/resume.log"
-          for test in TestEarlyReportsKeepAnExistingResumePoint TestSecondStopWithoutPositionKeepsMovieAndEpisode TestLatePlaybackReportsKeepTheNewSessionAndResumePoint TestProgressMayResumeAfterTheLastReportExpires TestLateProgressWithoutSessionKeepsStoppedTitlesStopped TestAStopAloneCanConfirmANewPlaybackInfo TestPlaybackReportsMoveTheResumePoint TestPlayedAndResumePercentsMoveTheThresholds TestPlaybackReportsAreRecordedWhenTheAppHangsUp TestNextUpFollowsTheFurthestPlayedEpisode TestVivoAPKSealedPlaySessionOwnership TestAnotherMembersPlaySessionLeavesTheirSessionAsItWas TestAnotherMembersPlaySessionIsNotStopped TestWhoOwnsAPlaySession; do grep -F -- "--- PASS: $test (" "$RUNNER_TEMP/resume.log"; done
-          go test -mod=readonly -v -count=1 -timeout=3m ./internal/server -run "^TestVivoAPKChannelsWeb$" | tee "$RUNNER_TEMP/client.log"
-          grep -F -- "--- PASS: TestVivoAPKChannelsWeb (" "$RUNNER_TEMP/client.log"
-          go test -mod=readonly -count=1 -timeout=4m ./internal/userdata ./internal/plays
+      - name: Count distinct bytes read before PlaybackInfo for the two index positions
+        run: |
+          set -euo pipefail
+          cd third_party/polyfin-core
+          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_startdiag.py"
+      - name: Compare original and new queries on generated content in the same process
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          cd third_party/polyfin-core
+          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_bench.py"
+          gofmt -w internal/iptv/vivo_comparison_test.go
+          go test -mod=readonly -v -count=1 -timeout=22m ./internal/iptv -run '^TestVivoCompareScale$' | tee "$RUNNER_TEMP/compare.log"
+          grep -F -- '--- PASS: TestVivoCompareScale (' "$RUNNER_TEMP/compare.log"
