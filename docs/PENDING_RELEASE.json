@@ -3,9 +3,9 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "0c99ec12c90479b618e48bf91febf31cc04a4bcd",
-  "native_tree": "fa96dc2f3a02772ebb012f0bd3bc179e2939a894",
-  "reason": "Adapt Polyfin 0.190.0 report ordering and the original resume threshold for early restarts, delayed timers and repeated stops. Keep login, ownership, subscription quotas and seeking intact. Keep the installed query unchanged after the measured regression in run 53195193488. Scope repeat checks to a single Continue Watching request. Restore the selected resume filter on immediate return to its library and the landscape side after a half turn in Android. Preserve the existing player and timed-text fixes. No migrations or device settings.",
+  "source_commit": "64b61e8d23fa56298a4601f85e704309d0b6d81d",
+  "native_tree": "ca040c719d682269fb5307f9e0b581f76f98c5a8",
+  "reason": "Adapt Polyfin 0.190.0 report ordering and the original resume threshold for early restarts, delayed timers and repeated stops. Keep login, ownership, subscription quotas and seeking intact. Keep the installed query unchanged after the measured regression in run 53195193488. Scope repeat checks to a single Continue Watching request. Restore the selected resume filter on immediate return to its library and the landscape side after a half turn in Android. Preserve the existing player and timed-text fixes. No migrations or device settings. Release a signed-out device even when it never sent a playback report, using the same per-device lock as the session tracker. Integration checks reproduced the missing title state in run 53199028431. No change to other devices, login or entitlement rules.",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",
@@ -57,7 +57,10 @@
     "TestProgressMayResumeAfterTheLastReportExpires",
     "TestLateProgressWithoutSessionKeepsStoppedTitlesStopped",
     "TestAStopAloneCanConfirmANewPlaybackInfo",
-    "TestShownTitlesAnswerAsBefore"
+    "TestShownTitlesAnswerAsBefore",
+    "TestSubscriptionPlaybackCleanup",
+    "TestVivoAPKCommercialLiveHTTP",
+    "TestSubscriptionArtworkHTTP"
   ],
   "fixture_evidence": {
     "path": ".github/tests/vod_multitrack_test.go",
@@ -71,7 +74,8 @@
       "git_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe"
     },
     "diagnosis_run": 53193876901,
-    "workflow_blob": "807bfde849fac7c84ba6bfc51bf0a305b143aa4e"
+    "workflow_blob": "807bfde849fac7c84ba6bfc51bf0a305b143aa4e",
+    "signout_regression_run": 53199028431
   },
   "limitations": [
     "Session comparisons use synthetic media. A restarted server cannot identify every out-of-order callback.",
