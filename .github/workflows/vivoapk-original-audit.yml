@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         server: [jellyfin, polyfin]
-        client: [web]
+        client: [web, android]
     env:
       CLIENT: ${{ matrix.client }}
       PROJECT: ${{ matrix.server }}

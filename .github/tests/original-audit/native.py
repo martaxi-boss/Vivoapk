@@ -69,17 +69,38 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
  adb('emu','sensor','set','acceleration','0.50:9.78:0.4')
  auth();screen('home')
  fails=[]
- for kind in ('movies','tvshows','livetv'):
+ for kind in ('movies','tvshows','livetv','resume'):
   step='home'
   try:
    ns=home()
-   lib=next(v for v in views if v.get('CollectionType')==kind)
-   key=norm(lib['Name'])
-   step='library'
-   move(ns,[lambda s:s==key,lambda s:s.startswith(key),lambda s:key in s and 'latest' not in s])
-   ns=screen(kind)
+   if kind!='resume':
+    lib=next(v for v in views if v.get('CollectionType')==kind)
+    key=norm(lib['Name'])
+    step='library'
+    if choose(ns,square(lambda s:key in s and 'latest' not in s)) is None and kind=='livetv':
+     w,h=screenshot().size
+     anchor=choose(ns,square(lambda s:'movies' in s or 'shows' in s))
+     if anchor is not None:
+      box=bbox(anchor);y=(box[1]+box[3])//2
+      sh('input','swipe',int(w*.89),y,int(w*.11),y,480)
+      ns=screen('my-media-scrolled')
+    move(ns,[lambda s:s==key,lambda s:s.startswith(key),lambda s:key in s and 'latest' not in s])
+    ns=screen(kind)
    step='card'
-   if kind=='movies':
+   if kind=='resume':
+    saved=items('/UserItems/Resume',MediaTypes='Video')
+    print('RESUME saved',[(v.get('Type'),round(v.get('UserData',{}).get('PlaybackPositionTicks',0)/1e7,2)) for v in saved])
+    assert any(v.get('Type')=='Movie' for v in saved)
+    ns=screen('resume-list')
+    step='resume-card'
+    heading=choose(ns,square(lambda s:'continue watching' in s))
+    assert heading is not None
+    y=bbox(heading)[1]
+    matches=[n for n in ns if 'lantern' in norm(label(n)) and bbox(n) and bbox(n)[1]>y and bbox(n)[2]>bbox(n)[0]+3]
+    assert matches
+    tap(min(matches,key=lambda n:bbox(n)[1]))
+    ns=screen('resume-click')
+   elif kind=='movies':
     move(ns,[lambda s:'lantern' in s])
     ns=screen('movie-detail')
    elif kind=='tvshows':
@@ -93,6 +114,9 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     ns=screen('episode-detail')
    else:
     step='channels'
+    if choose(ns,square(lambda s:s.startswith('channels'))) is None:
+     move(ns,[lambda s:s=='programs',lambda s:'programs' in s,lambda s:'programmes' in s],1)
+     ns=screen('tv-menu')
     move(ns,[lambda s:s=='channels',lambda s:s.startswith('channels')],1)
     ns=screen('channel-list')
     step='tune'
@@ -119,6 +143,23 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
      if x.get('NowPlayingItem'):method=x.get('PlayState',{}).get('PlayMethod','unknown')
    print('PLAY',kind,'moving=',moving,'size=',size,'angle=',angle(),'color=',round(colour,2),'method=',method)
    if moving<2:raise RuntimeError('no frames')
+   if kind=='movies':
+    # Wait beyond the default 5% threshold of a 780-second fixture.
+    time.sleep(41)
+   if kind=='resume':
+    for k in range(10):
+     current=call('/Sessions',quiet=True)
+     secs=[round((q.get('PlayState',{}).get('PositionTicks') or 0)/1e7,1) for q in current if isinstance(q,dict) and (q.get('NowPlayingItem') or {}).get('Type')=='Movie']
+     if secs and max(secs)>39:break
+     time.sleep(1)
+    print('RESUME observed-seconds',secs)
+    # From upright turn to landscape and then flip to its other side.
+    initial=angle()
+    history=rotation_history()
+    for x in ('9.78:0.20:0.4','-9.78:0.20:0.4'):
+     adb('emu','sensor','set','acceleration',x);time.sleep(2.4)
+     print('SENSOR',x,angle(),screenshot().size)
+    print('TURN',initial,angle(),[r[1:] for r in rotation_history() if r not in history])
    step='return'
    before=rotation_history()
    sh('input','keyevent','KEYCODE_BACK')

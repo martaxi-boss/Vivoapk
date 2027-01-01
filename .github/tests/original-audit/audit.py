@@ -107,7 +107,10 @@ if poly:
  print('SETUP admin')
  post('/admin/api/scopes/shared/iptv',{'name':'Example','kind':'m3u','url':source+'/all.m3u','options':{'liveTv':True,'movies':True,'series':True,'enrichment':False}})
 else:
- call('/Startup/User')
+ for _ in range(60):
+  if client.get(base+'/Startup/User',timeout=6,allow_redirects=False).status_code==200:break
+  time.sleep(1)
+ else:raise RuntimeError('wizard not ready')
  post('/Startup/Configuration',{'ServerName':'Example','UICulture':'en-US','MetadataCountryCode':'US','PreferredMetadataLanguage':'en'})
  post('/Startup/User',{'Name':username,'Password':pw})
  post('/Startup/Complete')
@@ -134,7 +137,8 @@ def titles(kind):
 for i in range(45):
  views=items('/UserViews') or items('/Users/'+uid+'/Views')
  movies=titles('Movie');shows=titles('Series');channels=items('/LiveTv/Channels')
- if movies and shows and channels:break
+ if movies and shows and channels:
+  if poly or (call('/Items/'+movies[0]['Id'],params={'UserId':uid},quiet=True).get('RunTimeTicks') or 0)>0:break
  time.sleep(2)
 views=items('/UserViews') or items('/Users/'+uid+'/Views')
 print('VIEWS',[(v.get('CollectionType'),v.get('Type')) for v in views])
