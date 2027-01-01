@@ -1,0 +1,24 @@
+diff --git a/third_party/polyfin-core/internal/server/vivoapk-channels-web.js b/third_party/polyfin-core/internal/server/vivoapk-channels-web.js
+index f322594..482364d 100644
+--- a/third_party/polyfin-core/internal/server/vivoapk-channels-web.js
++++ b/third_party/polyfin-core/internal/server/vivoapk-channels-web.js
+@@ -391,6 +391,19 @@
+             !g || typeof g.x!=='number' || typeof g.y!=='number') return
+         var x=Math.abs(g.x),y=Math.abs(g.y)
+         if (x*x+y*y<16) return
++        // PlayerFragment.onDestroy drops SENSOR_LANDSCAPE. With rotation
++        // locked, Android can restore the other landscape side without a
++        // resize. Ask the same native bridge once per stable mismatch.
++        // Ignore flat, diagonal and landscape-natural displays.
++        var screen=window.screen && window.screen.orientation
++        var angle=screen && screen.angle
++        var opposite=x>=7 && y<=0.35*x && screen && /^landscape/.test(screen.type) &&
++          ((angle===90 && g.x<0) || (angle===270 && g.x>0))
++        if (!opposite) state.correcting=false
++        else if (state.sideways && !state.correcting) {
++          state.correcting=true
++          requestLandscape(state,true)
++        }
+         if (!state.sideways && y<=0.35*x) {
+           state.sideways=true
+           requestLandscape(state,true)

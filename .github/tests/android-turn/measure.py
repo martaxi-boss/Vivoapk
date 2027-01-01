@@ -9,6 +9,8 @@ PROBE = r'''
 import json
 import math
 turn_case = os.environ['TURN_TEST']
+variant = os.environ['TURN_VARIANT']
+assert variant in ('original','sensor')
 # Device angle refers to an Android display on a portrait-natural handset.
 # A negative x gravity vector is the SECOND landscape side, not a portrait.
 cases = {
@@ -91,6 +93,7 @@ def setup_turn():
  if initial:tilt(0,initial)
  print('TURN_HOME',turn_case,'auto',auto,'angle',rotation(),flush=True)
  assert rotation() in (90,270)
+ if initial:assert rotation()==initial,'wrong starting side at Home'
 
 def turn_in_player(tag):
  start=rotation()
@@ -125,10 +128,9 @@ def turn_in_player(tag):
  if consecutive!=3:
   print('::warning::Video size did not settle to three full frames after turning')
  assert measured in (90,270) and start in (90,270),'movie not in landscape'
- if initial and start!=initial:
-  print('::warning::The native movie started on the opposite landscape side')
- if final and final!=measured:
-  print('::warning::Device was turned but the native video did not follow its side')
+ assert not initial or start==initial,'wrong initial player side'
+ assert not final or final==measured,'wrong player side after turning'
+ return measured
 
 def observe_turn(where,history,signals):
  rows=transitions(history)
@@ -142,14 +144,32 @@ def observe_turn(where,history,signals):
  assert all(rows[i][2]==rows[i+1][1] for i in range(len(rows)-1))
  assert not rows or rows[-1][2]==angle
  elapsed=sum(t2-t for (t,a,b),(t2,a2,b2) in zip(rows,rows[1:]) if b in (0,180))
+ wrong_ms=sum(t2-t for (t,a,b),(t2,a2,b2) in zip(rows,rows[1:]) if final and abs(b-final)==180)
  assert all(0<=row[0]<15000 for row in rows) and angle in (90,270)
+ verify_sensor(final)
+ assert int(sh('settings','get','system','accelerometer_rotation').strip())==auto
  outcome=dict(stage=where,case=turn_case,start=initial_angle,end=angle,ms=elapsed,
+  opposite_ms=wrong_ms if angle==final else None,
   opposite=abs(initial_angle-angle)==180,events=rows,
   css=fitted,web_span_ms=(wide-first if wide is not None else None))
  back_results.append(outcome)
  print('TURN_BACK '+json.dumps(outcome,separators=(',',':')),flush=True)
  if outcome['opposite'] or (final and angle!=final):
   print('::warning::The final landscape angle did not match the previous screen or the device')
+
+def verify_return(player_angle):
+ assert len(back_results)==3
+ expected=final or player_angle
+ sides=[r['end'] for r in back_results]
+ correct=sides==[expected]*3
+ stable=all(not r['events'] for r in back_results)
+ print('TURN_RESULT',variant,json.dumps(dict(case=turn_case,expected=expected,
+   actual=sides,side_ok=correct,continuous=stable)),flush=True)
+ if variant=='sensor':
+  assert correct,'a menu settled on the wrong side'
+  assert not any(r['events'] for r in back_results[1:]),'rotation between menus'
+  if final:assert not any(b in (0,180) for r in back_results for _,a,b in r['events'])
+  if not stable:print('::warning::An Android window rotation was still recorded on Back')
 '''
 
 def build(root, dest):
@@ -164,15 +184,30 @@ def build(root, dest):
     ui=ui[:ui.index('def exercise_auto_rotation():')]+PROBE+'\n'+ui[ui.index('def back_from_player(tag):'):]
     for marker, repl in [
         ('if secure_native:exercise_auto_rotation()', 'if secure_native:setup_turn()'),
-        ('  check_returns(tag)\n', '  turn_in_player(tag)\n  check_returns(tag)\n  assert len(back_results)==3\n'),
+        ('  check_returns(tag)\n', '  player_angle=turn_in_player(tag)\n  check_returns(tag)\n  verify_return(player_angle)\n'),
         (' changed=navigation_evidence(where,history,signals)', ' observe_turn(where,history,signals)\n changed=navigation_evidence(where,history,signals)'),
-        ('|web-inclined)', '|web-inclined|css90|css270|cssOther)'),
+        ('|web-inclined)', '|web-inclined|css90|css270|cssOther|pos90|neg90|pos270|neg270|neutral)'),
     ]:
         assert ui.count(marker)==1,marker
         ui=ui.replace(marker,repl)
     compile(ui,'ui.py','exec')
     (dest/'ui.py').write_text(ui)
     js=layout.read_text()
+    # Independent observation of the signed axis and WebView angle. No
+    # bridge calls, raw sensor data, display changes or screen contents.
+    js+="""
+;(function () {
+  if (location.hostname !== '127.0.0.1') return
+  var previous
+  addEventListener('devicemotion', function (e) {
+    var g=e.accelerationIncludingGravity, a=screen.orientation.angle
+    var current=g && Math.abs(g.x)>=7 && Math.abs(g.y)<=.35*Math.abs(g.x) && (a===90 || a===270)
+      ? (g.x>0?'pos':'neg') + a : 'neutral'
+    if (previous!==current) console.info('LAYOUT_PROBE '+current+' '+Date.now())
+    previous=current
+  })
+})()
+"""
     marker='    if(state !== previous) signal(state)'
     assert js.count(marker)==1
     js=js.replace(marker,marker+"""

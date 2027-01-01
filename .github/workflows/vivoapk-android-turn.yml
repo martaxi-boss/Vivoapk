@@ -14,15 +14,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {tilt: half-to-270, media: native-mkv}
-          - {tilt: half-to-90, media: native-mp4}
-          - {tilt: locked-to-270, media: native-mkv}
-          - {tilt: locked-to-90, media: native-mp4}
+          - {tilt: locked-to-270, media: native-mkv, variant: sensor}
+          - {tilt: locked-to-90, media: native-mp4, variant: sensor}
+          - {tilt: locked-to-270, media: native-mkv, variant: original}
+          - {tilt: locked-to-90, media: native-mp4, variant: original}
+          - {tilt: half-to-270, media: native-mkv, variant: sensor}
+          - {tilt: half-to-90, media: native-mp4, variant: sensor}
+          - {tilt: upright, media: native-mkv, variant: sensor}
+          - {tilt: upright, media: native-mp4, variant: sensor}
     env:
       GOTOOLCHAIN: local
       VIVOAPK_WEB_TLS_TEST: '1'
       VIVOAPK_WEB_CASE: ${{ matrix.media }}
       TURN_TEST: ${{ matrix.tilt }}
+      TURN_VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -44,6 +49,21 @@ jobs:
           git merge-base --is-ancestor "$source" HEAD
           test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree docs/CANDIDATO.json)"
           git worktree add --detach "$RUNNER_TEMP/candidate" "$source"
+          # Only the disposable hosted page changes. Pin both files so that
+          # a modified patch cannot introduce any other files into the test.
+          page=third_party/polyfin-core/internal/server/vivoapk-channels-web.js
+          patch="$GITHUB_WORKSPACE/.github/tests/android-turn/android-landscape.patch"
+          cd "$RUNNER_TEMP/candidate"
+          echo "3d54639a5a5c87686cc965b2e8d03ef0395c05fd5a91a1a58e1da5f03cc2a211  $page" | sha256sum -c -
+          if [[ "$TURN_VARIANT" = sensor ]]; then
+            git apply --include="$page" --whitespace=error "$patch"
+            test "$(git diff --name-only)" = "$page"
+            echo "745c30158642e7e0da321cef92238bb2272f86fcf294d753bd4aeed29ed67d60  $page" | sha256sum -c -
+            node --check "$page"
+          else
+            test "$TURN_VARIANT" = original
+            git diff --exit-code
+          fi
           cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
           go mod download
           go mod verify
@@ -152,4 +172,5 @@ jobs:
           for target in LIBRARY HOME; do
             grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_${format}=PASS$" "$log"
           done
-          echo "ANDROID_MEASUREMENT_COMPLETE $TURN_TEST $format"
+          grep -q "^TURN_RESULT $TURN_VARIANT " "$log"
+          echo "ANDROID_MEASUREMENT_COMPLETE $TURN_VARIANT $TURN_TEST $format"
