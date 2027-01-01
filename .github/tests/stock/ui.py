@@ -12,6 +12,8 @@ PW=sys.stdin.readline().rstrip('\n')
 addr=urlsplit(BASE)
 assert addr.hostname=='127.0.0.1' and addr.scheme=='http' and len(PW)>=20
 secure_web=os.environ.get('VIVOAPK_WEB_TLS_TEST')=='1'
+web_mp4=secure_web and os.environ.get('VIVOAPK_WEB_CASE')=='mp4'
+web_index='21' if web_mp4 else '25' if secure_web else '22'
 player_addr=urlsplit(os.environ['VIVOAPK_WEB_TLS_ORIGIN']) if secure_web else addr
 assert player_addr.hostname=='127.0.0.1' and player_addr.port and player_addr.scheme==('https' if secure_web else 'http')
 serial=os.environ['ANDROID_SERIAL'];assert re.fullmatch(r'emulator-\d+',serial)
@@ -94,7 +96,29 @@ def pixel_stats(im):
  arr=np.array(im.resize((300,180))).astype(int)
  def count(color):return int(((abs(arr-color).max(axis=2)<25)).sum())
  return count([236,57,129]),count([24,180,114])
-def rendered(im):return min(pixel_stats(im))>40
+def web_fixture_rect(im):
+ # The transcoder and Android surface can convert YUV twice. One exact
+ # RGB cube loses the green marker. Check both rectangles at their actual
+ # positions in the fitted 16:9 image, their edges, gap and blue background.
+ if im.width<=im.height:return None
+ import numpy as np
+ scale=min(im.width/480,im.height/270)
+ x=(im.width-480*scale)/2
+ y=(im.height-270*scale)/2
+ box=tuple(round(n) for n in (x,y,x+480*scale,y+270*scale))
+ a=np.asarray(im.crop(box).resize((480,270)),dtype=np.int16)
+ r,g,b=a.transpose(2,0,1)
+ pink=(r>170)&(r>g+95)&(b>g+24)&(r>b+48)
+ green=(g>115)&(g>r+84)&(g>b+23)&(b>r+28)
+ blue=(b>g+9)&(g>r+6)&(b<126)
+ for mask,left in ((pink,12),(green,150)):
+  if mask[16:48,left+4:left+116].mean()<.90:return None
+  if mask[2:7,left:left+120].mean()>.05 or mask[58:63,left:left+120].mean()>.05:return None
+ if blue[16:48,137:145].mean()<.80 or blue[74:118,70:410].mean()<.85:return None
+ return box
+def rendered(im):
+ if secure_web:return web_fixture_rect(im) is not None
+ return min(pixel_stats(im))>40
 def ocr(im, mkv=False, *, bottom=False):
  # Full output is intentionally never logged, only presence/absence of fixed cues.
  small=im.crop((0,int(im.height*.26),im.width,im.height))
@@ -248,18 +272,18 @@ def open_item(tag,web=False):
   while time.monotonic()<until:
    if any(event==b'web-pt' for event,_ in web_lifecycle()):break
    time.sleep(.3)
-  else:raise RuntimeError('Web details picker did not select Portuguese SubRip')
-  print('ANDROID_WEB_PT_SELECTED='+('25' if secure_web else '22'),flush=True)
+  else:raise RuntimeError('Web details picker did not select Portuguese')
+  print('ANDROID_WEB_PT_SELECTED='+web_index,flush=True)
  play=find(square(is_play),15,'official Play')
  start=time.monotonic();tap(play)
  web_rects=0
  while time.monotonic()-start<40:
   im=screenshot()
-  rect=film_rect(im)
+  rect=web_fixture_rect(im) if secure_web else film_rect(im)
   if rect is not None:
    observed=int(1000*(time.monotonic()-start));VIDEO_BOUNDS=rect
    if web:
-    assert tag=='mkv' and im.width>im.height
+    assert tag==('ordered' if web_mp4 else 'mkv') and im.width>im.height
     assert choose(tree(),byid('player_view')) is None
     web_rects+=1
     if not any(event==b'web-video' for event,_ in web_lifecycle()):continue
@@ -319,7 +343,7 @@ def hosted_menu():
   assert '</script' not in prefs.lower() and '<head>' in html
   html=html.replace('<head>','<head><script>'+prefs+'</script>',1)
  if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
-  probe+="\n;"+Path(__file__).with_name('web_audio.js').read_text()
+  probe+="\n;"+Path(__file__).with_name('web_audio.js').read_text().replace('FIXTURE_PT_INDEX',web_index)
  assert '</script' not in probe.lower()
  scripts+='<script id="test-only-layout">'+probe+'</script>'
  if 'vivoapkChannelsOnly' not in html:
@@ -423,7 +447,11 @@ def exercise_auto_rotation():
  history=rotation_history()
  assert history
  def move(value):
-  assert b'OK' in adb('emu','sensor','set','acceleration',value)
+  result=adb('emu','sensor','set','acceleration',value)
+  assert b'KO' not in result and b'error' not in result.lower()
+  readback=adb('emu','sensor','get','acceleration')
+  actual=[float(v) for v in re.findall(rb'-?\d+\.\d+',readback)]
+  assert len(actual)>=3 and abs(max(actual[:3])-9.78)<.2 and actual.index(max(actual[:3]))==(0 if value.startswith('9') else 1)
   time.sleep(1.6)
   im=screenshot()
   assert im.width>im.height,'portrait while moving the sensor'
@@ -433,8 +461,11 @@ def exercise_auto_rotation():
   move('9.78:0.5:0.4')
   move('0.5:9.78:0.4')
   after=rotation_history()
-  assert history[-1] in after and not any(row[-1] in ('0','180') for row in after if row not in history)
-  print('ANDROID_HOST_SENSOR_RETURN=PASS',flush=True)
+  assert history[-1] in after
+  rotations=[row[1:] for row in after if row not in history]
+  print('ANDROID_SENSOR_EVENTS',rotations,flush=True)
+  assert not any(b in ('0','180') for _,b in rotations)
+  print('ANDROID_STOCK_SENSOR_RETURN=PASS',flush=True)
  finally:
   sh('settings','put','system','accelerometer_rotation',prior.decode())
 
@@ -448,9 +479,9 @@ def back_from_player(tag):
   for key in keys:sh('settings','put','global',key,'1')
   assert all(float(sh('settings','get','global',k))==1 for k in keys)
   print('ANDROID_BACK_ANIMATIONS=1x',flush=True)
-  if os.environ.get('VIVOAPK_TEST_HOST')=='1' and tag=='MP4':
-   exercise_auto_rotation()
   check_returns(tag)
+  if secure_web and os.environ.get('VIVOAPK_WEB_CASE')=='auto':
+   exercise_auto_rotation()
  finally:
   for key,val in zip(keys,original):sh('settings','put','global',key,val)
 
@@ -469,7 +500,7 @@ def check_returns(tag):
    for _ in range(2):
     time.sleep(.65)
     frames.append(screenshot())
-   if all(im.width>im.height and film_rect(im) is None for im in frames):
+   if all(im.width>im.height and (web_fixture_rect(im) if secure_web else film_rect(im)) is None for im in frames):
     print(f'ANDROID_LANDSCAPE_BACK_DETAILS_{tag}={frames[-1].width}x{frames[-1].height} samples=3',flush=True)
     break
   time.sleep(.25)
@@ -501,8 +532,8 @@ if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  time.sleep(.8)
 open_library(False)
 if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
- assert os.environ.get('VIVOAPK_STAGE_MKV')=='1'
- open_item('mkv',web=True)
+ assert web_mp4 or os.environ.get('VIVOAPK_STAGE_MKV')=='1'
+ open_item('ordered' if web_mp4 else 'mkv',web=True)
  # Decode the marker from the composited screen, independently of the DOM.
  until=time.monotonic()+20
  matches=0
@@ -525,7 +556,7 @@ if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
   labels=[event for event,_ in web_lifecycle()]
   print('ANDROID_WEB_PROBE pictures',frames,'markers',seen,'dom',labels.count(b'web-dom-pt'),'active',labels.count(b'web-cue-pt'),flush=True)
  print(f'ANDROID_WEB_MEDIA tone440={heard} pt_frames={matches}',flush=True)
- back_from_player('WEB_32' if secure_web else 'WEB_MKV')
+ back_from_player('WEB_MP4' if web_mp4 else 'WEB_32' if secure_web else 'WEB_MKV')
  if not heard or matches<3:raise RuntimeError('Web audio and visible PT not both confirmed')
  sys.exit(0)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':

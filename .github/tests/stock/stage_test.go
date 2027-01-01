@@ -429,7 +429,14 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 			ids[control] = movie.Id
 		}
 	}
-	if os.Getenv("VIVOAPK_TEST_ANDROID_WEB") == "1" && quality == "" {
+	if tlsCase && os.Getenv("VIVOAPK_WEB_CASE") == "mp4" {
+        id,e:=accounts.ParseID(ids[a]); if e!=nil {t.Fatal("missing MP4")}
+        session:=accounts.WithSubscriptionSource(ctx,user.ID,origin.ID)
+        vs,e:=s.handler.Library.Versions(session,user,id)
+        if e!=nil || len(vs)!=1 {t.Fatal("expected one MP4 version")}
+        av,e:=s.handler.Playback.Analyze(session,vs[0])
+        if e!=nil || len(av.Streams)<36 || av.Streams[21].Language!="por" {t.Fatal("missing MP4 PT index")}
+    } else if os.Getenv("VIVOAPK_TEST_ANDROID_WEB") == "1" && quality == "" {
         // The details picker needs the original tracks before Play. Probe the
         // short control through Polyfin. No subtitle or selection is seeded.
         id, err := accounts.ParseID(ids[control])
@@ -493,8 +500,10 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	// Use a single unchanged official APK and its normal visible UI. No external server.
 	driver:=exec.CommandContext(t.Context(),"python3",os.Getenv("VIVOAPK_TEST_UI"),stage.URL,userName)
 	if tlsCase {
-		if !androidUI || os.Getenv("VIVOAPK_TEST_ANDROID_WEB") != "1" || quality != "175k" {
-			t.Fatal("expected Android Web 32-track test")
+		scenario := os.Getenv("VIVOAPK_WEB_CASE")
+        valid := (scenario == "mp4" && !mkvOnly && quality=="") || (mkvOnly && (quality=="175k" || quality=="auto") && scenario==quality)
+        if !androidUI || os.Getenv("VIVOAPK_TEST_ANDROID_WEB") != "1" || !valid {
+            t.Fatal("expected Android HTTPS playback fixture")
 		}
 		base := filepath.Join(os.Getenv("RUNNER_TEMP"), "loopback-tls")
 		leaf, err := tls.LoadX509KeyPair(filepath.Join(base, "leaf.pem"), filepath.Join(base, "leaf.key"))
