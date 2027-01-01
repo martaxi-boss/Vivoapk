@@ -98,6 +98,28 @@ jobs:
           export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
           bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
           export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
+          # An additional local debug profile exercises the stock Web player.
+          # No changes to the APK, the two ExoPlayer probes or real devices.
+          test "$ANDROID_SERIAL" = emulator-5554
+          test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
+          pkg=org.jellyfin.mobile.debug
+          adb -s "$ANDROID_SERIAL" shell pm clear "$pkg" | grep -q Success
+          adb -s "$ANDROID_SERIAL" shell run-as "$pkg" mkdir -p shared_prefs
+          # Seed only the public player choice in a new, empty app sandbox.
+          # AppPreferences and VideoPlayerType in Jellyfin Android v2.7.3.
+          printf '%s\n' '<map><string name="pref_video_player_type">webui</string></map>' |
+            adb -s "$ANDROID_SERIAL" shell -T "run-as $pkg sh -c 'set -Ce; cat > shared_prefs/${pkg}_preferences.xml'"
+          # Each layout probe is bound to this WebView's exact test scripts.
+          cp -a "$VIVOAPK_STAGE_WEB" "$RUNNER_TEMP/webplayer-page"
+          VIVOAPK_STAGE_WEB="$RUNNER_TEMP/webplayer-page" VIVOAPK_TEST_ANDROID_WEB=1 VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/webplayer.log"
+          grep -q '^ANDROID_WEB_PLAYER_COLOUR_FRAME=PASS' "$RUNNER_TEMP/webplayer.log"
+          grep -q '^ANDROID_WEB_PT_SELECTED=22$' "$RUNNER_TEMP/webplayer.log"
+          grep -q 'APK_SUBTITLE_INDEX=22$' "$RUNNER_TEMP/webplayer.log"
+          grep -q '^ANDROID_WEB_MEDIA tone440=True pt_frames=' "$RUNNER_TEMP/webplayer.log"
+          for target in DETAILS LIBRARY HOME; do
+            grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_WEB_MKV=PASS" "$RUNNER_TEMP/webplayer.log"
+          done
+          adb -s "$ANDROID_SERIAL" shell pm clear "$pkg" | grep -q Success
           # Exercise the actual APK on a pending 32-track MKV. Keep this
           # regression separate from the unchanged 29-track acceptance run.
           # 175k is a manual bandwidth constraint. Check that the player
@@ -129,22 +151,7 @@ jobs:
           grep -q '^ANDROID_APP_PANEL_OK tvshows' "$RUNNER_TEMP/stock.log"
           grep -q 'STOCK_DIRECT_TX3G_VISIBLE=PASS' "$RUNNER_TEMP/stock.log"
           test "$(grep -c 'AVPLAYER_SYNTHETIC sample=' "$RUNNER_TEMP/stock.log")" = 2
-          # An additional local debug profile exercises the stock Web player.
-          # No changes to the APK, the two ExoPlayer probes or real devices.
-          test "$ANDROID_SERIAL" = emulator-5554
-          test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
-          pkg=org.jellyfin.mobile.debug
-          adb -s "$ANDROID_SERIAL" shell pm clear "$pkg" | grep -q Success
-          adb -s "$ANDROID_SERIAL" shell run-as "$pkg" mkdir -p shared_prefs
-          # Seed only the public player choice in a new, empty app sandbox.
-          # AppPreferences and VideoPlayerType in Jellyfin Android v2.7.3.
-          printf '%s\n' '<map><string name="pref_video_player_type">webui</string></map>' |
-            adb -s "$ANDROID_SERIAL" shell -T "run-as $pkg sh -c 'set -Ce; cat > shared_prefs/${pkg}_preferences.xml'"
-          VIVOAPK_TEST_ANDROID_WEB=1 VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/webplayer.log"
-          grep -q '^ANDROID_WEB_PLAYER_COLOUR_FRAME=PASS' "$RUNNER_TEMP/webplayer.log"
-          for target in DETAILS LIBRARY HOME; do
-            grep -q "^ANDROID_UNINTERRUPTED_LANDSCAPE ${target}_WEB_MKV=PASS" "$RUNNER_TEMP/webplayer.log"
-          done
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: samples
         with:

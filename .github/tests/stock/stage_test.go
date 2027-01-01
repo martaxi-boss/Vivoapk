@@ -396,7 +396,20 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 			ids[control] = movie.Id
 		}
 	}
-	if quality!="" {
+	if os.Getenv("VIVOAPK_TEST_ANDROID_WEB") == "1" {
+        // The details picker needs the original tracks before Play. Probe the
+        // short control through Polyfin. No subtitle or selection is seeded.
+        id, err := accounts.ParseID(ids[control])
+        if err != nil { t.Fatal("missing Web control") }
+        session := accounts.WithSubscriptionSource(ctx, user.ID, origin.ID)
+        versions, err := s.handler.Library.Versions(session, user, id)
+        if err != nil || len(versions) != 1 { t.Fatal("expected a single Web control version") }
+        av, err := s.handler.Playback.Analyze(session, versions[0])
+        if err != nil || len(av.Streams) != 32 || av.Streams[22].Language != "por" {
+            t.Fatal("bad Web control subtitle order")
+        }
+    }
+    if quality!="" {
         id,e:=accounts.ParseID(ids[control]); if e!=nil {t.Fatal("missing quality fixture")}
         session:=accounts.WithSubscriptionSource(ctx,user.ID,origin.ID)
         vs,e:=s.handler.Library.Versions(session,user,id)

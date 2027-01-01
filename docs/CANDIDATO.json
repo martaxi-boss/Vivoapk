@@ -4,28 +4,28 @@
   "status": "INSTALLED_ACTIVE",
   "canonical_branch": "main",
   "candidate_branch": "main",
-  "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
-  "native_tree": "9eaa2e7fa61c84bc5c069170e8044eaea2273892",
+  "source_commit": "e9d3d3de498b94041b781d477478d3b297381185",
+  "native_tree": "614a3131ed059807887080686ffb738598d625f0",
   "upstream": {
     "version": "v0.101.1",
     "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
     "license": "MIT"
   },
-  "ci_run": 53040169097,
-  "ci_head_commit": "c0c7f8f522cb664d4e37a332ce63d5e1f0d29a27",
-  "smoke_commit": "c0c7f8f522cb664d4e37a332ce63d5e1f0d29a27",
-  "smoke_run": 53040169097,
-  "delivery_commit": "c0c7f8f522cb664d4e37a332ce63d5e1f0d29a27",
-  "delivery_run": 53040169097,
+  "ci_run": 53081377242,
+  "ci_head_commit": "2debeb47d6d2464111fe4cd116c5fd58ef54d570",
+  "smoke_commit": "2debeb47d6d2464111fe4cd116c5fd58ef54d570",
+  "smoke_run": 53081377242,
+  "delivery_commit": "2debeb47d6d2464111fe4cd116c5fd58ef54d570",
+  "delivery_run": 53081377242,
   "package": {
-    "artifact_id": 18361617579,
-    "zip_bytes": 22600217,
-    "binary_sha256": "ac2ca6c1288768ce21d1d1baa08871f77f5b4dc7cdc0e69dd180345a05ab27a7",
-    "binary_bytes": 63312032,
-    "release_tag": "vivoapk-acceptance-ab7b0ae",
-    "sha256": "7abaa9c1883cddbfddc81d02c89e718836d4388f603f84b638fe2d993d38e8e3",
+    "artifact_id": 18378973518,
+    "zip_bytes": 22602385,
+    "binary_sha256": "a1f427076aa04fb90305ffb41f7bed39a9acb2496c7b41925cd96f71e61d0138",
+    "binary_bytes": 63316128,
+    "release_tag": "vivoapk-acceptance-e9d3d3d",
+    "sha256": "29edc7ce0775014aadbce182caf9cdfbbceff0808d3e7afabc67ceb799071cf1",
     "asset": "candidate.zip",
-    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-ab7b0ae"
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-e9d3d3d"
   },
   "web": {
     "version": "12.4",
@@ -51,38 +51,38 @@
     "checkout_present": false,
     "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
     "installation_evidence": "docs/RECIBO_INSTALACAO.json",
-    "installation_date": "2026-12-31",
+    "installation_date": "2027-01-01",
     "independent_hygiene_current": "PASS",
     "catalogue": {
       "users": 3,
       "devices": 5,
-      "movies": 284844,
-      "series": 113994,
+      "movies": 285014,
+      "series": 114026,
       "channels": 41732,
       "programmes": 0,
       "migrations": 8
     },
-    "catalogue_snapshot_at": "2026-12-31T21:52:29.347305+00:00",
-    "hygiene_run": 53044100614,
+    "catalogue_snapshot_at": "2027-01-01T04:20:18.678797+00:00",
+    "hygiene_run": 53087603775,
     "temporary_delivery_removed": true,
-    "vps_update_run": 53043867420,
+    "vps_update_run": 53087369542,
     "latest_physical_audit": {
-      "run": 53044100614,
-      "artifact": 18362791587,
-      "timestamp_utc": "2026-12-31T21:52:29.347305+00:00",
+      "run": 53087603775,
+      "artifact": 18381215565,
+      "timestamp_utc": "2027-01-01T04:20:18.678797+00:00",
       "status": "PASS",
       "receipt": "docs/RECIBO_CONSOLIDACAO.json"
     }
   },
   "recovery": {
-    "source_commit": "fd0862b6b51027b2a356427becfba6de3bca737d",
-    "native_tree": "0d391ec6ef20836a18c8b757aae051180055d743",
-    "binary_sha256": "54db95147ee118a38df7190fd0eab205196f55105e4596e571472ad11a2b3fbb",
-    "manifest": "archive/fd0862b/CANDIDATO.json",
-    "preservation_receipt": "archive/fd0862b/RECIBO_CONSOLIDACAO.json",
-    "release_tag": "vivoapk-acceptance-fd0862b",
+    "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
+    "native_tree": "9eaa2e7fa61c84bc5c069170e8044eaea2273892",
+    "binary_sha256": "ac2ca6c1288768ce21d1d1baa08871f77f5b4dc7cdc0e69dd180345a05ab27a7",
+    "manifest": "archive/ab7b0ae/CANDIDATO.json",
+    "preservation_receipt": "archive/ab7b0ae/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-ab7b0ae",
     "verified": true,
-    "verified_by": 53044100614
+    "verified_by": 53087603775
   },
   "real_client_acceptance": "NOT_RUN",
   "installation_request": "COMPLETED",
@@ -90,20 +90,22 @@
   "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
   "github_hygiene": {
     "completed_request_removed": true,
-    "vps_cleanup_commit": "cf61d14db3652869dedc6c8b7eee8d9875d9492a",
+    "vps_cleanup_commit": "8807f371f03e4ff2f4b0bf93aff1959f608e42f7",
     "validated_release_consumed": true
   },
   "installed_correction": {
-    "source_commit": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
-    "native_tree": "9eaa2e7fa61c84bc5c069170e8044eaea2273892",
+    "source_commit": "e9d3d3de498b94041b781d477478d3b297381185",
+    "native_tree": "614a3131ed059807887080686ffb738598d625f0",
     "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
-    "scope": "Keep the hosted sign-in page, catalogue, details, controls and video in landscape. Give the rotated Jellyfin toolbar its intrinsic height so its transformed width cannot push the three links off screen. Preserve native players, playback, subtitles, remote controls and account isolation.",
+    "scope": "Preserve the validated 9a747f7 landscape behaviour. Android 2.7.3 ExoPlayer receives a remote automatic video ceiling from Jellyfin Web. Correct its downlinkMax unit error only when the exact cap matches and a recent, same-origin stock throughput probe supports the higher rate. Respect manual settings and measured capacity. Test the original 32-track MKV layout and check visible Portuguese cues on screen, plus the 29-track, MP4 and Web controls.",
     "installed": true,
-    "validation_run": 53040169097,
-    "release_tag": "vivoapk-acceptance-ab7b0ae",
+    "validation_run": 53081377242,
+    "release_tag": "vivoapk-acceptance-e9d3d3d",
     "limitations": [
-      "The stock Android player can briefly release the system orientation during destruction. The hosted page can only control its own layout. App setup, OS overlays and compositor animations remain native.",
-      "Android emulator and iPhone Simulator WebKit, desktop browsers and simulated TV profiles do not establish device-level acceptance with the live provider."
+      "The Android 2.7.3 native player clears its requested orientation on destruction. Report the first Back separately from navigation inside the document. No zero-rotation claim for native player exits.",
+      "Installed Web orientation depends on host support. Simulators and synthetic clients do not establish device-level acceptance.",
+      "Emulator baseline job 164348467799 on ab7b0ae. The 2 Mbit/s downlinkMax simulation produced a 175000 bit/s request and Drop for the pending MKV. The recorded customer rate was not collected at playback time. No customer credentials or movie are used in CI.",
+      "An explicitly low manual cap, Data Saver, a genuinely slow path or a missing measurement must not be overridden. An unindexed external subtitle can still be unavailable during forced conversion. Test direct captions and the manual cap independently."
     ]
   }
 }
