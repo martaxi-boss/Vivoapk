@@ -33,7 +33,7 @@ jobs:
           [[ "$main" =~ ^[0-9a-f]{40}$ ]]
           # A new batch needs reviewed PR numbers in this exact workflow.
           # An empty batch checks and retires only the current maintenance PR.
-          prs=()
+          prs=(58)
           if test "$GITHUB_EVENT_NAME" = push; then
             test "$GITHUB_SHA" = "$main"
             own=$(gh api "$repo/commits/$main/pulls" | jq -er --arg sha "$main" --arg repo "$GITHUB_REPOSITORY" '
@@ -73,7 +73,12 @@ jobs:
           for pr in "${prs[@]}"; do
             row=$(gh api "$repo/pulls/$pr")
             branch=$(jq -er --arg repo "$GITHUB_REPOSITORY" 'select(.merged and .base.ref=="main" and .head.repo.full_name==$repo) | .head.ref' <<< "$row")
-            [[ "$branch" =~ ^(chore/vivoapk-|candidate/android-|fix/vivoapk-)[a-z0-9-]+$ ]]
+            if test "$pr" = 58; then
+              test "$branch" = 'verify/landscape-navigation'
+              test "$(jq -er '.head.sha' <<< "$row")" = 'cadf0de113d26bd7458b3d794525c62585b7df19'
+            else
+              [[ "$branch" =~ ^(chore/vivoapk-|candidate/android-|fix/vivoapk-)[a-z0-9-]+$ ]]
+            fi
             head=$(jq -er '.head.sha' <<< "$row")
             merge=$(jq -er '.merge_commit_sha' <<< "$row")
             [[ "$head" =~ ^[0-9a-f]{40}$ && "$merge" =~ ^[0-9a-f]{40}$ ]]

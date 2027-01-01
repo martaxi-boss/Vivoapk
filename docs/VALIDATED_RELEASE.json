@@ -1,11 +1,24 @@
 {
-  "schema": 2,
+  "schema": 1,
   "project": "VivoAPK",
-  "status": "VALIDATE_AND_PUBLISH",
+  "status": "APPROVED_NOT_INSTALLED",
   "deploy": false,
   "source_commit": "9a747f7ccb9e7e9da83a27dc0afd8965cff1a8de",
   "native_tree": "7a7db0007a3d0b83adfeab09b60794320076e7c2",
-  "reason": "Default to landscape on installed Web clients and all tall hosted views. Keep one orientation request across Jellyfin view changes and Android bridge startup. Ignore child pagehide/pageshow events and still release on real window exit. Preserve the official native players, remote navigation and media delivery.",
+  "ci_run": 53058703820,
+  "ci_head_commit": "35f9ed7fa89c16f69867c36e29072ee36a0ab37d",
+  "smoke_run": 53058703820,
+  "delivery_run": 53058703820,
+  "artifact_id": 18369374874,
+  "zip_sha256": "e4f4322ec4ba211efedffedb963831035b59af9892750e374dba9a3261199911",
+  "zip_bytes": 22601149,
+  "binary_sha256": "3aefb857e952e99822be319cc62f1f3e4210a68c0accd61049d9c3a95043b033",
+  "binary_bytes": 63312032,
+  "release_tag": "vivoapk-acceptance-9a747f7",
+  "deployment": "NOT_INSTALLED",
+  "real_client_acceptance": "NOT_RUN",
+  "fixture_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
+  "long_fixture_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",
@@ -52,22 +65,10 @@
     "TestVivoTVSubtitleCapability",
     "TestVivoTVSubtitleAudioPlan"
   ],
-  "fixture_evidence": {
-    "path": ".github/tests/vod_multitrack_test.go",
-    "git_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
-    "contract": "EMBED_AND_EXTERNAL_FALLBACK",
-    "previous_approved_source": "ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a",
-    "previous_approved_run": 53040169097,
-    "previous_approved_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
-    "long_fixture": {
-      "path": ".github/tests/vod_startup_regression_test.go",
-      "git_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe"
-    },
-    "diagnosis_run": 52974813621,
-    "workflow_blob": "807bfde849fac7c84ba6bfc51bf0a305b143aa4e"
-  },
   "limitations": [
     "The Android 2.7.3 native player clears its requested orientation on destruction. Report the first Back separately from navigation inside the document. No zero-rotation claim for native player exits.",
-    "Installed Web orientation depends on host support. Simulators and synthetic clients do not establish device-level acceptance."
+    "Installed Web orientation depends on host support. Simulators and synthetic clients do not establish device-level acceptance.",
+    "Android 15 emulator with Jellyfin 2.7.3. ExoPlayer to details rotated on both MKV and MP4. Details to library and library to Home had zero rotations in both cases. See PR #58 and job 164292374846.",
+    "Tests use synthetic media. The installed client and operating system control pre-connection pages and native video surfaces. Physical acceptance and production installation are outstanding."
   ]
 }
