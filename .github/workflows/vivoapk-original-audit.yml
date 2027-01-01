@@ -13,9 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server: [jellyfin, polyfin]
+        server: ${{ fromJSON(contains(github.event.head_commit.message, '[tracks]') && '["polyfin"]' || '["jellyfin","polyfin"]') }}
+        format: ${{ fromJSON(contains(github.event.head_commit.message, '[tracks]') && '["mp4","mkv"]' || '["standard"]') }}
         client: ${{ fromJSON(contains(github.event.head_commit.message, '[web-only]') && '["web"]' || contains(github.event.head_commit.message, '[mobile-only]') && '["android"]' || '["web","android"]') }}
     env:
+      FORMAT: ${{ matrix.format }}
       CLIENT: ${{ matrix.client }}
       PROJECT: ${{ matrix.server }}
     steps:
@@ -55,6 +57,16 @@ jobs:
           ln "fixture/Movies/Example Lantern (2023).mp4" "fixture/Shows/Example Orbit (2023)/Season 01/Example Orbit S01E01.mp4"
           ln "fixture/Movies/Example Lantern (2023).mp4" "fixture/Shows/Example Orbit (2023)/Season 01/Example Orbit S01E02.mp4"
           ffmpeg -v error -i "fixture/Movies/Example Lantern (2023).mp4" -c copy -muxrate 600k -f mpegts fixture/channel.ts
+          if [[ "$FORMAT" != standard ]]; then
+            test "$PROJECT:$CLIENT" = polyfin:android
+            sudo apt-get -qq install -y --no-install-recommends tesseract-ocr python3-numpy >/dev/null
+            mkdir tool
+            curl -fsSL --retry 1 --max-time 180 -o ff.tgz.xz 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
+            echo '85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  ff.tgz.xz' | sha256sum -c -
+            tar xJf ff.tgz.xz -C tool --strip-components=1 --no-same-owner
+            rm -- ff.tgz.xz
+            PATH="$RUNNER_TEMP/tool/bin:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib" ./env/bin/python "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/probes"
+          fi
           docker network create --internal --subnet=172.30.92.0/24 --gateway=172.30.92.1 originals
       - name: Configure fresh servers with no outside media, inspect views, details, episodes and channels
         shell: bash
@@ -91,6 +103,9 @@ jobs:
             test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
             test "$(adb -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
             adb -s "$ANDROID_SERIAL" install -t "$RUNNER_TEMP/baseline.apk"
+            if [[ "$FORMAT" != standard ]]; then
+              bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+            else
             mkdir touch
             cp "$GITHUB_WORKSPACE/.github/tests/stock/"{install-ui-helper.sh,ScreenAction.java} touch/
             sed -i -e 's/"subtitles_button"/"fullscreen_switcher"/g' touch/ScreenAction.java
@@ -113,6 +128,7 @@ jobs:
           f.write_text(src)
           PYTOUCH
             bash touch/install-ui-helper.sh
+            fi
             socat TCP4-LISTEN:28096,bind=127.0.0.1,reuseaddr,fork TCP4:172.30.92.12:8096 >/dev/null 2>&1 &
             proxy=$!
             trap 'kill "$proxy" || true; adb -s emulator-5554 emu kill || true' EXIT

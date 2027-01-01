@@ -121,7 +121,8 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
  adb('emu','sensor','set','acceleration','0.50:9.78:0.4')
  auth();screen('home')
  fails=[]
- for kind in ('movies','tvshows','livetv','resume'):
+ tracks=os.environ.get('FORMAT','standard')!='standard'
+ for kind in (('movies',) if tracks else ('movies','tvshows','livetv','resume')):
   step='home'
   try:
    ns=home()
@@ -186,6 +187,11 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     else:
      sh('input','swipe',702,1370,704,805,470);ns=screen('start-scroll-'+kind)
    if choose(ns,byid('player_view')) is None:raise RuntimeError('no native view')
+   if tracks:
+    step='subtitles'
+    from subtitles import observe
+    observe(call)
+    return
    start=time.monotonic();last=None;moving=0
    while time.monotonic()-start<27:
     size,img,colour=frame()

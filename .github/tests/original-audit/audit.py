@@ -10,9 +10,14 @@ poly=server=='polyfin'
 base='http://172.30.92.12:8096'
 source='http://172.30.92.1:18642'
 film=Path('fixture/Movies/Example Lantern (2023).mp4')
+fmt=os.environ.get('FORMAT','standard')
+assert fmt in ('standard','mkv','mp4')
+filmuri='/movie/film.'+('mkv' if fmt=='mkv' else 'mp4')
+probe={'mp4':Path('probes/01-MP4-video-audio-texto.mp4'),'mkv':Path('probes/03-MKV-SUBRIP-controlo.mkv')}.get(fmt,film)
+assert probe.is_file()
 channel=Path('fixture/channel.ts')
 live=('#EXTM3U\n#EXTINF:-1 tvg-id="one" tvg-chno="1" group-title="Demo",Example Channel\n'+source+'/channel.ts\n')
-allmedia=live+'#EXTINF:-1 group-title="Demo Movies",Example Lantern (2023)\n'+source+'/movie/film.mp4\n'
+allmedia=live+'#EXTINF:-1 group-title="Demo Movies",Example Lantern (2023)\n'+source+filmuri+'\n'
 for i in [1,2]:allmedia+='#EXTINF:-1 group-title="Demo Series",Example Orbit S01E0%d\n'%i+source+'/series/episode%d.mp4\n'%i
 class Fixture(BaseHTTPRequestHandler):
  def log_message(self,*a):pass
@@ -26,14 +31,14 @@ class Fixture(BaseHTTPRequestHandler):
    if not head:self.wfile.write(data)
    return
   islive=p=='/channel.ts'
-  if not islive and p not in ('/movie/film.mp4','/series/episode1.mp4','/series/episode2.mp4'):return self.send_error(404)
-  f=channel if islive else film
+  if not islive and p not in (filmuri,'/series/episode1.mp4','/series/episode2.mp4'):return self.send_error(404)
+  f=channel if islive else probe if p==filmuri else film
   n=f.stat().st_size
   r=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range','')) if not islive else None
   a,b=(int(r[1]),min(n-1,int(r[2] or n-1))) if r else (0,n-1)
   if a>b:return self.send_error(416)
   self.send_response(206 if r else 200)
-  self.send_header('Content-Type','video/mp2t' if islive else 'video/mp4')
+  self.send_header('Content-Type','video/mp2t' if islive else 'video/x-matroska' if f.suffix=='.mkv' else 'video/mp4')
   if not islive:
    self.send_header('Accept-Ranges','bytes')
    if r:self.send_header('Content-Range','bytes %d-%d/%d'%(a,b,n))
