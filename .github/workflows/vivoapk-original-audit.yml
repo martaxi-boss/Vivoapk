@@ -50,23 +50,7 @@ jobs:
           go mod download
           go mod verify
           git diff --exit-code 7676d82361a947c5fa9cfbc345d517025199b1bc HEAD -- internal/iptv
-          go test -mod=readonly -v -count=1 -timeout=4m ./internal/jellyfin -run '^(TestFavoritesAreListed|TestUpcomingListsComingEpisodesOfWatchedAndFavoriteSeries|TestPlaybackReportsMoveTheResumePoint|TestEarlyReportsKeepAnExistingResumePoint|TestSecondStopWithoutPositionKeepsMovieAndEpisode|TestLatePlaybackReportsKeepTheNewSessionAndResumePoint|TestLateProgressWithoutSessionKeepsStoppedTitlesStopped|TestWhoOwnsAPlaySession)
-      - name: Count distinct bytes read before PlaybackInfo for the two index positions
-        run: |
-          set -euo pipefail
-          cd third_party/polyfin-core
-          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_startdiag.py"
-      - name: Compare original and new queries on generated content in the same process
-        if: success() || failure()
-        run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          cd third_party/polyfin-core
-          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_bench.py"
-          gofmt -w internal/iptv/vivo_comparison_test.go
-          go test -mod=readonly -v -count=1 -timeout=22m ./internal/iptv -run '^TestVivoCompareScale$' | tee "$RUNNER_TEMP/compare.log"
-          grep -F -- '--- PASS: TestVivoCompareScale (' "$RUNNER_TEMP/compare.log"
- | tee "$RUNNER_TEMP/extra.log"
+          go test -mod=readonly -v -count=1 -timeout=4m ./internal/jellyfin -run '^(TestFavoritesAreListed|TestUpcomingListsComingEpisodesOfWatchedAndFavoriteSeries|TestPlaybackReportsMoveTheResumePoint|TestEarlyReportsKeepAnExistingResumePoint|TestSecondStopWithoutPositionKeepsMovieAndEpisode|TestLatePlaybackReportsKeepTheNewSessionAndResumePoint|TestLateProgressWithoutSessionKeepsStoppedTitlesStopped|TestWhoOwnsAPlaySession)$' | tee "$RUNNER_TEMP/extra.log"
           test "$(grep -c -- '^--- PASS:' "$RUNNER_TEMP/extra.log")" -eq 8
       - name: Count distinct bytes read before PlaybackInfo for the two index positions
         run: |
