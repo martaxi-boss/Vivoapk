@@ -1,36 +1,85 @@
-name: VivoAPK - compare Tizen payloads without installing or signing
+name: VivoAPK - confirm final catalogue and long media coverage
 on:
   push:
     branches: ['test/android-resume-toolbar-47b1b29']
-    paths: ['.github/workflows/vivoapk-original-audit.yml']
+    paths: ['.github/workflows/vivoapk-original-audit.yml', 'third_party/polyfin-core/**']
 permissions:
   contents: read
-  actions: read
 jobs:
-  compare:
+  diagnostics:
     if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 36
+    env:
+      GOTOOLCHAIN: local
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
     steps:
-      - name: Compare exact paths, permissions and content digests from original archives
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Fetch and verify the exact original Polyfin FFmpeg 9.1 toolchain
         run: |
           set -euo pipefail
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/objects.json"
-          python3 -I -B - <<'PY'
-          import hashlib,io,os,json,pathlib,subprocess,zipfile
-          root=pathlib.Path(os.environ['RUNNER_TEMP'])
-          for page in json.loads((root/'objects.json').read_text()):
-              for a in page['artifacts']:
-                  if a.get('expired') or a['name']!='vivoapk-tizen-unsigned' or not a.get('digest') or a['size_in_bytes']>50000000:continue
-                  i=a['id']
-                  p=subprocess.run(['gh','api','repos/martaxi-boss/Vivoapk/actions/artifacts/'+str(i)+'/zip'],stdout=subprocess.PIPE)
-                  if p.returncode:continue
-                  assert len(p.stdout)==a['size_in_bytes'] and 'sha256:'+hashlib.sha256(p.stdout).hexdigest()==a['digest']
-                  with zipfile.ZipFile(io.BytesIO(p.stdout)) as z:
-                      assert len(set(z.namelist()))==len(z.namelist()) and sum(t.file_size for t in z.infolist())<300000000
-                      files=sorted([(t.filename,t.external_attr,t.file_size,hashlib.sha256(z.read(t)).hexdigest()) for t in z.infolist()])
-                  h=hashlib.sha256(json.dumps(files,separators=(',',':')).encode()).hexdigest()
-                  print('TIZEN='+json.dumps([i,a['workflow_run']['id'],a['size_in_bytes'],a['digest'],h],separators=(',',':')),flush=True)
-          PY
+          mkdir -p "$RUNNER_TEMP/native-ffmpeg"
+          archive="$RUNNER_TEMP/native-ffmpeg.tar.xz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$archive" 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
+          echo "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP/native-ffmpeg" --strip-components=1 --no-same-owner
+          "$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" -version
+          "$RUNNER_TEMP/native-ffmpeg/bin/ffprobe" -version
+          echo "POLYFIN_TEST_FFMPEG=$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/native-ffmpeg/bin" >> "$GITHUB_PATH"
+          rm -- "$archive"
+
+
+      - name: Prepare disposable PostgreSQL and confirm candidate identity
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD:third_party/polyfin-core)" = 'fa96dc2f3a02772ebb012f0bd3bc179e2939a894'
+          sudo pg_ctlcluster 16 main start || pg_isready -q
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
+          sudo -u postgres createdb -O polyfin polyfin
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
+          cd third_party/polyfin-core
+          go mod download
+          go mod verify
+          git diff --exit-code 7676d82361a947c5fa9cfbc345d517025199b1bc HEAD -- internal/iptv
+          go test -mod=readonly -v -count=1 -timeout=4m ./internal/jellyfin -run '^(TestFavoritesAreListed|TestUpcomingListsComingEpisodesOfWatchedAndFavoriteSeries|TestPlaybackReportsMoveTheResumePoint|TestEarlyReportsKeepAnExistingResumePoint|TestSecondStopWithoutPositionKeepsMovieAndEpisode|TestLatePlaybackReportsKeepTheNewSessionAndResumePoint|TestLateProgressWithoutSessionKeepsStoppedTitlesStopped|TestWhoOwnsAPlaySession)
+      - name: Count distinct bytes read before PlaybackInfo for the two index positions
+        run: |
+          set -euo pipefail
+          cd third_party/polyfin-core
+          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_startdiag.py"
+      - name: Compare original and new queries on generated content in the same process
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          cd third_party/polyfin-core
+          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_bench.py"
+          gofmt -w internal/iptv/vivo_comparison_test.go
+          go test -mod=readonly -v -count=1 -timeout=22m ./internal/iptv -run '^TestVivoCompareScale$' | tee "$RUNNER_TEMP/compare.log"
+          grep -F -- '--- PASS: TestVivoCompareScale (' "$RUNNER_TEMP/compare.log"
+ | tee "$RUNNER_TEMP/extra.log"
+          test "$(grep -c -- '^--- PASS:' "$RUNNER_TEMP/extra.log")" -eq 8
+      - name: Count distinct bytes read before PlaybackInfo for the two index positions
+        run: |
+          set -euo pipefail
+          cd third_party/polyfin-core
+          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_startdiag.py"
+      - name: Compare original and new queries on generated content in the same process
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          cd third_party/polyfin-core
+          python3 -I -B "$GITHUB_WORKSPACE/.github/tests/diagnostic_bench.py"
+          gofmt -w internal/iptv/vivo_comparison_test.go
+          go test -mod=readonly -v -count=1 -timeout=22m ./internal/iptv -run '^TestVivoCompareScale$' | tee "$RUNNER_TEMP/compare.log"
+          grep -F -- '--- PASS: TestVivoCompareScale (' "$RUNNER_TEMP/compare.log"
