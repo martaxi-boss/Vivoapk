@@ -458,43 +458,12 @@
       return
     }
   }
-  // Jellyfin Android 2.7.3 clears the Activity orientation in PlayerFragment
-  // when ExoPlayer closes. Keep eligible fullscreen videos in this document.
-  // Jellyfin Web 12.4 getPlayer already walks the local players in priority
-  // order. Decline the native handoff only if its built-in HTML player exists.
-  // Do not change the user's preferences, playback options or device profile.
-  var landscapeChoice=null
-  function androidLandscapePlayer(player) {
-    if (location.protocol!=='https:' || !window.NativeInterface ||
-        typeof player.canPlayItem!=='function' || player.canPlayItem===landscapeChoice) return
-    var accepts=player.canPlayItem
-    landscapeChoice=function (item,options) {
-      var selected=accepts.apply(this,arguments)
-      if (selected!==true || this!==player || !item || !item.Id || item.MediaType!=='Video' ||
-          !options || !options.fullscreen || !mobile || !mobile.owned || !mobile.shell ||
-          suspended || localTV || television() || this._nativePlayer!==window.NativePlayer ||
-          !window.HTMLVideoElement || !window.MediaSource) return selected
-      try {
-        var players=this.playbackManager.getPlayers()
-        for (var i=0;i<players.length;i++) {
-          var web=players[i]
-          if (web.id==='htmlvideoplayer' && web.isLocalPlayer && typeof web.play==='function' &&
-              web.canPlayMediaType('Video') && (!web.canPlayItem || web.canPlayItem(item,options))) {
-            return false
-          }
-        }
-      } catch (ignore) {}
-      return selected
-    }
-    player.canPlayItem=landscapeChoice
-  }
   var nativePlay=null
   function androidVideoPreferences() {
     var player=window.ExoPlayer
     if (!player || player.id!=='exoplayer' || !window.NativePlayer ||
-        player._nativePlayer!==window.NativePlayer || typeof player.play!=='function' || !player.appSettings) return
-    androidLandscapePlayer(player)
-    if (player.play===nativePlay) return
+        player._nativePlayer!==window.NativePlayer || typeof player.play!=='function' ||
+        player.play===nativePlay || !player.appSettings) return
     // A catalogue with many posters can fill the browser's timing buffer.
     // Keep only the most recent local probe, without clearing that buffer.
     if (!probeObserver && window.PerformanceObserver && window.URL) {

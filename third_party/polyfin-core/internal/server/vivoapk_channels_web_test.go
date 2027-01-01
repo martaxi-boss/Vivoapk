@@ -188,36 +188,6 @@ for(const change of [{auto:false},{hint:0},{hint:Infinity},{hint:1},{saving:true
   {type:'TvChannel'},{sample:{responseStatus:403}},{sample:{name:'https://other.invalid/Playback/BitrateTest?Size=1000000'}},
   {sample:{encodedBodySize:1024}},{sample:{transferSize:0}},{sample:{responseEnd:500}},
   {sample:{responseEnd:42000},now:42002}]) assert.equal(nativeQuality(change),175000)
-// Real 2.7.3 selection contract. The original player's isEnabled and SyncPlay
-// checks run first. Do not write a preference or call play to pick a player.
-function chooseOnAndroid(change={}) {
-  const s=start({mode:change.tv?'tv':'mobile',app:change.ios?'ios':'android'})
-  const w=s.win
-  s.loc.protocol=change.protocol||'https:'
-  w.NativePlayer={}
-  w.HTMLVideoElement=class {}
-  if (!change.noMedia) w.MediaSource=class {}
-  let calls=0
-  const web={id:'htmlvideoplayer',isLocalPlayer:!change.remote,play(){assert.fail()},
-    canPlayMediaType:kind=>kind==='Video'&&!change.disabled}
-  const p=w.ExoPlayer={id:'exoplayer',_nativePlayer:w.NativePlayer,appSettings:{},play(){assert.fail()},
-    playbackManager:{getPlayers(){if(change.error)throw Error('missing');return change.missing?[p]:[p,web]}},
-    canPlayItem(item,opts){calls++;assert.equal(this,p);return !change.off&&opts.fullscreen}}
-  s.login()
-  const method=p.canPlayItem
-  s.follow()
-  assert.equal(p.canPlayItem,method)
-  if(change.left)s.emit('pagehide')
-  const item=Object.freeze({Id:'42',Type:change.type||'Movie',MediaType:change.audio?'Audio':'Video'})
-  const result=p.canPlayItem(item,Object.freeze({fullscreen:!change.small}))
-  assert.equal(calls,1)
-  return result
-}
-for(const type of ['Movie','Episode','TvChannel']) assert.equal(chooseOnAndroid({type}),false)
-for(const opts of [{noMedia:true},{tv:true},{ios:true},{remote:true},{disabled:true},{error:true},
-    {protocol:'http:'},{missing:true},{audio:true},{left:true}])assert.equal(chooseOnAndroid(opts),true)
-for(const opts of [{off:true},{small:true}])assert.equal(chooseOnAndroid(opts),false)
-console.log('VIVOAPK_ANDROID_LANDSCAPE_PLAYER=PASS')
 function size(s,portrait){
   s.win.innerWidth=portrait?390:844;s.win.innerHeight=portrait?844:390
   s.emit('resize')
