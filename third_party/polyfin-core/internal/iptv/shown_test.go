@@ -272,6 +272,18 @@ func TestShownTitlesAnswerAsBefore(t *testing.T) {
 							t.Fatal(err)
 						}
 						statements := sent.take()
+						if (len(metas) < window[1] || c[2] != "") && (window[0] == 0 || len(metas) > 0) {
+							if len(statements) != 1 {
+								t.Fatalf("page %v of %s %q sent %d statements", window, c[0], c[1:], len(statements))
+							}
+							// Check the page's total against a separate count and
+							// compare both queries with their former equivalents.
+							empty, count, err := e.service.CatalogWindow(ctx, source, typ, c[0], c[1], c[2], 0, 0)
+							if err != nil || len(empty) != 0 || count != total {
+								t.Fatalf("count only: %d titles, total %d, want %d, %v", len(empty), count, total, err)
+							}
+							statements = append(statements, sent.take()...)
+						}
 						if len(statements) != 2 {
 							t.Fatalf("%s %q: %d statements", c[0], c[1:], len(statements))
 						}
@@ -284,8 +296,8 @@ func TestShownTitlesAnswerAsBefore(t *testing.T) {
 							}
 							former = append(former, want)
 						}
-						if counted := fmt.Sprint(former[0][0][0]); strconv.Itoa(total) != counted || len(metas) != len(former[1]) {
-							t.Errorf("source %v %s %q %v: %d of %d titles, %d of %s were", source, c[0], c[1:], window, len(metas), total, len(former[1]), counted)
+						if counted := fmt.Sprint(former[1][0][0]); strconv.Itoa(total) != counted || len(metas) != len(former[0]) {
+							t.Errorf("source %v %s %q %v: %d of %d titles, %d of %s were", source, c[0], c[1:], window, len(metas), total, len(former[0]), counted)
 						}
 						if c[0] != typeCatalogID(typ) && c[0] != searchCatalogID(typ) {
 							seen["listed by a category catalog"] += len(metas)

@@ -338,6 +338,11 @@ func (s *Service) readCatalogue(ctx context.Context, source accounts.ID, catalog
 		args = append(args, hash)
 		filter += " AND " + inHashedCategory(strconv.Itoa(len(args)))
 	}
+	if selected != nil {
+		if len(selected) == 0 { return 0, nil }
+		args = append(args, selected)
+		filter += " AND t.key = ANY($" + strconv.Itoa(len(args)) + "::text[])"
+	}
 	// rank lists first, in a search, the titles whose name shown starts
 	// with the term.
 	rank := "false"
@@ -354,41 +359,51 @@ func (s *Service) readCatalogue(ctx context.Context, source accounts.ID, catalog
 	} else if catalog == searchCatalogID(catalogType) {
 		return 0, nil
 	}
-	if selected != nil {
-		if len(selected) == 0 { return 0, nil }
-		args = append(args, selected)
-		filter += " AND t.key = ANY($" + strconv.Itoa(len(args)) + "::text[])"
-	}
 	from := ` FROM vivoapk_iptv_titles t JOIN iptv_sources i ON i.addon_id = t.addon_id WHERE t.addon_id = $1 AND t.type = $2 AND ` + shownTitle + ` AND ` +
 		notGroupedAway + filter
-	total := 0
-	if counted {
+	countTitles := func() (int, error) {
 		countArgs := args
 		if search != "" {
 			countArgs = args[:len(args)-1]
 		}
-		if err := s.db.QueryRow(ctx, "SELECT count(*)"+from, countArgs...).Scan(&total); err != nil {
-			return 0, err
-		}
+		var total int
+		err := s.db.QueryRow(ctx, "SELECT count(*)"+from, countArgs...).Scan(&total)
+		return total, err
 	}
-	// The page is read first, then its titles' groups and names.
-	page := `SELECT t.*, ` + rank + ` AS search_rank` + from + ` ORDER BY search_rank DESC, t.added DESC NULLS LAST, t.position` 
+	if counted && limit <= 0 && !all {
+		return countTitles()
+	}
+	// As in Polyfin, count the ranked matches in one pass. Fetch the
+	// details only for the keys on this page, from the same source and
+	// type in the authorized view. The streaming visitor needs no count.
+	countSearch := counted && search != ""
+	fields := "t.*, 0 AS total"
+	if countSearch {
+		fields = "t.key, count(*) OVER () AS total"
+	}
+	page := `SELECT ` + fields + `, ` + rank + ` AS search_rank` + from + ` ORDER BY search_rank DESC, t.added DESC NULLS LAST, t.position`
 	if !all {
 		page += fmt.Sprintf(" LIMIT %d OFFSET %d", max(limit, 0), max(skip, 0))
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+titleColumns+`, g.leader, `+learnedName+` FROM (`+page+`) t JOIN iptv_sources i ON i.addon_id = t.addon_id`+
+	if countSearch {
+		page = `SELECT p.*, w.total, w.search_rank FROM (` + page + `) w
+			JOIN vivoapk_iptv_titles p ON p.addon_id = $1 AND p.type = $2 AND p.key = w.key`
+	}
+	rows, err := s.db.Query(ctx, `SELECT `+titleColumns+`, g.leader, `+learnedName+`, t.total FROM (`+page+`) t JOIN iptv_sources i ON i.addon_id = t.addon_id`+
 		groupOfFace+learnedNames+` ORDER BY t.search_rank DESC, t.added DESC NULLS LAST, t.position`, args...)
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
+	var total, returned int
 	for rows.Next() {
 		var t storedTitle
 		var leader *string
 		var learned string
-		if err := scanTitle(rows, &t, &leader, &learned); err != nil {
+		if err := scanTitle(rows, &t, &leader, &learned, &total); err != nil {
 			return 0, err
 		}
+		returned++
 		s.openTitleArtwork(source, &t.Title)
 		meta := listingMeta(source, t.Title)
 		if leader != nil {
@@ -397,7 +412,14 @@ func (s *Service) readCatalogue(ctx context.Context, source accounts.ID, catalog
 		meta.Name = cmp.Or(learned, meta.Name)
 		if err := visit(t.Key, meta); err != nil { return 0, err }
 	}
-	return total, rows.Err()
+	if err := rows.Err(); err != nil || !counted || countSearch && returned > 0 {
+		return total, err
+	}
+	// A short last page gives the total unless the offset went past it.
+	if all || returned < limit && (skip <= 0 || returned > 0) {
+		return max(skip, 0) + returned, nil
+	}
+	return countTitles()
 }
 
 // title finds a title a source shows, with its source's address and name.

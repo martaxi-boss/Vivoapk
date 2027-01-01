@@ -2,7 +2,7 @@ name: VivoAPK - Android Media3 MP4 compatibility
 on:
   pull_request:
     branches: [main]
-    paths: ['.github/tests/tx3g/**', '.github/workflows/vivoapk-media3.yml']
+    paths: ['docs/PENDING_RELEASE.json', '.github/tests/tx3g/**', '.github/workflows/vivoapk-media3.yml']
 permissions:
   contents: read
 jobs:
