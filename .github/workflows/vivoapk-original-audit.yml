@@ -1,28 +1,42 @@
-name: VivoAPK - compare installed tree, validation routes and release boundaries
+name: VivoAPK - original Polyfin resume rules with preserved subscription checks
 on:
   push:
     branches: ['test/android-resume-toolbar-47b1b29']
-    paths: ['.github/workflows/vivoapk-original-audit.yml']
+    paths: ['.github/workflows/vivoapk-original-audit.yml', 'third_party/polyfin-core/**']
 permissions:
   contents: read
 jobs:
-  inventory:
+  resume:
     if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 18
+    env:
+      GOTOOLCHAIN: local
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Inventory the active source and the protected workflow files
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Check upstream resume, isolation, removal, genuine rewind and both landscape directions
         shell: bash
         run: |
           set -euo pipefail
-          main=7676d82361a947c5fa9cfbc345d517025199b1bc
-          test "$(git rev-parse origin/main)" = "$main"
-          test "$(git rev-parse "$main:third_party/polyfin-core")" = 242ac6e93cb01701c41d71f33e679ff5d7c37d16
-          git ls-tree -r --name-only "$main" -- .github/workflows .github/scripts | sed 's/^/FILE /'
-          git log --format='CHAIN %h %p %s' -14 "$main"
-          git grep -n -E 'h\.track\(|h\.leaveTitle\(|h\.Sessions\.(Stop|Start|Progress)\(|newTracking\(t \*testing' "$main" -- 'third_party/polyfin-core/internal/jellyfin/*.go' | sed 's/^.*internal\/jellyfin\//GO /' | head -70
-          git diff --stat "$main"...HEAD
+          if ! command -v ffmpeg; then sudo apt-get -qq update; sudo apt-get -qq install -y ffmpeg; fi
+          sudo pg_ctlcluster 16 main start || pg_isready -q
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
+          sudo -u postgres createdb -O polyfin polyfin
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
+          cd third_party/polyfin-core
+          go mod download
+          go mod verify
+          export POLYFIN_TEST_FFMPEG="$(command -v ffmpeg)"
+          go test -mod=readonly -v -count=1 -timeout=6m ./internal/jellyfin -run '^(TestEarlyReportsKeepAnExistingResumePoint|TestSecondStopWithoutPositionKeepsMovieAndEpisode|TestLatePlaybackReportsKeepTheNewSessionAndResumePoint|TestProgressMayResumeAfterTheLastReportExpires|TestLateProgressWithoutSessionKeepsStoppedTitlesStopped|TestAStopAloneCanConfirmANewPlaybackInfo|TestPlaybackReportsMoveTheResumePoint|TestPlayedAndResumePercentsMoveTheThresholds|TestPlaybackReportsAreRecordedWhenTheAppHangsUp|TestNextUpFollowsTheFurthestPlayedEpisode|TestVivoAPKSealedPlaySessionOwnership|TestAnotherMembersPlaySessionLeavesTheirSessionAsItWas|TestAnotherMembersPlaySessionIsNotStopped|TestWhoOwnsAPlaySession)$' | tee "$RUNNER_TEMP/resume.log"
+          for test in TestEarlyReportsKeepAnExistingResumePoint TestSecondStopWithoutPositionKeepsMovieAndEpisode TestLatePlaybackReportsKeepTheNewSessionAndResumePoint TestProgressMayResumeAfterTheLastReportExpires TestLateProgressWithoutSessionKeepsStoppedTitlesStopped TestAStopAloneCanConfirmANewPlaybackInfo TestPlaybackReportsMoveTheResumePoint TestPlayedAndResumePercentsMoveTheThresholds TestPlaybackReportsAreRecordedWhenTheAppHangsUp TestNextUpFollowsTheFurthestPlayedEpisode TestVivoAPKSealedPlaySessionOwnership TestAnotherMembersPlaySessionLeavesTheirSessionAsItWas TestAnotherMembersPlaySessionIsNotStopped TestWhoOwnsAPlaySession; do grep -F -- "--- PASS: $test (" "$RUNNER_TEMP/resume.log"; done
+          go test -mod=readonly -v -count=1 -timeout=3m ./internal/server -run "^TestVivoAPKChannelsWeb$" | tee "$RUNNER_TEMP/client.log"
+          grep -F -- "--- PASS: TestVivoAPKChannelsWeb (" "$RUNNER_TEMP/client.log"
+          go test -mod=readonly -count=1 -timeout=4m ./internal/userdata ./internal/plays
