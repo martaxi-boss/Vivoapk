@@ -52,7 +52,7 @@ class Fixture(BaseHTTPRequestHandler):
   except (OSError,BrokenPipeError):pass
 media=ThreadingHTTPServer(('172.30.92.1',18642),Fixture)
 threading.Thread(target=media.serve_forever,daemon=True).start()
-pw=secrets.token_urlsafe(20)+'K5a'
+pw=secrets.token_hex(14)+'K5a'
 username='Viewer'
 def docker(*args,env=None):
  p=sp.run(['docker',*args],capture_output=True,env=env)
@@ -123,8 +123,16 @@ if not poly:
  for t in call('/ScheduledTasks',quiet=True):
   if t.get('Key')=='RefreshGuide' and t['State']=='Idle':call('/ScheduledTasks/Running/'+t['Id'],'POST',quiet=True)
 def items(path,**params):return call(path,params={'UserId':uid,**params},quiet=True).get('Items',[])
-def titles(kind):return items('/Items',Recursive='true',IncludeItemTypes=kind)
+def titles(kind):
+ typ={'Movie':'movies','Series':'tvshows'}[kind]
+ v=next((v for v in views if v.get('CollectionType')==typ),None)
+ if v:
+  for opt in [dict(Recursive='true',IncludeItemTypes=kind),{}]:
+   found=[x for x in items('/Items',ParentId=v['Id'],**opt) if x.get('Type')==kind]
+   if found:return found
+ return items('/Items',Recursive='true',IncludeItemTypes=kind)
 for i in range(45):
+ views=items('/UserViews') or items('/Users/'+uid+'/Views')
  movies=titles('Movie');shows=titles('Series');channels=items('/LiveTv/Channels')
  if movies and shows and channels:break
  time.sleep(2)
@@ -132,7 +140,7 @@ views=items('/UserViews') or items('/Users/'+uid+'/Views')
 print('VIEWS',[(v.get('CollectionType'),v.get('Type')) for v in views])
 print('WEB',client.get(base+'/web/index.html',timeout=6).status_code)
 print('CATALOG',len(movies),len(shows),len(channels))
-episodes=[]
+episodes=[];seasons=[]
 if shows:
  series=shows[0]['Id']
  seasons=items('/Shows/'+series+'/Seasons')
@@ -142,6 +150,8 @@ for t,rows in [('film',movies),('episode',episodes[:1]),('channel',channels)]:
  if not rows:continue
  id=rows[0]['Id']
  detail=call('/Items/'+id,params={'UserId':uid},quiet=True) or call('/Users/'+uid+'/Items/'+id,quiet=True)
- print('DETAIL',t,detail.get('Type'),detail.get('RunTimeTicks',0)//10_000_000,detail.get('UserData',{}).get('PlaybackPositionTicks'))
+ print('DETAIL',t,detail.get('Type'),(detail.get('RunTimeTicks') or 0)//10_000_000,detail.get('UserData',{}).get('PlaybackPositionTicks'))
 print('HOME_NEXT',len(items('/Shows/NextUp')),'HOME_RESUME',len(items('/UserItems/Resume')))
+from views import run
+run(base,username,pw,views,movies,shows,seasons,episodes,channels,items,call,uid)
 assert movies and shows and channels and episodes,'missing route'

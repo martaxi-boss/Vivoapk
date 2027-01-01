@@ -1,0 +1,148 @@
+"""Standard Web UI, test-only views. No UI captures, links or user data retained."""
+import re,shutil,time
+from playwright.sync_api import sync_playwright
+from urllib.parse import urlparse
+def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid):
+ with sync_playwright() as pp:
+  b=pp.chromium.launch(executable_path=shutil.which('google-chrome'),headless=True,args=['--autoplay-policy=no-user-gesture-required'])
+  p=b.new_page(viewport={'width':1366,'height':768},locale='en-US')
+  p.set_default_timeout(3900)
+  p.route('**/*',lambda route:route.continue_() if route.request.url.startswith((base+'/', 'http://172.30.92.1:18642/','blob:','data:')) else route.abort())
+  events=[]
+  def req(x):
+   path=urlparse(x.url).path.lower()
+   if path.endswith(('/sessions/playing','/sessions/playing/stopped','/sessions/playing/progress')) and x.method=='POST':
+    try:
+     data=x.post_data_json
+     events.append((path.split('/')[-1],data.get('PlayMethod',''),round(data.get('PositionTicks',0)/1e7,2)))
+    except Exception:pass
+  p.on('request',req)
+  def route():
+   return re.sub('[^a-zA-Z/!]','',urlparse(p.url).fragment.split('?')[0])[:36]
+  def state(label):
+   msg=p.evaluate("""() => {
+    const visible=n=>!!(n.offsetHeight&&n.offsetWidth&&n.getClientRects().length);
+    const uniq=a=>Array.from(new Set(a.filter(Boolean)));
+    const text=n=>(n.title || n.getAttribute('aria-label')||n.innerText||'').trim().split('\\n')[0].slice(0,30);
+    const list=k=>[...document.querySelectorAll(k)].filter(visible);
+    return [uniq(list('button[role=tab],.emby-tab-button,h2,h1,.sectionTitle,.sectionTitleText').map(text)).slice(0,14),
+      uniq(list('[data-type]').map(n=>n.getAttribute('data-type'))).slice(0,8),
+      uniq(list('button,.button-link').map(text)).filter(s=>/play|resume|record|manual|sign in|channels|seasons|guide|episode|watch|continue|example|retry|error/i.test(s)).slice(0,12)]
+    }""")
+   print('UI',label,route(),str(msg).replace(pw,'-')[:420],flush=True)
+  def first(sel,timeout=4200):
+   loc=p.locator(sel).first
+   loc.wait_for(state='visible',timeout=timeout)
+   return loc
+  def click(sel,timeout=4500): first(sel,timeout).click(timeout=3200)
+  def named(regex):
+   loc=p.get_by_text(re.compile(regex,re.I)).filter(visible=True).first
+   loc.click(timeout=3600)
+  def goes_home():
+   p.goto(base+'/web/index.html#/home',wait_until='domcontentloaded')
+   p.wait_for_timeout(1750)
+  def home():
+   if 'home' not in route().lower():goes_home()
+   first('.card:visible, .homeSectionsContainer:visible,[data-type="CollectionFolder"]:visible',8000)
+   p.wait_for_timeout(650)
+  def card(row):
+   ident=row['Id'].replace('-','')
+   assert re.fullmatch('[a-zA-Z0-9]+',ident)
+   selectors=[f'[data-id="{ident}" i]',f'[data-itemid="{ident}" i]',f'[data-id="{row["Id"]}" i]']
+   for sel in (', '.join(x+' .cardImageContainer:visible' for x in selectors), ', '.join(x+':visible' for x in selectors)):
+    try:click(sel,2200);return
+    except Exception:pass
+   named('^'+re.escape(row['Name'])+'$')
+  def play():
+   for sel in ['button.btnPlay:visible, .mainDetailButtons .btnPlay:visible, button[is="emby-button"].button-play:visible','button[title="Play"]:visible, button[title^="Resume"]:visible']:
+    try:click(sel,1000);return
+    except Exception:pass
+   named('^(Play|Resume)( from .*| S.*| Episode.*)?$')
+  def active():
+   return p.evaluate("""()=>[...document.querySelectorAll('video')].filter(v=>v.videoWidth>0&&v.readyState>1&&!v.paused).map(v=>[+v.currentTime.toFixed(2),v.videoWidth,v.videoHeight,isFinite(v.duration)?Math.round(v.duration):-1])""")
+  def playing(kind,seek=False):
+   start=time.monotonic()
+   before=None
+   while time.monotonic()-start<27:
+    p.wait_for_timeout(350)
+    a=active()
+    if not a:continue
+    if before is None:before=a[0][0]
+    elif a[0][0]>before+.6:break
+   else:raise RuntimeError('no-progress')
+   print('PLAY',kind,route(),before,a[0])
+   if kind.startswith('continue') and a[0][0]<240:raise RuntimeError('resume-reset')
+   if seek:
+    # Use the normal seekable media control. The original client reports progress.
+    p.evaluate("""()=>{let v=[...document.querySelectorAll('video')].find(v=>v.videoWidth&&!v.paused); if(v&&v.duration>360)v.currentTime=244}""")
+    p.wait_for_timeout(2200)
+    print('POSITION',kind,active())
+   p.mouse.move(70,50)
+   p.wait_for_timeout(250)
+   try:click('button.btnBack:visible,button.headerButton.headerBackButton:visible,.videoOsdBackButton:visible,.btnClosePlayer:visible',1200);how='button'
+   except Exception:p.evaluate('history.back()');how='browser'
+   p.wait_for_timeout(2250)
+   print('BACK',kind,how,route(),'active',bool(active()),'events',events[-6:]);events.clear()
+   state(kind+'-back')
+  try:
+   p.goto(base+'/web/index.html',wait_until='domcontentloaded')
+   for _ in range(20):
+    p.wait_for_timeout(500)
+    if p.locator('input[type=password]:visible').count():break
+    if p.get_by_text(re.compile('^(manual login|enter manually)$',re.I)).filter(visible=True).count():named('^(manual login|enter manually)$')
+    elif p.get_by_text(user,exact=True).filter(visible=True).count():named('^'+user+'$')
+   field=p.locator('input[autocomplete=username]:visible, input#txtManualName:visible,input[type=text]:visible')
+   if field.count():field.first.fill(user)
+   secret=first('input[type=password]:visible')
+   secret.fill(pw);secret.press('Enter')
+   p.wait_for_timeout(2500);home();state('home')
+  except Exception as e:
+   print('LOGIN failed',type(e).__name__);state('login');raise SystemExit(4)
+  def openlibrary(kind):
+   home()
+   library=next(v for v in views if str(v.get('CollectionType','')).lower()==kind)
+   card(library)
+   p.wait_for_timeout(2000)
+   state(kind)
+  failures=[]
+  for kind in ['movies','tvshows','livetv']:
+   try:
+    openlibrary(kind)
+    if kind=='movies':
+     card(movies[0]);p.wait_for_timeout(1500);state('movie-detail')
+     play()
+    elif kind=='tvshows':
+     card(shows[0]);p.wait_for_timeout(1600);state('series-detail')
+     try:card(seasons[0])
+     except Exception:named('^Season 1$')
+     p.wait_for_timeout(1300);state('season')
+     card(episodes[0]);p.wait_for_timeout(1400);state('episode-detail')
+     if not active() and 'video' not in route():play()
+    else:
+     try:named('^Channels$')
+     except Exception:pass
+     p.wait_for_timeout(900);state('tv-channel-list')
+     card(channels[0]);p.wait_for_timeout(2000);state('tv-click')
+     if not active() and 'video' not in route():play()
+    playing(kind,kind!='livetv')
+   except Exception as e:
+    failures.append(kind)
+    print('RESULT',kind,'failed',type(e).__name__);state('failed-'+kind)
+    p.goto(base+'/web/index.html',wait_until='domcontentloaded');p.wait_for_timeout(1300)
+   saved=items('/UserItems/Resume',MediaTypes='Video')
+   print('RESUME',kind,[(s.get('Type'),round(s.get('UserData',{}).get('PlaybackPositionTicks',0)/1e7,2)) for s in saved])
+  goes_home();state('home-after')
+  for kind,rows in [('film',movies),('episode',episodes)]:
+   if not rows:continue
+   try:
+    home()
+    card(rows[0]);p.wait_for_timeout(1450);state(kind+'-continue')
+    if not active() and 'video' not in route():play()
+    playing('continue-'+kind)
+   except Exception as e:
+    failures.append('continue-'+kind)
+    print('RESULT',kind,'continue failed',type(e).__name__);state('continue-'+kind)
+    goes_home()
+  print('SUMMARY',len(failures),'routes missing',failures)
+  b.close()
+  if failures:raise SystemExit(5)

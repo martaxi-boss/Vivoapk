@@ -27,12 +27,12 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           if [[ "$PROJECT" = polyfin ]]; then
-            choices=(ghcr.io/moodiness/polyfin:0.190.0 ghcr.io/moodiness/polyfin:v0.190.0)
+            choices=(ghcr.io/moodiness/polyfin:0.190.0@sha256:3095efc221789f6ac6444e1acf02c033dfec71625ecbe95cc0e9cb32f59d09aa)
             pg=postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
             docker pull -q "$pg"
             echo "PGIMAGE=$pg" >> "$GITHUB_ENV"
           else
-            choices=(jellyfin/jellyfin:12.4 ghcr.io/jellyfin/jellyfin:12.4 jellyfin/jellyfin:12.4.0)
+            choices=(jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771)
           fi
           chosen=
           for image in "${choices[@]}"; do
