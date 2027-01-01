@@ -15,3 +15,5 @@ O [estado](https://github.com/martaxi-boss/Vivoapk/blob/db22429f0a7af88388d8447e
 O [estado](https://github.com/martaxi-boss/Vivoapk/blob/d2e9355c496d5d9ab9cb59a8cc860aa06b501d09/docs/ESTADO_PRODUCAO.md) e a [comparação](https://github.com/martaxi-boss/Vivoapk/blob/d2e9355c496d5d9ab9cb59a8cc860aa06b501d09/docs/PARIDADE_POLYFIN.md) da versão fd0862b estão no histórico. O [recibo](archive/fd0862b/RECIBO_INSTALACAO.json) identifica a instalação anterior.
 
 A [versão ab7b0ae](https://github.com/martaxi-boss/Vivoapk/tree/1a9c409728ffb96ec2304ff6b3a0bbf3864014e5/docs) conserva o estado, os ensaios e a paridade anteriores. A [versão 9a747f7 validada sem instalação](https://github.com/martaxi-boss/Vivoapk/blob/1a9c409728ffb96ec2304ff6b3a0bbf3864014e5/docs/VALIDATED_RELEASE.json) forneceu a base da orientação.
+
+O [estado](https://github.com/martaxi-boss/Vivoapk/blob/fa85c43bc75e4bc35a2dc4af454fb0cda6a8f372/docs/ESTADO_PRODUCAO.md) e a [comparação](https://github.com/martaxi-boss/Vivoapk/blob/fa85c43bc75e4bc35a2dc4af454fb0cda6a8f372/docs/PARIDADE_POLYFIN.md) da revisão e9d3d3d acompanham os [recibos de recuperação](archive/e9d3d3d/RECIBO_CONSOLIDACAO.json).

@@ -1,10 +1,8 @@
 # VivoAPK em produção
 
-A [revisão e9d3d3d](https://github.com/martaxi-boss/Vivoapk/commit/e9d3d3de498b94041b781d477478d3b297381185) está instalada desde 2027-01-01. A aplicação oficial continua a usar o leitor escolhido pelo utilizador. A alteração é servida pelo VivoAPK quando o Jellyfin carrega a página do servidor.
+A [revisão 47b1b29](https://github.com/martaxi-boss/Vivoapk/commit/47b1b29b8e230018a0263c6e3ff60cc6184cb355) está instalada desde 2027-01-01. Mantém as aplicações oficiais do Jellyfin, o ExoPlayer e os perfis de qualidade já usados. A escolha do leitor continua a pertencer ao utilizador.
 
-## Atualização validada e por instalar
-
-O [pacote 47b1b29](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-47b1b29) passou os [seis trabalhos de validação](https://github.com/martaxi-boss/Vivoapk/actions/runs/53149788174). A página pública ainda corresponde à revisão instalada acima. O [recibo](VALIDATED_RELEASE.json) identifica a versão testada.
+## Apresentação horizontal e reprodução
 
 ### O que foi medido
 
@@ -28,7 +26,13 @@ O [ensaio integrado](https://github.com/martaxi-boss/Vivoapk/actions/runs/531461
 
 A proposta mantém a escolha original de leitor. O [cliente Android](https://github.com/jellyfin/jellyfin-android/blob/v2.7.3/app/src/main/java/org/jellyfin/mobile/player/ui/PlayerFragment.kt#L436-L444) liberta a orientação nativa ao fechar o leitor. A página Android segura pede novamente a horizontal nas mudanças graduais de posição e remove o observador ao sair. Na TV, a primeira resposta vazia já assinalada como pronta depois de avançar ou recuar recebe uma confirmação de texto. O [ensaio de reprodução no computador](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157455) cobre Windows, macOS e Linux.
 
-## Legendas no Android na revisão instalada
+## Instalação e recuperação
+
+O [pacote](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-47b1b29) passou a [validação integral](https://github.com/martaxi-boss/Vivoapk/actions/runs/53149788174). Nos seis cenários de [reprodução longa](https://github.com/martaxi-boss/Vivoapk/actions/runs/53149788174/job/164586192375), os bytes iniciais e os intervalos pedidos ao avançar coincidiram com a origem. O máximo de ligações simultâneas à origem foi um.
+
+A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/53156589480) preservou a revisão e9d3d3d. Antes da troca e do reinício exclusivo do VivoAPK, verificou a ausência de atividade recente, processos auxiliares e ligações em curso. A [verificação independente](https://github.com/martaxi-boss/VPS/actions/runs/53156910921) passou 53 controlos, incluindo o executável ativo, as cópias de recuperação, o catálogo, os serviços e o conteúdo local e público. O [manifesto](CANDIDATO.json), o [recibo](RECIBO_INSTALACAO.json) e a [consolidação](RECIBO_CONSOLIDACAO.json) registam as versões e os resultados.
+
+## Legendas no Android
 
 O Jellyfin Web pode dividir por oito uma velocidade que o aparelho já indica em megabits por segundo. Se o limite ficar abaixo do débito do filme, a conversão pode deixar o nome da faixa no menu enquanto o ficheiro externo de legendas ainda está incompleto.
 
@@ -45,19 +49,9 @@ O [ensaio inicial](https://github.com/martaxi-boss/Vivoapk/actions/runs/53074179
 
 Uma ligação lenta ou uma conversão obrigatória pode deixar a pista indisponível até existir uma legenda externa completa. Na sessão observada no servidor houve conversão e a extração da faixa estava incompleta. A leitura posterior das preferências não comprova o limite que estava em vigor no momento da reprodução. Fica por comprovar a reprodução do filme original no aparelho físico.
 
-## Apresentação horizontal
-
-O manifesto Web pede a orientação horizontal. Se o sistema mantiver uma janela vertical, a página orienta o conteúdo completo. No Android, o leitor integrado liberta a orientação ao fechar. Tanto no MKV como no MP4, o primeiro «Voltar» mostrou uma rotação ao regressar à ficha. Os regressos à biblioteca e ao Início mantiveram-se na horizontal. No leitor Web do mesmo APK, os três regressos mantiveram-se na horizontal no ensaio MKV. A [prova adicional](https://github.com/martaxi-boss/Vivoapk/actions/runs/53083033326/job/164382111218) confirmou o sinal de áudio e o texto em português no MKV de 29 faixas.
-
-O [ensaio dos clientes](https://github.com/martaxi-boss/Vivoapk/actions/runs/53078825888) verificou as pistas de texto e a orientação em simuladores da Apple. Os [testes de televisão](https://github.com/martaxi-boss/Vivoapk/actions/runs/53078825880) abrangem perfis LG webOS e Samsung Tizen. A verificação física fica em aberto.
-
-## Instalação e recuperação
-
-O [pacote](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-e9d3d3d) passou a [validação integral](https://github.com/martaxi-boss/Vivoapk/actions/runs/53081377242), incluindo os testes PostgreSQL, as seis leituras de ficheiros longos com avanço e uma única ligação, o arranque, a atualização e a recuperação em ambiente isolado.
-
-A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/53087369542) preservou a versão ab7b0ae. Confirmou a ausência de atividade recente, ligações e processos auxiliares antes da troca e voltou a confirmar a disponibilidade antes de reiniciar apenas o VivoAPK. A [verificação independente](https://github.com/martaxi-boss/VPS/actions/runs/53087603775) confirmou o executável, a recuperação, o manifesto e os ficheiros servidos localmente e por HTTPS. O [manifesto de produção](CANDIDATO.json), o [recibo de instalação](RECIBO_INSTALACAO.json) e o [relatório de consolidação](RECIBO_CONSOLIDACAO.json) guardam a proveniência.
-
 ## LG webOS e Samsung Tizen
+
+Os [quatro perfis de TV](https://github.com/martaxi-boss/Vivoapk/actions/runs/53146157401) apresentaram a legenda portuguesa depois de avançar e mantiveram a emissão em direto. O ensaio usa Chrome e os clientes oficiais. Falta a confirmação em televisores. A LG carrega a página do servidor. Num cliente Samsung que incorpore os ficheiros Web, a nova verificação de texto só estará ativa quando o pacote local incluir o ficheiro atualizado.
 
 A correção da revisão c1c8fc7 mantém-se. Os [quatro perfis de televisão](https://github.com/martaxi-boss/Vivoapk/actions/runs/53037802585) passaram a regressão com a nova revisão. As observações seguintes descrevem o diagnóstico e os testes da revisão c1c8fc7.
 
