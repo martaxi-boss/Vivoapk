@@ -207,7 +207,12 @@ assert sdk in ('33','35') and shell('getprop', 'ro.build.version.sdk') == sdk"""
     shutil.copyfile(root/'install-ui-helper.sh',dest/'install-ui-helper.sh')
     ui=(dest/'ui.py').read_text()
     ui=change(ui, "  sh('input','keyevent','KEYCODE_BACK')\n  time.sleep(3.2)",
-              "  if exit_control=='arrow':press_arrow()\n  else:sh('input','keyevent','KEYCODE_BACK')\n  time.sleep(3.2)")
+              "  if exit_control=='arrow':press_arrow()\n  else:sh('input','keyevent','KEYCODE_BACK')\n  time.sleep(5.5)")
+    # Require two fresh final WebView samples. The event log and all
+    # captures since before pressing Back remain part of the measurement.
+    ui=change(ui," if outcome['opposite'] or (final and angle!=final):",""" assert len(samples)>=2 and samples[-2][0]==samples[-1][0]=='pageat'+str(angle),('menu did not settle',where,changes)
+ print('SETTLED_PAGE',where,angle,'span_ms='+str(samples[-1][1]-samples[-2][1]),flush=True)
+ if outcome['opposite'] or (final and angle!=final):""")
     ui=change(ui,"|unfitted)","|unfitted|resume-card)")
     ui=change(ui," 'upright': (0,0,1),"," 'locked-upright': (0,0,0),\n 'upright': (0,0,1),")
     # Keep the existing login, library, markers, UI controls and observers.
@@ -244,6 +249,7 @@ assert sdk in ('33','35') and shell('getprop', 'ro.build.version.sdk') == sdk"""
     stage=(root/'stage_test.go').read_bytes()
     assert hashlib.sha256(stage).hexdigest()=='fcac186c3f6945ad9bec1acdd8b636db5eb8d15469674ba250df28f09ec94a65'
     stage=change(stage.decode(),'var state struct{ PlayMethod string;', 'var state struct{ PositionTicks int64; PlayMethod string;')
+    stage=change(stage,'"duration_secs": 70','"duration_secs": 150')
     stage=change(stage,'    if event == "stop" {', '''    t.Logf("ROUTE_CLOCK event=%s ms=%d",event,state.PositionTicks/10000)
     if event == "stop" {''')
     (dest/'stage_test.go').write_text(stage)
@@ -274,6 +280,7 @@ def check(log):
         print('ROUTE_TIMES',route,clock)
         assert len(clock)>=3 and clock[-1]>clock[0] and clock[-1]>prev
         assert abs(clock[0]-prev)<2400,('unexpected starting position',prev,clock[0])
+        assert clock[-1]<145000,'exit too close to end of fixture'
         prev=clock[-1]
 
 if __name__=='__main__':

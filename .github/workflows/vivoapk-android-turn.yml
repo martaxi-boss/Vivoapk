@@ -1,4 +1,4 @@
-name: VivoAPK - Official Android player - half turns, resume and upright exit measurements
+name: VivoAPK - Official Android player - extended playback and settled menu checks
 on:
   push:
     branches: ['test/android-resume-toolbar-47b1b29']
@@ -105,7 +105,23 @@ jobs:
           grep -Eq "^package: name='org\.jellyfin\.mobile\.debug'.*versionName='2\.7\.3'" baseline.badging
           export PATH="$RUNNER_TEMP/tool/bin:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
           /usr/bin/python3 -c 'import numpy, PIL'
-          VIVOAPK_QUALITY_FIXTURE=1 python3 "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/media"
+          # Three deliberate 180 degree movements with Portuguese text can
+          # outlast the 70 s source. Extend only the synthetic CI assets.
+          orig="$GITHUB_WORKSPACE/.github/tests/stock/prepare.py"
+          echo "f4ce630a8175614e8bba1c1eac380c25d2cb9ad8edbe6d698963b5d8dd2b3dd0  $orig" | sha256sum -c -
+          python3 - "$orig" "$RUNNER_TEMP/make_titles.py" <<'PYTHON'
+          import sys, pathlib
+          gen=pathlib.Path(sys.argv[1]).read_text()
+          for old,new,n in [(':d=70',':d=150',1),(':duration=70',':duration=150',1),('00:01:07,000','00:02:27,000',4),('range(23)','range(49)',1)]:
+              assert gen.count(old)==n
+              gen=gen.replace(old,new)
+          pathlib.Path(sys.argv[2]).write_text(gen)
+          PYTHON
+          VIVOAPK_QUALITY_FIXTURE=1 python3 "$RUNNER_TEMP/make_titles.py" "$RUNNER_TEMP/media"
+          for clip in "$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4" "$RUNNER_TEMP/media/05-MKV-32.mkv"; do
+            duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$clip")
+            python3 -c 'import sys; assert 149.9<=float(sys.argv[1])<=151' "$duration"
+          done
           python3 -m py_compile "$GITHUB_WORKSPACE/.github/tests/stock/ui.py"
       - name: Sign in with an ephemeral synthetic user and verify Portuguese on the player surface
         shell: bash
@@ -122,9 +138,21 @@ jobs:
           if ! test -s "$ANDROID_AVD_HOME/vivo.ini"; then
             printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$ANDROID_AVD_HOME/vivo.avd" "$TEST_SDK" > "$ANDROID_AVD_HOME/vivo.ini"
           fi
+          # Use a physical 20:9 framebuffer on API 33 from first boot.
+          # Avoid runtime screen overrides when rotating a video surface.
+          if [[ "$TEST_SDK" == 33 ]]; then
+            python3 - "$ANDROID_AVD_HOME/vivo.avd/config.ini" <<'PYTHON'
+          import pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          cfg=[l for l in p.read_text().splitlines() if l.partition('=')[0].strip() not in ('hw.lcd.height','hw.lcd.width','skin.name','skin.path','skin.dynamic')]
+          p.write_text('\n'.join(cfg+['hw.lcd.width=1080','hw.lcd.height=2400','skin.name=1080x2400','skin.path=_no_skin','skin.dynamic=yes','']))
+          PYTHON
+          fi
           emulator -list-avds | grep -Fx vivo
           adb start-server
-          emulator -avd vivo -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -memory 2048 -cores 2 -camera-front none -camera-back none >"$RUNNER_TEMP/emu.log" 2>&1 &
+          graphics=()
+          if [[ "$TEST_SDK" == 33 ]]; then graphics=(-feature -Vulkan); fi
+          emulator -avd vivo "${graphics[@]}" -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -memory 2048 -cores 2 -camera-front none -camera-back none >"$RUNNER_TEMP/emu.log" 2>&1 &
           pid=$!
           trap 'adb emu kill || true' EXIT
           sleep 5
@@ -135,7 +163,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell settings put global transition_animation_scale 0
-          if [[ "$TEST_SDK" == 33 ]]; then adb shell wm size 1080x2400; fi
+          if [[ "$TEST_SDK" == 33 ]]; then adb shell wm size | grep -F 'Physical size: 1080x2400'; fi
           test "$TEST_APP" = official
           adb -s emulator-5554 install -t "$RUNNER_TEMP/baseline.apk"
           export GO_BIN="$(command -v go)" PG_BIN=/usr/lib/postgresql/16/bin ANDROID_SERIAL=emulator-5554
