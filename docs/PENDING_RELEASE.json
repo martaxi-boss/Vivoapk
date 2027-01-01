@@ -3,9 +3,9 @@
   "project": "VivoAPK",
   "status": "VALIDATE_AND_PUBLISH",
   "deploy": false,
-  "source_commit": "9d6c0cdaef33a24745401cc9cabcf3734b8ac7d0",
-  "native_tree": "1338017dae2b8beb8ab1f056c3fa8d3993a6994a",
-  "reason": "Keep fullscreen playback within the official Jellyfin Android app's Web view while the secure VivoAPK document owns landscape. The stock Jellyfin playback manager selects its built-in local HTML video player when available. Preserve existing player settings, external and remote choices and fallback capabilities. Reassert landscape on departure from the Android sensor sector and carry forward the measured automatic VOD bitrate correction on that selection only. No APK changes.",
+  "source_commit": "b66ab0c47292c40361dbd23a3f7f0ef7dd32d24b",
+  "native_tree": "e8c2905ff48a65454666b7cdc9af83f20e42249f",
+  "reason": "Keep fullscreen playback within the official Jellyfin Android app's Web view while the secure VivoAPK document owns landscape. The stock Jellyfin playback manager selects its built-in local HTML video player when available. Preserve existing player settings, external and remote choices and fallback capabilities. Reassert landscape both when entering and when leaving the Android sensor sector and carry forward the measured automatic VOD bitrate correction on that selection only. No APK changes.",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",
@@ -63,7 +63,7 @@
       "path": ".github/tests/vod_startup_regression_test.go",
       "git_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe"
     },
-    "diagnosis_run": 53138689945,
+    "diagnosis_run": 53140725157,
     "workflow_blob": "807bfde849fac7c84ba6bfc51bf0a305b143aa4e"
   },
   "limitations": [
