@@ -91,6 +91,28 @@ jobs:
             test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
             test "$(adb -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
             adb -s "$ANDROID_SERIAL" install -t "$RUNNER_TEMP/baseline.apk"
+            mkdir touch
+            cp "$GITHUB_WORKSPACE/.github/tests/stock/"{install-ui-helper.sh,ScreenAction.java} touch/
+            sed -i -e 's/"subtitles_button"/"fullscreen_switcher"/g' touch/ScreenAction.java
+            ./env/bin/python - <<'PYTOUCH'
+          from pathlib import Path
+          f=Path("touch/ScreenAction.java")
+          src=f.read_text()
+          i=src.index('  boolean sawControls=')
+          j=src.index(' public void onStart()',i)
+          src=src[:i].replace('if(!("pt".equals(wanted)', 'if(!("fullscreen".equals(wanted)')+"""
+            for(int attempt=0;button==null && attempt<3;attempt++){
+             gesture(x,y);
+             long end=now()+1600;
+             while(now()<end){button=id(nodes(),"fullscreen_switcher");if(button!=null)break;sleep(55);}
+            }
+            if(button==null)return "no-switch";
+            click(button);return "pressed-switch";
+           }
+          """+src[j:]
+          f.write_text(src)
+          PYTOUCH
+            bash touch/install-ui-helper.sh
             socat TCP4-LISTEN:28096,bind=127.0.0.1,reuseaddr,fork TCP4:172.30.92.12:8096 >/dev/null 2>&1 &
             proxy=$!
             trap 'kill "$proxy" || true; adb -s emulator-5554 emu kill || true' EXIT

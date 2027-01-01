@@ -25,8 +25,10 @@ def screen(tag):
  ns=tree()
  if dismiss_immersive_notice(ns):ns=tree()
  labels=[norm(label(n)) for n in ns if n.get('class')!='android.widget.EditText']
- keys=['home','my media','latest','movies','shows','series','live tv','example','lantern','orbit','channel','programs','guide','season','episodes','1. ','episode 1','s1:e1','up next','next up','continue watching','resume','play','more','error','unsupported','failed','retry','record','favorites','genres','collections','trailers','suggestions']
+ keys=['info','details','my list','season 1','episode','upcoming','home','my media','latest','movies','shows','series','live tv','example','lantern','orbit','channel','programs','guide','season','episodes','1. ','episode 1','s1:e1','up next','next up','continue watching','resume','play','more','error','unsupported','failed','retry','record','favorites','genres','collections','trailers','suggestions']
  print('UI',tag,angle(),[t for t in keys if any(t in s for s in labels)],'native=',choose(ns,byid('player_view')) is not None,flush=True)
+ if tag.startswith(('failed-','home','tvshows','series-detail','season','resume-list','movie-detail','channel-list','livetv','movies')):
+  print('NAV',tag,[(next(k for k in keys if k in norm(label(n))),bbox(n),n.get('clickable')=='true') for n in ns if n.get('class')!='android.widget.EditText' and any(k in norm(label(n)) for k in keys)][:14])
  return ns
 
 def move(ns,predicate,tries=3):
@@ -75,7 +77,7 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    ns=home()
    if kind!='resume':
     lib=next(v for v in views if v.get('CollectionType')==kind)
-    key=norm(lib['Name'])
+    key='live tv' if kind=='livetv' else norm(lib['Name'])
     step='library'
     if choose(ns,square(lambda s:key in s and 'latest' not in s)) is None and kind=='livetv':
      w,h=screenshot().size
@@ -104,14 +106,17 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     move(ns,[lambda s:'lantern' in s])
     ns=screen('movie-detail')
    elif kind=='tvshows':
-    move(ns,[lambda s:'orbit' in s])
+    move(ns,[lambda s:s=='example orbit',lambda s:'orbit' in s and 'play' not in s,lambda s:'orbit' in s])
     ns=screen('series-detail')
     step='season'
-    move(ns,[lambda s:s=='season 1',lambda s:'season 1' in s])
-    ns=screen('season')
-    step='episode'
-    move(ns,[lambda s:'episode 1' in s or 's1:e1' in s or 's01e01' in s or s.startswith('1. '),lambda s:s=='1'])
-    ns=screen('episode-detail')
+    if choose(ns,square(lambda s:'season 1' in s)) is not None:
+     move(ns,[lambda s:s=='season 1',lambda s:s.startswith('season 1'),lambda s:'season 1' in s])
+     ns=screen('season')
+     step='episode'
+     if choose(ns,byid('player_view')) is None and choose(ns,square(lambda s:s.startswith('1. ') or 'episode 1' in s or 's01e01' in s)) is not None:
+      move(ns,[lambda s:s.startswith('1. ') or 'episode 1' in s or 's01e01' in s,lambda s:s=='1'])
+      ns=screen('episode-detail')
+    elif choose(ns,square(is_play)) is not None:print('NAV episode via Play on series')
    else:
     step='channels'
     if choose(ns,square(lambda s:s.startswith('channels'))) is None:
@@ -125,6 +130,7 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    step='play'
    if choose(ns,byid('player_view')) is None:
     ctrl=choose(ns,square(is_play))
+    if ctrl is None:ctrl=choose(ns,square(lambda s:s.startswith(('play ','resume ')) and 'all' not in s))
     if ctrl is not None:tap(ctrl)
    time.sleep(1.6)
    ns=screen('start-'+kind)
@@ -136,14 +142,23 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     if moving>=2:break
     time.sleep(.65)
    step='motion'
-   method='unreported'
+   method='unreported';playing_type='none'
    sessions=call('/Sessions',quiet=True)
    if isinstance(sessions,list):
     for x in sessions:
-     if x.get('NowPlayingItem'):method=x.get('PlayState',{}).get('PlayMethod','unknown')
-   print('PLAY',kind,'moving=',moving,'size=',size,'angle=',angle(),'color=',round(colour,2),'method=',method)
+     if x.get('NowPlayingItem'):
+      method=x.get('PlayState',{}).get('PlayMethod','unknown')
+      playing_type=x['NowPlayingItem'].get('Type')
+   print('PLAY',kind,'moving=',moving,'size=',size,'angle=',angle(),'color=',round(colour,2),'method=',method,'type=',playing_type)
    if moving<2:raise RuntimeError('no frames')
    if kind=='movies':
+    before_click=rotation_history()
+    raw=adb('shell','am','instrument','-w','-r','-e','select','fullscreen','-e','x',size[0]//2,'-e','y',size[1]//2,'org.example.vivoapkscreenproof/.ScreenAction',timeout=18,check=False)
+    m=re.search(rb'INSTRUMENTATION_RESULT: result=([a-z0-9-]+)',raw)
+    result=m[1].decode() if m else 'missing'
+    ns=screen('fullscreen')
+    print('BTN fullscreen',result,'screen=',screenshot().size,'rotation=',[r[1:] for r in rotation_history() if r not in before_click])
+    if result!='pressed-switch' or angle() not in (90,270):fails.append('fullscreen')
     # Wait beyond the default 5% threshold of a 780-second fixture.
     time.sleep(41)
    if kind=='resume':
@@ -153,6 +168,7 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
      if secs and max(secs)>39:break
      time.sleep(1)
     print('RESUME observed-seconds',secs)
+    if not secs or max(secs)<39:fails.append('play position')
     # From upright turn to landscape and then flip to its other side.
     initial=angle()
     history=rotation_history()

@@ -54,6 +54,8 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    except Exception:
     print('BTN',row.get('Type'),'title')
     named('^'+re.escape(row['Name'])+'$');return
+   if 'home' in route() and row.get('Type') in ('Movie','Episode'):
+    print('NAV section',row.get('Type'),loc.evaluate('''n=>{for(let a=n;a;a=a.parentElement){let s=a.querySelector('h2,.sectionTitle,.sectionTitleText');if(s)return s.innerText.trim().slice(0,35)}return ''}'''))
    if mode=='resume':
     button=loc.locator('[data-action="resume" i], .cardOverlayFab-primary, button[data-action="play" i]').first
     loc.hover()
@@ -96,7 +98,7 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
    if kind.startswith('continue') and a[0][0]<240:raise RuntimeError('resume-reset')
    if seek:
     # Use the normal seekable media control. The original client reports progress.
-    p.evaluate("""()=>{let v=[...document.querySelectorAll('video')].find(v=>v.videoWidth&&!v.paused); if(v&&v.duration>360)v.currentTime=244}""")
+    p.evaluate("""t=>{let v=[...document.querySelectorAll('video')].find(v=>v.videoWidth&&!v.paused); if(v&&v.duration>360)v.currentTime=t}""",734 if seek=="end" else 244)
     p.wait_for_timeout(2200)
     print('POSITION',kind,active())
    p.mouse.move(70,50)
@@ -148,13 +150,23 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
      except Exception:named('^Season 1$')
      p.wait_for_timeout(2150);state('season')
      if 'video' not in route():
-      card(episodes[0]);p.wait_for_timeout(2250);state('episode-detail')
+      info=p.locator('button[title^="Info:"]:visible,button[aria-label^="Info:"]:visible').first
+      if info.count():
+       print('BTN Episode info');info.click()
+      else:card(episodes[0])
+      p.wait_for_timeout(2300);state('episode-detail')
      if not active() and 'video' not in route():play()
     else:
      p.wait_for_timeout(900);state('tv-channel-list')
      card(channels[0]);p.wait_for_timeout(2000);state('tv-click')
      if not active() and 'video' not in route():play()
+    if kind=='tvshows':
+     p.wait_for_timeout(3200)
+     if not active() and 'details' in route() and not events:
+      state('episode-play-on-details');play()
     playing(kind,kind!='livetv')
+    if 'details' in route():
+     p.evaluate('history.back()');p.wait_for_timeout(1920);state('second-back-'+kind)
    except Exception as e:
     failures.append(kind)
     print('RESULT',kind,'failed',type(e).__name__);state('failed-'+kind)
@@ -179,7 +191,13 @@ def run(base,user,pw,views,movies,shows,seasons,episodes,channels,items,call,uid
     home()
     card(rows[0],'resume');p.wait_for_timeout(1600);state(kind+'-overlay')
     if not active() and 'video' not in route():play()
-    playing('continue-button-'+kind)
+    playing('continue-button-'+kind,'end' if kind=='episode' else False)
+    if kind=='episode':
+     p.wait_for_timeout(2200)
+     nextup=items('/Shows/NextUp',SeriesId=shows[0]['Id'])
+     print('NEXTUP after episode',[(e.get('ParentIndexNumber'),e.get('IndexNumber')) for e in nextup])
+     print('RESUME after episode',[(v.get('Type'),v.get('IndexNumber')) for v in items('/UserItems/Resume',MediaTypes='Video')])
+     p.reload(wait_until='domcontentloaded');p.wait_for_timeout(3600);state('after-episode')
    except Exception as e:
     failures.append('button-'+kind)
     print('RESULT',kind,'overlay failed',type(e).__name__);state('button-'+kind)
