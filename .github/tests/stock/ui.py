@@ -2,7 +2,7 @@
 """Operate ONLY the fresh local Android emulator, using the official app UI.
 No UI dumps, credentials, device logs or screenshots are uploaded.
 """
-import io, os, re, threading, subprocess as sp, sys, time, unicodedata, xml.etree.ElementTree as ET
+import atexit, io, os, re, threading, subprocess as sp, sys, time, unicodedata, xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit
 from http.client import HTTPConnection
@@ -11,11 +11,14 @@ BASE,USER=sys.argv[1:3]
 PW=sys.stdin.readline().rstrip('\n')
 addr=urlsplit(BASE)
 assert addr.hostname=='127.0.0.1' and addr.scheme=='http' and len(PW)>=20
-secure_web=os.environ.get('VIVOAPK_WEB_TLS_TEST')=='1'
+secure_tls=os.environ.get('VIVOAPK_WEB_TLS_TEST')=='1'
+scenario=os.environ.get('VIVOAPK_WEB_CASE','')
+secure_web=secure_tls and os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1'
+secure_native=secure_tls and not secure_web
 web_mp4=secure_web and os.environ.get('VIVOAPK_WEB_CASE')=='mp4'
 web_index='21' if web_mp4 else '25' if secure_web else '22'
-player_addr=urlsplit(os.environ['VIVOAPK_WEB_TLS_ORIGIN']) if secure_web else addr
-assert player_addr.hostname=='127.0.0.1' and player_addr.port and player_addr.scheme==('https' if secure_web else 'http')
+player_addr=urlsplit(os.environ['VIVOAPK_WEB_TLS_ORIGIN']) if secure_tls else addr
+assert player_addr.hostname=='127.0.0.1' and player_addr.port and player_addr.scheme==('https' if secure_tls else 'http')
 serial=os.environ['ANDROID_SERIAL'];assert re.fullmatch(r'emulator-\d+',serial)
 def adb(*args,timeout=12,check=True):
  try:
@@ -342,8 +345,8 @@ def hosted_menu():
   prefs=Path(__file__).with_name('network_fixture.js').read_text().replace('MODE_TAG',mode)
   assert '</script' not in prefs.lower() and '<head>' in html
   html=html.replace('<head>','<head><script>'+prefs+'</script>',1)
- if os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
-  probe+="\n;"+Path(__file__).with_name('web_audio.js').read_text().replace('FIXTURE_PT_INDEX',web_index)
+ if secure_native or os.environ.get('VIVOAPK_TEST_ANDROID_WEB')=='1':
+  probe+="\n;"+Path(__file__).with_name('web_audio.js').read_text().replace('FIXTURE_PT_INDEX','native' if secure_native else web_index)
  assert '</script' not in probe.lower()
  scripts+='<script id="test-only-layout">'+probe+'</script>'
  if 'vivoapkChannelsOnly' not in html:
@@ -455,6 +458,10 @@ def exercise_auto_rotation():
   time.sleep(1.6)
   im=screenshot()
   assert im.width>im.height,'portrait while moving the sensor'
+ def restore():
+  try:adb('emu','sensor','set','acceleration','0.5:9.78:0.4')
+  finally:sh('settings','put','system','accelerometer_rotation',prior.decode())
+ atexit.register(restore)
  try:
   sh('settings','put','system','accelerometer_rotation','1')
   assert sh('settings','get','system','accelerometer_rotation').strip()==b'1'
@@ -507,9 +514,22 @@ def exercise_auto_rotation():
    print('ANDROID_SENSOR_SYSTEM_'+mode.upper()+'='+('PASS' if uninterrupted else 'FAIL'),flush=True)
    if mode!='step' and not uninterrupted:failed.append(mode)
    print('ANDROID_SENSOR_CONTENT_'+mode.upper()+'=PASS',flush=True)
-  assert not failed,('OS rotated while turning through intermediate angles',failed)
- finally:
-  sh('settings','put','system','accelerometer_rotation',prior.decode())
+  if scenario!='baseline-mkv':
+   assert not failed,('OS rotated while turning through intermediate angles',failed)
+  # Reproduce holding the handset sideways for playback. The other profile
+  # leaves it physically upright so a native release cannot be hidden.
+  if scenario!='upright-mkv':
+   sweep('sweep',angles)
+   move('9.78:0.5:0.4')
+   snapshot('play-side')
+   print('ANDROID_PLAY_POSITION=SIDE',flush=True)
+  else:
+   snapshot('play-upright')
+   print('ANDROID_PLAY_POSITION=UPRIGHT',flush=True)
+ except BaseException:
+  atexit.unregister(restore)
+  restore()
+  raise
 
 def back_from_player(tag):
  # The emulator boots with animation disabled for login and OCR.
@@ -522,8 +542,6 @@ def back_from_player(tag):
   assert all(float(sh('settings','get','global',k))==1 for k in keys)
   print('ANDROID_BACK_ANIMATIONS=1x',flush=True)
   check_returns(tag)
-  if secure_web and os.environ.get('VIVOAPK_WEB_CASE')=='auto':
-   exercise_auto_rotation()
  finally:
   for key,val in zip(keys,original):sh('settings','put','global',key,val)
 
@@ -567,6 +585,7 @@ def open_library(series):
 hosted_menu()
 auth()
 confirm_landscape("HOME")
+if secure_native:exercise_auto_rotation()
 print("LOGIN_STOCK_OK",flush=True)
 if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
  open_library(True)
@@ -637,6 +656,9 @@ if quality:
  visible=observe_mkv("pt")
  print(f'ANDROID_QUALITY_SCREEN mode={quality} off={disabled} pt={visible}',flush=True)
  if not disabled or (quality in ("4m","auto") and not visible):raise RuntimeError("quality test failed")
+ if secure_native:
+  back_from_player("MKV")
+  sys.exit(0)
  sh('input','keyevent','KEYCODE_BACK')
  time.sleep(2)
  sys.exit(0)

@@ -503,9 +503,12 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	driver:=exec.CommandContext(t.Context(),"python3",os.Getenv("VIVOAPK_TEST_UI"),stage.URL,userName)
 	if tlsCase {
 		scenario := os.Getenv("VIVOAPK_WEB_CASE")
-        valid := (scenario == "mp4" && !mkvOnly && quality=="") || (mkvOnly && (quality=="175k" || quality=="auto") && scenario==quality)
-        if !androidUI || os.Getenv("VIVOAPK_TEST_ANDROID_WEB") != "1" || !valid {
-            t.Fatal("expected Android HTTPS playback fixture")
+		webPlayer := os.Getenv("VIVOAPK_TEST_ANDROID_WEB") == "1"
+		webValid := (scenario == "mp4" && !mkvOnly && quality == "") || (scenario == "175k" && mkvOnly && quality == "175k")
+		nativeValid := (scenario == "native-mp4" && !mkvOnly && quality == "") ||
+			((scenario == "native-mkv" || scenario == "baseline-mkv" || scenario == "upright-mkv") && mkvOnly && quality == "auto")
+		if !androidUI || (webPlayer && !webValid) || (!webPlayer && !nativeValid) {
+			t.Fatal("expected Android HTTPS playback fixture")
 		}
 		base := filepath.Join(os.Getenv("RUNNER_TEMP"), "loopback-tls")
 		leaf, err := tls.LoadX509KeyPair(filepath.Join(base, "leaf.pem"), filepath.Join(base, "leaf.key"))
@@ -537,6 +540,12 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
 	if mkvOnly {
 		if counts[control].Load() == 0 || counts[a].Load() != 0 || counts[b].Load() != 0 {
 			t.Fatal("expected only MKV source reads")
+		}
+		return
+	}
+	if tlsCase {
+		if counts[a].Load() == 0 || counts[b].Load() != 0 || counts[control].Load() != 0 {
+			t.Fatal("expected only the ordered MP4 over HTTPS")
 		}
 		return
 	}
