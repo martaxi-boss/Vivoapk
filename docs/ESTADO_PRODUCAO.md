@@ -1,45 +1,35 @@
 # VivoAPK em produção
 
-A [revisão ab7b0ae](https://github.com/martaxi-boss/Vivoapk/commit/ab7b0ae08da3e1e94af0c5ab9faf1d2b4a37547a) está instalada. Fechar completamente a aplicação e reabri-la para receber a atualização dos menus. Pode manter-se o APK oficial.
+A [revisão e9d3d3d](https://github.com/martaxi-boss/Vivoapk/commit/e9d3d3de498b94041b781d477478d3b297381185) está instalada desde 2027-01-01. A aplicação oficial continua a usar o leitor escolhido pelo utilizador. A alteração é servida pelo VivoAPK quando o Jellyfin carrega a página do servidor.
+
+## Legendas no Android
+
+O Jellyfin Web pode dividir por oito uma velocidade que o aparelho já indica em megabits por segundo. Se o limite ficar abaixo do débito do filme, a conversão pode deixar o nome da faixa no menu enquanto o ficheiro externo de legendas ainda está incompleto.
+
+O ajuste aplica-se a filmes e episódios no leitor integrado do Android. Só atua quando o limite coincide com esse cálculo e uma medição recente do próprio Jellyfin confirma capacidade. Mantém a margem de 30% sobre o débito medido e respeita a capacidade anunciada pela ligação. A qualidade manual, a poupança de dados, as preferências guardadas e os outros leitores mantêm-se.
+
+| Ensaio com o MKV de 32 faixas | Pedido | Texto em português |
+| --- | ---: | --- |
+| Automático antes da correção | 175 kbps | Ausente |
+| Automático com a correção | 2 Mbps | Visível |
+| Manual a 4 Mbps | 4 Mbps | Visível |
+| Manual a 175 kbps com extração pendente | 175 kbps | Ausente |
+
+O [ensaio inicial](https://github.com/martaxi-boss/Vivoapk/actions/runs/53074179979/job/164348467799) e a [repetição](https://github.com/martaxi-boss/Vivoapk/actions/runs/53078825882/job/164363441226) usaram o Jellyfin 2.7.3 no emulador Android 15 e conteúdo sintético. A medição do modo automático simulou uma ligação anunciada de 2 Mbps. O teste confirmou a marca de Português em três imagens seguidas e o desaparecimento do texto ao desligar as legendas. Também confirmou duas faixas portuguesas, a opção de desligar e Inglês no MP4. A conta temporária usou uma ligação de cada vez.
+
+Uma ligação lenta ou uma conversão obrigatória pode deixar a pista indisponível até existir uma legenda externa completa. Na sessão observada no servidor houve conversão e a extração da faixa estava incompleta. A leitura posterior das preferências não comprova o limite que estava em vigor no momento da reprodução. Fica por comprovar a reprodução do filme original no aparelho físico.
 
 ## Apresentação horizontal
 
-O formulário do VivoAPK, o Início, os menus, a ficha e o leitor Web usam a apresentação horizontal. A página pede ao cliente que mantenha a orientação ao navegar e ao fechar o vídeo. Já não há um interruptor no menu para regressar à vertical.
+O manifesto Web pede a orientação horizontal. Se o sistema mantiver uma janela vertical, a página orienta o conteúdo completo. No Android, o leitor integrado liberta a orientação ao fechar. Tanto no MKV como no MP4, o primeiro «Voltar» mostrou uma rotação ao regressar à ficha. Os regressos à biblioteca e ao Início mantiveram-se na horizontal. No leitor Web do mesmo APK, os três regressos mantiveram-se na horizontal no ensaio MKV. A [prova adicional](https://github.com/martaxi-boss/Vivoapk/actions/runs/53083033326/job/164382111218) confirmou o sinal de áudio e o texto em português no MKV de 29 faixas.
 
-Se a janela permanecer mais alta do que larga, a página usa a altura disponível como largura e orienta o conteúdo inteiro para se poder virar o aparelho. Quando o sistema entrega uma janela horizontal, esse ajuste termina. Os cartões de TV ao vivo, Filmes e Séries mantêm a proporção de 16 por 9 e ficam juntos na mesma linha.
+O [ensaio dos clientes](https://github.com/martaxi-boss/Vivoapk/actions/runs/53078825888) verificou as pistas de texto e a orientação em simuladores da Apple. Os [testes de televisão](https://github.com/martaxi-boss/Vivoapk/actions/runs/53078825880) abrangem perfis LG webOS e Samsung Tizen. A verificação física fica em aberto.
 
-O Jellyfin instalado controla os ecrãs anteriores à ligação ao servidor e o leitor nativo. Ao fechar o leitor integrado, o Android pode mostrar uma breve animação de rotação. A página conserva a disposição horizontal quando volta a ter controlo. No iPhone, a aplicação decide se aceita o pedido de acordo com a preferência de rotação do Jellyfin Mobile. No iPad e nos navegadores que recusam o pedido, aplica-se a adaptação da página.
+## Instalação e recuperação
 
-### O que foi medido
+O [pacote](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-e9d3d3d) passou a [validação integral](https://github.com/martaxi-boss/Vivoapk/actions/runs/53081377242), incluindo os testes PostgreSQL, as seis leituras de ficheiros longos com avanço e uma única ligação, o arranque, a atualização e a recuperação em ambiente isolado.
 
-No [Android 15 emulado](https://github.com/martaxi-boss/Vivoapk/actions/runs/53037802786/job/164232707491), a aplicação oficial 2.7.3 mostrou o formulário, o Início, as bibliotecas e os vídeos de ensaio a 1920 × 1080. Para cada formato, as três amostras da ficha depois de fechar o leitor e a verificação seguinte da biblioteca também deram 1920 × 1080.
-
-O ensaio ativou as animações do sistema a velocidade normal nos dois regressos. O Android apresentou altura igual ou superior à largura em 5 de 37 amostras do sistema. Em 45 medições independentes do documento, a página ocupou os limites da janela e manteve a dimensão maior como largura. O teste não permite excluir uma animação do sistema por cima da aplicação.
-
-| Percurso | Formato | Sistema vertical / total | Página horizontal | Página ajustada à janela vertical | Página estreita | Página fora dos limites |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Leitor para ficha | MKV | 1 / 10 | 11 | 3 | 0 | 0 |
-| Ficha para lista | MKV | 1 / 9 | 8 | 1 | 0 | 0 |
-| Leitor para ficha | MP4 | 2 / 10 | 9 | 2 | 0 | 0 |
-| Ficha para lista | MP4 | 1 / 8 | 9 | 2 | 0 | 0 |
-
-Durante 3,2 segundos por regresso, o emulador leu as dimensões do ecrã. Em paralelo, a página comunicou a classificação da geometria quando esta mudou e a intervalos de pelo menos 240 ms enquanto permaneceu igual. O servidor usado para estas medições só existe no ambiente de ensaio. A contagem da página não representa o número de fotogramas de vídeo.
-
-O [ensaio Web](https://github.com/martaxi-boss/Vivoapk/actions/runs/53037802585/job/164229608060) mediu dimensões, proporções e pontos de toque dos três cartões em 27 verificações, 14 delas com a janela na vertical. Além disso, confirmou nove regressos a partir de Filmes, Séries e TV ao vivo. O teste abrangeu 1920 × 864 e 800 × 360 nos dois sentidos. Os cartões ficaram dentro dos limites depois de o navegador voltar a medir a barra superior.
-
-O [WebKit no simulador de iPhone](https://github.com/martaxi-boss/Vivoapk/actions/runs/53037802786/job/164236461466) e os [navegadores de Windows, macOS e Linux](https://github.com/martaxi-boss/Vivoapk/actions/runs/53037802596) usaram uma página de ensaio com a extensão desta revisão. Em cinco etapas de redimensionamento verificaram a altura reservada para a barra, os limites da área de vídeo e a resposta do botão. A verificação da comunicação com o Jellyfin Mobile simulou a resposta do sistema. Continua pendente a confirmação nos aparelhos físicos com o fornecedor.
-
-### Ensaios repetidos
-
-No [primeiro ensaio Android](https://github.com/martaxi-boss/Vivoapk/actions/runs/53037802786/job/164229607708), a automatização não encontrou Português na lista de legendas do MKV. Na repetição, o menu permitiu a escolha e a imagem confirmou a língua em três leituras seguidas para cada opção, incluindo as duas faixas portuguesas do MP4.
-
-O [primeiro ensaio Samsung Full HD](https://github.com/martaxi-boss/Vivoapk/actions/runs/53037802585/job/164229607346) identificou a legenda portuguesa no início, mas excedeu o tempo de espera após o avanço. Na [repetição](https://github.com/martaxi-boss/Vivoapk/actions/runs/53037802585/job/164231672870), confirmou o texto antes e depois do avanço para os 29 segundos. As duas repetições mantiveram o código e os critérios de aprovação. A causa das falhas iniciais ficou por determinar.
-
-## Verificação do servidor
-
-O [pacote testado](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-ab7b0ae) passou a [validação completa](https://github.com/martaxi-boss/Vivoapk/actions/runs/53040169097), incluindo PostgreSQL restrito, FFmpeg, escala, atualização e recuperação isolada. A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/53043867420) passou 34 verificações. O instalador verificou a inatividade dos dispositivos nos sete minutos anteriores, recolheu seis amostras sem ligações nem processos auxiliares e voltou a verificar a inatividade antes de reiniciar apenas o VivoAPK. Preservou o executável fd0862b e as contagens do catálogo.
-
-A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/53044100614) passou 44 verificações às 21h52 UTC. Confirmou que o executável ativo corresponde ao testado, que a cópia de recuperação está disponível e que os ficheiros temporários da entrega já foram retirados. O código de navegação, as legendas Web e a apresentação de TV coincidiram nos acessos local e público. Ver [recibo de consolidação](RECIBO_CONSOLIDACAO.json) e [registo da instalação](RECIBO_INSTALACAO.json).
+A [instalação](https://github.com/martaxi-boss/VPS/actions/runs/53087369542) preservou a versão ab7b0ae. Confirmou a ausência de atividade recente, ligações e processos auxiliares antes da troca e voltou a confirmar a disponibilidade antes de reiniciar apenas o VivoAPK. A [verificação independente](https://github.com/martaxi-boss/VPS/actions/runs/53087603775) confirmou o executável, a recuperação, o manifesto e os ficheiros servidos localmente e por HTTPS. O [manifesto de produção](CANDIDATO.json), o [recibo de instalação](RECIBO_INSTALACAO.json) e o [relatório de consolidação](RECIBO_CONSOLIDACAO.json) guardam a proveniência.
 
 ## LG webOS e Samsung Tizen
 
@@ -57,19 +47,6 @@ Nos [ensaios de TV](https://github.com/martaxi-boss/Vivoapk/actions/runs/5297481
 - A prova usou os clientes oficiais com interfaces de televisão simuladas em Chromium e vídeo de ensaio. A reprodução no equipamento físico com o fornecedor continua pendente.
 
 A [comparação com Polyfin e Jellyfin](PARIDADE_POLYFIN.md) descreve os critérios de entrega. No teste de TV ao vivo o perfil Tizen Full HD demorou cerca de quatro segundos a apresentar movimento. Os perfis webOS e Tizen UHD demoraram cerca de um terço de segundo. Estes valores pertencem ao ensaio simulado.
-
-## Ficheiro longo e ligação única
-
-Nos seis cenários de regressão do servidor, o perfil Android manteve uma ligação de cada vez à origem e o conteúdo recebido coincidiu com os bytes esperados no início da reprodução e após o avanço. Os tempos estão em milissegundos. Os testes correram em máquinas temporárias diferentes.
-
-| Ficheiro | Acesso | PlaybackInfo anterior | PlaybackInfo atual | Primeiro byte | Primeiro byte ao avançar | Leitura de 16 MiB ao avançar |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| MKV com legenda | Inicial | 298 | 299 | 4 | 280 | 1947 |
-| MKV com legenda | Repetição | 5 | 4 | 4 | 4 | 10 |
-| MP4 sem legenda | Inicial | 1497 | 1640 | 4 | 282 | 1951 |
-| MP4 com legenda reativada | Repetição | 5 | 4 | 9 | 6 | 11 |
-| MP4 com legenda | Inicial | 1486 | 1640 | 5 | 283 | 1944 |
-| MP4 com legenda | Repetição | 4 | 4 | 4 | 5 | 10 |
 
 ## Teste no televisor
 

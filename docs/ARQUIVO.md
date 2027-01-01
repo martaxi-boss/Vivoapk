@@ -1,6 +1,6 @@
 # Recuperação e histórico
 
-A versão ativa está no [manifesto](CANDIDATO.json). Os [dados da instalação](RECIBO_INSTALACAO.json) e o [resultado da verificação independente](RECIBO_CONSOLIDACAO.json) permitem conferir a publicação, o binário em execução e a versão anterior [fd0862b](archive/fd0862b/CANDIDATO.json).
+A versão ativa está no [manifesto](CANDIDATO.json). Os [dados da instalação](RECIBO_INSTALACAO.json) e o [resultado da verificação independente](RECIBO_CONSOLIDACAO.json) permitem conferir a publicação, o binário em execução e a versão anterior [ab7b0ae](archive/ab7b0ae/CANDIDATO.json).
 
 As pastas em `archive/` conservam os manifestos e os recibos de recuperação. A [configuração atual](ESTADO_PRODUCAO.md) é a da `main`. Os [quatro relatórios de produção e paridade das revisões 4be1635 e 67d0f24](https://github.com/martaxi-boss/Vivoapk/tree/bdcdc9513cc128561c8bdf9c7ef591c6e28e1468/docs/archive/) continuam disponíveis no histórico do Git.
 
@@ -13,3 +13,5 @@ O [estado](https://github.com/martaxi-boss/Vivoapk/blob/09d2021fce30b7edfcc73cc4
 O [estado](https://github.com/martaxi-boss/Vivoapk/blob/db22429f0a7af88388d8447e70c16d2922a5ab79/docs/ESTADO_PRODUCAO.md) e a [comparação](https://github.com/martaxi-boss/Vivoapk/blob/db22429f0a7af88388d8447e70c16d2922a5ab79/docs/PARIDADE_POLYFIN.md) da versão debb9d1 estão no histórico. O [recibo](archive/debb9d1/RECIBO_INSTALACAO.json) identifica a instalação anterior.
 
 O [estado](https://github.com/martaxi-boss/Vivoapk/blob/d2e9355c496d5d9ab9cb59a8cc860aa06b501d09/docs/ESTADO_PRODUCAO.md) e a [comparação](https://github.com/martaxi-boss/Vivoapk/blob/d2e9355c496d5d9ab9cb59a8cc860aa06b501d09/docs/PARIDADE_POLYFIN.md) da versão fd0862b estão no histórico. O [recibo](archive/fd0862b/RECIBO_INSTALACAO.json) identifica a instalação anterior.
+
+A [versão ab7b0ae](https://github.com/martaxi-boss/Vivoapk/tree/1a9c409728ffb96ec2304ff6b3a0bbf3864014e5/docs) conserva o estado, os ensaios e a paridade anteriores. A [versão 9a747f7 validada sem instalação](https://github.com/martaxi-boss/Vivoapk/blob/1a9c409728ffb96ec2304ff6b3a0bbf3864014e5/docs/VALIDATED_RELEASE.json) forneceu a base da orientação.

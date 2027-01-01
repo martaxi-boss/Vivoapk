@@ -1,6 +1,6 @@
 # BOOTSTRAP — contrato operacional único
 
-Vigente em 31/12/2026. O estado atual encontra-se exclusivamente em [ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md). Os JSON de produção e validação são a fonte de verdade; não copiar instruções de commits, pedidos ou relatórios históricos.
+Vigente em 01/01/2027. O estado atual encontra-se exclusivamente em [ESTADO_PRODUCAO.md](docs/ESTADO_PRODUCAO.md). Os JSON de produção e validação são a fonte de verdade; não copiar instruções de commits, pedidos ou relatórios históricos.
 
 ## Arquitetura e limites
 
@@ -32,5 +32,5 @@ Cache: perfil Off; leitura de ficheiros 2 GB; persistência e retenção adicion
 ## Requisitos físicos pendentes
 
 - MOV_TEXT/TX3G em filmes e episódios no Android integrado e Web oficial; controlo MKV/SUBRIP, 12 faixas e duas faixas de áudio, quota 1, MP4 longo/esparso, troca de faixa e qualidade. Não retirar FillSubtitles comercial sem prova equivalente.
-- Confirmar a orientação nos aparelhos físicos. Na revisão ab7b0ae, testar a apresentação horizontal desde o formulário do VivoAPK, com o pedido nativo aceite e com a janela mantida na vertical pelo sistema. Verificar os três cartões completos na mesma linha, os toques, a reprodução, o primeiro «Voltar» até à ficha e o segundo até à biblioteca. Distinguir as animações do sistema da orientação da página. Preservar as aplicações oficiais, os leitores, a navegação e os ecrãs que já estão na horizontal.
+- Confirmar a orientação nos aparelhos físicos. Na revisão e9d3d3d, testar a apresentação horizontal desde o formulário do VivoAPK, com o pedido nativo aceite e com a janela mantida na vertical pelo sistema. Verificar os três cartões completos na mesma linha, os toques, a reprodução, o primeiro «Voltar» até à ficha e o segundo até à biblioteca. Distinguir as animações do sistema da orientação da página. Preservar as aplicações oficiais, os leitores, a navegação e os ecrãs que já estão na horizontal.
 - Comparação final com Polyfin e aceitação física conforme [PARIDADE_POLYFIN.md](docs/PARIDADE_POLYFIN.md).
