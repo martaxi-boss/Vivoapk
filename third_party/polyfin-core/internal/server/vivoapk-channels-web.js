@@ -335,14 +335,9 @@
   // Local TV bundles must never change another server's presentation.
   var mobile=null,suspended=false
   function mobileShell() {
-    var shell=window.NativeShell,bridge=window.NativeInterface
-    // Jellyfin Android registers its bridge before loadUrl(). The wrapper
-    // is deferred. Do not acquire a second browser lock in the meantime.
+    var shell=window.NativeShell
     if (!shell || typeof shell.enableFullscreen!=='function' ||
-        typeof shell.disableFullscreen!=='function') {
-      return bridge && typeof bridge.enableFullscreen==='function' &&
-        typeof bridge.disableFullscreen==='function' ? bridge : null
-    }
+        typeof shell.disableFullscreen!=='function') return null
     if (window.NativeInterface && typeof window.NativeInterface.enableFullscreen==='function') return shell
     if (window.ExpoAppInfo && window.ReactNativeWebView) return shell
     return null
@@ -376,8 +371,6 @@
     // Only adapt this shell instance. Restore the exact method on pagehide.
     var shell=state.shell
     state.release=shell.disableFullscreen
-    // The Java interface is not a mutable JS wrapper.
-    if (shell===window.NativeInterface) return
     state.hold=function(){
       if (mobile===state && state.owned) return
       return state.release.apply(shell,arguments)
@@ -422,83 +415,8 @@
       if (result && result.then) result.then(null,denied)
     } catch (ignore) { denied() }
   }
-  // Jellyfin Web supplies both quality preferences to ExoPlayerPlugin.play.
-  // Its automatic downlinkMax cap divides a rate already in Mbit/s by eight.
-  // Correct only that exact cap, with an independent sample from the same
-  // server. Never request data, change a saved preference or raise a manual cap.
-  var lastProbe=null,probeObserver=null
-  function ownProbe(e) {
-    if (e.initiatorType!=='xmlhttprequest' || e.name.indexOf('/Playback/BitrateTest?')<0) return
-    var url=new window.URL(e.name)
-    if (url.origin===location.origin && /\/Playback\/BitrateTest$/.test(url.pathname)) return url.search
-  }
-  function androidVideoRate(settings) {
-    var rate=settings.maxStreamingBitrate(false,'Video')
-    if (!settings.enableAutomaticBitrateDetection(false,'Video')) return
-    var link=window.navigator.connection,clock=window.performance
-    var hint=link && link.downlinkMax
-    if (typeof hint!=='number' || !isFinite(hint) || hint<=0 || link.saveData ||
-        Math.abs(rate-hint*1000000*0.7/8)>1 || !clock || !clock.getEntriesByType) return
-    // Reuse only a completed, uncached measurement by Jellyfin's XHR.
-    // Polyfin returns the requested length rounded up to a power of two.
-    var entries=clock.getEntriesByType('resource')
-    var e=lastProbe
-    for (var i=entries.length-1;i>=0;i--) {
-      if (ownProbe(entries[i]) && (!e || entries[i].responseEnd>e.responseEnd)) e=entries[i]
-    }
-    if (e) {
-      var bytes={'?Size=500000':524288,'?Size=1000000':1048576,'?Size=3000000':4194304}[ownProbe(e)]
-      var elapsed=e.responseEnd-e.fetchStart,age=clock.now()-e.responseEnd
-      if (!bytes || e.encodedBodySize!==bytes || !(e.transferSize>0) ||
-          !(elapsed>0 && age>=0 && age<60000) || (e.responseStatus && e.responseStatus!==200)) return
-      // Retain 30% headroom on observed throughput, count latency as well
-      // and never exceed the link hint or Jellyfin's signed integer limit.
-      var limit=Math.floor(Math.min(2147483647,hint*1000000,bytes*8000*0.7/elapsed))
-      if (limit>rate) return limit
-      return
-    }
-  }
-  var nativePlay=null
-  function androidVideoPreferences() {
-    var player=window.ExoPlayer
-    if (!player || player.id!=='exoplayer' || !window.NativePlayer ||
-        player._nativePlayer!==window.NativePlayer || typeof player.play!=='function' ||
-        player.play===nativePlay || !player.appSettings) return
-    // A catalogue with many posters can fill the browser's timing buffer.
-    // Keep only the most recent local probe, without clearing that buffer.
-    if (!probeObserver && window.PerformanceObserver && window.URL) {
-      try {
-        probeObserver=new window.PerformanceObserver(function (batch) {
-          var list=batch.getEntries()
-          for (var i=0;i<list.length;i++) if (ownProbe(list[i])) lastProbe=list[i]
-        })
-        probeObserver.observe({entryTypes:['resource']})
-      } catch (ignore) {}
-    }
-    var play=player.play
-    nativePlay=function (options) {
-      var settings=this.appSettings,limit
-      try {
-        var item=options && options.items && options.items[0]
-        if (item && (item.Type==='Movie' || item.Type==='Episode')) limit=androidVideoRate(settings)
-      } catch (ignore) {}
-      if (!limit) return play.apply(this,arguments)
-      // The stock 2.7.3 plugin reads both preferences synchronously before
-      // loadPlayer. Scope the override to its remote video getter alone.
-      var scoped=Object.create(settings)
-      scoped.maxStreamingBitrate=function (local,kind) {
-        if (arguments.length===2 && local===false && kind==='Video') return limit
-        return settings.maxStreamingBitrate.apply(settings,arguments)
-      }
-      this.appSettings=scoped
-      try { return play.apply(this,arguments) }
-      finally { this.appSettings=settings }
-    }
-    player.play=nativePlay
-  }
   function mobileFollow(force) {
     if (suspended || typeof window==='undefined' || localTV) return
-    androidVideoPreferences()
     if (!landscapeClient()) {
       leaveMobile()
       return
@@ -507,16 +425,6 @@
     // NativeShell may be injected after the extension. Never discard an
     // active native lock just because the bridge is momentarily unavailable.
     if (mobile && !shell && mobile.shell) return
-    if (mobile && mobile.shell && shell && mobile.shell!==shell && mobile.owned) {
-      // Replaced wrappers still address the same host for this document.
-      // Return the previous method without telling the host to turn back.
-      if (shell===window.NativeInterface) return
-      if (mobile.hold && mobile.shell.disableFullscreen===mobile.hold) {
-        try { mobile.shell.disableFullscreen=mobile.release } catch (ignore) {}
-      }
-      mobile.shell=shell
-      holdLandscape(mobile)
-    }
     if (!mobile || mobile.shell!==shell || (!shell && mobile.orientation!==orientation)) {
       leaveMobile()
       mobile={shell:shell,orientation:orientation,serial:0,attempted:false,owned:false}
@@ -548,7 +456,7 @@
     // The local TV bundle may also be used for unrelated Jellyfin servers.
     if (localTV) return ''
     var appBar='body #reactRoot > .MuiBox-root > .MuiAppBar-root.MuiAppBar-positionFixed'
-    return '@media not all and (min-aspect-ratio:1/1){'+
+    return '@media (max-aspect-ratio:999/1000){'+
       'html{overflow:hidden!important}'+
       'html body{position:fixed!important;top:0!important;left:100%!important;margin:0!important;'+
         'width:100vh!important;width:100dvh!important;height:100vw!important;height:100dvw!important;'+
@@ -935,9 +843,7 @@
   }
   function observeHome() {
     if(!enabled()) return
-    if(typeof window==='undefined' || !document.head) return
-    // The default layout is needed before sign-in, even on a client that
-    // does not support a live observer for the artwork on Home.
+    if(typeof window==='undefined' || typeof window.MutationObserver!=='function' || !document.head) return
     if(!document.getElementById('vivoapkHomeTilesStyle')) {
       var css=node('style')
       css.id='vivoapkHomeTilesStyle'
@@ -946,7 +852,6 @@
       css.textContent+=mobileStyles()
       document.head.appendChild(css)
     }
-    if(typeof window.MutationObserver!=='function') return
     // A cached page may exist outside Home. Observe only the actual home
     // route; when React mounts it later, switch from discovery to its root.
     if(!/^#!?\/home(?:[?]|$)/.test(location.hash)) {
@@ -1045,18 +950,8 @@
     if (television()) scheduleTV()
     else if (landscapeClient()) { mobileFollow();refreshFollow() }
   },true)
-  // Jellyfin views bubble pagehide/pageshow on internal navigation. Only
-  // a transition of the Window itself suspends/resumes this document.
-  addEventListener('pagehide',function(event){
-    if (event.target!==window) return
-    suspended=true
-    leaveMobile()
-  })
-  addEventListener('pageshow',function(event){
-    if (event.target!==window) return
-    suspended=false
-    mobileFollow()
-  })
+  addEventListener('pagehide',function(){suspended=true;leaveMobile()})
+  addEventListener('pageshow',function(){suspended=false;mobileFollow()})
   document.addEventListener('visibilitychange',function(){
     if (!document.hidden) mobileFollow(true)
   })
