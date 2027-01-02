@@ -221,11 +221,21 @@ jobs:
           # keeps it and record pending-file text separately from auto.
           test "$ANDROID_SERIAL" = emulator-5554
           test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
-          for quality in auto 4m 175k; do
-            folder="$RUNNER_TEMP/quality-$quality"
+          for test_case in auto 4m 175k 175k-index; do
+            quality="${test_case%%-*}"
+            natural=0
+            if test "$test_case" = 175k-index; then natural=1; fi
+            folder="$RUNNER_TEMP/quality-$test_case"
             cp -a "$VIVOAPK_STAGE_WEB" "$folder"
-            VIVOAPK_QUALITY_CASE="$quality" VIVOAPK_STAGE_WEB="$folder" VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/$quality.log"
-            grep -q "ANDROID_QUALITY_SCREEN mode=$quality " "$RUNNER_TEMP/$quality.log"
+            log="$RUNNER_TEMP/$test_case.log"
+            VIVOAPK_NATURAL_MKV_INDEX="$natural" VIVOAPK_QUALITY_CASE="$quality" VIVOAPK_STAGE_WEB="$folder" VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
+            grep -q "ANDROID_QUALITY_SCREEN mode=$quality off=True " "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_STOP' "$log"
+            grep -q 'SYNTHETIC_ORIGIN peak=1 ' "$log"
+            if test "$test_case" != 175k; then
+              grep -q 'MKV_SCREEN selection=initial marker=pt consecutive=3' "$log"
+              grep -q 'CLIENT_SUBTITLE_REQUEST=26 named=true' "$log"
+            fi
             adb -s "$ANDROID_SERIAL" shell pm clear org.jellyfin.mobile.debug | grep -q Success
           done
           grep -q 'ANDROID_QUALITY_INPUT mode=4m bitrate=4000000' "$RUNNER_TEMP/4m.log"
@@ -233,6 +243,9 @@ jobs:
           grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$RUNNER_TEMP/auto.log" | grep -q '26:T:srt:embed'
           grep -q 'ANDROID_QUALITY_SCREEN mode=auto off=True pt=True' "$RUNNER_TEMP/auto.log"
           grep -q 'ANDROID_QUALITY_INPUT mode=175k bitrate=175000' "$RUNNER_TEMP/175k.log"
+          grep -q 'ANDROID_QUALITY_INPUT mode=175k bitrate=175000' "$RUNNER_TEMP/175k-index.log"
+          grep -F 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=false' "$RUNNER_TEMP/175k-index.log" | grep -q '26:T:srt:external'
+          grep -q 'ANDROID_QUALITY_SCREEN mode=175k off=True pt=True' "$RUNNER_TEMP/175k-index.log"
           # Each scenario starts with an empty emulator app profile and a
           # fresh database. Never resume the MP4 when testing Matroska.
           VIVOAPK_STAGE_MKV=1 bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$RUNNER_TEMP/mkv.log"

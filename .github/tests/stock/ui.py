@@ -644,7 +644,7 @@ if os.environ.get('VIVOAPK_STAGE_MKV')!='1':
 
 # Read the selected track on the decoded picture. A menu check alone missed
 # an adjacent-group error. Report only fixed labels, even on failure.
-def observe_mkv(code):
+def observe_mkv(code,expected=None):
  last=None
  repeats=0
  for _ in range(12):
@@ -656,18 +656,23 @@ def observe_mkv(code):
   if repeats>=3 and (label!='none' or code=='off'):break
   time.sleep(.2)
  print(f'MKV_SCREEN selection={code} marker={last} consecutive={repeats}',flush=True)
- return repeats>=3 and last==('none' if code=='off' else code)
+ return repeats>=3 and last==(expected or ('none' if code=='off' else code))
 
 open_item("mkv")
 time.sleep(3)
 quality=os.environ.get("VIVOAPK_QUALITY_CASE")
 if quality:
+ # Check the displayed language before touching the native popup.
+ # The legacy control measures orientation against the previous release.
+ natural=os.environ.get('VIVOAPK_NATURAL_MKV_INDEX')=='1'
+ if scenario!='baseline-mkv' and (quality in ('auto','4m') or natural):
+  if not observe_mkv('initial','pt'):raise RuntimeError('wrong initial MKV subtitle')
  track("mkv","off")
  disabled=observe_mkv("off")
  track("mkv","pt")
  visible=observe_mkv("pt")
  print(f'ANDROID_QUALITY_SCREEN mode={quality} off={disabled} pt={visible}',flush=True)
- if not disabled or (quality in ("4m","auto") and not visible):raise RuntimeError("quality test failed")
+ if not disabled or ((quality in ("4m","auto") or natural) and not visible):raise RuntimeError("quality test failed")
  if secure_native:
   back_from_player("MKV")
   sys.exit(0)
