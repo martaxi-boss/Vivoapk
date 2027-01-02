@@ -1,0 +1,114 @@
+{
+  "schema": 2,
+  "project": "VivoAPK",
+  "status": "INSTALLED_ACTIVE",
+  "canonical_branch": "main",
+  "candidate_branch": "main",
+  "source_commit": "64b61e8d23fa56298a4601f85e704309d0b6d81d",
+  "native_tree": "ca040c719d682269fb5307f9e0b581f76f98c5a8",
+  "upstream": {
+    "version": "v0.101.1",
+    "commit": "0d5f5adbf1f13b9355c74187268a9356531df80e",
+    "license": "MIT"
+  },
+  "ci_run": 53204402968,
+  "ci_head_commit": "0c12174ee65cd5907573bcdf8ae03721efa8120d",
+  "smoke_commit": "0c12174ee65cd5907573bcdf8ae03721efa8120d",
+  "smoke_run": 53204402968,
+  "delivery_commit": "0c12174ee65cd5907573bcdf8ae03721efa8120d",
+  "delivery_run": 53204402968,
+  "package": {
+    "artifact_id": 18428866806,
+    "zip_bytes": 22609358,
+    "binary_sha256": "6b7cd139a94d78bf394715d2f5bc2a09af5ac628f443ef131c2f31927d8f88d1",
+    "binary_bytes": 63336608,
+    "release_tag": "vivoapk-acceptance-64b61e8",
+    "sha256": "f8eb203e110f6dabde327e13d1364e022609bc91e6a78d0c14f41a73d26c370d",
+    "asset": "candidate.zip",
+    "release_url": "https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-64b61e8"
+  },
+  "web": {
+    "version": "12.4",
+    "artifact_id": 15556704676,
+    "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0",
+    "original_expires_at": "2026-12-09T00:48:50Z",
+    "durable_release": {
+      "tag": "vivoapk-acceptance-164633f",
+      "asset": "official-web.zip",
+      "url": "https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-164633f/official-web.zip",
+      "sha256": "0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0"
+    }
+  },
+  "ffmpeg": {
+    "version": "9.1-7-gb19b76de55",
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz",
+    "sha256": "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+  },
+  "runtime": {
+    "service": "vivoapk-bridge.service",
+    "schema": "vivoapk_native",
+    "public_address": "https://serveriptv.duckdns.org",
+    "checkout_present": false,
+    "installation_method": "OWNER_AUTHORIZED_FERRARI_REA",
+    "installation_evidence": "docs/RECIBO_INSTALACAO.json",
+    "installation_date": "2027-01-01",
+    "independent_hygiene_current": "PASS",
+    "catalogue": {
+      "users": 3,
+      "devices": 5,
+      "movies": 285071,
+      "series": 114053,
+      "channels": 41627,
+      "programmes": 0,
+      "migrations": 8
+    },
+    "catalogue_snapshot_at": "2027-01-01T23:07:06.931920+00:00",
+    "hygiene_run": 53214013136,
+    "temporary_delivery_removed": true,
+    "vps_update_run": 53213786209,
+    "latest_physical_audit": {
+      "run": 53214013136,
+      "artifact": 18431716149,
+      "timestamp_utc": "2027-01-01T23:08:34.570394+00:00",
+      "status": "PASS",
+      "receipt": "docs/RECIBO_CONSOLIDACAO.json"
+    }
+  },
+  "recovery": {
+    "source_commit": "47b1b29b8e230018a0263c6e3ff60cc6184cb355",
+    "native_tree": "242ac6e93cb01701c41d71f33e679ff5d7c37d16",
+    "binary_sha256": "a798742175b71d3dd77374699c7d3a7251da5edaffbcbc7d3ff2e6e9a6b8d047",
+    "manifest": "archive/47b1b29/CANDIDATO.json",
+    "preservation_receipt": "archive/47b1b29/RECIBO_CONSOLIDACAO.json",
+    "release_tag": "vivoapk-acceptance-47b1b29",
+    "verified": true,
+    "verified_by": 53214013136
+  },
+  "real_client_acceptance": "NOT_RUN",
+  "installation_request": "COMPLETED",
+  "new_installation_authorized": false,
+  "customer_profile": "SINGLE_CHANNELS_MOVIES_SERIES_NATIVE_WEB_PANELS_NO_EPG",
+  "github_hygiene": {
+    "completed_request_removed": true,
+    "vps_cleanup_commit": "c0fe9206a6850b0c4f6de0c52d5582b126d95598",
+    "validated_release_consumed": true,
+    "run": 53213419921,
+    "removed_copies": 36,
+    "removed_archive_bytes": 1159193465
+  },
+  "installed_correction": {
+    "source_commit": "64b61e8d23fa56298a4601f85e704309d0b6d81d",
+    "native_tree": "ca040c719d682269fb5307f9e0b581f76f98c5a8",
+    "status": "INSTALLED_TECHNICALLY_VERIFIED_REAL_CLIENT_PENDING",
+    "scope": "Preserve valid resume positions through early exit, stale reports and a duplicate stop. Preserve manual seeking and device ownership. Keep the resume filter on immediate return and align Android menus after a half turn. Allow device sign-out before any playback report. Existing Mega OTT login, media negotiation and query strategy retained.",
+    "installed": true,
+    "validation_run": 53204402968,
+    "release_tag": "vivoapk-acceptance-64b61e8",
+    "limitations": [
+      "Session comparisons use synthetic media. A restarted server cannot identify every out-of-order callback.",
+      "Android may briefly change the system orientation at native player exit. Horizontal recovery depends on WebView support for orientation and motion.",
+      "Laboratory client checks do not certify customer devices, provider throughput or every subtitle format.",
+      "Very low manual bitrate with a pending subtitle extraction can still miss the Portuguese subtitle during conversion."
+    ]
+  }
+}

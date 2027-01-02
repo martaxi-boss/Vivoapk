@@ -140,6 +140,49 @@ function start({mode='mobile',ua='Android 13',portrait=true,app='android',blocke
   const button=()=>drawer.children[0]?.children.find(n=>n.getAttribute('role')==='switch')
   return {login,logout,button,store,calls,emit,win,loc,follow,doc,release,deferred}
 }
+// A clean phone can send the physical subtitle number from item details
+// before its first native PlaybackInfo. Only translate unprojected lists.
+function initialSubtitle(index, change=()=>{}) {
+  const s=start(), w=s.win
+  w.NativeShell.AppHost={appVersion:()=>'2.7.3',appName:()=>'Jellyfin for Android'}
+  w.NativePlayer={}
+  w.ExoPlayer={id:'exoplayer',_nativePlayer:w.NativePlayer,appSettings:{
+    enableAutomaticBitrateDetection:()=>false,maxStreamingBitrate:()=>175000
+  },play(o){return o.subtitleStreamIndex}}
+  s.login()
+  const streams=[['Video','h264'],['Audio','eac3'],['Subtitle','subrip'],['Subtitle','subrip'],
+    ['Subtitle','subrip'],['Video','png']].map(([Type,Codec],Index)=>({Type,Codec,Index,IsExternal:false}))
+  streams.at(-1).CodecTag='MPNG'
+  const source={Id:'v1',Container:'mkv',MediaStreams:streams}
+  const item={Id:'m1',Type:'Movie',MediaSources:[source]}
+  const o={items:[item],mediaSourceId:'v1',subtitleStreamIndex:index}
+  change({w,o,item,source,streams})
+  const original=JSON.stringify(o)
+  const value=w.ExoPlayer.play(o)
+  assert.equal(JSON.stringify(o),original)
+  assert.equal(w.ExoPlayer.play(o),value)
+  return value
+}
+for (const index of [2,3,4]) assert.equal(initialSubtitle(index),index+1)
+assert.equal(initialSubtitle(2,({item,o})=>{item.Type='Episode'; o.startPositionTicks=50000}),3)
+assert.equal(initialSubtitle('3'),4)
+for(const index of [undefined,null,-1,'-1',0,1,5,6,3.1,'03','3.0','3x',' 3','']) assert.equal(initialSubtitle(index),index)
+for(const change of [
+  ({w})=>{w.NativeShell.AppHost.appVersion=()=>'2.7.4'},
+  ({w})=>{w.NativeShell.AppHost.appName=()=>'Jellyfin Web'},
+  ({o})=>{o.mediaSourceId='v2'},
+  ({o})=>{o.playFromDownloads=true},
+  ({item})=>{item.Type='Audio'},
+  ({item})=>{delete item.MediaSources},
+  ({item,source})=>{item.MediaSources.push(source)},
+  ({source})=>{source.Container='mp4'},
+  ({streams})=>{streams[2].IsExternal=true},
+  ({streams})=>{streams[2].Codec='ass'},
+  ({streams})=>{streams[2].Index=3},
+  ({streams})=>{streams[5].Type='EmbeddedImage'},
+  ({streams})=>{delete streams[5].CodecTag},
+  ({streams})=>{streams.splice(2,0,streams.pop()); streams.forEach((s,i)=>s.Index=i)}
+]) assert.equal(initialSubtitle(3,change),3)
 // Match only the automatic rate from the same server and the stock
 // Android bridge. Do not write to the real appSettings instance.
 function nativeQuality(change={}) {

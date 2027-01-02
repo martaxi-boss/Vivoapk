@@ -49,10 +49,10 @@ func videoHash(size int64, head, tail []byte) string {
 // hash once known. The hash is computed from the bytes of the file's ends
 // the shared cache holds, as its analysis and its plays read them, and
 // kept for the version. Until it holds them, a link's or a local file's
-// ends are read in the background, videoHashBytes each, for the next time:
-// a torrent's are not, as only a play joins its swarm, nor a replay's, a
-// read taking one of its provider's connections. A version read from its
-// input, not one file, has no hash.
+// ends are read in the background, videoHashBytes each, for the next time.
+// Skip torrents, whose swarms only a play joins, and replays and
+// subscriptions, where each read takes a provider connection. An input
+// that is not one file has no video hash.
 func (s *Service) SubtitleHints(ctx context.Context, version library.Version) library.SubtitleHints {
 	hints := library.SubtitleHints{Filename: version.Filename, Size: version.Size}
 	if analysis, ok := s.analyses.Get(version.ID); ok && analysis.Size > 0 {
@@ -70,10 +70,18 @@ func (s *Service) SubtitleHints(ctx context.Context, version library.Version) li
 		hints.Size, hints.Hash = hashed.size, hashed.hash
 		return hints
 	}
-	if _, failed := s.unhashed.Get(version.ID); !failed && version.Torrent == nil {
+	if _, failed := s.unhashed.Get(version.ID); !failed && fetchVideoHashAhead(version) {
 		go s.readVideoHash(version)
 	}
 	return hints
+}
+
+// A subscription is confined to its own IPTV source. Its manifest
+// advertises no subtitle addon. As in WarmAhead, a speculative read must
+// not take the connection from the play. A hash already available in
+// the shared cache, and the tracks of the actual file, remain usable.
+func fetchVideoHashAhead(version library.Version) bool {
+	return version.Torrent == nil && !version.HoldsConnection && !commercialSource(version)
 }
 
 // cachedVideoHash computes the hash of version's file from its ends as the
