@@ -47,7 +47,10 @@ helper = '''  // A fresh device may have received physical MKV indices in the it
   // index into the order used by projectAndroidMKV, once, at handoff.
   function androidMKVStart(options,item) {
     var host=window.NativeShell && window.NativeShell.AppHost
+    // Jellyfin Web sends a decimal string from the picker. PlayOptions
+    // also accepts the numeric form. Keep disabled or missing values.
     var index=options.subtitleStreamIndex
+    if (typeof index==='string' && /^[1-9][0-9]*$/.test(index)) index=Number(index)
     if (!host || typeof host.appVersion!=='function' || host.appVersion()!=='2.7.3' ||
         typeof host.appName!=='function' || host.appName()!=='Jellyfin for Android' ||
         options.playFromDownloads || options.items.length!==1 ||
@@ -82,7 +85,7 @@ function report(tag, data) {
 var host=window.NativeShell && window.NativeShell.AppHost
 var sources=item.MediaSources||[],first=sources[0]||{},raw=first.MediaStreams||[]
 report('input',[host&&host.appName()==='Jellyfin for Android',host&&host.appVersion()==='2.7.3',options.items.length,sources.length,
-  first.Id===options.mediaSourceId,first.Container==='mkv',raw.length,(item.MediaStreams||[]).length,Number(options.subtitleStreamIndex),typeof options.subtitleStreamIndex==='number',
+  first.Id===options.mediaSourceId,first.Container==='mkv',raw.length,(item.MediaStreams||[]).length,Number(options.subtitleStreamIndex),typeof options.subtitleStreamIndex==='string',
   (raw[raw.length-1]||{}).CodecTag==='MPNG',(raw[raw.length-1]||{}).Codec==='png',(raw[25]||{}).Language==='por',(raw[2]||{}).Codec==='subrip'])
 '''
 key = '  var nativePlay=null'
