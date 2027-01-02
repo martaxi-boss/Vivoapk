@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,51 @@ import (
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/database"
 )
+
+// SeriesHistory returns the user's played or resumable episode IDs in
+// playback order when parent is a series or season. Use the episode's
+// current series, since the user's saved folders can be missing or stale.
+// The caller still checks access and the season in the user's episode order.
+func (s *Service) SeriesHistory(ctx context.Context, user, parent accounts.ID, resumable bool) ([]accounts.ID, bool, error) {
+	// A series key identifies it without loading its whole description.
+	var key string
+	var seasonOf *string
+	err := s.db.QueryRow(ctx, `SELECT key, CASE WHEN kind = 'season' THEN data->>'seriesId' END
+		FROM items WHERE id = $1 AND kind IN ('series', 'season')`, parent).Scan(&key, &seasonOf)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	series, ok := strings.CutPrefix(key, titleKey(KindSeries, ""))
+	if seasonOf != nil {
+		series = *seasonOf
+	} else if !ok {
+		return nil, false, nil
+	}
+	if series == "" {
+		return nil, false, nil
+	}
+	condition := "u.played"
+	if resumable {
+		condition = "u.position_ticks > 0"
+	}
+	// Read the same projection as the store for a device-bound subscription.
+	// Only the two server-selected relation names can enter this statement.
+	history := "user_data"
+	if _, scoped := accounts.SubscriptionSource(ctx, user); scoped {
+		history = "vivoapk_user_data"
+	}
+	rows, err := s.db.Query(ctx, `SELECT u.item_id FROM items i JOIN `+history+` u ON u.item_id = i.id
+		WHERE i.kind = 'episode' AND i.data->>'seriesId' = $2 AND u.user_id = $1 AND `+condition+`
+		ORDER BY u.last_played_at DESC NULLS LAST, u.item_id`, user, series)
+	if err != nil {
+		return nil, true, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
+	return ids, true, err
+}
 
 // SearchEpisodes lists up to count episodes whose name contains term,
 // without regard to case, among those Polyfin knows from the series users

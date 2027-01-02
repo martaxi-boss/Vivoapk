@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$(git rev-parse HEAD:third_party/polyfin-core)" = '40ffd1742ca66233cb07c05a0b5cd4f3613472fb'
+          test "$(git rev-parse HEAD:third_party/polyfin-core)" = 'ed04619774ed79d3329dcc0c54855d63e3a436df'
           sudo pg_ctlcluster 16 main start || pg_isready -q
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
           sudo -u postgres createdb -O polyfin polyfin
@@ -34,9 +34,18 @@ jobs:
           cd third_party/polyfin-core
           go mod download
           go mod verify
-          test ! -f internal/jellyfin/watchingpages_test.go
-          cp "$GITHUB_WORKSPACE/.github/tests/history-check/watchingpages_test.go" internal/jellyfin/watchingpages_test.go
-          gofmt -w internal/jellyfin/watchingpages_test.go
-          go test -mod=readonly -timeout=7m -count=1 -v ./internal/jellyfin -run '^TestShortResumePagesReadSkippedItemsTogether$' | tee "$RUNNER_TEMP/history.log"
-          grep -F -- '--- PASS: TestShortResumePagesReadSkippedItemsTogether (' "$RUNNER_TEMP/history.log"
+          test ! -f internal/jellyfin/measure_history_test.go
+          cp "$GITHUB_WORKSPACE/.github/tests/history-check/watchingpages_test.go" internal/jellyfin/measure_history_test.go
+          sed -i 's/TestShortResumePagesReadSkippedItemsTogether/TestPolyfinHistoryMeasurements/g' internal/jellyfin/measure_history_test.go
+          gofmt -w internal/jellyfin/measure_history_test.go
+          go test -mod=readonly -timeout=7m -count=1 -v ./internal/jellyfin -run '^TestPolyfinHistoryMeasurements$' | tee "$RUNNER_TEMP/history.log"
+          grep -F -- '--- PASS: TestPolyfinHistoryMeasurements (' "$RUNNER_TEMP/history.log"
           test "$(grep -c HISTORY_CASE "$RUNNER_TEMP/history.log")" -eq 7
+      - name: Check page boundaries, filtering, user isolation and playback state
+        run: |
+          set -euo pipefail
+          cd third_party/polyfin-core
+          go test -mod=readonly -v -count=1 -timeout=7m ./internal/jellyfin ./internal/userdata ./internal/iptv -run '^(TestWatchingWindowClampsBeforeAddingTheOffset|TestShortResumePagesReadSkippedItemsTogether|TestSeriesHistoryKeepsUsersAndPlaybackStatesSeparate|TestHistoryUsesCurrentEpisodeFolder|TestVivoAPKPersonalProjectionAndReadiness|TestSubscriptionArtworkHTTP|TestListsFollowWhatUsersDid|TestIPTVNextUpAndContinueWatchingAnswers|TestEarlyReportsKeepAnExistingResumePoint|TestSecondStopWithoutPositionKeepsMovieAndEpisode|TestSubscriptionDeviceSourcesNativePostgres)$' | tee "$RUNNER_TEMP/checks.log"
+          for name in TestWatchingWindowClampsBeforeAddingTheOffset TestShortResumePagesReadSkippedItemsTogether TestSeriesHistoryKeepsUsersAndPlaybackStatesSeparate TestHistoryUsesCurrentEpisodeFolder TestVivoAPKPersonalProjectionAndReadiness TestSubscriptionArtworkHTTP TestListsFollowWhatUsersDid TestIPTVNextUpAndContinueWatchingAnswers TestEarlyReportsKeepAnExistingResumePoint TestSecondStopWithoutPositionKeepsMovieAndEpisode TestSubscriptionDeviceSourcesNativePostgres; do
+            grep -F -- "--- PASS: $name (" "$RUNNER_TEMP/checks.log"
+          done

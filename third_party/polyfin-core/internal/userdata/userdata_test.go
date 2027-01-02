@@ -2,6 +2,7 @@ package userdata
 
 import (
 	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -89,19 +90,19 @@ func TestSeriesAndSeasonsCountTheirEpisodes(t *testing.T) {
 
 func TestListsFollowWhatUsersDid(t *testing.T) {
 	t.Parallel()
-	store, alice, _ := setup(t)
+	store, alice, bob := setup(t)
 	start := time.Date(2026, 10, 2, 20, 0, 0, 0, time.UTC)
-	resume := func(id accounts.ID, at time.Time) {
+	resume := func(item Item, at time.Time) {
 		t.Helper()
-		if _, err := store.Change(t.Context(), alice, []Item{{ID: id}}, func(d *Data) {
+		if _, err := store.Change(t.Context(), alice, []Item{item}, func(d *Data) {
 			d.Start(at, true)
 			d.Reach(time.Hour, 2*time.Hour, jellyfin)
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	resume(accounts.ID{1}, start)
-	resume(accounts.ID{2}, start.Add(time.Hour))
+	resume(Item{ID: accounts.ID{1}}, start)
+	resume(Item{ID: accounts.ID{2}, Series: accounts.ID{9}}, start.Add(time.Hour))
 	// A position reported without a start has no date: it comes last.
 	if _, err := store.Change(t.Context(), alice, []Item{{ID: accounts.ID{3}}}, func(d *Data) { d.Reach(time.Hour, 2*time.Hour, jellyfin) }); err != nil {
 		t.Fatal(err)
@@ -115,6 +116,15 @@ func TestListsFollowWhatUsersDid(t *testing.T) {
 	}
 	if ids := entryIDs(resumable); len(ids) != 3 || ids[0] != (accounts.ID{2}) || ids[1] != (accounts.ID{1}) || ids[2] != (accounts.ID{3}) {
 		t.Errorf("resumable: %v", ids)
+	}
+	if ids, err := store.ResumeIDs(t.Context(), alice, true); err != nil || !slices.Equal(ids, entryIDs(resumable)) {
+		t.Errorf("resume IDs: %v, %v", ids, err)
+	}
+	if ids, err := store.ResumeIDs(t.Context(), alice, false); err != nil || !slices.Equal(ids, []accounts.ID{{1}, {3}}) {
+		t.Errorf("resume IDs without episodes: %v, %v", ids, err)
+	}
+	if ids, err := store.ResumeIDs(t.Context(), bob, true); err != nil || len(ids) != 0 {
+		t.Errorf("another user's resume IDs: %v, %v", ids, err)
 	}
 	if favorites, err := store.Favorites(t.Context(), alice); err != nil || len(favorites) != 1 || favorites[0].Item != (accounts.ID{4}) {
 		t.Errorf("favorites: %v %v", entryIDs(favorites), err)
