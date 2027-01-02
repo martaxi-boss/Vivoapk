@@ -66,6 +66,12 @@ jobs:
             for receipt in docs/RECIBO_INSTALACAO.json docs/RECIBO_CONSOLIDACAO.json; do
               jq -e --arg src "$source" --arg rev "$native" '.source_commit==$src and .native_tree==$rev' "$receipt" >/dev/null
             done
+            # Match the deployed binary and its release package before retiring references.
+            jq -e --slurpfile m "$manifest" '
+              .binary_sha256 == $m[0].package.binary_sha256 and
+              .package_sha256 == $m[0].package.sha256 and
+              .release_tag == $m[0].package.release_tag and
+              $m[0].recovery.verified == true' docs/RECIBO_CONSOLIDACAO.json >/dev/null
             echo "MAINTENANCE_PREVIEW_TREE=PASS"
           fi
           plan="$RUNNER_TEMP/ref-plan"

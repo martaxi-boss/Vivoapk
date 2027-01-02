@@ -19,9 +19,26 @@ A página corrige o lado dos menus quando o telefone dá meia volta. O [ensaio d
 | [MKV com rotação bloqueada](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348269/job/164745820131) | DirectPlay | 3/3 | 0 |
 | [MKV ao alto](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348269/job/164745820343) | DirectPlay | 2/3 | 0 |
 
-O [teste integrado](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348269/job/164745819899) registou o texto em português na seleção automática e a 4 Mbps. Com o limite manual de 175 kbps e a extração incompleta, a legenda pode faltar. A preferência de qualidade do cliente mantém-se. A [repetição da seleção de legendas](https://github.com/martaxi-boss/Vivoapk/actions/runs/53208883257/job/164778716761) confirmou três imagens seguidas em português, romeno, polaco e com o texto desligado. Na tentativa anterior, o vídeo terminou antes de haver imagens suficientes para a verificação final.
+O [teste integrado](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348269/job/164745819899) confirmou o português depois de desligar e voltar a selecionar a legenda com qualidade automática e a 4 Mbps. A [repetição da seleção de legendas](https://github.com/martaxi-boss/Vivoapk/actions/runs/53208883257/job/164778716761) confirmou três imagens seguidas em português, romeno, polaco e sem texto. Estes testes mediram a seleção manual no leitor.
+
+### Primeira reprodução no Android
+
+Em 2 de janeiro, quatro [ensaios com a versão instalada](https://github.com/martaxi-boss/Vivoapk/actions/runs/53227569057) leram o texto na imagem antes de abrir o menu do leitor. Cada ensaio começou com uma instalação limpa do Jellyfin 2.7.3 no emulador Android 15, português nas preferências e o mesmo MKV sintético com 32 pistas SubRip e um vídeo PNG no fim.
+
+| Qualidade | Preparação das pistas | Primeiro texto | Desligar | Voltar a escolher Português |
+| --- | --- | --- | --- | --- |
+| [Auto a 2 Mbps](https://github.com/martaxi-boss/Vivoapk/actions/runs/53227569057/job/164832735615) | Índice normal | Polaco | Sem texto | Português |
+| [Auto a 2 Mbps](https://github.com/martaxi-boss/Vivoapk/actions/runs/53227569057/job/164832735630) | 32 em espera | Polaco | Sem texto | Português |
+| [175 kbps](https://github.com/martaxi-boss/Vivoapk/actions/runs/53227569057/job/164832735323) | 32 localizadas | Polaco | Sem texto | Português |
+| [175 kbps](https://github.com/martaxi-boss/Vivoapk/actions/runs/53227569057/job/164832735549) | 32 em espera | Sem texto | Sem texto | Sem texto |
+
+Na primeira abertura, a ficha enviou a posição 25, que identifica a pista portuguesa no ficheiro. O leitor integra o vídeo PNG antes do texto. Na sua lista, 25 já corresponde ao polaco e 26 ao português. O [cliente Android](https://github.com/jellyfin/jellyfin-android/blob/9a5f9be6a76da47ca07733b982a12dbd0f75539b/app/src/main/java/org/jellyfin/mobile/player/source/JellyfinMediaSource.kt) usa o número explícito antes da preferência devolvida pelo servidor.
+
+Com a conversão a 175 kbps, o leitor recebe ficheiros externos quando o índice permite localizar as pistas. Ao marcar todas as pistas como pendentes, a simulação impede essa entrega. Todos os ensaios respeitaram o limite de uma ligação e registaram a paragem.
 
 Passaram as [dez verificações de clientes e compatibilidade](https://github.com/martaxi-boss/Vivoapk/pull/70/checks), com 32 tarefas. Incluem reprodução no Android, Android TV, Web, Windows, macOS e Linux, simulação no iPhone e iPad e [quatro perfis de televisão no Chrome](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348252). Os testes usaram dados e vídeos sintéticos. Falta a aceitação em aparelhos físicos e com a origem comercial.
+
+A [primeira variante](https://github.com/martaxi-boss/Vivoapk/actions/runs/53228401835) só interpretava números e falhou as quatro verificações de idioma. O Jellyfin envia também o número da pista como texto decimal. Seguindo a [leitura de PlayOptions](https://github.com/jellyfin/jellyfin-android/blob/9a5f9be6a76da47ca07733b982a12dbd0f75539b/app/src/main/java/org/jellyfin/mobile/player/interaction/PlayOptions.kt), a segunda variante interpretou ambos os formatos. As três primeiras imagens legíveis mostraram português em [Auto com índice normal](https://github.com/martaxi-boss/Vivoapk/actions/runs/53229129528/job/164837748514), [Auto com as pistas em espera](https://github.com/martaxi-boss/Vivoapk/actions/runs/53229129528/job/164837748509) e [175 kbps com as pistas localizadas](https://github.com/martaxi-boss/Vivoapk/actions/runs/53229129528/job/164837748234). Estes resultados são de laboratório.
 
 ## Desempenho e catálogo
 
@@ -33,6 +50,17 @@ A [validação dos vídeos longos](https://github.com/martaxi-boss/Vivoapk/actio
 | MP4 com legendas desativadas | 1814 ms | 7 ms |
 | MP4 com legenda | 1788 ms | 6 ms |
 
+O [ensaio de arranque](https://github.com/martaxi-boss/Vivoapk/actions/runs/53227569057/job/164832735737) localizou duas leituras de 64 KiB destinadas à identificação do vídeo para fornecedores de legendas. A origem comercial só oferece catálogo, metadados e reprodução. Na [comparação isolada](https://github.com/martaxi-boss/Vivoapk/actions/runs/53228401835/job/164835406491), a variante aproveitou os dados disponíveis em memória sem abrir ligações só para calcular esse identificador.
+
+| Vídeo com legendas | Pedidos iniciais da versão instalada | Pedidos da variante | Preparação instalada | Preparação da variante |
+| --- | ---: | ---: | ---: | ---: |
+| MKV na primeira série | 3 | 2 | 308 ms | 228 ms |
+| MP4 com índice no fim, primeira série | 6 | 4 | 1 712 ms | 1 646 ms |
+| MP4 com índice no fim, repetição a frio | 6 | 4 | 1 715 ms | 1 646 ms |
+| MP4 com índice no início | 4 | 2 | 1 660 ms | 1 505 ms |
+
+As 36 medições incluem o arranque a frio e a repetição, MP4 com e sem legendas e MKV com legenda. Mantiveram reprodução direta, avanço com bytes exatos e máximo de uma ligação por cenário. Na repetição não houve novos pedidos antes da resposta de preparação. Cada pedido à origem simulada tinha 75 ms de espera.
+
 A consulta de pesquisa anterior foi mantida. A [alternativa medida](https://github.com/martaxi-boss/Vivoapk/actions/runs/53195193488) fez uma pesquisa de filmes passar de 149 para 2 778 ms. O [ensaio de referência](https://github.com/martaxi-boss/Vivoapk/actions/runs/53196029088) não justifica uma alteração à pesquisa ou à abertura de temporadas.
 
 ## Entrega e recuperação
@@ -43,13 +71,15 @@ A [auditoria independente](https://github.com/martaxi-boss/VPS/actions/runs/5321
 
 A [limpeza no GitHub](https://github.com/martaxi-boss/Vivoapk/actions/runs/53213419921) retirou 36 cópias temporárias repetidas, num total de 1 159 193 465 bytes. As versões publicadas e cada conjunto distinto de ficheiros Tizen foram preservados. Os [dados de instalação](RECIBO_INSTALACAO.json) e o [resultado consolidado](RECIBO_CONSOLIDACAO.json) identificam as revisões e as provas.
 
+A [auditoria de 2 de janeiro](https://github.com/martaxi-boss/VPS/actions/runs/53226618465) e a [conferência do resultado](https://github.com/martaxi-boss/VPS/actions/runs/53226740310) voltaram a validar os 56 controlos. Às 01h01 UTC, o serviço tinha 285 071 filmes, 114 056 séries e 41 627 canais. As nove sondagens locais e públicas receberam HTTP 200. O diário devolveu zero linhas no intervalo consultado, pelo que a auditoria não comprova a experiência dos clientes durante a reprodução.
+
 ## Ensaios anteriores de legendas no Android
 
 O Jellyfin Web pode dividir por oito uma velocidade que o aparelho já indica em megabits por segundo. Se o limite ficar abaixo do débito do filme, a conversão pode deixar o nome da faixa no menu enquanto o ficheiro externo de legendas ainda está incompleto.
 
 O ajuste aplica-se a filmes e episódios no leitor integrado do Android. Só atua quando o limite coincide com esse cálculo e uma medição recente do próprio Jellyfin confirma capacidade. Mantém a margem de 30% sobre o débito medido e respeita a capacidade anunciada pela ligação. A qualidade manual, a poupança de dados, as preferências guardadas e os outros leitores mantêm-se.
 
-| Ensaio com o MKV de 32 faixas | Pedido | Texto em português |
+| Ensaio com o MKV de 32 faixas | Pedido | Português após seleção no leitor |
 | --- | ---: | --- |
 | Automático antes da correção | 175 kbps | Ausente |
 | Automático com a correção | 2 Mbps | Visível |
