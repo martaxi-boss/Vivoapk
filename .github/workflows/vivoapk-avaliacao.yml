@@ -1,0 +1,185 @@
+name: VivoAPK - Legendas MKV e arranque na versao instalada
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/tests/avaliacao/**', '.github/workflows/vivoapk-avaliacao.yml']
+permissions:
+  contents: read
+jobs:
+  integrated:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      MODE: ${{ matrix.scenario }}
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [auto-pending, auto-index, 175k-pending, 175k-index]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Select the exact reviewed candidate or active server from the manifest
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          manifest=docs/CANDIDATO.json
+          if test -f docs/VALIDATED_RELEASE.json; then manifest=docs/VALIDATED_RELEASE.json; fi
+          if test -f docs/PENDING_RELEASE.json; then manifest=docs/PENDING_RELEASE.json; fi
+          if test "${VIVOAPK_WEB_CASE:-}" = baseline-mkv; then manifest=docs/CANDIDATO.json; fi
+          source=$(jq -er .source_commit "$manifest")
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$source" HEAD
+          test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree "$manifest")"
+          test "$source" = '64b61e8d23fa56298a4601f85e704309d0b6d81d'
+          test "$(git rev-parse HEAD:third_party/polyfin-core)" = 'ca040c719d682269fb5307f9e0b581f76f98c5a8'
+          python3 .github/tests/avaliacao/android.py
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$source"
+          cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
+          go mod download
+          go mod verify
+          go test -mod=readonly -run "^$" ./internal/jellyfin
+      - name: Verify public APK, web and media tools, generate a fresh synthetic title
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y tesseract-ocr python3-numpy python3-pil > "$RUNNER_TEMP/apt.log"
+          cd "$RUNNER_TEMP"
+          mkdir tool
+          curl -fsSL --retry 1 --max-time 180 -o ff.tgz.xz 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
+          echo '85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  ff.tgz.xz' | sha256sum -c -
+          tar xJf ff.tgz.xz -C tool --strip-components=1 --no-same-owner
+          rm -- ff.tgz.xz
+          curl -fsSL --retry 1 --max-time 120 -o web.zip 'https://github.com/martaxi-boss/Vivoapk/releases/download/vivoapk-acceptance-164633f/official-web.zip'
+          echo '0f09534aa80a413768a9c687a80d76c37d54a7229788823a355a4c4c3565d3a0  web.zip' | sha256sum -c -
+          unzip -q web.zip -d web; test -f web/web/index.html
+          rm -- web.zip
+          curl -fsSL --retry 1 --max-time 120 -o "$RUNNER_TEMP/baseline.apk" 'https://github.com/jellyfin/jellyfin-android/releases/download/v2.7.3/jellyfin-android-v2.7.3-libre-debug.apk'
+          echo 'aa46102d17fdc0786ac685023762a03a8acb8425b826b07bed3b0ac4b7a1ed9d  baseline.apk' | sha256sum -c -
+          bt="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$bt/apksigner" verify baseline.apk
+          "$bt/aapt" dump badging baseline.apk > baseline.badging
+          grep -Eq "^package: name='org\.jellyfin\.mobile\.debug'.*versionName='2\.7\.3'" baseline.badging
+          export PATH="$RUNNER_TEMP/tool/bin:$PATH" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
+          /usr/bin/python3 -c 'import numpy, PIL'
+          VIVOAPK_QUALITY_FIXTURE=1 python3 "$GITHUB_WORKSPACE/.github/tests/stock/prepare.py" "$RUNNER_TEMP/media"
+          python3 -m py_compile "$GITHUB_WORKSPACE/.github/tests/stock/ui.py"
+      - name: Read initial, disabled and reselected text on the official player
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          img='system-images;android-35;google_apis;x86_64'
+          sdkmanager "$img" > "$RUNNER_TEMP/sdk.log"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/user" ANDROID_EMULATOR_HOME="$RUNNER_TEMP/user" ANDROID_AVD_HOME="$RUNNER_TEMP/user/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force --name vivo --package "$img" --device pixel_2 --path "$ANDROID_AVD_HOME/vivo.avd"
+          test -s "$ANDROID_AVD_HOME/vivo.avd/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/vivo.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/vivo.avd" > "$ANDROID_AVD_HOME/vivo.ini"
+          fi
+          emulator -list-avds | grep -Fx vivo
+          adb start-server
+          emulator -avd vivo -accel on -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -memory 2048 -cores 2 -camera-front none -camera-back none >"$RUNNER_TEMP/emu.log" 2>&1 &
+          pid=$!
+          trap 'adb emu kill || true' EXIT
+          sleep 5
+          kill -0 "$pid" || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done' || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb install -t "$RUNNER_TEMP/baseline.apk"
+          export GO_BIN="$(command -v go)" PG_BIN=/usr/lib/postgresql/16/bin ANDROID_SERIAL=emulator-5554
+          export VIVOAPK_TEST_UI="$GITHUB_WORKSPACE/.github/tests/stock/ui.py" VIVOAPK_REPO="$RUNNER_TEMP/candidate"
+          export VIVOAPK_STAGE_FIXTURES="$RUNNER_TEMP/media" VIVOAPK_STAGE_WEB="$RUNNER_TEMP/web/web"
+          export POLYFIN_TEST_FFMPEG="$RUNNER_TEMP/tool/bin/ffmpeg" LD_LIBRARY_PATH="$RUNNER_TEMP/tool/lib"
+          export PATH="$RUNNER_TEMP/tool/bin:/usr/bin:$PATH"
+          export VIVOAPK_SYNTHETIC_TX3G="$RUNNER_TEMP/media/01-MP4-video-audio-texto.mp4"
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" = 1; then
+            python3 "$GITHUB_WORKSPACE/.github/tests/stock/https_fixture.py"
+          fi
+          if test "${VIVOAPK_WEB_TLS_TEST:-}" != 1 || [[ "$VIVOAPK_WEB_CASE" == *-mkv || "$VIVOAPK_WEB_CASE" == native-mp4 ]]; then
+            bash "$GITHUB_WORKSPACE/.github/tests/stock/install-ui-helper.sh"
+          fi
+          export AV_SAMPLE_DIR="$RUNNER_TEMP/samples"
+          # An additional local debug profile exercises the stock Web player.
+          # No changes to the APK, the two ExoPlayer probes or real devices.
+          test "$ANDROID_SERIAL" = emulator-5554
+          test "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | sed -n '1p')" = vivo
+          pkg=org.jellyfin.mobile.debug
+          adb -s "$ANDROID_SERIAL" shell pm clear "$pkg" | grep -q Success
+          # Clean official APK. Do not select any player or change its preferences
+          # in the native runs. Assert actual sessions, decoded picture and text.
+          unset AV_SAMPLE_DIR
+          quality="${MODE%%-*}"
+          log="$RUNNER_TEMP/probe.log"
+          VIVOAPK_STAGE_MKV=1 VIVOAPK_QUALITY_CASE="$quality" bash "$GITHUB_WORKSPACE/.github/tests/stock/run.sh" | tee "$log"
+          grep -q 'MKV_SCREEN selection=initial marker=' "$log"
+          grep -q "ANDROID_QUALITY_SCREEN mode=$quality off=True " "$log"
+          grep -q 'SYNTHETIC_ORIGIN peak=1 ' "$log"
+          grep -q 'SYNTHETIC_OFFICIAL_STOP' "$log"
+          grep -q 'INDEX_END ' "$log"
+          if test "$quality" = auto; then
+            grep -q 'ANDROID_QUALITY_INPUT mode=auto bitrate=2000000' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$log"
+          else
+            grep -q 'ANDROID_QUALITY_INPUT mode=175k bitrate=175000' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=false' "$log"
+          fi
+          echo "### Observations $MODE" >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'MKV_SCREEN selection=|ANDROID_QUALITY_SCREEN |INDEX_END |SYNTHETIC_ORIGIN peak=' "$log" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
+  diagnostics:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
+    env:
+      GOTOOLCHAIN: local
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Fetch and verify the exact original Polyfin FFmpeg 9.1 toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-ffmpeg"
+          archive="$RUNNER_TEMP/native-ffmpeg.tar.xz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$archive" 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz'
+          echo "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP/native-ffmpeg" --strip-components=1 --no-same-owner
+          "$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" -version
+          "$RUNNER_TEMP/native-ffmpeg/bin/ffprobe" -version
+          echo "POLYFIN_TEST_FFMPEG=$RUNNER_TEMP/native-ffmpeg/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/native-ffmpeg/bin" >> "$GITHUB_PATH"
+          rm -- "$archive"
+
+
+      - name: Prepare disposable PostgreSQL and confirm candidate identity
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD:third_party/polyfin-core)" = 'ca040c719d682269fb5307f9e0b581f76f98c5a8'
+          sudo pg_ctlcluster 16 main start || pg_isready -q
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
+          sudo -u postgres createdb -O polyfin polyfin
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
+          cd third_party/polyfin-core
+          go mod download
+          go mod verify
+          python3 "$GITHUB_WORKSPACE/.github/tests/avaliacao/startup.py"
