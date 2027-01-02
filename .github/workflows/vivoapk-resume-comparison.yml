@@ -1,0 +1,42 @@
+name: VivoAPK - medir as páginas de retoma do Polyfin
+on:
+  push:
+    branches: ['chore/vivoapk-polyfin-historico-b4759d4']
+    paths: ['.github/workflows/vivoapk-resume-comparison.yml', '.github/tests/history-check/**']
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    if: github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin?sslmode=disable
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: third_party/polyfin-core/go.mod
+          cache: false
+      - name: Measure filtered resume pages on synthetic history
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD:third_party/polyfin-core)" = '40ffd1742ca66233cb07c05a0b5cd4f3613472fb'
+          sudo pg_ctlcluster 16 main start || pg_isready -q
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE polyfin LOGIN CREATEDB PASSWORD 'polyfin'"
+          sudo -u postgres createdb -O polyfin polyfin
+          test "$(psql "$POLYFIN_TEST_DATABASE_URL" -Atc "SELECT rolsuper FROM pg_roles WHERE rolname=current_user")" = f
+          cd third_party/polyfin-core
+          go mod download
+          go mod verify
+          test ! -f internal/jellyfin/watchingpages_test.go
+          cp "$GITHUB_WORKSPACE/.github/tests/history-check/watchingpages_test.go" internal/jellyfin/watchingpages_test.go
+          gofmt -w internal/jellyfin/watchingpages_test.go
+          go test -mod=readonly -timeout=7m -count=1 -v ./internal/jellyfin -run '^TestShortResumePagesReadSkippedItemsTogether$' | tee "$RUNNER_TEMP/history.log"
+          grep -F -- '--- PASS: TestShortResumePagesReadSkippedItemsTogether (' "$RUNNER_TEMP/history.log"
+          test "$(grep -c HISTORY_CASE "$RUNNER_TEMP/history.log")" -eq 7
