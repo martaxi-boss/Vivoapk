@@ -1,11 +1,24 @@
 {
   "schema": 2,
   "project": "VivoAPK",
-  "status": "VALIDATE_AND_PUBLISH",
+  "status": "APPROVED_NOT_INSTALLED",
   "deploy": false,
   "source_commit": "b4759d442aac0d6eefe0743b492ef82c85b49617",
   "native_tree": "40ffd1742ca66233cb07c05a0b5cd4f3613472fb",
-  "reason": "Correct Jellyfin Android 2.7.3's first selection in MKVs with a trailing MPNG video. Respect the ordinary and already projected stream orders, manual quality and explicit off. Limit subscription video identification to data already read, preserving addon and subtitle handling. No schema, login, quota or device settings changes.",
+  "ci_run": 53232239333,
+  "ci_head_commit": "b9b83f801b9b593f459cafcea769b170c75feb54",
+  "smoke_run": 53232239333,
+  "delivery_run": 53232239333,
+  "artifact_id": 18439903321,
+  "zip_sha256": "25687df41e052a5b72a4788e69f0bb58781c8b657600b96b63d668a8c9ef9903",
+  "zip_bytes": 22611285,
+  "binary_sha256": "2225e0ba3d165c3e18a697856052d67c80df55a3eaebf1110748dba49a3bd215",
+  "binary_bytes": 63336608,
+  "release_tag": "vivoapk-acceptance-b4759d4",
+  "deployment": "NOT_INSTALLED",
+  "real_client_acceptance": "NOT_RUN",
+  "fixture_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
+  "long_fixture_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe",
   "required_tests": [
     "TestMP4SubtitleIndex",
     "TestMP4SubtitleEditAndEncoding",
@@ -62,24 +75,6 @@
     "TestVivoAPKCommercialLiveHTTP",
     "TestSubscriptionArtworkHTTP"
   ],
-  "fixture_evidence": {
-    "path": ".github/tests/vod_multitrack_test.go",
-    "git_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
-    "contract": "EMBED_AND_EXTERNAL_FALLBACK",
-    "previous_approved_source": "64b61e8d23fa56298a4601f85e704309d0b6d81d",
-    "previous_approved_run": 53204402968,
-    "previous_approved_blob": "879747a6839d0ae93c7e37ac61ea3660b5b2edee",
-    "long_fixture": {
-      "path": ".github/tests/vod_startup_regression_test.go",
-      "git_blob": "5db0a733c12b3d6227fbcae8035ea40445970abe"
-    },
-    "diagnosis_run": 53193876901,
-    "workflow_blob": "807bfde849fac7c84ba6bfc51bf0a305b143aa4e",
-    "signout_regression_run": 53199028431,
-    "initial_subtitle_baseline": 53227569057,
-    "android_handoff": 53229129528,
-    "startup_comparison_job": 164835406491
-  },
   "limitations": [
     "Session comparisons use synthetic media. A restarted server cannot identify every out-of-order callback.",
     "Android may briefly change the system orientation at native player exit. Horizontal recovery depends on WebView support for orientation and motion.",

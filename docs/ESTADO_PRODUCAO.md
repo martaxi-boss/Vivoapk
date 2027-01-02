@@ -2,6 +2,12 @@
 
 A [versão 64b61e8](https://github.com/martaxi-boss/Vivoapk/commit/64b61e8d23fa56298a4601f85e704309d0b6d81d) entrou em serviço em 2027-01-01 às 23:07:06 UTC. A base é o Polyfin 0.101.1. A atualização adapta a retoma da versão 0.190.0 e mantém o login Mega OTT, a escolha de leitor do Jellyfin, as legendas e os limites de ligação. O esquema da base de dados manteve as oito migrações.
 
+## Versão validada a aguardar instalação
+
+O [pacote b4759d4](https://github.com/martaxi-boss/Vivoapk/releases/tag/vivoapk-acceptance-b4759d4) passou as [32 tarefas de compatibilidade](https://github.com/martaxi-boss/Vivoapk/pull/74/checks) e as [seis tarefas da versão](https://github.com/martaxi-boss/Vivoapk/actions/runs/53232239333). O [recibo](VALIDATED_RELEASE.json) fixa as somas de verificação do pacote e do executável. A revisão traduz o número da primeira legenda do MKV no Jellyfin Android 2.7.3 e evita pedidos à origem comercial destinados apenas a identificar o vídeo para serviços de legendas.
+
+O [ensaio integrado](https://github.com/martaxi-boss/Vivoapk/actions/runs/53230000861/job/164840594714) confirmou português ao iniciar, ao desligar e voltar a ligar em Auto, a 4 Mbps e a 175 kbps com índice normal. Com as pistas em espera e conversão a 175 kbps, a legenda continua indisponível. O sistema Android pode rodar brevemente no regresso à ficha. Falta a aceitação em aparelhos físicos.
+
 ## Continuar a ver
 
 Os [testes de retoma e sessão](https://github.com/martaxi-boss/Vivoapk/actions/runs/53200348256) verificaram filmes e episódios. Uma saída nos primeiros segundos preserva os 20 minutos guardados. Uma posição atrasada não substitui a sessão mais recente. Uma segunda paragem sem posição não dá o título como visto. Recuar de propósito e retirar o título da lista continuam a funcionar. O regresso imediato do vídeo Web à mesma biblioteca repõe o filtro e a página de «Continuar a ver».
