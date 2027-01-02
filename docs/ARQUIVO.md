@@ -1,6 +1,6 @@
 # Recuperação e histórico
 
-A versão ativa está no [manifesto](CANDIDATO.json). Os [dados da instalação](RECIBO_INSTALACAO.json) e o [resultado da verificação independente](RECIBO_CONSOLIDACAO.json) permitem conferir a publicação, o binário em execução e a versão anterior [47b1b29](archive/47b1b29/CANDIDATO.json).
+A versão ativa está no [manifesto](CANDIDATO.json). Os [dados da instalação](RECIBO_INSTALACAO.json) e o [resultado da verificação independente](RECIBO_CONSOLIDACAO.json) permitem conferir a publicação, o binário em execução e a versão anterior [64b61e8](archive/64b61e8/CANDIDATO.json).
 
 As pastas em `archive/` conservam os manifestos e os recibos de recuperação. A [configuração atual](ESTADO_PRODUCAO.md) é a da `main`. Os [quatro relatórios de produção e paridade das revisões 4be1635 e 67d0f24](https://github.com/martaxi-boss/Vivoapk/tree/bdcdc9513cc128561c8bdf9c7ef591c6e28e1468/docs/archive/) continuam disponíveis no histórico do Git.
 
@@ -19,3 +19,5 @@ A [versão ab7b0ae](https://github.com/martaxi-boss/Vivoapk/tree/1a9c409728ffb96
 O [estado](https://github.com/martaxi-boss/Vivoapk/blob/fa85c43bc75e4bc35a2dc4af454fb0cda6a8f372/docs/ESTADO_PRODUCAO.md) e a [comparação](https://github.com/martaxi-boss/Vivoapk/blob/fa85c43bc75e4bc35a2dc4af454fb0cda6a8f372/docs/PARIDADE_POLYFIN.md) da revisão e9d3d3d acompanham os [recibos de recuperação](archive/e9d3d3d/RECIBO_CONSOLIDACAO.json).
 
 A [documentação da versão 47b1b29](https://github.com/martaxi-boss/Vivoapk/tree/7676d82361a947c5fa9cfbc345d517025199b1bc/docs) acompanha os [recibos anteriores](archive/47b1b29/RECIBO_CONSOLIDACAO.json).
+
+A [documentação da versão 64b61e8](https://github.com/martaxi-boss/Vivoapk/tree/726df1555e280b30f0668182a3dc6dc66fe2e7d6/docs) acompanha os [recibos anteriores](archive/64b61e8/RECIBO_CONSOLIDACAO.json). A [validação de b4759d4](https://github.com/martaxi-boss/Vivoapk/blob/726df1555e280b30f0668182a3dc6dc66fe2e7d6/docs/VALIDATED_RELEASE.json) permanece no histórico após a instalação.
