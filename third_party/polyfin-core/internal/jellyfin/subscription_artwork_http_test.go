@@ -211,23 +211,6 @@ func TestSubscriptionArtworkHTTP(t *testing.T) {
 	if code:=s.get(t,"/UserItems/Resume?IncludeItemTypes=Episode&Fields=PrimaryImageAspectRatio&EnableImageTypes=Primary,Backdrop,Thumb&EnableTotalRecordCount=false",phoneToken,&resumes);code!=http.StatusOK||len(resumes.Items)!=3{
 		t.Fatalf("native episode resume listing: status=%d count=%d",code,len(resumes.Items))
 	}
-	// Filter by the real series and keep both the page order and the device grant.
-	for _, tc := range []struct {
-		token string
-		want  int
-	}{{phoneToken, 3}, {tvToken, 0}} {
-		var page QueryResult
-		path := "/UserItems/Resume?IncludeItemTypes=Episode&StartIndex=1&Limit=1&ParentId=" + phone[1].Id
-		if code := s.get(t, path, tc.token, &page); code != http.StatusOK || page.TotalRecordCount != tc.want {
-			t.Fatalf("device series history: status=%d total=%d expected=%d", code, page.TotalRecordCount, tc.want)
-		}
-		if tc.want == 0 && len(page.Items) != 0 {
-			t.Fatal("a different device received the phone's episode")
-		}
-		if tc.want > 0 && (len(page.Items) != 1 || page.Items[0].Id != resumes.Items[1].Id || page.Items[0].UserData.PlaybackPositionTicks != 1200000000) {
-			t.Fatal("series page changed the selected episode or its resume point")
-		}
-	}
 	var deadEpisodePath string
 	for _,episode:=range resumes.Items{
 		if episode.UserData.PlaybackPositionTicks!=1200000000{t.Fatal("episode progress changed")}

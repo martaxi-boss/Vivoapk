@@ -251,20 +251,12 @@ func TestVivoAPKPersonalProjectionAndReadiness(t *testing.T){
 	});err!=nil{t.Fatal(err)}
 	got,err:=store.Get(cb,user.ID,[]accounts.ID{y})
 	if err!=nil||!got[y].Favorite||got[y].Position!=20*time.Minute{t.Fatal("equal origins did not share state",got,err)}
-	ids, err := store.ResumeIDs(cb, user.ID, false)
-	if err != nil || !slices.Contains(ids, y) {
-		t.Fatal("resume lost the equivalent device's movie", ids, err)
-	}
 	if _,err:=store.Change(cb,user.ID,[]userdata.Item{{ID:y}},func(d *userdata.Data){
 		d.Favorite=false
 		d.Position=0
 	});err!=nil{t.Fatal(err)}
 	got,err=store.Get(ca,user.ID,[]accounts.ID{x})
 	if err!=nil||got[x].Favorite||got[x].Position!=0{t.Fatal("explicit clear lost to older peer",got,err)}
-	ids, err = store.ResumeIDs(ca, user.ID, true)
-	if err != nil || slices.Contains(ids, x) || slices.Contains(ids, y) {
-		t.Fatal("cleared position returned in resume", ids, err)
-	}
 	changed:=*data
 	changed.movies=slices.Clone(data.movies)
 	changed.movies[len(changed.movies)-1].Name="Different authorized catalogue"
@@ -272,10 +264,6 @@ func TestVivoAPKPersonalProjectionAndReadiness(t *testing.T){
 	if err:=e.service.Refresh(ctx,addons.Personal(user.ID),b.ID,true);err!=nil{t.Fatal(err)}
 	got,err=store.Get(ca,user.ID,[]accounts.ID{x})
 	if err!=nil||!got[x].Favorite||got[x].Position!=20*time.Minute{t.Fatal("divergent catalogues still project personal state",got,err)}
-	ids, err = store.ResumeIDs(ca, user.ID, false)
-	if err != nil || !slices.Contains(ids, x) || slices.Contains(ids, y) {
-		t.Fatal("diverged histories were merged", ids, err)
-	}
 	var options []string
 	if err:=e.service.db.QueryRow(ctx,"SELECT reloptions FROM pg_class WHERE oid='vivoapk_title_rows'::regclass").Scan(&options);err!=nil||!slices.Contains(options,"autovacuum_vacuum_scale_factor=0.05"){
 		t.Fatal("snapshot local maintenance missing",options,err)

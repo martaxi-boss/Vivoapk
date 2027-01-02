@@ -77,7 +77,7 @@ func window[T any](items []T, start, limit int) []T {
 	if limit < 0 {
 		return items[from:]
 	}
-	return items[from : from+min(limit, len(items)-from)]
+	return items[from:min(from+limit, len(items))]
 }
 
 // writeItems answers items as a page, whose TotalRecordCount is total.
@@ -101,15 +101,7 @@ var resumeKinds = []library.Kind{library.KindMovie, library.KindVideo, library.K
 // series they hid or dropped on a tracking service (see
 // userdata.Store.Dropped), are left out.
 func (h *Handler) resumeItems(ctx context.Context, user accounts.User, entries []userdata.Entry, kinds []library.Kind) ([]library.Item, error) {
-	dropped, err := h.UserData.DroppedSeries(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	return h.resumeBatch(ctx, user, entryIDs(entries), kinds, dropped)
-}
-
-func (h *Handler) resumeBatch(ctx context.Context, user accounts.User, ids []accounts.ID, kinds []library.Kind, dropped map[accounts.ID]bool) ([]library.Item, error) {
-	items, err := h.Library.ItemsOf(ctx, user, ids, kinds)
+	items, err := h.Library.ItemsOf(ctx, user, entryIDs(entries), kinds)
 	if err != nil {
 		return nil, err
 	}
@@ -117,21 +109,14 @@ func (h *Handler) resumeBatch(ctx context.Context, user accounts.User, ids []acc
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(items, func(item library.Item) bool {
-		return hidden.Hides(item) || !versioned(item.Kind) && item.Kind != library.KindReplay ||
+	dropped, err := h.UserData.DroppedSeries(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(hidden.Without(items), func(item library.Item) bool {
+		return !versioned(item.Kind) && item.Kind != library.KindReplay ||
 			item.Kind == library.KindEpisode && dropped[item.SeriesID]
 	}), nil
-}
-
-// Read enough candidates to fill the page. A run of misses doubles the
-// next batch up to 128, without reading ahead on a page with no gaps.
-func watchingBatch[T any](candidates []T, scanned, kept, need int) []T {
-	left := candidates[scanned:]
-	if need < 0 {
-		return left
-	}
-	skipped := scanned - kept
-	return left[:min(len(left), max(need-kept, min(skipped, 128)))]
 }
 
 // homeExcluded returns those of titles that only the libraries user left
@@ -184,6 +169,11 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	entries, err := h.UserData.Resumable(r.Context(), user.ID)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
 	// Only the kinds asked are described.
 	keep := itemTypeFilter(r)
 	var kinds []library.Kind
@@ -197,28 +187,6 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	term := strings.ToLower(strings.TrimSpace(query(r, "searchTerm")))
-	if !countAll && limit == 0 {
-		h.writeItems(w, r, user, nil, start, 0)
-		return
-	}
-	episodes := slices.Contains(kinds, library.KindEpisode)
-	var ids []accounts.ID
-	var scoped bool
-	var err error
-	if hasParent && episodes {
-		ids, scoped, err = h.Library.SeriesHistory(r.Context(), user.ID, parent, true)
-	}
-	if err == nil && !scoped {
-		ids, err = h.UserData.ResumeIDs(r.Context(), user.ID, episodes)
-	}
-	var dropped map[accounts.ID]bool
-	if err == nil && len(ids) != 0 && episodes {
-		dropped, err = h.UserData.DroppedSeries(r.Context(), user.ID)
-	}
-	if err != nil {
-		h.internalError(w, r, err)
-		return
-	}
 	// Continue Watching can describe several episodes from the same
 	// source, even without Next Up. Recheck it on the next request.
 	r = r.WithContext(iptv.CheckOnce(r.Context()))
@@ -226,17 +194,21 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 	if excludeActive {
 		playing = h.playingItems(r, user)
 	}
-	// Without a total to count, stop once the page is full.
+	// Without a total to count, as the home asks, only the entries the
+	// page needs are described, in order, more as some are left out:
+	// those past it would not change the answer.
 	need := -1
 	if !countAll && limit >= 0 {
-		from := min(max(start, 0), len(ids))
-		need = from + min(limit, len(ids)-from)
+		need = max(start, 0) + limit
 	}
 	var items []library.Item
-	for next := 0; next < len(ids) && (need < 0 || len(items) < need); {
-		batch := watchingBatch(ids, next, len(items), need)
-		described, err := h.resumeBatch(r.Context(), user, batch, kinds, dropped)
+	for next := 0; next < len(entries) && (need < 0 || len(items) < need); {
+		batch := entries[next:]
+		if need >= 0 {
+			batch = batch[:min(len(batch), need-len(items))]
+		}
 		next += len(batch)
+		described, err := h.resumeItems(r.Context(), user, batch, kinds)
 		if err != nil {
 			h.internalError(w, r, err)
 			return
@@ -249,9 +221,6 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 		} else if described, err = h.withoutHomeExcludes(r.Context(), user, described); err != nil {
 			h.internalError(w, r, err)
 			return
-		}
-		if need >= 0 {
-			described = described[:min(len(described), need-len(items))]
 		}
 		items = append(items, described...)
 	}
@@ -863,42 +832,9 @@ func (h *Handler) stateCandidates(ctx context.Context, user accounts.User, f sta
 	return hidden.Without(items), true, err
 }
 
-// episodeHistory narrows an episode-only listing before loading item
-// descriptions. Other filters still use the ordinary state candidates.
-func (h *Handler) episodeHistory(r *http.Request, user accounts.User, f stateFilter, parent accounts.ID) ([]library.Item, bool, error) {
-	keep := itemTypeFilter(r)
-	if !keep(library.Item{Kind: library.KindEpisode}) {
-		return nil, false, nil
-	}
-	for kind := range itemTypes {
-		if kind != library.KindEpisode && keep(library.Item{Kind: kind}) {
-			return nil, false, nil
-		}
-	}
-	ctx := r.Context()
-	ids, listed, err := h.Library.SeriesHistory(ctx, user.ID, parent, f.resumable)
-	if err != nil || !listed {
-		return nil, listed, err
-	}
-	items, err := h.Library.ItemsOf(ctx, user, ids, []library.Kind{library.KindEpisode})
-	if err != nil {
-		return nil, true, err
-	}
-	hidden, err := h.Library.HiddenTitles(ctx, user)
-	return hidden.Without(items), true, err
-}
-
 // stateListing answers a listing narrowed to what the user did.
 func (h *Handler) stateListing(w http.ResponseWriter, r *http.Request, user accounts.User, f stateFilter, parent accounts.ID, hasParent bool, start, limit int) {
-	var items []library.Item
-	var listed bool
-	var err error
-	if hasParent && (f.played || f.resumable) && !f.favorite && !f.favoriteOrLikes && !f.likes {
-		items, listed, err = h.episodeHistory(r, user, f, parent)
-	}
-	if err == nil && !listed {
-		items, listed, err = h.stateCandidates(r.Context(), user, f)
-	}
+	items, listed, err := h.stateCandidates(r.Context(), user, f)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
