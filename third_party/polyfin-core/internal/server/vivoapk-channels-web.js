@@ -543,38 +543,6 @@
       return
     }
   }
-  // A fresh device may have received physical MKV indices in the item
-  // details before its first PlaybackInfo. Android 2.7.3's PlayOptions
-  // takes precedence over the new source default. Translate that one
-  // index into the order used by projectAndroidMKV, once, at handoff.
-  function androidMKVStart(options,item) {
-    var host=window.NativeShell && window.NativeShell.AppHost
-    // Jellyfin Web sends a decimal string from the picker. PlayOptions
-    // also accepts the numeric form. Keep disabled or missing values.
-    var index=options.subtitleStreamIndex
-    if (typeof index==='string' && /^[1-9][0-9]*$/.test(index)) index=Number(index)
-    if (!host || typeof host.appVersion!=='function' || host.appVersion()!=='2.7.3' ||
-        typeof host.appName!=='function' || host.appName()!=='Jellyfin for Android' ||
-        options.playFromDownloads || options.items.length!==1 ||
-        !Number.isInteger(index) || index<2 || !options.mediaSourceId ||
-        !Array.isArray(item.MediaSources)) return
-    var sources=item.MediaSources.filter(function (s) { return s && s.Id===options.mediaSourceId })
-    if (sources.length!==1 || sources[0].Container!=='mkv') return
-    var list=sources[0].MediaStreams
-    if (!Array.isArray(list) || list.length<4 || index>=list.length-1) return
-    for (var i=0;i<list.length;i++) {
-      var stream=list[i]
-      if (!stream || stream.Index!==i || stream.IsExternal) return
-      if (i===0) {
-        if (stream.Type!=='Video' || stream.Codec!=='h264') return
-      } else if (i===1) {
-        if (stream.Type!=='Audio' || stream.Codec!=='eac3') return
-      } else if (i===list.length-1) {
-        if (stream.Type!=='Video' || stream.Codec!=='png' || stream.CodecTag!=='MPNG') return
-      } else if (stream.Type!=='Subtitle' || stream.Codec!=='subrip') return
-    }
-    return Object.assign({},options,{subtitleStreamIndex:index+1})
-  }
   var nativePlay=null
   function androidVideoPreferences() {
     var player=window.ExoPlayer
@@ -599,8 +567,6 @@
         var item=options && options.items && options.items[0]
         if (item && (item.Type==='Movie' || item.Type==='Episode')) {
           limit=androidVideoRate(settings,item,Number(options.startPositionTicks)>0)
-          var start=androidMKVStart(options,item)
-          if (start) arguments[0]=start
         } else forgetRate()
       } catch (ignore) {}
       if (!limit) return play.apply(this,arguments)

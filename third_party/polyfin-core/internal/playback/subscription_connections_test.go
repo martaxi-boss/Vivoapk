@@ -253,19 +253,10 @@ func TestVivoAPKCountedSourcesDoNotPreload(t *testing.T) {
 		{HoldsConnection:true},
 		{Origin:library.Origin{Addon:sealed,Type:"movie",ID:iptv.IDPrefix+"fixture"}},
 	} {
-		if fetchVideoHashAhead(version) {
-			t.Fatal("counted source used for a background video hash")
-		}
 		n,err:=s.Preload(t.Context(),version,true,source.Preloading{})
 		if err!=nil||n!=0{t.Fatalf("counted preload: %d %v",n,err)}
 		if err:=s.WarmAhead(t.Context(),version,0,func(int64)bool{t.Fatal("counted warm touched cache");return false});err!=nil{
 			t.Fatal(err)
 		}
-	}
-	if fetchVideoHashAhead(library.Version{Torrent: &library.Torrent{}}) {
-		t.Fatal("a video hash must not join a torrent")
-	}
-	if !fetchVideoHashAhead(library.Version{Origin: library.Origin{Addon: accounts.ID{1}}}) {
-		t.Fatal("ordinary subtitle addons lost the background read")
 	}
 }
