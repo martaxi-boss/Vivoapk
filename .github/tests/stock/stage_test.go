@@ -478,7 +478,9 @@ func TestVivoAPKLocalSyntheticStage(t *testing.T) {
         av,e:=s.handler.Playback.Analyze(session,vs[0])
         if e!=nil || len(av.Streams)!=35 || av.Streams[25].Language!="por" {t.Fatal("missing original PT index")}
         // Match a pending text index without making a second media request.
-        if _,e:=s.pool.Exec(ctx,"INSERT INTO media_subtitle_index (version_id,located,awaiting) VALUES ($1,'{}',ARRAY(SELECT generate_series(2,33))) ON CONFLICT (version_id) DO UPDATE SET located=EXCLUDED.located, awaiting=EXCLUDED.awaiting",vs[0].ID); e!=nil {t.Fatal(e)}
+        if os.Getenv("VIVOAPK_NATURAL_MKV_INDEX")!="1" {
+            if _,e:=s.pool.Exec(ctx,"INSERT INTO media_subtitle_index (version_id,located,awaiting) VALUES ($1,'{}',ARRAY(SELECT generate_series(2,33))) ON CONFLICT (version_id) DO UPDATE SET located=EXCLUDED.located, awaiting=EXCLUDED.awaiting",vs[0].ID); e!=nil {t.Fatal(e)}
+        } else if quality!="175k" {t.Fatal("expected the native transcode test")}
         t.Logf("ANDROID_QUALITY_FIXTURE mode=%s rate=%d pt=25",quality,av.Bitrate)
     }
     if tvCase {
