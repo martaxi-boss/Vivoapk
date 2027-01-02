@@ -1,4 +1,4 @@
-name: VivoAPK - Legendas MKV e arranque na versao instalada
+name: VivoAPK - Comparacao isolada de legendas e leituras
 on:
   pull_request:
     branches: [main]
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [auto-pending, auto-index, 175k-pending, 175k-index]
+        scenario: [auto-pending, auto-index, 4m-pending, 175k-index]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -40,9 +40,10 @@ jobs:
           test "$(git rev-parse "$source:third_party/polyfin-core")" = "$(jq -er .native_tree "$manifest")"
           test "$source" = '64b61e8d23fa56298a4601f85e704309d0b6d81d'
           test "$(git rev-parse HEAD:third_party/polyfin-core)" = 'ca040c719d682269fb5307f9e0b581f76f98c5a8'
-          python3 .github/tests/avaliacao/android.py
           git worktree add --detach "$RUNNER_TEMP/candidate" "$source"
+          python3 .github/tests/avaliacao/android.py
           cd "$RUNNER_TEMP/candidate/third_party/polyfin-core"
+          node --check internal/server/vivoapk-channels-web.js
           go mod download
           go mod verify
           go test -mod=readonly -run "^$" ./internal/jellyfin
@@ -130,7 +131,10 @@ jobs:
           grep -q 'SYNTHETIC_ORIGIN peak=1 ' "$log"
           grep -q 'SYNTHETIC_OFFICIAL_STOP' "$log"
           grep -q 'INDEX_END ' "$log"
-          if test "$quality" = auto; then
+          if test "$quality" = 4m; then
+            grep -q 'ANDROID_QUALITY_INPUT mode=4m bitrate=4000000' "$log"
+            grep -q 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$log"
+          elif test "$quality" = auto; then
             grep -q 'ANDROID_QUALITY_INPUT mode=auto bitrate=2000000' "$log"
             grep -q 'SYNTHETIC_OFFICIAL_PLAYBACK_INFO direct=true' "$log"
           else
@@ -139,6 +143,9 @@ jobs:
           fi
           echo "### Observations $MODE" >> "$GITHUB_STEP_SUMMARY"
           grep -E 'MKV_SCREEN selection=|ANDROID_QUALITY_SCREEN |INDEX_END |SYNTHETIC_ORIGIN peak=' "$log" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
+          grep -q 'MKV_SCREEN selection=initial marker=pt consecutive=3' "$log"
+          grep -q "ANDROID_QUALITY_SCREEN mode=$quality off=True pt=True" "$log"
+          grep -q 'CLIENT_SUBTITLE_REQUEST=26 named=true' "$log"
   diagnostics:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'martaxi-boss/Vivoapk' && github.actor == 'martaxi-boss'
     runs-on: ubuntu-24.04
